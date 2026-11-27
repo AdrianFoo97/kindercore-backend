@@ -5,7 +5,7 @@ import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { adminMiddleware, authMiddleware, requireAnyModule } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { aiRequestLimit } from '../middlewares/aiLimit.middleware.js';
-import { rewriteMessageHandler } from '../controllers/messageRewrite.controller.js';
+import { writeMessageHandler } from '../controllers/messageWrite.controller.js';
 import { MODULES } from '../constants/authModules.js';
 
 // Settings → AI (admins). Shared by every AI feature; keys are write-only.
@@ -20,5 +20,5 @@ aiRouter.post('/test', authMiddleware, adminMiddleware, asyncHandler(testAiProvi
 aiRouter.get('/models/:provider', authMiddleware, adminMiddleware, asyncHandler(getAiModels));
 // Test site only (404 elsewhere): read one P&L with every provider, side by side. Imports nothing.
 aiRouter.post('/compare/pnl-reading', authMiddleware, adminMiddleware, testEnvOnly, aiRequestLimit, pdfUpload, asyncHandler(comparePnlReading));
-// Message templates (Marketing; applicant templates: HR) → Rewrite with AI. A suggestion only.
-aiRouter.post('/rewrite-message', authMiddleware, requireAnyModule(MODULES.MARKETING, MODULES.HR), aiRequestLimit, asyncHandler(rewriteMessageHandler));
+// Message templates (Marketing; applicant templates: HR) → Write with AI: a new message or a change. A suggestion only.
+aiRouter.post('/write-message', authMiddleware, requireAnyModule(MODULES.MARKETING, MODULES.HR), aiRequestLimit, asyncHandler(writeMessageHandler));

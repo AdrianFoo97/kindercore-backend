@@ -209,14 +209,14 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "POST",
-          "path": "/api/ai/rewrite-message",
+          "path": "/api/ai/write-message",
           "middleware": [
             "authMiddleware",
             "requireAnyModule(MODULES.MARKETING, MODULES.HR)",
             "aiRequestLimit"
           ],
-          "handler": "rewriteMessageHandler",
-          "controller": "messageRewrite.controller"
+          "handler": "writeMessageHandler",
+          "controller": "messageWrite.controller"
         }
       ]
     },
@@ -4495,7 +4495,7 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
-      "id": "messageRewrite.controller",
+      "id": "messageWrite.controller",
       "services": [
         "index"
       ],
