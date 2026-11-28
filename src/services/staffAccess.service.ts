@@ -19,9 +19,5 @@ export function hasLeft(resignedAt: Date | null | undefined, now = new Date()): 
 
 export const STAFF_LEFT_CODE = 'STAFF_LEFT';
 
-/** What a former staff member is told when they try to sign in. */
-export function staffLeftMessage(resignedAt: Date): string {
-  const day = new Date(`${malaysiaDate(resignedAt)}T00:00:00Z`)
-    .toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  return `Your last working day was ${day}, so this account can no longer sign in. Please contact the office if this is a mistake.`;
-}
+/** What a former staff member is told when they try to sign in — just that the account is inactive (not their dates). */
+export const STAFF_LEFT_MESSAGE = 'This account is inactive. Please contact the office if this is a mistake.';

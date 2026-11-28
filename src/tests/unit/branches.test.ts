@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planBranchCopy, removedBranchIds, withBranchIds, type CopyClass, type CopySubject } from '../../services/branches.logic.js';
+import { branchHoursProblem, planBranchCopy, removedBranchIds, withBranchIds, type CopyClass, type CopySubject } from '../../services/branches.logic.js';
 
 // Branches — lasting ids, and copying one branch's classes and subjects to another.
 
@@ -14,6 +14,14 @@ describe('Branches', () => {
     expect(list.map(b => b.id)).toEqual(['b1', 'b2']);
     expect(removedBranchIds(list, [{ id: 'b2', name: 'Skudai (renamed)' }])).toEqual(['b1']);
     expect(removedBranchIds(list, list)).toEqual([]);
+  });
+
+  it('checks a branch’s opening days and hours — refusing, never fixing, a bad one', () => {
+    expect(branchHoursProblem({ name: 'Skudai' })).toBeNull();
+    expect(branchHoursProblem({ name: 'Skudai', openDays: [0, 1, 2, 3, 4], openMinute: 450, closeMinute: 1110 })).toBeNull();
+    expect(branchHoursProblem({ name: 'Skudai', openDays: [] })).toBe('Skudai: pick at least one opening day.');
+    expect(branchHoursProblem({ name: 'Skudai', openMinute: 450 })).toBe('Skudai: set both the opening and the closing time.');
+    expect(branchHoursProblem({ name: 'Skudai', openMinute: 600, closeMinute: 540 })).toBe('Skudai: closing time must be after opening time.');
   });
 
   it('copies every class and subject, pointing each subject’s lessons at the new branch’s classes', () => {

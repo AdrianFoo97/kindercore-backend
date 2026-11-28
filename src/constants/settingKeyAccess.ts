@@ -39,6 +39,8 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   ], WHOLE_SCHOOL_HR),
   // Money → Finance targets — for whoever runs the pool reports. (The High Performer / Performer marks are the score bands now.)
   ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent'], ANALYSIS),
+  // Operations → Working day — for whoever plans the timetable.
+  ...byKey(['planner_lunch_minutes'], [{ module: MODULES.TOOLS }]),
 };
 
 /** Statutory contributions (Payroll → Allowances): EPF / SOCSO / EIS rates, ceilings and switches. */

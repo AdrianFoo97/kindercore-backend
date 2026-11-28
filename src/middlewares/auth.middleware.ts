@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users, teachers } from '../db/schema.js';
-import { hasLeft, staffLeftMessage, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
+import { hasLeft, STAFF_LEFT_MESSAGE, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
 import { sessionToken } from '../services/session.service.js';
 import { rolesHeldBy } from '../services/accessRoles.service.js';
 
@@ -89,7 +89,7 @@ export async function authMiddleware(
     }
     // Past their last working day — end the session even mid-token.
     if (hasLeft(account.resignedAt)) {
-      res.status(401).json({ message: staffLeftMessage(account.resignedAt!), code: STAFF_LEFT_CODE });
+      res.status(401).json({ message: STAFF_LEFT_MESSAGE, code: STAFF_LEFT_CODE });
       return;
     }
     await markSeen(account.id, account.lastSeenAt);

@@ -2,7 +2,24 @@
 // belong to one. Pure rules, unit-tested — no database here.
 
 /** One branch as stored in the `company_branches` setting. `id` never changes, so renaming a branch keeps its classes. */
-export interface Branch { id?: string; name: string; address?: string; mapsUrl?: string }
+export interface Branch {
+  id?: string; name: string; address?: string; mapsUrl?: string;
+  /** Opening days (0 = Monday … 6 = Sunday) and hours (minutes from midnight). Not set = no branch limit. Settings → Working day. */
+  openDays?: number[] | null; openMinute?: number | null; closeMinute?: number | null;
+}
+
+const MINUTES_A_DAY = 24 * 60;
+
+/** What's wrong with a branch's opening days / hours (null = fine, or not set). Never silently fixed — refused with the reason. */
+export function branchHoursProblem(b: Branch): string | null {
+  const { openDays, openMinute, closeMinute } = b;
+  if (openDays != null && (!Array.isArray(openDays) || !openDays.length || openDays.some(d => !Number.isInteger(d) || d < 0 || d > 6))) return `${b.name}: pick at least one opening day.`;
+  if ((openMinute == null) !== (closeMinute == null)) return `${b.name}: set both the opening and the closing time.`;
+  if (openMinute == null || closeMinute == null) return null;
+  if (!Number.isInteger(openMinute) || !Number.isInteger(closeMinute) || openMinute < 0 || closeMinute > MINUTES_A_DAY) return `${b.name}: those times aren’t valid.`;
+  if (closeMinute <= openMinute) return `${b.name}: closing time must be after opening time.`;
+  return null;
+}
 
 export const BRANCHES_SETTING = 'company_branches';
 

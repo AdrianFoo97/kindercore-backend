@@ -1,0 +1,288 @@
+// Operations Planner — the rules a timetable block must meet. Pure (no
+// database), unit-tested, and the one place they live: the block endpoints
+// and Auto-plan both use them.
+//
+//   • Branch: a block belongs to one branch; its class and subject must be
+//     that branch's, and every teacher on it must work at that branch.
+//   • A teacher's own limits: only the subjects / classes they're allowed
+//     (empty list = any), only on their working days, inside their hours.
+//   • No double-booking: a teacher can't be in two places at once — across
+//     every branch — and a class can't have two things at once.
+
+export interface PlanTeacher {
+  id: string;
+  name: string;
+  /** Branches they work at. */
+  branchIds: string[];
+  /** Subjects they may teach — empty = any. */
+  allowedSubjectIds: string[];
+  /** Classes they may teach — empty = any. */
+  allowedClassroomIds: string[];
+  /** Minutes from midnight; null = no limit. */
+  workStartMinute: number | null;
+  workEndMinute: number | null;
+  /** 0 = Monday; empty = any weekday. */
+  workDays: number[];
+  /** Their lunch break (theirs, or the default) — not bookable time. */
+  lunchMinutes: number;
+  /** A stand-in for planning ahead — Auto-plan uses real teachers first. */
+  placeholder?: boolean;
+}
+
+export interface PlanClass { id: string; name: string; branchId: string | null; startMinute: number | null; endMinute: number | null; daysOfWeek: number[] }
+export interface PlanSubject {
+  id: string; name: string; branchId: string | null; defaultDuration: number | null; classLessons: Record<string, number>;
+  /** Most lessons of it a class has in one day; null / absent = 1. */
+  maxPerDay?: number | null;
+}
+
+export interface PlanBlock {
+  id?: string;
+  branchId: string | null;
+  dayOfWeek: number;
+  startMinute: number;
+  durationMinutes: number;
+  teacherId: string | null;
+  assignedTeacherIds: string[];
+  subjectId: string | null;
+  taskId: string | null;
+  classroomId: string | null;
+}
+
+/** A task's planning rules (Settings → Tasks / the planner's task pop-up). */
+export interface PlanTask {
+  id: string; name: string; category: string; defaultDuration: number;
+  /** Times a week — per teacher when `requiredForAll`, else for the branch. Null = no set number. */
+  timesPerWeek: number | null;
+  /** Days it may be done (0 = Monday); empty = any. */
+  days: number[];
+  requiredForAll: boolean;
+  /** False for e.g. a lunch break — it doesn't use up the teacher's working time. */
+  usesWorkTime: boolean;
+  /** Auto-plan plans it; false = by hand only (its rules still apply). */
+  autoPlanned: boolean;
+  /** Times on each of its days (per teacher when `requiredForAll`); null = no set number. */
+  timesPerDay?: number | null;
+  /** When in the day it may be done; empty / absent = any time. */
+  windows?: { start: number; end: number }[];
+  /** At most this many doing it at once (at this branch); null / absent = no limit. */
+  maxAtOnce?: number | null;
+}
+
+export interface PlanContext {
+  teachers: Map<string, PlanTeacher>;
+  classes: Map<string, PlanClass>;
+  subjects: Map<string, PlanSubject>;
+  /** Tasks with their rules (absent = no task rules apply). */
+  tasks?: Map<string, PlanTask>;
+  /** Branches' opening days / hours (Settings → Working day); absent or not set = no branch limit. */
+  branches?: Map<string, PlanBranch>;
+}
+
+export interface PlanBranch { name: string; openDays: number[]; openMinute: number | null; closeMinute: number | null }
+
+/** Nothing is planned while the branch is closed — not on a day it's shut, nor before it opens or after it closes. */
+export function branchTimeProblems(b: PlanBlock, ctx: PlanContext): string[] {
+  const br = b.branchId ? ctx.branches?.get(b.branchId) : undefined;
+  if (!br) return [];
+  if (br.openDays.length && !br.openDays.includes(b.dayOfWeek)) return [`${br.name} is closed on ${DAY[b.dayOfWeek] ?? 'that day'}.`];
+  if (br.openMinute != null && br.closeMinute != null && (b.startMinute < br.openMinute || b.startMinute + b.durationMinutes > br.closeMinute)) {
+    return [`${br.name} is open ${time(br.openMinute)}–${time(br.closeMinute)}.`];
+  }
+  return [];
+}
+
+/** Every teacher on a block (the main one and any added to a task). */
+export const teachersOn = (b: Pick<PlanBlock, 'teacherId' | 'assignedTeacherIds'>): string[] =>
+  [...new Set([b.teacherId, ...(b.assignedTeacherIds ?? [])].filter((x): x is string => !!x))];
+
+export const overlaps = (a: Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>, b: Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>) =>
+  a.dayOfWeek === b.dayOfWeek && a.startMinute < b.startMinute + b.durationMinutes && b.startMinute < a.startMinute + a.durationMinutes;
+
+/** 60 → "1 h", 90 → "1 h 30 min", 30 → "30 min". */
+const length = (m: number) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
+
+const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+/** "9 AM", "2:30 PM" — how people read a time. */
+const time = (m: number) => { const h = Math.floor(m / 60), mm = m % 60, h12 = h % 12 === 0 ? 12 : h % 12; return `${h12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+
+export const NO_HOURS = (name: string) => `${name} has no working hours set.`;
+/** The lunch break everyone gets unless their own is set (Settings → Operations → Working day). */
+export const LUNCH_SETTING = 'planner_lunch_minutes';
+export const DEFAULT_LUNCH_MINUTES = 60;
+export const MAX_LUNCH_MINUTES = 240;
+/** A task is done at most this many times a week. */
+export const MAX_TASKS_PER_WEEK = 20;
+/** …and at most this many times a day. */
+export const MAX_TASKS_PER_DAY = 10;
+/** A task can have at most this many time windows. */
+export const MAX_TIME_WINDOWS = 5;
+/** "At most N at the same time" goes up to this. */
+export const MAX_AT_ONCE = 50;
+/** A subject can be allowed at most this many times a day in one class. */
+export const MAX_LESSONS_PER_DAY = 6;
+/** A task that doesn't count as working time (e.g. a lunch break) doesn't use up the teacher's hours. */
+const isBreak = (b: PlanBlock, ctx: PlanContext) => !!b.taskId && ctx.tasks?.get(b.taskId)?.usesWorkTime === false;
+const dayList = (days: number[]) => days.map(d => (DAY[d] ?? '').slice(0, 3)).join(', ');
+
+/** Minutes a teacher can be booked in a day: working hours minus lunch. */
+export const teachableMinutes = (t: PlanTeacher) =>
+  t.workStartMinute == null || t.workEndMinute == null ? 0 : Math.max(0, t.workEndMinute - t.workStartMinute - t.lunchMinutes);
+
+/** Can this teacher take this block, by their own rules (branch, subject, class, days, hours)? Problems in plain words; [] = yes. */
+export function teacherProblems(t: PlanTeacher, b: PlanBlock): string[] {
+  const out: string[] = [];
+  if (b.branchId && !t.branchIds.includes(b.branchId)) out.push(`${t.name} doesn’t work at this branch.`);
+  if (b.subjectId && t.allowedSubjectIds.length && !t.allowedSubjectIds.includes(b.subjectId)) out.push(`${t.name} can’t teach this subject.`);
+  if (b.classroomId && t.allowedClassroomIds.length && !t.allowedClassroomIds.includes(b.classroomId)) out.push(`${t.name} can’t teach this class.`);
+  if (t.workDays.length && !t.workDays.includes(b.dayOfWeek)) out.push(`${t.name} doesn’t work on ${DAY[b.dayOfWeek] ?? 'that day'}.`);
+  // No working hours → they can't be planned at all (hours are required for everyone).
+  if (t.workStartMinute == null || t.workEndMinute == null) out.push(NO_HOURS(t.name));
+  else if (b.startMinute < t.workStartMinute || b.startMinute + b.durationMinutes > t.workEndMinute) {
+    out.push(`${t.name} works ${time(t.workStartMinute)}–${time(t.workEndMinute)}.`);
+  }
+  return out;
+}
+
+/** The block's own rules — its class / subject at its branch, and every teacher on it. [] = fine. */
+export function eligibilityProblems(b: PlanBlock, ctx: PlanContext): string[] {
+  const out: string[] = [...branchTimeProblems(b, ctx)];
+  const cls = b.classroomId ? ctx.classes.get(b.classroomId) : undefined;
+  if (b.classroomId && !cls) out.push('That class no longer exists.');
+  if (cls && b.branchId && cls.branchId && cls.branchId !== b.branchId) out.push(`${cls.name} is at another branch.`);
+  // Nothing is planned in a class outside its own days and hours.
+  if (cls && cls.daysOfWeek.length && !cls.daysOfWeek.includes(b.dayOfWeek)) out.push(`${cls.name} doesn’t meet on ${DAY[b.dayOfWeek] ?? 'that day'}.`);
+  else if (cls && cls.startMinute != null && cls.endMinute != null && (b.startMinute < cls.startMinute || b.startMinute + b.durationMinutes > cls.endMinute)) {
+    out.push(`${cls.name} runs ${time(cls.startMinute)}–${time(cls.endMinute)}.`);
+  }
+  const subject = b.subjectId ? ctx.subjects.get(b.subjectId) : undefined;
+  if (b.subjectId && !subject) out.push('That subject no longer exists.');
+  if (subject && b.branchId && subject.branchId && subject.branchId !== b.branchId) out.push(`${subject.name} is taught at another branch.`);
+  // A lesson is always its subject's set length (Settings → Subjects).
+  if (subject?.defaultDuration && !b.taskId && b.durationMinutes !== subject.defaultDuration) out.push(`${subject.name} lessons are ${length(subject.defaultDuration)} long.`);
+  for (const id of teachersOn(b)) {
+    const t = ctx.teachers.get(id);
+    if (!t) { out.push('That teacher isn’t available any more.'); continue; }
+    out.push(...teacherProblems(t, b));
+  }
+  return out;
+}
+
+/**
+ * Double-booking against the other blocks of the week (every branch). A
+ * teacher clash counts wherever the other block is; a class clash only within
+ * a branch (classes are a branch's own). `sameBranchToo: false` skips clashes
+ * inside this branch — for drag-swaps that pass through a brief overlap —
+ * but never a clash with another branch.
+ */
+export function clashProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] {
+  const sameBranchToo = opts.sameBranchToo ?? true;
+  const mine = teachersOn(b);
+  const out = new Set<string>();
+  for (const o of others) {
+    if (b.id && o.id === b.id) continue;
+    if (!overlaps(b, o)) continue;
+    const otherBranch = o.branchId !== b.branchId;
+    if (!otherBranch && !sameBranchToo) continue;
+    for (const id of teachersOn(o)) {
+      if (!mine.includes(id)) continue;
+      const name = ctx.teachers.get(id)?.name ?? 'That teacher';
+      out.add(otherBranch ? `${name} is already at another branch then.` : `${name} is already booked then.`);
+    }
+    if (!otherBranch && b.classroomId && o.classroomId === b.classroomId) {
+      out.add(`${ctx.classes.get(b.classroomId)?.name ?? 'That class'} already has something then.`);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * A whole week for one branch (undo / redo / load) checked for double-booking:
+ * each block against the rest of the week and the other branches. The first
+ * problem, with when it is ("Monday 9 AM: Amy is already booked then."), or null.
+ */
+export function weekClash(week: PlanBlock[], otherBranches: PlanBlock[], ctx: PlanContext): string | null {
+  for (let i = 0; i < week.length; i++) {
+    const rest = [...week.slice(i + 1), ...otherBranches];
+    const problem = clashProblems({ ...week[i], id: undefined }, rest, ctx)[0];
+    if (problem) return `${DAY[week[i].dayOfWeek] ?? ''} ${time(week[i].startMinute)}: ${problem}`;
+  }
+  return null;
+}
+
+/** Everything wrong with a block, in plain words. [] = it can go in. */
+export function blockProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] {
+  return [...eligibilityProblems(b, ctx), ...clashProblems(b, others, ctx, opts), ...lunchProblems(b, others, ctx), ...lessonCountProblems(b, others, ctx), ...taskProblems(b, others, ctx)];
+}
+
+/** A task only on its days, and no more often than its times a week (per teacher, or for the branch). */
+export function taskProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] {
+  const task = b.taskId ? ctx.tasks?.get(b.taskId) : undefined;
+  if (!task) return [];
+  if (task.days.length && !task.days.includes(b.dayOfWeek)) return [`${task.name} is only on ${dayList(task.days)}.`];
+  // When in the day: inside one of its time windows (e.g. lunch 11 AM–3 PM).
+  const windows = task.windows ?? [];
+  if (windows.length && !windows.some(w => b.startMinute >= w.start && b.startMinute + b.durationMinutes <= w.end)) {
+    return [`${task.name} is only between ${windows.map(w => `${time(w.start)}–${time(w.end)}`).join(' or ')}.`];
+  }
+  // At the same time: at most `maxAtOnce` of it at once at this branch (e.g. 2 teachers on lunch).
+  if (task.maxAtOnce) {
+    const atOnce = others.filter(o => !sameBlock(o, b) && o.taskId === task.id && o.branchId === b.branchId && overlaps(o, b)).length;
+    if (atOnce >= task.maxAtOnce) return [`Only ${task.maxAtOnce} can have ${task.name} at the same time.`];
+  }
+  // How often: `timesPerDay` (blank = once) on `timesPerWeek` days a week (blank = every allowed day). Neither set = any number.
+  if (!task.timesPerDay && !task.timesPerWeek) return [];
+  const perDay = task.timesPerDay ?? 1;
+  const daysAllowed = task.timesPerWeek ?? (task.days.length || 5);
+  const same = others.filter(o => !sameBlock(o, b) && o.taskId === task.id);
+  const day = DAY[b.dayOfWeek] ?? 'that day';
+  const plural = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+  // Whose count: each teacher's own (every teacher needs it), or the branch's.
+  const owners: { label: string; mine: PlanBlock[] }[] = task.requiredForAll
+    ? teachersOn(b).map(id => ({ label: ctx.teachers.get(id)?.name ?? 'This teacher', mine: same.filter(o => teachersOn(o).includes(id)) }))
+    : [{ label: '', mine: same.filter(o => o.branchId === b.branchId) }];
+  for (const o of owners) {
+    if (o.mine.filter(x => x.dayOfWeek === b.dayOfWeek).length >= perDay) {
+      return [task.requiredForAll ? `${o.label} already has ${task.name} ${perDay}× on ${day}.` : `${task.name} is ${perDay}× a day — that’s all planned for ${day}.`];
+    }
+    const daysUsed = new Set(o.mine.map(x => x.dayOfWeek));
+    if (!daysUsed.has(b.dayOfWeek) && daysUsed.size >= daysAllowed) {
+      return [task.requiredForAll ? `${o.label} already has ${task.name} on ${plural(daysAllowed)} this week.` : `${task.name} is on ${plural(daysAllowed)} a week — that’s all planned.`];
+    }
+  }
+  return [];
+}
+
+/** A class gets exactly its lessons per week of a subject (Settings → Subjects) — never more. */
+export function lessonCountProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] {
+  if (!b.subjectId || !b.classroomId || b.taskId) return [];
+  // (Also: a class has a subject at most `maxPerDay` times in one day.)
+  const subject = ctx.subjects.get(b.subjectId);
+  if (!subject) return [];
+  const cls = ctx.classes.get(b.classroomId);
+  const same = others.filter(o => !sameBlock(o, b) && o.branchId === b.branchId && o.classroomId === b.classroomId && o.subjectId === b.subjectId);
+  // In one day: no repeats unless the subject allows more (Settings → Subjects → most per day).
+  const perDay = subject.maxPerDay ?? 1;
+  if (same.filter(o => o.dayOfWeek === b.dayOfWeek).length >= perDay) {
+    return [`${cls?.name ?? 'This class'} already has ${subject.name} ${perDay === 1 ? '' : `${perDay}× `}on ${DAY[b.dayOfWeek] ?? 'that day'}.`];
+  }
+  const limit = subject.classLessons[b.classroomId] ?? 0;
+  if (limit <= 0 || same.length < limit) return [];
+  return [`${cls?.name ?? 'This class'} has ${subject.name} ${limit}× a week — that’s all planned.`];
+}
+
+/** The same block: the same object, or the same saved id (Auto-plan's new blocks have no id yet). */
+const sameBlock = (a: PlanBlock, b: PlanBlock) => a === b || (a.id != null && a.id === b.id);
+
+/** A teacher's day can't be booked so full there's no time left for lunch (counting every branch). */
+export function lunchProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] {
+  const out: string[] = [];
+  for (const id of teachersOn(b)) {
+    const t = ctx.teachers.get(id);
+    if (!t || t.workStartMinute == null || t.workEndMinute == null) continue;
+    if (isBreak(b, ctx)) continue;
+    const booked = others.filter(o => !sameBlock(o, b) && !isBreak(o, ctx) && o.dayOfWeek === b.dayOfWeek && teachersOn(o).includes(id)).reduce((s, o) => s + o.durationMinutes, 0);
+    if (booked + b.durationMinutes > teachableMinutes(t)) out.push(`${t.name} would have no time for lunch on ${DAY[b.dayOfWeek] ?? 'that day'}.`);
+  }
+  return out;
+}

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasLeft, malaysiaDate, staffLeftMessage } from '../../services/staffAccess.service.js';
+import { hasLeft, malaysiaDate, STAFF_LEFT_MESSAGE } from '../../services/staffAccess.service.js';
 
 // Staff can't use the app once their Last Working Day has passed. The date
 // picker saves the day as midnight UTC; the cut-off is midnight in Malaysia.
@@ -27,7 +27,7 @@ describe('Staff access — locked out after the last working day', () => {
     expect(malaysiaDate(new Date('2026-11-10T15:30:00Z'))).toBe('2026-11-10');
   });
 
-  it('tells them which day was their last, and who to contact', () => {
-    expect(staffLeftMessage(LAST_DAY)).toMatch(/last working day was 10 Nov 2026.*contact the office/);
+  it('tells them only that the account is inactive, and who to contact — not their dates', () => {
+    expect(STAFF_LEFT_MESSAGE).toBe('This account is inactive. Please contact the office if this is a mistake.');
   });
 });

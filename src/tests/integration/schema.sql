@@ -765,6 +765,23 @@ CREATE TABLE `Package` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PlaceholderTeacher` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `branchIds` json DEFAULT NULL,
+  `allowedSubjectIds` json DEFAULT NULL,
+  `allowedClassroomIds` json DEFAULT NULL,
+  `workStartMinute` int NOT NULL,
+  `workEndMinute` int NOT NULL,
+  `workDays` json DEFAULT NULL,
+  `lunchBreakMinutes` int DEFAULT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `PlannerTask` (
   `id` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -772,6 +789,15 @@ CREATE TABLE `PlannerTask` (
   `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
   `createdAt` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `defaultDuration` int NOT NULL DEFAULT '30',
+  `timesPerWeek` int DEFAULT NULL,
+  `daysOfWeek` json DEFAULT NULL,
+  `requiredForAll` tinyint(1) NOT NULL DEFAULT '0',
+  `usesWorkTime` tinyint(1) NOT NULL DEFAULT '1',
+  `autoPlanned` tinyint(1) NOT NULL DEFAULT '1',
+  `timesPerDay` int DEFAULT NULL,
+  `icon` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `timeWindows` json DEFAULT NULL,
+  `maxAtOnce` int DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -938,6 +964,10 @@ CREATE TABLE `SavedTimetable` (
   `blocks` json NOT NULL,
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `branchId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
+  `publishedAt` datetime(3) DEFAULT NULL,
+  `publishAt` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -957,12 +987,15 @@ CREATE TABLE `ScheduleBlock` (
   `createdAt` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `updatedAt` datetime(3) NOT NULL,
   `assignedTeacherIds` json DEFAULT NULL,
+  `branchId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `isLocked` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   KEY `ScheduleBlock_weekDate_idx` (`weekDate`),
   KEY `ScheduleBlock_teacherId_idx` (`teacherId`),
   KEY `ScheduleBlock_subjectId_fkey` (`subjectId`),
   KEY `ScheduleBlock_taskId_fkey` (`taskId`),
   KEY `ScheduleBlock_classroomId_fkey` (`classroomId`),
+  KEY `ScheduleBlock_weekDate_branchId_idx` (`weekDate`,`branchId`),
   CONSTRAINT `ScheduleBlock_classroomId_fkey` FOREIGN KEY (`classroomId`) REFERENCES `Classroom` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `ScheduleBlock_subjectId_fkey` FOREIGN KEY (`subjectId`) REFERENCES `Subject` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `ScheduleBlock_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `PlannerTask` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
@@ -1269,6 +1302,7 @@ CREATE TABLE `Subject` (
   `defaultDuration` int DEFAULT '60',
   `classLessons` json DEFAULT NULL,
   `branchId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `maxPerDay` int DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1324,6 +1358,8 @@ CREATE TABLE `Teacher` (
   `onboardingCompleted` tinyint(1) NOT NULL DEFAULT '1',
   `selfOnboardingProgress` json DEFAULT NULL,
   `reportsToTeacherId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `branchIds` json DEFAULT NULL,
+  `lunchBreakMinutes` int DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

@@ -5,7 +5,7 @@ import { randomUUID, randomBytes } from 'crypto';
 import { eq, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { teachers, users } from '../db/schema.js';
-import { hasLeft, staffLeftMessage, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
+import { hasLeft, STAFF_LEFT_MESSAGE, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
 import { loginSchema } from '../validators/auth.validator.js';
 import { accessRolesProblem, rolesByUser, setUserRoles } from '../services/accessRoles.service.js';
 
@@ -39,7 +39,7 @@ export async function login(req: Request, res: Response): Promise<void> {
   if (user.teacherId) {
     const [staff] = await db.select({ resignedAt: teachers.resignedAt }).from(teachers).where(eq(teachers.id, user.teacherId));
     if (hasLeft(staff?.resignedAt)) {
-      res.status(403).json({ message: staffLeftMessage(staff!.resignedAt!), code: STAFF_LEFT_CODE });
+      res.status(403).json({ message: STAFF_LEFT_MESSAGE, code: STAFF_LEFT_CODE });
       return;
     }
   }

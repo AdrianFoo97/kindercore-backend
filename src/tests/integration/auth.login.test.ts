@@ -169,7 +169,7 @@ describe('Login — staff who have left', () => {
     const r = await signIn();
     expect(r.statusCode).toBe(403);
     expect(r.body).toMatchObject({ code: 'STAFF_LEFT' });
-    expect(r.body.message).toMatch(/last working day was/);
+    expect(r.body.message).toMatch(/account is inactive/);
     expect(r.cookies[SESSION_COOKIE]).toBeUndefined();
     const [u] = await db.select().from(users).where(eq(users.email, STAFF_EMAIL));
     expect(u.lastLoginAt).toBeNull();

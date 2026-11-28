@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { classrooms, subjects, systemSettings } from '../db/schema.js';
+import { classrooms, savedTimetables, scheduleBlocks, subjects, systemSettings, teachers } from '../db/schema.js';
 import { BRANCHES_SETTING, planBranchCopy, withBranchIds, type Branch, type CopyPick, type CopySubject } from './branches.logic.js';
 
 // Branches and what belongs to them: classes and subjects (Settings →
@@ -24,16 +24,22 @@ async function saveBranches(list: Branch[]): Promise<void> {
  * Startup: give every branch a lasting id, and put classes / subjects that
  * don't have a branch yet under the first branch. Idempotent.
  */
-export async function ensureBranchIds(): Promise<{ named: number; classes: number; subjects: number }> {
+export async function ensureBranchIds(): Promise<{ named: number; classes: number; subjects: number; blocks: number; teachers: number }> {
   const before = await readBranches();
-  if (!before.length) return { named: 0, classes: 0, subjects: 0 };
+  if (!before.length) return { named: 0, classes: 0, subjects: 0, blocks: 0, teachers: 0 };
   const after = withBranchIds(before, randomUUID);
   const named = after.filter((b, i) => b.id !== before[i].id).length;
   if (named) await saveBranches(after);
   const first = after[0].id;
   const [c] = await db.update(classrooms).set({ branchId: first }).where(isNull(classrooms.branchId));
   const [s] = await db.update(subjects).set({ branchId: first }).where(isNull(subjects.branchId));
-  return { named, classes: (c as { affectedRows?: number }).affectedRows ?? 0, subjects: (s as { affectedRows?: number }).affectedRows ?? 0 };
+  // The Planner by branch: timetable blocks and saved timetables without one, and teachers who
+  // haven't been given a branch yet, start at the first branch (change a teacher's in Edit teacher).
+  const [b] = await db.update(scheduleBlocks).set({ branchId: first }).where(isNull(scheduleBlocks.branchId));
+  await db.update(savedTimetables).set({ branchId: first }).where(isNull(savedTimetables.branchId));
+  const [t] = await db.update(teachers).set({ branchIds: [first] as never }).where(isNull(teachers.branchIds));
+  const n = (r: unknown) => (r as { affectedRows?: number }).affectedRows ?? 0;
+  return { named, classes: n(c), subjects: n(s), blocks: n(b), teachers: n(t) };
 }
 
 /** Branch ids among `ids` that still have classes or subjects — a branch like that can't be removed. */

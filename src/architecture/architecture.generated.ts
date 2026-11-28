@@ -2385,6 +2385,56 @@ export const ARCHITECTURE: Architecture = {
           "controller": "planner.controller"
         },
         {
+          "method": "GET",
+          "path": "/api/planner/placeholders",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "getPlaceholders",
+          "controller": "placeholders.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/placeholders",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "createPlaceholder",
+          "controller": "placeholders.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/placeholders/:id/replace",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "replacePlaceholder",
+          "controller": "placeholders.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/planner/placeholders/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "updatePlaceholder",
+          "controller": "placeholders.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/planner/placeholders/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "deletePlaceholder",
+          "controller": "placeholders.controller"
+        },
+        {
           "method": "POST",
           "path": "/api/planner/teachers",
           "middleware": [
@@ -2545,6 +2595,46 @@ export const ARCHITECTURE: Architecture = {
           "controller": "planner.controller"
         },
         {
+          "method": "PUT",
+          "path": "/api/planner/blocks/replace",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "replaceBlocks",
+          "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/blocks/apply",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "postApplyBlockChanges",
+          "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/blocks/swap",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "postSwapBlocks",
+          "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/blocks/auto-plan",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "postAutoPlan",
+          "controller": "planner.controller"
+        },
+        {
           "method": "GET",
           "path": "/api/planner/blocks",
           "middleware": [
@@ -2642,6 +2732,26 @@ export const ARCHITECTURE: Architecture = {
             "requireModule(MODULES.TOOLS)"
           ],
           "handler": "loadTimetable",
+          "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/timetables/:id/publish",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "publishTimetable",
+          "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/timetables/:id/unpublish",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "unpublishTimetable",
           "controller": "planner.controller"
         },
         {
@@ -4565,12 +4675,27 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "placeholders.controller",
+      "services": [
+        "planner.service",
+        "rules.logic"
+      ],
+      "controllers": [],
+      "tables": [
+        "PlaceholderTeacher",
+        "ScheduleBlock"
+      ]
+    },
+    {
       "id": "planner.controller",
       "services": [
         "appraisalScoring.service",
         "branches.service",
         "orgStructure.logic",
         "performanceScope.service",
+        "planner.service",
+        "publishing.service",
+        "rules.logic",
         "staffOnboarding.service"
       ],
       "controllers": [],
@@ -4995,8 +5120,11 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "Classroom",
+        "SavedTimetable",
+        "ScheduleBlock",
         "Subject",
-        "SystemSetting"
+        "SystemSetting",
+        "Teacher"
       ]
     },
     {
@@ -5381,6 +5509,7 @@ export const ARCHITECTURE: Architecture = {
     "OperatingCostImport",
     "OperatingCostImportRule",
     "Package",
+    "PlaceholderTeacher",
     "PlannerTask",
     "PointsEarningRule",
     "PointsRewardItem",

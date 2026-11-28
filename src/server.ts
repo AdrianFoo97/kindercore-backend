@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { warnIfReaderKeyMissing } from './middlewares/reader.middleware.js';
 import { purgeOldAccessLog } from './services/accessLog.service.js';
 import { runDueSchedules } from './services/appraisalSchedules.service.js';
+import { activateDueTimetables } from './services/planner/publishing.service.js';
 import { ensureStarterRatingScale } from './services/appraisalRatingScales.service.js';
 import { randomUUID } from 'crypto';
 import { DEFAULT_STAFF_ONBOARDING_TASKS, DEFAULT_STAFF_SELF_ONBOARDING_TASKS } from './services/staffOnboarding.service.js';
@@ -654,6 +655,20 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
     )`,
+    `CREATE TABLE IF NOT EXISTS \`PlaceholderTeacher\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`name\` VARCHAR(191) NOT NULL,
+      \`color\` VARCHAR(7) NOT NULL,
+      \`branchIds\` JSON NULL,
+      \`allowedSubjectIds\` JSON NULL,
+      \`allowedClassroomIds\` JSON NULL,
+      \`workStartMinute\` INT NOT NULL,
+      \`workEndMinute\` INT NOT NULL,
+      \`workDays\` JSON NULL,
+      \`lunchBreakMinutes\` INT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`)
+    )`,
     `CREATE TABLE IF NOT EXISTS \`SavedTimetable\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`name\` VARCHAR(191) NOT NULL,
@@ -1137,6 +1152,25 @@ async function runMigrations() {
   ];
 
   const addColumns = [
+    // Planner by branch: teachers work at branches; blocks and saved timetables belong to one.
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`branchIds\` JSON NULL`,
+    `ALTER TABLE \`ScheduleBlock\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`ScheduleBlock\` ADD COLUMN \`isLocked\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`status\` VARCHAR(16) NOT NULL DEFAULT 'draft'`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`publishedAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`publishAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timesPerWeek\` INT NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`daysOfWeek\` JSON NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`requiredForAll\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`usesWorkTime\` TINYINT(1) NOT NULL DEFAULT 1`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`autoPlanned\` TINYINT(1) NOT NULL DEFAULT 1`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timesPerDay\` INT NULL`,
+    `ALTER TABLE \`Subject\` ADD COLUMN \`maxPerDay\` INT NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`icon\` VARCHAR(32) NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timeWindows\` JSON NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`maxAtOnce\` INT NULL`,
+    `ALTER TABLE \`ScheduleBlock\` ADD INDEX \`ScheduleBlock_weekDate_branchId_idx\` (\`weekDate\`, \`branchId\`)`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
     `ALTER TABLE \`Classroom\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     `ALTER TABLE \`Subject\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
@@ -1217,6 +1251,7 @@ async function runMigrations() {
     `ALTER TABLE \`Teacher\` ADD COLUMN \`workStartMinute\` INT NULL`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`workEndMinute\` INT NULL`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`workDays\` JSON NULL`,
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`lunchBreakMinutes\` INT NULL`,
     // Teacher — salary fields
     `ALTER TABLE \`Teacher\` ADD COLUMN \`positionId\` VARCHAR(10) NULL`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`level\` INT NULL DEFAULT 0`,
@@ -2706,6 +2741,18 @@ async function runMigrations() {
 const app = createApp();
 const PORT = process.env.PORT ?? 4000;
 
+/** How often scheduled timetables are checked for their publish date (Planner). */
+const TIMETABLE_PUBLISH_EVERY_MS = 60 * 60 * 1000;
+
+/** Planner: publish scheduled timetables whose date has come — now, then every hour. */
+function startTimetablePublisher() {
+  const tick = () => activateDueTimetables()
+    .then(n => { if (n) console.log(`[timetables] Published ${n} scheduled timetable(s)`); })
+    .catch(e => console.warn('[timetables] Scheduled publish failed:', e?.message ?? e));
+  void tick();
+  setInterval(tick, TIMETABLE_PUBLISH_EVERY_MS).unref();
+}
+
 /** How often the appraisal schedule checks for appraisals whose day has come. */
 const APPRAISAL_SCHEDULER_EVERY_MS = 60 * 60 * 1000;
 
@@ -2742,7 +2789,7 @@ runMigrations()
     .catch(e => console.warn('[migrate] Legacy appraisal mirror skipped:', e?.message ?? e)))
   // Branches get lasting ids; classes / subjects without a branch go under the first one.
   .then(() => ensureBranchIds()
-    .then(r => { if (r.named || r.classes || r.subjects) console.log(`[migrate] Branches: ${r.named} given an id, ${r.classes} class(es) and ${r.subjects} subject(s) put under the first branch`); })
+    .then(r => { if (r.named || r.classes || r.subjects || r.blocks || r.teachers) console.log(`[migrate] Branches: ${r.named} given an id; under the first branch: ${r.classes} class(es), ${r.subjects} subject(s), ${r.blocks} timetable block(s), ${r.teachers} teacher(s)`); })
     .catch(e => console.warn('[migrate] Branch ids skipped:', e?.message ?? e)))
   // P&L import: payroll lines are skipped unless someone changes the rule (pnlImport.logic).
   .then(() => ensureDefaultImportRules()
@@ -2768,6 +2815,7 @@ runMigrations()
         .then(n => { if (n) console.log(`[migrate] Copied ${n} position badge(s) into the database`); })
         .catch(e => console.warn('[migrate] Badge copy skipped:', e.message));
       startAppraisalScheduler();
+      startTimetablePublisher();
     });
   })
   .catch(err => {

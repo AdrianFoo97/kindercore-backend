@@ -506,9 +506,13 @@ export const teachers = mysqlTable('Teacher', {
   isActive: boolean('isActive').notNull().default(true),
   allowedSubjectIds: jsonColumn('allowedSubjectIds'),
   allowedClassroomIds: jsonColumn('allowedClassroomIds'),
+  /** Branches they work at (Settings → Company → Branches, by id) — the Planner only offers them there. */
+  branchIds: jsonColumn('branchIds'),
   workStartMinute: int('workStartMinute'),
   workEndMinute: int('workEndMinute'),
   workDays: jsonColumn('workDays'),
+  /** Lunch break in minutes; null = the default (Settings → Operations → Working day). Taken off their time to teach each day. */
+  lunchBreakMinutes: int('lunchBreakMinutes'),
   positionId: varchar('positionId', { length: 10 }),
   level: int('level').default(0),
   isFixedSalary: boolean('isFixedSalary').notNull().default(false),
@@ -1452,6 +1456,8 @@ export const subjects = mysqlTable('Subject', {
   lessonsPerWeek: int('lessonsPerWeek'),
   defaultDuration: int('defaultDuration').default(60),
   classLessons: jsonColumn('classLessons'),
+  /** Most lessons of it a class has in one day; null = 1 (no repeats in a day). */
+  maxPerDay: int('maxPerDay'),
   /** The branch it's taught at (Settings → Company → Branches, by id). */
   branchId: varchar('branchId', { length: 36 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -1463,6 +1469,40 @@ export const plannerTasks = mysqlTable('PlannerTask', {
   category: mysqlEnum('category', ['TEACHING', 'ADMIN', 'DUTY', 'BREAK', 'OTHER']).notNull(),
   color: varchar('color', { length: 7 }).notNull(),
   defaultDuration: int('defaultDuration').notNull().default(30),
+  /** How many times a week it's done (per teacher when `requiredForAll`, else for the branch); null = no set number. */
+  timesPerWeek: int('timesPerWeek'),
+  /** The days it may be done (0 = Monday); null / empty = any working day. */
+  daysOfWeek: jsonColumn('daysOfWeek'),
+  /** Every teacher needs it (e.g. a lunch break) — `timesPerWeek` counts per teacher. */
+  requiredForAll: boolean('requiredForAll').notNull().default(false),
+  /** Counts as working time — off for e.g. a lunch break: it doesn't use up the teacher's hours (they're still busy then). */
+  usesWorkTime: boolean('usesWorkTime').notNull().default(true),
+  /** Auto-plan plans it (its times a week, on its days); off = only planned by hand. */
+  autoPlanned: boolean('autoPlanned').notNull().default(true),
+  /** How many times on each of its days (per teacher when `requiredForAll`); null = no set number. */
+  timesPerDay: int('timesPerDay'),
+  /** Its icon on the timetable (a key from the planner's icon set); null = the default task icon. */
+  icon: varchar('icon', { length: 32 }),
+  /** When in the day it may be done — [{ start, end }] in minutes (e.g. lunch 11 AM–3 PM); null / empty = any time. */
+  timeWindows: jsonColumn('timeWindows'),
+  /** At most this many can be doing it at the same time (e.g. 2 on lunch at once); null = no limit. */
+  maxAtOnce: int('maxAtOnce'),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+});
+
+/** A stand-in teacher for planning ahead (not hired yet) — planner only: never in HR, payroll or staff lists. */
+export const placeholderTeachers = mysqlTable('PlaceholderTeacher', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  name: varchar('name', { length: 191 }).notNull(),
+  color: varchar('color', { length: 7 }).notNull(),
+  branchIds: jsonColumn('branchIds'),
+  allowedSubjectIds: jsonColumn('allowedSubjectIds'),
+  allowedClassroomIds: jsonColumn('allowedClassroomIds'),
+  workStartMinute: int('workStartMinute').notNull(),
+  workEndMinute: int('workEndMinute').notNull(),
+  workDays: jsonColumn('workDays'),
+  /** null = the default lunch break. */
+  lunchBreakMinutes: int('lunchBreakMinutes'),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
@@ -1478,14 +1518,25 @@ export const scheduleBlocks = mysqlTable('ScheduleBlock', {
   classroomId: varchar('classroomId', { length: 36 }),
   assignedTeacherIds: jsonColumn('assignedTeacherIds'),
   notes: text('notes'),
+  /** Locked: Auto-plan keeps it exactly as it is and plans the rest around it. Just a flag — it can still be edited by hand. */
+  isLocked: boolean('isLocked').notNull().default(false),
+  /** The branch it's planned for — the Planner works on one branch at a time. */
+  branchId: varchar('branchId', { length: 36 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
-});
+}, t => ({ byWeek: index('ScheduleBlock_weekDate_branchId_idx').on(t.weekDate, t.branchId) }));
 
 export const savedTimetables = mysqlTable('SavedTimetable', {
   id: varchar('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 191 }).notNull(),
   blocks: jsonColumn('blocks').notNull(),
+  /** The branch whose timetable it is — loading it replaces only that branch's week. */
+  branchId: varchar('branchId', { length: 36 }),
+  /** draft | scheduled | published | past — at most one published per branch; the one before becomes past. */
+  status: varchar('status', { length: 16 }).notNull().default('draft'),
+  publishedAt: datetime('publishedAt', { mode: 'date', fsp: 3 }),
+  /** When a scheduled timetable goes live by itself (e.g. 1 Jan next year). */
+  publishAt: datetime('publishAt', { mode: 'date', fsp: 3 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
