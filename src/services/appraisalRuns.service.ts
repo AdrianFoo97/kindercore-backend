@@ -169,7 +169,8 @@ async function loadRunParts(id: string, actor: Actor) {
   return { run, template, can, mine: actor.teacherId === run.teacherId };
 }
 
-const scorable = (t: TemplateDetail): ScorableTemplate => ({
+/** A template version in the shape the one scoring copy (scoreRun) reads. */
+export const scorable = (t: TemplateDetail): ScorableTemplate => ({
   missingPolicy: t.missingPolicy,
   sections: t.sections.map(s => ({
     id: s.id, name: s.name, weight: s.weight,

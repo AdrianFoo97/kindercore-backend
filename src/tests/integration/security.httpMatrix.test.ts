@@ -37,6 +37,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Appraisals of all staff', path: '/api/appraisals/overview', allowed: ['hr', 'admin'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
   { what: 'Every appraisal the schedule has created', path: '/api/appraisal-schedules/created', allowed: ['hr', 'admin'] },
+  { what: 'Appraisal scores of staff, section by section (the X–Y analysis)', path: '/api/appraisal-analysis?familyId=none&x=Teaching&y=Teamwork', allowed: ['hr', 'admin'] },
+  { what: 'Forms and sections for the appraisal analysis', path: '/api/appraisal-analysis/forms', allowed: ['hr', 'admin'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },

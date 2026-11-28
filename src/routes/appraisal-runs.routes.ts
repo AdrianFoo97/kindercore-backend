@@ -7,6 +7,7 @@ import { authMiddleware, requireAnyModule, requireModule } from '../middlewares/
 import { MODULES } from '../constants/authModules.js';
 import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { getAnalysisForms, getAppraisalXY } from '../controllers/appraisal-analysis.controller.js';
 
 export const appraisalRunsRouter = Router();
 
@@ -22,3 +23,7 @@ appraisalRunsRouter.post('/appraisal-runs/:id/submit', authMiddleware, requireAn
 appraisalRunsRouter.post('/appraisal-runs/:id/approve', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(approveAppraisalRun));
 appraisalRunsRouter.post('/appraisal-runs/:id/send-back', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(sendBackAppraisalRun));
 appraisalRunsRouter.post('/appraisal-runs/:id/acknowledge', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(acknowledgeAppraisalRun));
+
+// HRMS → Appraisal analysis: two sections on an X–Y grid, for their team (everyone with whole-school HR).
+appraisalRunsRouter.get('/appraisal-analysis/forms', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getAnalysisForms));
+appraisalRunsRouter.get('/appraisal-analysis', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getAppraisalXY));

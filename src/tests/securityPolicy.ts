@@ -52,6 +52,8 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/points/rules': 'Earning-rule catalog shown on the teacher "Earn points" page.',
   'GET /api/points/rewards': 'Reward catalog teachers redeem from.',
   'GET /api/redemptions/:id': 'One redemption — the handler only returns it to its owner, HR or Admin.',
+  'GET /api/timetable/classes': 'Classes that have a published timetable — names only, for the staff app\'s "By class" picker.',
+  'GET /api/timetable/classes/:classId': 'A class\'s published timetable (subjects, times, who teaches) — shared with every staff member; placeholder teachers are never named.',
   'GET /api/planner/teachers': 'Staff list — the handler returns colleagues as name/colour only unless the caller has HR/Tools/Finance/Analysis.',
   'GET /api/salary/departments': 'Department names (reference data).',
   'GET /api/salary/positions': 'Position salary bands — the same bands the public job application form shows.',

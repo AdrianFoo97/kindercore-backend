@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, lte } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { savedTimetables } from '../../db/schema.js';
+import { notifyTimetablePublished } from './staffTimetable.service.js';
 
 // Operations Planner → publishing a timetable. Each branch has at most one
 // PUBLISHED timetable (what staff follow). A timetable can be published now,
@@ -29,6 +30,7 @@ export async function publishTimetable(id: string, at: Date | null, now: Date = 
     return { status: 'scheduled', publishAt: at };
   }
   await db.transaction(tx => makePublished(tx, t.id, t.branchId, now));
+  await notifyTimetablePublished(t.branchId);
   return { status: 'published', publishAt: null };
 }
 
@@ -42,6 +44,9 @@ export async function unpublishTimetable(id: string): Promise<boolean> {
 export async function activateDueTimetables(now: Date = new Date()): Promise<number> {
   const due = await db.select({ id: savedTimetables.id, branchId: savedTimetables.branchId, publishAt: savedTimetables.publishAt })
     .from(savedTimetables).where(and(eq(savedTimetables.status, 'scheduled'), lte(savedTimetables.publishAt, now))).orderBy(asc(savedTimetables.publishAt));
-  for (const t of due) await db.transaction(tx => makePublished(tx, t.id, t.branchId, t.publishAt ?? now));
+  for (const t of due) {
+    await db.transaction(tx => makePublished(tx, t.id, t.branchId, t.publishAt ?? now));
+    await notifyTimetablePublished(t.branchId);
+  }
   return due.length;
 }

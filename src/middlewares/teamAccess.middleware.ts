@@ -1,6 +1,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import { MODULES } from '../constants/authModules.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
+import { db } from '../db/client.js';
+import { teachers } from '../db/schema.js';
+import { teamOf } from '../services/appraisalScoring.service.js';
 import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
 
 // HRMS access to one staff member's record (/teachers/:teacherId/…), by
@@ -69,4 +72,26 @@ export function hrWithPay() {
     if (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW)) { next(); return; }
     res.status(403).json({ message: NO_PAY });
   };
+}
+
+/**
+ * Someone's published timetable (not an HR record): themselves; anyone above
+ * them in the reporting line (their supervisor, and theirs); planners (Tools)
+ * and whole-school HR; admins. Set by the reporting line — never by job title.
+ */
+export function selfOrLineManager(param = 'teacherId') {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isAdminRole(req.user?.role) || isOwnTeacher(req, param)) { next(); return; }
+    const grants = await resolveGrants(req.user!.id);
+    if (grants.modules.has(MODULES.TOOLS) || (grants.modules.has(MODULES.HR) && grants.views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
+    const me = req.user!.teacherId;
+    if (me && (await lineReportsOf(me)).has(req.params[param])) { next(); return; }
+    res.status(403).json({ message: OUTSIDE_TEAM });
+  };
+}
+
+/** Everyone below this person in the reporting line. */
+async function lineReportsOf(teacherId: string): Promise<Set<string>> {
+  const rows = await db.select({ id: teachers.id, reportsTo: teachers.reportsToTeacherId }).from(teachers);
+  return teamOf(teacherId, new Map(rows.map(r => [r.id, r.reportsTo ?? null])));
 }

@@ -437,6 +437,28 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "acknowledgeAppraisalRun",
           "controller": "appraisal-runs.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/appraisal-analysis/forms",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.HR)",
+            "logSensitiveAccess('APPRAISALS')"
+          ],
+          "handler": "getAnalysisForms",
+          "controller": "appraisal-analysis.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/appraisal-analysis",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.HR)",
+            "logSensitiveAccess('APPRAISALS')"
+          ],
+          "handler": "getAppraisalXY",
+          "controller": "appraisal-analysis.controller"
         }
       ]
     },
@@ -4037,6 +4059,50 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staff-timetable.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/timetable",
+          "middleware": [
+            "authMiddleware",
+            "selfOrLineManager()"
+          ],
+          "handler": "getStaffTimetable",
+          "controller": "staff-timetable.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/timetable/team",
+          "middleware": [
+            "authMiddleware",
+            "selfOrLineManager()"
+          ],
+          "handler": "getStaffTimetableTeam",
+          "controller": "staff-timetable.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/timetable/classes",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getTimetableClasses",
+          "controller": "staff-timetable.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/timetable/classes/:classId",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getClassTimetable",
+          "controller": "staff-timetable.controller"
+        }
+      ]
+    },
+    {
       "id": "students.routes",
       "mount": "/api/students",
       "endpoints": [
@@ -4296,6 +4362,15 @@ export const ARCHITECTURE: Architecture = {
         "AllowanceType",
         "TeacherAllowance"
       ]
+    },
+    {
+      "id": "appraisal-analysis.controller",
+      "services": [
+        "appraisalAnalysis.service",
+        "performanceScope.service"
+      ],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "appraisal-rating-scales.controller",
@@ -4939,6 +5014,14 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staff-timetable.controller",
+      "services": [
+        "staffTimetable.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "students.controller",
       "services": [
         "checklist.logic",
@@ -5008,6 +5091,25 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "appraisalAnalysis.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "appraisalAnalysis.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Appraisal",
+        "AppraisalScore",
+        "AppraisalSection",
+        "AppraisalTemplate",
+        "Position",
+        "Teacher"
+      ]
     },
     {
       "id": "appraisalLegacy.service",

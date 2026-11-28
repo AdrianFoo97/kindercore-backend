@@ -49,6 +49,7 @@ import { appraisalRatingScalesRouter } from './appraisal-rating-scales.routes.js
 import { appraisalScoringFormsRouter } from './appraisal-scoring-forms.routes.js';
 import { appraisalRunsRouter } from './appraisal-runs.routes.js';
 import { appraisalSchedulesRouter } from './appraisal-schedules.routes.js';
+import { staffTimetableRouter } from './staff-timetable.routes.js';
 import { payPoolsRouter } from './pay-pools.routes.js';
 
 export const router = Router();
@@ -107,4 +108,5 @@ router.use('/', appraisalRatingScalesRouter);
 router.use('/', appraisalScoringFormsRouter);
 router.use('/', appraisalRunsRouter);
 router.use('/', appraisalSchedulesRouter);
+router.use('/', staffTimetableRouter);
 router.use('/', payPoolsRouter);
