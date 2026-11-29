@@ -1,0 +1,82 @@
+# KinderCore — Security rules
+
+> Maintained by the **`architect` agent**. The *why* behind the big ones is in `decisions/` (0001 session,
+> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money). The code-reviewer checks
+> every change against this file.
+
+## Non-negotiables
+- Every endpoint has `authMiddleware` + a "who" rule — or is listed with a reason in `src/tests/securityPolicy.ts`.
+- Access by access roles, functions and the reporting line — **never by job title**.
+- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants) call `logSensitiveAccess`.
+- The session is the httpOnly cookie — never localStorage; `secret.*` settings never leave the server.
+- **Never** build fixtures, demo data or examples from the root `test data/` folder (real personal data).
+- `TEST_RUNNER_ENABLED=true` only on test / dev — **never production**.
+- No file extension at the end of a signed-in API route (the production CDN breaks it).
+
+## Sessions
+- **Session = httpOnly cookie (`kc_session`), never localStorage.** Login / activate set it (`services/session.service.ts`);
+  the body carries only `user`. Any `fetch` / XHR outside `apiFetch` must use `withSession()` from the frontend's
+  `api/client.ts` (cookies + the `X-Requested-With: KinderCore` header). Changing requests made with the cookie are
+  refused without that header (`csrf.middleware.ts`). Bearer headers still work for scripts / tests.
+- **`authMiddleware` re-reads the account on every request** — role, teacher link and "still active" come from the
+  `User` row, not the token, so demoting / deactivating / deleting someone takes effect immediately. Never go back to
+  trusting token claims.
+- **Sign out with `signOut()`** (frontend `utils/signOut.ts`) — clears the cookie and fully reloads so nothing loaded
+  stays in memory. Admin screens sign out after 15 min idle (`IdleSignOut`).
+
+## Every endpoint: who may call it
+- **`authMiddleware`** on every endpoint, unless it's in `APPROVED_PUBLIC` (with a reason) in `src/tests/securityPolicy.ts`.
+- **…plus a "who" rule** after it:
+  - `adminMiddleware` — Settings-type changes;
+  - `requireModule(MODULES.X)` / `requireAnyModule(…)` — the module that owns the screen (match the Navbar). Check which
+    frontend pages call the endpoint first — cross-module reads (e.g. Analysis reading leads) need `requireAnyModule`;
+  - `requireView(…)` — a function inside a module;
+  - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
+    reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
+    views of a team member, e.g. their timetable — self, anyone above in the line, Tools, admins), `selfOrModule(…)`.
+  - Only read-only reference data may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
+- **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
+
+## Access roles
+- Built-in roles + the grantable *functions* live in `src/constants/accessRoles.ts` (ids `builtin:…`; `resolveGrants`
+  reads them from code); admins add their own roles in Settings.
+- **A person can hold any number of roles** — `UserAuthRole` (`PUT /api/auth/users/:id/auth-roles`) — plus their
+  position's role (`Position.authRoleId`). `User.authRoleId` is retired.
+- A function goes in `ACCESS_FUNCTIONS` only once a `requireView(...)` / `hasView(...)` check for it exists; a built-in
+  role only when what makes it different is really checked (`accessRoles.test.ts` fails if two grant the same).
+
+## What leaves the server
+- **Send only what the screen shows.** No raw finance / pay data for the browser to compute from — work it out on the
+  server (e.g. `GET /teachers/:id/pay-pools`, not the finance summary).
+- `GET /api/planner/teachers` redacts colleagues to name / colour for users without HR / Tools / Finance / Analysis;
+  pay & personal fields (`HR_ONLY_TEACHER_FIELDS`) can only be changed by HR / Admin.
+- **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
+  each gets its own admin endpoint.
+- **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
+  its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
+
+## Production hosting (Hostinger) — two traps
+- Production sits behind **Hostinger's CDN**: any URL ending in a file extension (`.jpg`, `.png`…) is answered as a static file,
+  and its CORS preflight drops credentials — so signed-in requests to it fail. **Never end a private / signed-in API route with a
+  file extension** (serve by id / stem). When something works locally but not on production, compare `curl -i` with and without
+  the extension before suspecting the code.
+- **Each deploy builds into a new folder**, so files written relative to the app vanish on the next deploy. Uploads live outside it:
+  `PRIVATE_UPLOAD_ROOT` (private files) and `UPLOAD_ROOT` (public, e.g. bug-report images — must be set to its own folder outside
+  the build, never the same as the private one). Start-up logs a `[STORAGE]` warning when an upload folder is inside the app.
+  Position badges are stored in the database (`StoredImage`).
+
+## Special cases
+- **Attendance scanner (`POST /api/attendance/scan`)** — `readerOrStaffMiddleware`: the RFID reader's `X-Reader-Key` or a
+  staff login. Only enforced once a key exists (Settings → Attendance Reader, stored hashed as
+  `secret.attendance_reader_key`, or the `ATTENDANCE_READER_KEY` env var, which wins). Until then it's open and start-up
+  logs a `[SECURITY]` warning.
+- **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
+  production; new wipe / seed endpoints must use `testEnvOnly` (see `TESTING.md`).
+
+## Proof (tests that must keep passing)
+- `security.httpSweep.test.ts` calls EVERY route on the real app as nobody (must 401) and as a no-module teacher aimed at a
+  colleague's record (must 403).
+- `security.httpMatrix.test.ts` signs in as teacher / owner / HR / Finance / Analysis / Admin and checks who gets each
+  sensitive record and that responses hold nothing extra — **a new sensitive endpoint gets a row**.
+- `security.defaultTeacher.test.ts` signs in as a real-style teacher (Operation module, no functions): everyday work
+  succeeds, every approve / decide / manage action is refused — **a new approval-type endpoint goes in `MANAGER_ACTIONS`**.

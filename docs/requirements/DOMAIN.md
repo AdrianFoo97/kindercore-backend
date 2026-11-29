@@ -1,0 +1,94 @@
+# Domain knowledge — early childhood education (ECE) business in Malaysia
+
+> Maintained by the **`business-analyst` agent**. What a BA must know to analyse KinderCore well: how a Malaysian
+> kindergarten / childcare business works, the rules it lives under, and how KinderCore models it.
+>
+> **Regulatory facts change.** Anything marked ⚠ is general knowledge to *check before it becomes a business rule* —
+> confirm with the user (and the current official source: KPM / MOE, JKM, KWSP, PERKESO, LHDN, JPDP) and record the source
+> and date on the rule. Never present a ⚠ item to the user as settled law.
+
+## 1. The sector
+| | Tadika (kindergarten / preschool) | Taska (childcare centre / nursery) |
+|---|---|---|
+| Ages | about 4–6 | under 4 ⚠ |
+| Registered with | Ministry of Education (KPM / MOE) under the Education Act 1996 ⚠ | Department of Social Welfare (JKM) under the Child Care Centres Act 1984 (Act 308) ⚠ |
+| Curriculum | National Preschool Standard Curriculum — **KSPK** (*Kurikulum Standard Prasekolah Kebangsaan*, revised 2017) ⚠ | Early-care curriculum (e.g. PERMATA-based) ⚠ |
+| Typical service | Half-day or full-day programme; many add **day care** (after-school care) until early evening | Full-day care, often with day care hours |
+
+- **School year:** January–December, aligned with the national school calendar ⚠. Children usually move up a class each January
+  and **leave in the year they turn 7** (Standard 1 of primary school) — KinderCore already stops counting a child's fees for the
+  whole year they turn 7.
+- **Teacher qualifications:** KPM expects preschool teachers to hold at least a **Diploma in ECE** (with phased deadlines over the
+  years) ⚠; childcare staff usually need the **KAP / Kursus Asuhan dan Didikan Awal Kanak-Kanak** (PERMATA / JKM course) ⚠.
+- **Staff-to-child ratios and class sizes** are set by the regulators (different for each age band in a Taska) ⚠ — any
+  planning, enrolment-capacity or staffing rule must use the ratio the user confirms.
+- **Inspections and compliance:** registration renewals, fire / health / premises requirements, first-aid-trained staff,
+  safe-pickup procedures ⚠.
+
+## 2. How the business makes money
+- **Customers are parents; the users of the service are children.** Decisions weigh child safety and wellbeing first, the parent
+  relationship second, efficiency third.
+- **Enrolment funnel:** enquiry (form, WhatsApp, walk-in, referral, campaign) → contact → **school visit / trial** → registration →
+  enrolment (a package and a start date) → onboarding. Peak season: Sept–Jan for the next year; mid-year joiners happen.
+  Lost leads carry a reason (fees, distance, timing, chose another school…) — the reasons drive marketing.
+- **Fees** ⚠ (vary by school): one-time **registration fee** and refundable **deposit**; **monthly tuition** by programme and age
+  (the *package*); materials / books, uniform, insurance, annual activity fees; add-ons such as **day care**, transport, meals;
+  **sibling discounts** and promotions. Fees are usually set per school year.
+- **Revenue drivers:** number of enrolled children × monthly fee, **capacity utilisation** (seats filled per class / branch),
+  retention (withdrawals mid-year hurt), and the intake each January.
+- **Main costs:** staff (the biggest — salaries, allowances, statutory contributions), rent, utilities, food, materials,
+  marketing. Many schools share profit with staff (KinderCore: a published monthly profit-sharing pool and an annual bonus).
+
+## 3. Children: day-to-day operations
+- **Attendance** (in / out, who picked up), **authorised pick-up persons**, late pick-up.
+- **Health & safety:** allergies, medication, illness exclusion, first aid; **incident reports** (injuries, behaviour, safeguarding)
+  told to parents promptly and logged.
+- **Safeguarding / child protection:** suspected abuse must be reported (Child Act 2001 places duties on childcare providers) ⚠;
+  staff background checks; never alone-with-child policies where the school has them.
+- **Learning:** KSPK learning areas, observations and **portfolios**, termly progress reports to parents, parent-teacher meetings.
+- **Parent communication:** WhatsApp is the norm in Malaysia; newsletters, events (concerts, graduation, sports day), fee reminders.
+- **Languages:** Malay, English and Chinese (Mandarin) programmes are common; Islamic / moral education components ⚠.
+
+## 4. Staff: people operations
+- Roles: principal / centre head, supervisor, senior & junior teachers / early-childhood educators, assistants, day-care staff,
+  admin, cook / cleaner, driver. Structure is a **reporting line** — supervision, appraisal and approvals follow it.
+- **Employment law** (Employment Act 1955, amended 2022) ⚠: 45 hours a week; overtime rules; **maternity leave 98 days**,
+  **paternity leave 7 days** (conditions apply); annual and sick leave by length of service; public holidays by state.
+- **Statutory contributions** ⚠: **EPF / KWSP** (employer ~13% for wages ≤ RM5,000, ~12% above; employee ~11%), **SOCSO /
+  PERKESO**, **EIS** (~0.2% each side), monthly tax deduction **PCB / MTD** (LHDN), HRD Corp levy where applicable.
+- **Minimum wage** ⚠: RM1,700 a month (from 2025; dates differ by employer size).
+- Retention is a real problem in ECE (low pay, burnout) — career paths, recognition (points / rewards), training and fair
+  appraisal matter to the business, not just to HR.
+- **Training & development:** SOP / practice observations, CPD, mandatory courses (first aid, KAP) ⚠.
+
+## 5. Data, privacy and records
+- **Personal Data Protection Act 2010 (PDPA)**, amended 2024 (breach notification, data protection officer, data portability) ⚠.
+  Children's data is especially sensitive: collect the minimum, use only for the purpose given, **photos and names of children
+  only with parent consent**, keep only as long as needed, restrict who sees what.
+- Records schools typically keep ⚠: enrolment and medical forms, attendance, incident logs, fee records (accounting — commonly
+  7 years for tax), staff records and payroll.
+- KinderCore's rules: send only what a screen shows, log every read of pay / finance / appraisal / applicant records, no real
+  personal data in examples, demos or tests.
+
+## 6. How KinderCore models the business (as built)
+| Business concept | In KinderCore |
+|---|---|
+| Enquiry → enrolment funnel | **Leads** (statuses New → Contacted → Appointment booked → Follow-up → Enrolled / Lost / Rejected, with lost reasons), **marketing campaigns**, enquiry form, WhatsApp templates |
+| Fees | **Packages** per school year: programme + age + monthly price; a student's fee can be overridden; revenue counts from the enrolment month and stops for the year the child turns 7 |
+| Children | **Students** (from a lead): package, start date, withdraw with reason, reactivate, RFID **attendance**, onboarding checklist |
+| Classes & teaching | **Branches**, **classes** (days / hours), **subjects** (length, lessons per week per class), the **Operations Planner** and the published timetable |
+| Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |
+| Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), practice observations, career missions |
+| Pay & reward | Payroll, allowances, level incentives, **profit-sharing pool** (published monthly) and annual bonus; **points** (manual grant) and **rewards** |
+| Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news |
+| Finance & analysis | Operating costs (P&L import with AI), revenue, staff cost, profit sharing reports |
+
+## 7. Questions a good ECE business analyst always asks
+1. **Is a child safer or at more risk because of this?** (pick-up, ratios, incidents, data exposure)
+2. Who is the customer here — the parent, the child, the staff member, the owner — and what do they actually need?
+3. Which **regulation** touches this (KPM / JKM registration, ratios, Employment Act, EPF / SOCSO, PDPA)? Confirmed by whom, when?
+4. What happens at the **school-year boundary** (January move-up, the year a child turns 7, fee changes)?
+5. Mid-month / mid-year cases: joiners, withdrawals, package changes, staff joining or leaving, leave.
+6. **Multi-branch:** does it differ per branch? Can staff work at two?
+7. Who may see it (access role, reporting line)? Is any of it **pay, child health or personal data**? Consent? Retention?
+8. How will we know it works — the measurable outcome (seats filled, fewer lost leads, on-time appraisals, staff retention)?

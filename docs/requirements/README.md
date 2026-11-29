@@ -1,0 +1,76 @@
+# KinderCore — Business requirements
+
+> Maintained by the **`business-analyst` agent** (`.claude/agents/business-analyst.md`). One document per business area: what
+> the business needs, the rules it runs by, and how we know it's done. The *how* (design) is in `../ARCHITECTURE.md` and
+> `../decisions/`; the *proof* is the tests (each acceptance criterion should have one).
+
+## Index
+
+| Area | Document | Status |
+|---|---|---|
+| **Product backlog** — ideas, planned features, built-but-hidden features, recent releases | [BACKLOG.md](BACKLOG.md) | Living |
+| Operations Planner & staff timetable | [operations-planner.md](operations-planner.md) | Built (v1.216.0) |
+| The ECE business and its rules — sector, money, children, staff, data, how KinderCore models it | [DOMAIN.md](DOMAIN.md) | Living |
+| Terms used across the app | [GLOSSARY.md](GLOSSARY.md) | Living |
+
+Statuses: **Draft** (open questions remain) → **Agreed** (user confirmed; ready to build) → **Built (vX.Y.Z)** (matches what
+shipped) → **Superseded** (replaced by another document).
+
+## Conventions
+- File per area: `requirements/<area>.md` (kebab-case). Add it to the index above.
+- Business rules are numbered `BR-<AREA>-<n>` (e.g. `BR-PLAN-7`) and never renumbered — a removed rule is struck through and
+  marked removed, so references stay valid. Acceptance criteria are `AC-<AREA>-<n>`.
+- Each rule says where it came from: *User (date)*, *As built*, or *Law / practice* (named).
+- Actors are access roles, functions or the reporting line — never a job title or a named person.
+- No real personal data in examples.
+
+## Template
+
+```md
+# <Area> — Requirements
+
+- **Status:** Draft | Agreed | Built (vX.Y.Z) | Superseded by <doc>
+- **Owner (business):** <role who decides, e.g. Principal / HR>
+- **Last updated:** YYYY-MM-DD
+
+## 1. Business context and goal
+The problem, who has it, what it costs today, what success looks like (measurable where possible).
+
+## 2. Actors
+| Actor (access role / function / reporting line) | What they do here |
+
+## 3. Scope
+**In:** … **Out / later:** …
+
+## 4. User stories
+- As a <actor>, I want <need> so that <benefit>.
+
+## 5. Use cases
+### UC-<AREA>-1 <name>
+Actor · Preconditions · Main flow (numbered) · Alternative / error flows · Result
+
+## 6. Business rules
+| ID | Rule | Source |
+
+## 7. Acceptance criteria
+| ID | Given / When / Then | Rules |
+
+## 8. Data, privacy and audit
+What's recorded, who may see it, retention, PDPA notes, what's logged.
+
+## 9. Notifications and reports
+
+## 10. Non-functional needs
+Access, volume, performance, availability, accessibility.
+
+## 11. Edge cases
+
+## 12. Open questions
+| # | Question | Options | Recommendation | Answer (date) |
+
+## 13. Implementation notes (for developers)
+Pointers to code / endpoints / decision records — the only section with technical detail.
+
+## Change log
+| Date | Change |
+```

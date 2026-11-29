@@ -1,0 +1,194 @@
+# KinderCore — Architecture
+
+> Maintained by the **`architect` agent** (`.claude/agents/architect.md`) — after a feature lands or a
+> decision changes, it updates this file and `decisions/`. Code is the fact: if this disagrees with the code, this is wrong.
+
+A one-screen map of the system: what the parts are, how a request flows, and **where each piece of
+shared logic lives**. It changes rarely. For the fast-changing detail use the live pages:
+
+- **Admin → Backend Architecture** — every route → controller → service → table, with each endpoint's
+  access checks (generated: `npm run arch:gen` → `src/architecture/architecture.generated.ts`).
+- **Admin → Database Design** — every table, read live from the database (descriptions in the frontend's
+  `src/pages/dbTableNotes.ts`).
+- **Why** things are the way they are → [`docs/decisions/`](decisions/README.md).
+- **What the business needs** (use cases, numbered business rules, acceptance criteria, glossary) → [`requirements/`](requirements/README.md).
+- **How to work on it** (rules, conventions) → `CLAUDE.md` in the project folder.
+
+---
+
+## Non-negotiables
+- **One copy** of money, points, permission, scoring and planner-rule logic (§4) — reuse it, never re-implement it.
+- All AI goes through `services/ai/` (`runAiTask`); its output is checked in code before use (decision 0008).
+- Pay screens show real RM only, worked out on the server; points only by a supervisor's manual grant (decisions 0006 / 0007).
+- Backend route / controller / service / schema changed → `npm run arch:gen`; a migration → §9.
+
+## 1. The system
+
+```
+ Browser ──────────────────────────────────────────────────────────────┐
+ │  kindercore-frontend  (React 18 + Vite + TS, one SPA)               │
+ │   • Admin desktop  — Navbar: Marketing · Students · HRMS · Finance · │
+ │                      Operation · Analysis · Tools · Settings          │
+ │   • Staff mobile app — /teachers/:id/home …  (bottom nav, Nunito)    │
+ │   • Public forms    — enquiry, job application, staff join            │
+ └───────────────┬───────────────────────────────────────────────────────┘
+                 │ fetch /api/*  (httpOnly session cookie + X-Requested-With)
+ ┌───────────────▼───────────────────────────────────────────────────────┐
+ │  kindercore-backend  (Express + Drizzle ORM, Node, Docker)            │
+ │   app.ts  : helmet · CORS · body limits · rate limits · no-store ·    │
+ │             CSRF header check · /api router · error handler          │
+ │   routes → controllers → services → *.logic.ts (pure)                 │
+ │   server.ts: migrations at start-up · hourly jobs                      │
+ └──────┬──────────────────────┬───────────────────────┬─────────────────┘
+        │                      │                       │
+   MySQL 8 (kindercore)   Uploads on disk          External APIs
+   84 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
+                                                     Google Calendar, ElevenLabs (TTS),
+                                                     email
+```
+
+Two git repos (`kindercore-frontend`, `kindercore-backend`), each with a GitHub Actions workflow
+(`.github/workflows/test.yml`: type-check + tests on push to `test`). Branch `dev` is the working
+branch; `test` and `production` are deployment branches. Production sits behind a CDN.
+
+## 2. Backend layers
+
+| Layer | Folder | Does | Never does |
+|---|---|---|---|
+| **Route** | `src/routes/*.routes.ts` (mounted in `routes/index.ts`) | Path + middleware chain: `authMiddleware` → a "who" rule → `logSensitiveAccess` (sensitive reads) → `asyncHandler(controller)` | Logic |
+| **Controller** | `src/controllers/*.controller.ts` | Validate input (zod), call services, shape the response (send only what the screen shows) | Raw SQL, business rules |
+| **Service** | `src/services/*.service.ts` | Database work (Drizzle), orchestration, notifications | UI concerns |
+| **Logic** | `src/services/*.logic.ts` (+ a few pure services) | Pure rules and maths — no DB, no Express — unit-tested | I/O |
+
+Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old
+notifications, access log), then listen and start the **hourly jobs**: appraisal scheduler (creates due
+appraisals) and timetable publisher (publishes scheduled timetables). See ADR 0009.
+
+## 3. Cross-cutting concerns — where each lives
+
+| Concern | Where | Notes |
+|---|---|---|
+| **Session** | `services/session.service.ts`, `middlewares/auth.middleware.ts`, `middlewares/csrf.middleware.ts` | httpOnly cookie `kc_session`; the account is re-read on every request (ADR 0001) |
+| **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002) |
+| **Team scope** | `services/appraisalScoring.service.ts` `teamOf()`, `services/performanceScope.service.ts` `staffScopeFor()`, `middlewares/teamAccess.middleware.ts` | Team = everyone below you in the reporting line (ADR 0003) |
+| **Access log** | `middlewares/accessLog.middleware.ts`, `services/accessLog.service.ts` | Every read of pay, finance, appraisal or applicant records |
+| **Security proof** | `src/tests/securityPolicy.ts`, `security.httpSweep` / `httpMatrix` / `defaultTeacher` tests | Every route is called as nobody and as a no-module teacher (ADR 0005) |
+| **Notifications** | `services/notifications.logic.ts` (events, wording, audience), `services/notifications.service.ts` (send, mutes) | One function per event; people can mute any event |
+| **AI** | `services/ai/` — `registry.ts` (features), `run.ts` (`runAiTask`), provider adapters | Every AI call goes through it; output checked in code (ADR 0008) |
+| **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint |
+| **Uploads** | `services/privateUploads.service.ts`, `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints |
+| **Live updates** | `src/sse.ts` | Server-sent events (e.g. a new lead) |
+| **Test-only tools** | `middlewares/testEnv.middleware.ts` | `TEST_RUNNER_ENABLED=true` — never on production |
+
+## 4. One copy of each shared rule
+
+Business rules that more than one screen uses live in **exactly one place**. Reuse these — never re-implement:
+
+| Rule | The one copy | Used by |
+|---|---|---|
+| Planner rules (teacher, class, branch hours, lunch, lessons, tasks) | `services/planner/rules.logic.ts` (`blockProblems`) — browser mirror in the frontend's `pages/planner/plannerRules.ts`, `taskRules.ts`, `dropCheck.ts` | Every planner write path + Auto-plan (`planner/autoPlan.logic.ts`) (ADR 0010) |
+| Appraisal scoring (criteria → sections → total) | `services/appraisalRun.logic.ts` `scoreRun` + `appraisalScoring.service.ts` | Appraisal runs, HR lists, appraisal analysis |
+| Rolling 12-month appraisal average | `services/appraisal.service.ts` | Staff record, HR → Appraisals, teacher Pay, promotion gate |
+| Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
+| Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
+| Tuition revenue | `services/revenue.service.ts` | Finance, pools |
+| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
+| Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
+
+## 5. Frontend
+
+- **One SPA, two audiences** under one router (`src/App.tsx`): the admin desktop (Navbar, `RequireModule` /
+  `RequireView` guards matching the backend's rules) and the staff mobile app (`/teachers/:id/…`, bottom
+  nav + top bar, shown on phone width). The same URL prefix serves both — authorisation keeps them apart
+  (known debt in `CLAUDE.md`).
+- **Data**: React Query; keys are shared across pages so one change refreshes every screen (table in `CLAUDE.md`).
+  API calls go through `src/api/client.ts` (`apiFetch`, cookies + CSRF header).
+- **Structure**: `src/api/` (one module per area) · `src/pages/<area>/` (page + its own components + pure
+  `.ts` helpers) · `src/components/common/` (stable shared primitives only) · `src/tests/unit/` (pure logic).
+- **Design**: `.claude/skills/design-guidelines` — Stripe look, Apple behaviour; Font Awesome only.
+
+## 6. Main areas
+
+| Area | Backend | Frontend |
+|---|---|---|
+| Marketing — leads, campaigns, WhatsApp, enquiry form | `leads`, `marketing-campaigns`, `message-templates` | `pages/leads`, `pages/marketing` |
+| Students — records, enrolment, onboarding, attendance (RFID) | `students`, `attendance` | `StudentsPage`, `OnboardingPage` |
+| HRMS — staff records, recruitment, appraisals, training, points, payroll | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary` | `pages/appraisals`, `TeachersPage`, `CandidatesPage` |
+| Finance / Analysis — operating cost, P&L import, revenue, profit sharing | `finance`, `operating-cost`, `profit-sharing` | `pages/analysis` |
+| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner` | `pages/operations`, `pages/planner`, `pages/facilities` |
+| Staff app — home, career, pay, rewards, timetable | (the above, scoped to self / team) | `Teacher*Page`, `pages/timetable` |
+
+## 7. Testing
+
+- **Backend**: Vitest. `src/tests/unit/` for pure logic; `src/tests/integration/` against a real MySQL test
+  database (`kindercore_test`, rebuilt from `schema.sql` each run), including live-HTTP tests that sign in
+  as real personas (ADR 0005). One run at a time.
+- **Frontend**: Vitest unit tests for pure modules (`npm run test:unit`).
+- **Test Catalog** (Admin → Test Catalog, `src/pages/testCatalog.ts`) explains every test in plain English.
+- Details, commands and the commit / push guard: [`TESTING.md`](TESTING.md). Security rules: [`SECURITY.md`](SECURITY.md).
+  Known debt and gaps: [`KNOWN-DEBT.md`](KNOWN-DEBT.md).
+
+## 8. Shared React Query keys
+
+Shared across pages so a change on one screen refreshes the same data everywhere:
+
+| Key | Data |
+|---|---|
+| `['points-teacher', teacherId]` | Balance + goal |
+| `['points-tx', teacherId]` | Points ledger (teacher) |
+| `['points-redemptions', teacherId]` | A teacher's redemptions |
+| `['admin-redemptions']` | All redemptions (workbench) |
+| `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
+| `['points-standings', teacherId, period]` | Leaderboard |
+| `['teacher-appraisals', teacherId]` | Appraisal history + average |
+| `['teacher-career', teacherId]` | Career readiness |
+| `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
+| `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable (staff app) |
+
+A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three.
+
+## 9. Keeping the generated pages and the schema current
+
+- **Backend Architecture page** (`/admin/architecture`) is generated from the source into
+  `src/architecture/architecture.generated.ts`. **After changing any route, controller, service or `db/schema.ts`, run
+  `npm run arch:gen`** and commit the file (`architecture.test.ts` fails if it's stale). The reader (`src/architecture/analyze.ts`)
+  expects this codebase's shape: `router.use('/x', xRouter)` in `routes/index.ts`, `xRouter.get(path, mw…, asyncHandler(fn))`,
+  named imports from `../services/…` and `../db/schema.js` — keep to it, or extend the reader + its tests.
+- **Database Design page** (`/admin/database-design`) reads the schema live (`GET /api/admin/db-schema` → `information_schema`).
+  **A new table gets a one-line description** in the frontend's `src/pages/dbTableNotes.ts`. Links are mostly inferred from
+  `…Id` column names — name link columns after their target (`teacherId`, `reportedByUserId`); only add to `KNOWN_LINKS` in
+  `db-schema.controller.ts` when that's impossible.
+- **After a migration** (in `server.ts`, decision 0009): wait until it has applied, re-dump the test `schema.sql` (see
+  `TESTING.md`), add the `dbTableNotes.ts` line, run `arch:gen`, restart the backend container.
+
+## 10. Feature notes
+
+### Operations Planner (`/tools/operations-planner`) — decision 0010
+Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<id>`.
+- **Every way a block gets into the week obeys every rule** — drag / drop, swap, edit duration, undo / redo (`POST /blocks/apply`),
+  load, Auto-plan. Backend `services/planner/rules.logic.ts` (`blockProblems`; Auto-plan places only blocks with no problems);
+  browser mirror `pages/planner/plannerRules.ts` / `taskRules.ts` / `dropCheck.ts` (cursor and drop use the same check).
+  **A new rule goes in both + a test.** Refuse with the plain-words reason, never silently.
+- Rules: teacher branch / subjects / classes / working days + hours (no hours = can't be planned) / no double-booking across
+  branches / lunch; class days + hours; branch opening days + hours (Settings → Working day; grey = closed); a lesson is its
+  subject's length; lessons per week is the exact number; subject max per day per class; task days / time windows / at most N at
+  once / times a day × days a week.
+- Timetables: draft → scheduled → published → past; one published per branch; max 10 drafts per branch; auto-save never changes
+  a published one (it makes a "(draft)" copy). Going live (now or on its date) notifies that branch's staff (`TIMETABLE_PUBLISHED`).
+- Staff read the **published** snapshot at `/teachers/:id/timetable` (Mine / By class / My team) — only their own blocks are
+  sent; placeholder teachers are never named.
+
+### AI — decision 0008
+All AI goes through `services/ai/` — **never a provider SDK from a feature**.
+- **Settings → AI** (`/settings/ai`, admins): providers + API keys (encrypted via `secretBox.ts`, write-only; an env key such as
+  `ANTHROPIC_API_KEY` wins), each provider's default model, default + backup provider, the monthly limit; then each feature's
+  on / off + provider / model, grouped by category.
+- **Adding an AI feature:** an entry in `AI_FEATURES` (`services/ai/registry.ts`: key, label, category, description) — its settings
+  appear on the AI page — and run it with `runAiTask(featureKey, task, { userId, parse, passes })` (`services/ai/run.ts`), which
+  applies on / off, provider, backup, the limit, and logs every request (`AiRequest`). Feature-specific business settings stay
+  with the feature; link them from `OWN_SETTINGS` in the frontend's `pages/settings/ai/FeatureCard.tsx`.
+- **Adding a provider:** an adapter implementing `AiClient` + one `PROVIDERS` entry.
+- Check AI output in code before using it (`parse` + `passes`); tests use `useAiForTests(...)` fakes.
+
+### Points, rewards and pay — decisions 0006, 0007
+Points only by manual grant; redemptions `redeemed → pending → delivered`. Pay screens show real RM only, worked out on the server.

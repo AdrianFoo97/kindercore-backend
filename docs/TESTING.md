@@ -1,0 +1,62 @@
+# KinderCore — Testing
+
+> Maintained by the **`tester` agent** (`.claude/agents/tester.md`), which also owns the Test Catalog.
+> Why tests use a real database: decision record 0005.
+
+## Non-negotiables
+- Every test added / renamed / removed updates the Test Catalog in the same change (`check-test-catalog.cjs` checks it).
+- Every acceptance criterion (`AC-…`) has a test; every new test is proven able to fail.
+- Tests that touch data use the real test database — never a mocked `db`; never fixtures from the root `test data/` folder.
+- Related tests after a change; the full run before every commit; the security check before every push — never get around the guard.
+
+## When to run what
+
+| When | Command (from the KinderCore Project folder) | What it does |
+|---|---|---|
+| After implementing a feature / fix | `node .claude/scripts/run-related-tests.cjs` (`--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
+| Before committing (mandatory) | `node .claude/scripts/run-all-tests.cjs` | Type-check both, catalog check, ALL backend + frontend tests; records a fingerprint of the code that passed |
+| Before pushing (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked |
+| Any time | `node .claude/scripts/check-test-catalog.cjs` | Every test in both projects listed in the catalog, nothing stale |
+
+A hook (`.claude/settings.json` → `.claude/scripts/guard-git.cjs`) **blocks a commit** unless the code on disk is exactly
+what passed the full run, and **blocks a push** unless the commit is that code AND it passed the security check.
+Never get around it. Known package issues accepted as debt live in `.claude/security-baseline.json` (only the user decides
+to add to it) and are listed in `KNOWN-DEBT.md`.
+
+Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker MySQL); frontend `npm run test:unit`
+(frontend `npm test` is the **build**, not the tests).
+
+## Rules
+- **Backend tests that touch data use a real MySQL test DB, not a mocked `db`.** `src/tests/integration/` — `globalSetup.ts`
+  rebuilds `kindercore_test` from `schema.sql` each run; tests load typed fixtures from `src/tests/fixtures/` and call
+  `resetTables()` (refuses any DB not ending in `_test`). Locally this is the docker MySQL on port 3307 — dev data is never touched.
+- **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
+- **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
+- **Never build fixtures from the root `test data/` folder** — real personal data; fixtures are committed to GitHub.
+- **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other.
+- Known flake: `hr.observations.test.ts` can fail in a full run — re-run it alone before treating it as broken
+  (the full-run script does this and reports it).
+- AI is never called for real in tests — `useAiForTests(...)` fakes.
+- CI: GitHub Actions on every push to `test` (`.github/workflows/test.yml`: type-check + tests).
+
+## The Test Catalog (`kindercore-frontend/src/pages/testCatalog.ts` → Admin → Test Catalog)
+Every test added, renamed or removed — in either project — updates the catalog in the same change:
+- `name` exactly equals the `it('…')` string; `explains` is for a non-developer (what it proves + why it matters);
+- a `category` per suite (the page's main filter);
+- `caveat` + a concrete `fix` on any suite that doesn't really exercise app code (it goes into the page's
+  "Copy message for developer" note).
+
+## Running tests on the test server (Test Catalog → Run)
+Developer → Test Catalog shows **Run all / Run this file** (whole files, live pending → running → passed / failed) **only when the
+backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin/test-runner*` answer 404 and the controls hide.
+**Never set it on production.** Set it in the test server's `.env` (not in git) and local dev.
+- The same flag gates **Settings → Test** (wipe leads / students / candidates, seed dummy data): their endpoints carry
+  `testEnvOnly` (`middlewares/testEnv.middleware.ts`). Any new wipe / seed endpoint must use it (`security.testTools.test.ts`).
+- Runs the backend suite on the server (`services/testRunner.service.ts`), one run at a time, 5-minute cap. Frontend tests
+  can't run there.
+- Uses `TEST_DATABASE_URL`, or `DATABASE_URL` + `_test`; refuses any DB not ending in `_test`. The DB user must be able to
+  create / drop it, and devDependencies (vitest) must be installed on the server.
+
+## Coverage gaps (still untested)
+Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
+(beyond the key), the public job application + resume upload, and the candidates pipeline.

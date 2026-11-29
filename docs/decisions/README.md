@@ -1,0 +1,41 @@
+# Architecture decision records
+
+One short file per important decision: what was decided, why, what it costs, and what was rejected.
+They stop a decision being undone by someone who doesn't know why it was made.
+
+**Before changing anything a record covers, read it.** To change a decision, add a new record that
+supersedes the old one (and mark the old one "Superseded by NNNN") — don't edit history.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-session-cookie.md) | Session in an httpOnly cookie; the account is re-read on every request | Accepted |
+| [0002](0002-access-by-roles-not-titles.md) | Access = modules + functions through access roles — never by job title | Accepted |
+| [0003](0003-team-is-the-reporting-line.md) | A "team" is the reporting line | Accepted |
+| [0004](0004-one-copy-of-business-logic.md) | One copy of each business rule, in pure `*.logic.ts`; the server is the authority | Accepted |
+| [0005](0005-real-database-tests.md) | Tests use a real MySQL test database and live HTTP, not mocks | Accepted |
+| [0006](0006-points-by-manual-grant.md) | Points only by a supervisor's manual grant; three redemption states | Accepted |
+| [0007](0007-honest-money-server-side.md) | Pay screens show real money only, worked out on the server | Accepted |
+| [0008](0008-one-ai-layer.md) | All AI goes through one layer, and its output is checked in code | Accepted |
+| [0009](0009-migrations-at-startup.md) | Database migrations run at start-up, idempotently | Accepted (with known costs) |
+| [0010](0010-planner-rules-everywhere.md) | Planner rules are enforced on every write path; staff read the published snapshot | Accepted |
+
+## Template
+
+```md
+# NNNN. Title
+
+- **Status:** Proposed | Accepted | Superseded by NNNN
+- **Recorded:** YYYY-MM-DD
+
+## Context
+What problem or pressure led to this.
+
+## Decision
+What we do — specific enough to check code against.
+
+## Consequences
+What this makes easy, what it costs, what to watch for.
+
+## Alternatives rejected
+What else was considered, and why not.
+```
