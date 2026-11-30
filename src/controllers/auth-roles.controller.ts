@@ -6,6 +6,7 @@ import { db } from '../db/client.js';
 import { authRoles, authRoleModules, authRoleViews, positions, userAuthRoles, users } from '../db/schema.js';
 import { ALL_MODULE_KEYS } from '../constants/authModules.js';
 import { ACCESS_FUNCTIONS, ACCESS_FUNCTION_KEYS, BUILT_IN_ROLES, MODULE_INCLUDES, isBuiltInRoleId } from '../constants/accessRoles.js';
+import { patchOf } from '../validators/patchOf.js';
 
 const BUILT_IN_LOCKED = 'Built-in roles can’t be changed — make a copy to build your own version.';
 
@@ -81,7 +82,7 @@ const upsertAuthRoleSchema = z.object({
 export async function createAuthRole(req: Request, res: Response): Promise<void> {
   const parsed = upsertAuthRoleSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -103,14 +104,14 @@ export async function createAuthRole(req: Request, res: Response): Promise<void>
   res.json({ ...row, area: null, builtIn: false, modules: [], views: [], peopleCount: 0, positionCount: 0 });
 }
 
-const patchAuthRoleSchema = upsertAuthRoleSchema.partial();
+const patchAuthRoleSchema = patchOf(upsertAuthRoleSchema);
 
 export async function updateAuthRole(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   if (refuseBuiltIn(id, res)) return;
   const parsed = patchAuthRoleSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(authRoles).where(eq(authRoles.id, id));
@@ -161,7 +162,7 @@ export async function setAuthRoleModules(req: Request, res: Response): Promise<v
   if (refuseBuiltIn(id, res)) return;
   const parsed = setModulesSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(authRoles).where(eq(authRoles.id, id));
@@ -186,7 +187,7 @@ export async function setAuthRoleViews(req: Request, res: Response): Promise<voi
   if (refuseBuiltIn(id, res)) return;
   const parsed = setViewsSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(authRoles).where(eq(authRoles.id, id));

@@ -33,7 +33,7 @@ const scanSchema = z.object({
 export async function scanRfid(req: Request, res: Response): Promise<void> {
   const parsed = scanSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Invalid scan payload', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Invalid scan payload', errors: parsed.error.issues });
     return;
   }
   const rfid = parsed.data.rfid.trim();

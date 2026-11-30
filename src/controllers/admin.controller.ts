@@ -18,7 +18,7 @@ const rolloverSchema = z.object({
 export async function runYearRollover(req: Request, res: Response): Promise<void> {
   const parsed = rolloverSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { year, dryRun } = parsed.data;
@@ -33,7 +33,7 @@ const undoSchema = z.object({
 export async function undoYearRollover(req: Request, res: Response): Promise<void> {
   const parsed = undoSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const summary = await undoRolloverYear(parsed.data.year);
@@ -48,7 +48,7 @@ const repairSchema = z.object({
 export async function repairRollover(req: Request, res: Response): Promise<void> {
   const parsed = repairSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { year, dryRun } = parsed.data;

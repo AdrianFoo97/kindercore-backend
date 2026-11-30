@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { db } from '../db/client.js';
 import { marketingCampaigns, leads } from '../db/schema.js';
 import { todayInMalaysia, dateKey } from '../utils/dateKey.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // Codes are always normalized to uppercase before storing or comparing —
 // keeps the public check a plain equality lookup instead of needing a SQL
@@ -37,7 +38,7 @@ export async function listMarketingCampaigns(_req: Request, res: Response): Prom
 export async function createMarketingCampaign(req: Request, res: Response): Promise<void> {
   const parsed = upsertSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const code = parsed.data.code.toUpperCase();
@@ -55,7 +56,7 @@ export async function createMarketingCampaign(req: Request, res: Response): Prom
   res.json({ ...row, leadCount: 0 });
 }
 
-const patchSchema = baseSchema.partial().omit({ code: true });
+const patchSchema = patchOf(baseSchema).omit({ code: true });
 
 export async function updateMarketingCampaign(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -63,7 +64,7 @@ export async function updateMarketingCampaign(req: Request, res: Response): Prom
   if (!existing) { res.status(404).json({ message: 'Marketing campaign not found' }); return; }
   const parsed = patchSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { startDate, endDate, ...rest } = parsed.data;

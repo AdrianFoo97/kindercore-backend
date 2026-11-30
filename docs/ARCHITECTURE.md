@@ -21,6 +21,8 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
 - All AI goes through `services/ai/` (`runAiTask`); its output is checked in code before use (decision 0008).
 - Pay screens show real RM only, worked out on the server; points only by a supervisor's manual grant (decisions 0006 / 0007).
 - Backend route / controller / service / schema changed → `npm run arch:gen`; a migration → §9.
+- Edit (PATCH) schemas use `patchOf(schema)` (`src/validators/patchOf.ts`), never zod's `.partial()` — in zod 4 `.partial()` fills in
+  defaults, so a field left out of an edit would be overwritten.
 
 ## 1. The system
 

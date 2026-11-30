@@ -155,7 +155,7 @@ export async function getRevision(req: Request, res: Response): Promise<void> {
 export async function createRevision(req: Request, res: Response): Promise<void> {
   const parsed = createRevisionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (parsed.data.sopTemplateId) {
@@ -220,7 +220,7 @@ export async function updateRevision(req: Request, res: Response): Promise<void>
   const { id } = req.params;
   const parsed = updateRevisionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [revision] = await db.select().from(sopTemplateRevisions).where(eq(sopTemplateRevisions.id, id));
@@ -358,7 +358,7 @@ export async function rejectRevision(req: Request, res: Response): Promise<void>
   const { id } = req.params;
   const parsed = rejectSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [revision] = await db.select().from(sopTemplateRevisions).where(eq(sopTemplateRevisions.id, id));
@@ -404,7 +404,7 @@ export async function returnRevision(req: Request, res: Response): Promise<void>
   const note = parsed.success ? (parsed.data.reviewNote || null) : null;
   const comments = parsed.success ? (parsed.data.comments ?? []).filter(c => c.comment) : [];
   if (!parsed.success || (!note && comments.length === 0)) {
-    res.status(400).json({ message: 'Say what needs changing.', errors: parsed.success ? undefined : parsed.error.errors });
+    res.status(400).json({ message: 'Say what needs changing.', errors: parsed.success ? undefined : parsed.error.issues });
     return;
   }
   const { id } = req.params;
@@ -431,7 +431,7 @@ const resubmitSchema = createRevisionSchema.omit({ sopTemplateId: true, asDraft:
 export async function resubmitRevision(req: Request, res: Response): Promise<void> {
   const parsed = resubmitSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { id } = req.params;

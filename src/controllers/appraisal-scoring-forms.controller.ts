@@ -22,7 +22,7 @@ const formSchema = z.object({
 const createSchema = z.object({ name: z.string().trim().min(1, 'Give the scoring form a name').max(100) });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 const NOT_FOUND = { message: 'Scoring form not found' };
 
 export async function listAppraisalScoringForms(_req: Request, res: Response): Promise<void> {

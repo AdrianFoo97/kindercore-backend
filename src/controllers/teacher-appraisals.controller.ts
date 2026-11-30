@@ -50,7 +50,7 @@ const overviewQuery = z.object({
 
 export async function listAppraisalOverview(req: Request, res: Response): Promise<void> {
   const parsed = overviewQuery.safeParse(req.query);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const now = currentMalaysiaMonth();
   const target: YearMonth = { year: parsed.data.year ?? now.year, month: parsed.data.month ?? now.month };
   // Staff who were with us at some point in that month — joined by its end,
@@ -117,7 +117,7 @@ export async function upsertAppraisal(req: Request, res: Response): Promise<void
   const { teacherId } = req.params;
   const parsed = upsertSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [teacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId));

@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { allowanceTypes, teacherAllowances } from '../db/schema.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // ── Allowance Types CRUD ─────────────────────────────────────────────────────
 
@@ -41,7 +42,7 @@ export async function createAllowanceType(req: Request, res: Response): Promise<
 
 export async function updateAllowanceType(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = typeSchema.partial().safeParse(req.body);
+  const parsed = patchOf(typeSchema).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Validation error' }); return; }
   await db.update(allowanceTypes).set(parsed.data).where(eq(allowanceTypes.id, id));
   const [updated] = await db.select().from(allowanceTypes).where(eq(allowanceTypes.id, id));

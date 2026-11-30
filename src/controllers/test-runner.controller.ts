@@ -21,7 +21,7 @@ const runSchema = z.object({
 export async function createTestRun(req: Request, res: Response): Promise<void> {
   if (!isTestRunnerEnabled()) { res.status(404).json({ message: 'Not found' }); return; }
   const parsed = runSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const result = startRun(parsed.data.scope as TestRunState['scope']);
   if ('message' in result) { res.status(result.status).json({ message: result.message }); return; }
   res.status(202).json(result.run);

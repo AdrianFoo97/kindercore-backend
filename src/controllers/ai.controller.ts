@@ -40,7 +40,7 @@ const providerOrNull = z.enum(PROVIDER_IDS as [string, ...string[]]).nullable();
 const commonSchema = z.object({
   provider: providerOrNull,
   backup: providerOrNull,
-  models: z.record(z.string().trim().max(80)).default({}),
+  models: z.record(z.string(), z.string().trim().max(80)).default({}),
   monthlyLimit: z.number().int().min(1).max(MAX_MONTHLY_LIMIT).nullable(),
 });
 
@@ -99,7 +99,7 @@ const keySchema = z.object({ key: z.string().trim().min(8, 'That doesn’t look 
 export async function putAiKey(req: Request, res: Response): Promise<void> {
   if (!isProviderId(req.params.provider)) { res.status(404).json({ message: 'Unknown provider' }); return; }
   const parsed = keySchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Enter the API key.' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Enter the API key.' }); return; }
   await saveApiKey(req.params.provider, parsed.data.key);
   modelLists.delete(req.params.provider);
   res.json(await settingsView());

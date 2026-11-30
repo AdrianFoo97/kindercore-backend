@@ -32,7 +32,7 @@ export const FACILITY_URGENCIES = ['NORMAL', 'URGENT'] as const;
 
 const createSchema = z.object({
   title: z.string().trim().min(1, 'What’s the problem?').max(191),
-  category: z.enum(FACILITY_CATEGORIES, { errorMap: () => ({ message: 'Pick what kind of problem it is' }) }),
+  category: z.enum(FACILITY_CATEGORIES, { error: 'Pick what kind of problem it is' }),
   location: z.string().trim().min(1, 'Where is it?').max(191),
   description: z.string().trim().max(5000).nullable().optional(),
   urgency: z.enum(FACILITY_URGENCIES).default('NORMAL'),
@@ -44,7 +44,7 @@ const statusSchema = z.object({
 });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 async function nameOf(userId: string, fallback: string): Promise<string> {
   const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));

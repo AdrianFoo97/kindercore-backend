@@ -49,7 +49,7 @@ export async function upsertDepartment(req: Request, res: Response): Promise<voi
   }
   const parsed = upsertDepartmentSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (parsed.data.headPositionId) {
@@ -120,7 +120,7 @@ export async function upsertPosition(req: Request, res: Response): Promise<void>
   }
   const parsed = upsertPositionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const roleProblem = await accessRoleProblem(parsed.data.authRoleId);
@@ -201,7 +201,7 @@ const upsertMatrixSchema = z.object({
 export async function upsertLevelIncentives(req: Request, res: Response): Promise<void> {
   const parsed = upsertMatrixSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -495,7 +495,7 @@ const reportsToSchema = z.object({ reportsToPositionId: z.string().max(10).nulla
 /** Settings → HR Planning: set only who a position reports to (the org chart's lines). Admins only. */
 export async function setPositionReportsTo(req: Request, res: Response): Promise<void> {
   const parsed = reportsToSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { positionId } = req.params;
   const all = await orgPositions();
   const self = all.find(p => p.positionId === positionId);

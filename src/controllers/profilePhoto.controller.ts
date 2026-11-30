@@ -35,7 +35,7 @@ const displayNameSchema = z.object({ displayName: z.string().max(MAX_DISPLAY_NAM
 /** The name the app shows you by. Blank (or the same as your full name) goes back to your full name. */
 export async function putMyDisplayName(req: Request, res: Response): Promise<void> {
   const parsed = displayNameSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const [me] = await db.select({ name: users.name }).from(users).where(eq(users.id, req.user!.id));
   const typed = (parsed.data.displayName ?? '').replace(/\s+/g, ' ').trim();
   const displayName = typed && typed !== me?.name ? typed : null;

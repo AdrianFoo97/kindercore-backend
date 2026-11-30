@@ -3,6 +3,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { missionCategories, careerMissions } from '../db/schema.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // Curated FA icons admin can pick from. Kept short on purpose so the
 // picker stays simple and design stays consistent.
@@ -30,7 +31,7 @@ export async function listCategories(_req: Request, res: Response): Promise<void
 export async function createCategory(req: Request, res: Response): Promise<void> {
   const parsed = upsertCategorySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(missionCategories).where(eq(missionCategories.code, parsed.data.code));
@@ -59,7 +60,7 @@ export async function createCategory(req: Request, res: Response): Promise<void>
   res.json(row);
 }
 
-const patchSchema = upsertCategorySchema.partial().omit({ code: true });
+const patchSchema = patchOf(upsertCategorySchema).omit({ code: true });
 
 export async function updateCategory(req: Request, res: Response): Promise<void> {
   const { code } = req.params;
@@ -67,7 +68,7 @@ export async function updateCategory(req: Request, res: Response): Promise<void>
   if (!existing) { res.status(404).json({ message: 'Category not found' }); return; }
   const parsed = patchSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   await db.update(missionCategories).set({ ...parsed.data, updatedAt: new Date() }).where(eq(missionCategories.code, code));
@@ -96,7 +97,7 @@ export async function reorderCategories(req: Request, res: Response): Promise<vo
   const schema = z.object({ orderedCodes: z.array(z.string()) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

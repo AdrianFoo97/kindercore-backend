@@ -18,7 +18,7 @@ const dummyHash = () => (dummy ??= bcrypt.hash(randomBytes(32).toString('hex'), 
 export async function login(req: Request, res: Response): Promise<void> {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

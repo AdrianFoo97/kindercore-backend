@@ -19,7 +19,7 @@ const createSectionSchema = z.object({
 export async function createSection(req: Request, res: Response): Promise<void> {
   const parsed = createSectionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -48,7 +48,7 @@ export async function updateSection(req: Request, res: Response): Promise<void> 
   const { id } = req.params;
   const parsed = patchSectionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopSections).where(eq(sopSections.id, id));
@@ -81,7 +81,7 @@ const reorderSchema = z.object({
 export async function reorderSections(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

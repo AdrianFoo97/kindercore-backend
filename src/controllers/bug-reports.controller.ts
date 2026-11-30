@@ -29,7 +29,7 @@ const createBugReportSchema = z.object({
 export async function createBugReport(req: Request, res: Response): Promise<void> {
   const parsed = createBugReportSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const reporter = req.user!;

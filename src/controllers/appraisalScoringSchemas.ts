@@ -43,7 +43,7 @@ export const DEFAULT_POINT_INPUT: ManualInput = 'RATING';
 export function cleanScale(name: string, inputType: ManualInput | 'POINTS', raw: unknown, ctx: z.RefinementCtx): Record<string, unknown> | null | undefined {
   if (inputType === 'RATING') {
     const parsed = ratingConfig.safeParse(raw ?? { max: DEFAULT_RATING_MAX });
-    if (!parsed.success) { ctx.addIssue({ code: 'custom', message: `"${name}": ${parsed.error.errors[0].message}` }); return undefined; }
+    if (!parsed.success) { ctx.addIssue({ code: 'custom', message: `"${name}": ${parsed.error.issues[0].message}` }); return undefined; }
     return {
       ...(parsed.data.scaleId ? { scaleId: parsed.data.scaleId } : {}),
       max: parsed.data.max, levels: (parsed.data.levels ?? []).filter(l => l.value <= parsed.data.max && (l.label || l.description)),
@@ -51,7 +51,7 @@ export function cleanScale(name: string, inputType: ManualInput | 'POINTS', raw:
   }
   if (inputType === 'LEVELS') {
     const parsed = levelsConfig.safeParse(raw);
-    if (!parsed.success) { ctx.addIssue({ code: 'custom', message: `"${name}": ${parsed.error.errors[0].message}` }); return undefined; }
+    if (!parsed.success) { ctx.addIssue({ code: 'custom', message: `"${name}": ${parsed.error.issues[0].message}` }); return undefined; }
     return parsed.data;
   }
   if (inputType === 'NUMBER') {

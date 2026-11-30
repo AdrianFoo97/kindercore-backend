@@ -24,7 +24,7 @@ const createFeatureRequestSchema = z.object({
 export async function createFeatureRequest(req: Request, res: Response): Promise<void> {
   const parsed = createFeatureRequestSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Give it a title and say what it should do.', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Give it a title and say what it should do.', errors: parsed.error.issues });
     return;
   }
   const sender = req.user!;

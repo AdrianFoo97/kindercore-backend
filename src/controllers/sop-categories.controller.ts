@@ -25,7 +25,7 @@ const createCategorySchema = z.object({
 export async function createCategory(req: Request, res: Response): Promise<void> {
   const parsed = createCategorySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -56,7 +56,7 @@ export async function updateCategory(req: Request, res: Response): Promise<void>
   const { id } = req.params;
   const parsed = patchCategorySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopCategories).where(eq(sopCategories.id, id));
@@ -91,7 +91,7 @@ const reorderSchema = z.object({
 export async function reorderCategories(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

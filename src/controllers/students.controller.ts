@@ -352,7 +352,7 @@ const createSchema = z.object({
 export async function createStudent(req: Request, res: Response): Promise<void> {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { leadId, enrolmentYear: inputYear, enrolmentMonth: inputMonth, packageId, enrolledAt, startDate, notes } = parsed.data;
@@ -450,7 +450,7 @@ const createWithLeadSchema = z.object({
 export async function createStudentWithLead(req: Request, res: Response): Promise<void> {
   const parsed = createWithLeadSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const {
@@ -545,7 +545,7 @@ const createSiblingSchema = z.object({
 export async function createSibling(req: Request, res: Response): Promise<void> {
   const parsed = createSiblingSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const {
@@ -632,7 +632,7 @@ export async function updateStudent(req: Request, res: Response): Promise<void> 
   const { id } = req.params;
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -801,7 +801,7 @@ export async function withdrawStudent(req: Request, res: Response): Promise<void
   const { id } = req.params;
   const parsed = withdrawSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -874,7 +874,7 @@ export async function updateOnboardingProgress(req: Request, res: Response): Pro
   const { id } = req.params;
   const parsed = onboardingSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

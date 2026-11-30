@@ -60,7 +60,7 @@ const applySchema = z.object({
 
 export async function applyMissionImportHandler(req: Request, res: Response): Promise<void> {
   const parsed = applySchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error', errors: parsed.error.issues }); return; }
   try {
     res.json(await applyMissionImport(parsed.data as Parameters<typeof applyMissionImport>[0]));
   } catch (e) {

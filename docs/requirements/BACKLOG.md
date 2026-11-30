@@ -23,11 +23,12 @@ Working code that users can't see yet. Releasing one = a decision by the user + 
 | FB-3 | **Teacher "apply to use"** a use-later reward (moves a redemption to `pending`) | Unset | Idea | Staff app → Rewards |
 | FB-4 | **High Performer everywhere from the score bands** — check every screen (eligibility included) uses the top score band from the latest appraisal | Unset | Partly built | Pay tier, Benefits and the Home ring already do (v1.20x) |
 | FB-5 | **Print / offline staff timetable** | Low | Idea | Open question 2 in `operations-planner.md` |
-| FB-6 | **Upgrade vulnerable packages** (security check) | High | Agreed 2026-11-30 | Technical work — details in `KNOWN-DEBT.md`; listed here so it's scheduled |
+| FB-7 | **Friendly wording for validation errors** — zod 4 words its default messages technically ("Invalid input: expected string…"); the app adds them to error toasts. A global zod message map in plain words | Low | Idea 2026-11-30 | Rare in practice: forms keep Save disabled until valid |
 
 ## 3. Recently released
 | ID | Feature | Version | Requirement |
 |---|---|---|---|
+| FB-6 | Security upgrade: 0 vulnerable packages (zod 4, drizzle-orm 0.45, nodemailer 10, vite 6, vitest 3, SheetJS 0.20.3, qs override); edit requests via `patchOf` | v1.216.2 | — |
 | FB-90 | Appraisal analysis (X–Y grid of two appraisal sections) | v1.216.0 | — |
 | FB-91 | Staff timetable: Mine / By class / My team + "new timetable" notification | v1.216.0 | [operations-planner.md](operations-planner.md) |
 | FB-92 | Operations Planner: home, publishing & scheduling, tasks, placeholders, branch opening hours | v1.215.0 | [operations-planner.md](operations-planner.md) |

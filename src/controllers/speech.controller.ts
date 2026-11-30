@@ -25,7 +25,7 @@ export async function generateStudentSpeech(req: Request, res: Response): Promis
   const { id } = req.params;
   const parsed = generateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Invalid request', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Invalid request', errors: parsed.error.issues });
     return;
   }
 

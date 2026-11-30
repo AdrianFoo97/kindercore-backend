@@ -6,6 +6,7 @@ import { db } from '../db/client.js';
 import { sopSteps, sopTemplates } from '../db/schema.js';
 import { findImage, idFromFileName, saveImage } from '../services/storedImage.service.js';
 import { GUIDE_STEP_IMAGE_KIND, UNKNOWN_IMAGE_MESSAGE, unknownGuideImageIds } from '../services/guideStepImages.service.js';
+import { patchOf } from '../validators/patchOf.js';
 
 async function assertTemplateExists(sopTemplateId: string): Promise<boolean> {
   const [row] = await db.select({ id: sopTemplates.id }).from(sopTemplates).where(eq(sopTemplates.id, sopTemplateId));
@@ -42,7 +43,7 @@ function isSelfLink(sopTemplateId: string, linkedTemplateId: string | null | und
 export async function createStep(req: Request, res: Response): Promise<void> {
   const parsed = upsertStepSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (!(await assertTemplateExists(parsed.data.sopTemplateId))) {
@@ -87,7 +88,7 @@ export async function createStep(req: Request, res: Response): Promise<void> {
   res.json(row);
 }
 
-const patchStepSchema = upsertStepSchema.partial().extend({
+const patchStepSchema = patchOf(upsertStepSchema).extend({
   sopTemplateId: z.string().min(1).max(36).optional(),
 });
 
@@ -95,7 +96,7 @@ export async function updateStep(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = patchStepSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopSteps).where(eq(sopSteps.id, id));
@@ -141,7 +142,7 @@ const reorderSchema = z.object({
 export async function reorderSteps(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

@@ -35,7 +35,7 @@ const createAuthViewSchema = z.object({
 export async function createAuthView(req: Request, res: Response): Promise<void> {
   const parsed = createAuthViewSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select({ id: authViews.id }).from(authViews).where(eq(authViews.key, parsed.data.key));
@@ -77,7 +77,7 @@ export async function updateAuthView(req: Request, res: Response): Promise<void>
   const { id } = req.params;
   const parsed = updateAuthViewSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(authViews).where(eq(authViews.id, id));

@@ -14,7 +14,7 @@ const bodySchema = z.object({
 
 export async function writeMessageHandler(req: Request, res: Response): Promise<void> {
   const parsed = bodySchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   try {
     const { request, language, current, allowed, templateName } = parsed.data;
     res.json({ text: await writeMessage({ request, language, current: current ?? '', allowed: allowed ?? [], templateName }, req.user!.id) });

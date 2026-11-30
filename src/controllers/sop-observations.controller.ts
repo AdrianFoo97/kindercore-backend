@@ -117,7 +117,7 @@ const createObservationSchema = z.object({
 export async function createObservation(req: Request, res: Response): Promise<void> {
   const parsed = createObservationSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (parsed.data.trainerId === parsed.data.teacherId) {
@@ -215,7 +215,7 @@ async function stepsBelong(sopTemplateId: string, entered: { stepId: string }[])
   return entered.every(e => ids.has(e.stepId));
 }
 
-const advanceSchemas: Record<typeof STATUSES[number], z.ZodTypeAny> = {
+const advanceSchemas = {
   // Trainer trains the employee using the checklist as a reference — they
   // don't mark it. Just confirms who ran the training and when.
   PENDING_TRAINER: z.object({
@@ -231,7 +231,7 @@ const advanceSchemas: Record<typeof STATUSES[number], z.ZodTypeAny> = {
     stepResults: z.array(stepResultInput),
   }),
   CERTIFIED: z.never(),
-};
+} satisfies Record<typeof STATUSES[number], z.ZodTypeAny>;
 
 const NEXT_STATUS: Record<typeof STATUSES[number], typeof STATUSES[number] | null> = {
   PENDING_TRAINER: 'PENDING_ASSESSOR',
@@ -256,7 +256,7 @@ export async function advanceStage(req: Request, res: Response): Promise<void> {
   const schema = advanceSchemas[currentStatus];
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -303,7 +303,7 @@ export async function saveStepResultsDraft(req: Request, res: Response): Promise
   const { id } = req.params;
   const parsed = draftStepResultsSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopObservations).where(eq(sopObservations.id, id));
@@ -400,7 +400,7 @@ const retrainSchema = z.object({ notes: z.string().max(2000).nullable().optional
 export async function sendBackForTraining(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = retrainSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const [existing] = await db.select().from(sopObservations).where(eq(sopObservations.id, id));
   if (!existing) { res.status(404).json({ message: 'Observation not found' }); return; }
   if (!inStaffScope(await scopeOf(req), existing.teacherId)) { outsideTeam(res); return; }
@@ -436,7 +436,7 @@ const markingSchema = z.union([
 /** Save how new practice observations mark their steps (observations already assigned keep theirs). */
 export async function saveObservationMarking(req: Request, res: Response): Promise<void> {
   const parsed = markingSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error', errors: parsed.error.issues }); return; }
   const now = new Date();
   await db.insert(systemSettings).values({ id: randomUUID(), key: OBSERVATION_MARKING_KEY, value: parsed.data, updatedAt: now })
     .onDuplicateKeyUpdate({ set: { value: parsed.data, updatedAt: now } });

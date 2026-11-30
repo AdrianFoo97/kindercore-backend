@@ -47,7 +47,7 @@ const notBuyingSchema = z.object({
 const noteSchema = z.object({ note: z.string().trim().max(500) });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 /** The signed-in person, as the log records them. */
 async function actor(req: Request): Promise<{ authorUserId: string; authorName: string }> {

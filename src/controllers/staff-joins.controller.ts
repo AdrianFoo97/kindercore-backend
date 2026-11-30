@@ -34,7 +34,7 @@ const submitSchema = z.object({
 const rejectSchema = z.object({ reason: z.string().trim().max(500).optional() });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: 'Validation error', errors: error.errors });
+  res.status(400).json({ message: 'Validation error', errors: error.issues });
 
 async function reviewerName(userId: string, fallback: string): Promise<string> {
   const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));

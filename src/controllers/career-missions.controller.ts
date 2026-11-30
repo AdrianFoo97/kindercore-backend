@@ -11,6 +11,7 @@ import { computeAverageAppraisal } from './teacher-appraisals.controller.js';
 import { APPRAISAL_PASS_THRESHOLD } from '../services/appraisal.service.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
+import { patchOf } from '../validators/patchOf.js';
 
 const DIFFICULTIES = ['BASIC', 'INTERMEDIATE', 'ADVANCED'] as const;
 const STATUSES = ['PENDING', 'IN_PROGRESS', 'UNDER_REVIEW', 'COMPLETED'] as const;
@@ -59,7 +60,7 @@ async function assertPositionExists(positionId: string): Promise<boolean> {
 export async function createMission(req: Request, res: Response): Promise<void> {
   const parsed = upsertMissionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (!(await assertPositionExists(parsed.data.positionId))) {
@@ -101,7 +102,7 @@ export async function createMission(req: Request, res: Response): Promise<void> 
   res.json(row);
 }
 
-const patchMissionSchema = upsertMissionSchema.partial().extend({
+const patchMissionSchema = patchOf(upsertMissionSchema).extend({
   positionId: z.string().min(1).max(10).optional(),
 });
 
@@ -109,7 +110,7 @@ export async function updateMission(req: Request, res: Response): Promise<void> 
   const { id } = req.params;
   const parsed = patchMissionSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(careerMissions).where(eq(careerMissions.id, id));
@@ -156,7 +157,7 @@ const bulkSchema = z.object({
 /** Several missions at once: archive them, or change the same details on all of them. All or nothing. */
 export async function bulkUpdateMissions(req: Request, res: Response): Promise<void> {
   const parsed = bulkSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const { ids, set } = parsed.data;
   if (set?.category && !(await assertCategoryExists(set.category))) { res.status(400).json({ message: `Category "${set.category}" does not exist` }); return; }
   const found = await db.select({ id: careerMissions.id }).from(careerMissions).where(and(inArray(careerMissions.id, ids), isNull(careerMissions.deletedAt)));
@@ -176,7 +177,7 @@ const reorderSchema = z.object({
 export async function reorderMissions(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -377,7 +378,7 @@ export async function upsertTeacherMissionProgress(req: Request, res: Response):
   const { teacherId, missionId } = req.params;
   const parsed = upsertProgressSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [mission] = await db.select().from(careerMissions).where(eq(careerMissions.id, missionId));
@@ -472,7 +473,7 @@ export async function setMissionTarget(req: Request, res: Response): Promise<voi
   const { teacherId, missionId } = req.params;
   const parsed = setTargetSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [mission] = await db.select().from(careerMissions).where(eq(careerMissions.id, missionId));

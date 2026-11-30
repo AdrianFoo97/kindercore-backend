@@ -126,7 +126,7 @@ const applySchema = z.object({
 
 export async function applyImportHandler(req: Request, res: Response): Promise<void> {
   const parsed = applySchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Some import details are missing or invalid.', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Some import details are missing or invalid.', errors: parsed.error.issues }); return; }
   try {
     const result = await applyImport(parsed.data as ApplyInput, { id: req.user!.id, email: req.user!.email, isAdmin: isAdminRole(req.user!.role) });
     res.status(201).json(result);

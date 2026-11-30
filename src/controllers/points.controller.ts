@@ -11,6 +11,7 @@ import {
 import { entryTiers } from '../services/orgStructure.logic.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
+import { patchOf } from '../validators/patchOf.js';
 
 /** The leaderboard compares staff on the first few career steps only (seniors aren't in the same race). */
 const LEADERBOARD_ENTRY_TIERS = 3;
@@ -80,7 +81,7 @@ const ruleSchema = z.object({
 export async function createRule(req: Request, res: Response): Promise<void> {
   const parsed = ruleSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -102,9 +103,9 @@ export async function createRule(req: Request, res: Response): Promise<void> {
 
 export async function updateRule(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = ruleSchema.partial().safeParse(req.body);
+  const parsed = patchOf(ruleSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
@@ -149,7 +150,7 @@ const rewardSchema = z.object({
 export async function createReward(req: Request, res: Response): Promise<void> {
   const parsed = rewardSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -172,9 +173,9 @@ export async function createReward(req: Request, res: Response): Promise<void> {
 
 export async function updateReward(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = rewardSchema.partial().safeParse(req.body);
+  const parsed = patchOf(rewardSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, id));
@@ -381,7 +382,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
   if (!(await ensureTeacher(teacherId, res))) return;
   const parsed = grantSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -452,7 +453,7 @@ export async function updateTransaction(req: Request, res: Response): Promise<vo
   const { id } = req.params;
   const parsed = updateTxSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
@@ -574,7 +575,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   if (!(await ensureTeacher(teacherId, res))) return;
   const parsed = redeemSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [item] = await db.select().from(pointsRewardItems)
@@ -645,7 +646,7 @@ export async function updateRedemption(req: Request, res: Response): Promise<voi
   const { id } = req.params;
   const parsed = fulfilSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
@@ -679,7 +680,7 @@ export async function setGoal(req: Request, res: Response): Promise<void> {
   if (!(await ensureTeacher(teacherId, res))) return;
   const parsed = goalSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [item] = await db.select().from(pointsRewardItems)

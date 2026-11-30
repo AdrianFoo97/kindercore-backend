@@ -35,7 +35,7 @@ const createSchema = z.object({
 const positionsSchema = z.object({ positionIds: z.array(z.string().max(10)).max(50) });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 const NOT_FOUND = { message: 'Appraisal form not found' };
 const NOT_DRAFT = { message: 'Only a draft can be changed — open a new version to edit a live form.' };

@@ -11,7 +11,7 @@ import { actor, send } from './appraisal-runs.controller.js';
 // only for the staff in your scope (your team, unless you may see everyone).
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 const scopeOf = (req: Request) => staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
 

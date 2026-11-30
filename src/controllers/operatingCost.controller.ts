@@ -6,6 +6,7 @@ import { db } from '../db/client.js';
 import { operatingCostCategories, operatingCostCategoryGroups, operatingCosts } from '../db/schema.js';
 import { notify } from '../services/notifications.service.js';
 import { costsRecordedMessage } from '../services/notifications.logic.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // ── Groups (aka "Main Categories") ───────────────────────────────────────────
 
@@ -26,7 +27,7 @@ const upsertGroupSchema = z.object({
 export async function createGroup(req: Request, res: Response): Promise<void> {
   const parsed = upsertGroupSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -56,9 +57,9 @@ export async function createGroup(req: Request, res: Response): Promise<void> {
 
 export async function updateGroup(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = upsertGroupSchema.partial().safeParse(req.body);
+  const parsed = patchOf(upsertGroupSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   try {
@@ -167,7 +168,7 @@ const upsertCategorySchema = z.object({
 export async function createCategory(req: Request, res: Response): Promise<void> {
   const parsed = upsertCategorySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   // Verify the group exists
@@ -195,9 +196,9 @@ export async function createCategory(req: Request, res: Response): Promise<void>
 
 export async function updateCategory(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = upsertCategorySchema.partial().safeParse(req.body);
+  const parsed = patchOf(upsertCategorySchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (parsed.data.groupId) {
@@ -255,7 +256,7 @@ const bulkEntrySchema = z.object({
 export async function bulkUpsertEntries(req: Request, res: Response): Promise<void> {
   const parsed = bulkEntrySchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { year, rows } = parsed.data;

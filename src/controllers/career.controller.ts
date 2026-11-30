@@ -105,7 +105,7 @@ export async function createCareerRecord(req: Request, res: Response): Promise<v
   const { teacherId } = req.params;
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -155,7 +155,7 @@ export async function updateCareerRecord(req: Request, res: Response): Promise<v
   const { id } = req.params;
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

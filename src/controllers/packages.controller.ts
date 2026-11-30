@@ -180,7 +180,7 @@ const createSchema = z.object({
 export async function createPackage(req: Request, res: Response): Promise<void> {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { year, programme, age, name, price } = parsed.data;
@@ -252,7 +252,7 @@ export async function patchPackage(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = patchPackageSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(packages).where(eq(packages.id, id)).limit(1);
@@ -280,7 +280,7 @@ const upsertSchema = z.object({
 export async function upsertPackages(req: Request, res: Response): Promise<void> {
   const parsed = z.array(upsertSchema).safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -320,7 +320,7 @@ const updateProgrammesSchema = z.object({
 export async function updateProgrammes(req: Request, res: Response): Promise<void> {
   const parsed = updateProgrammesSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { renames, add, remove, order, reassignPackages } = parsed.data;
@@ -434,7 +434,7 @@ const updateAgesSchema = z.object({
 export async function updateAges(req: Request, res: Response): Promise<void> {
   const parsed = updateAgesSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { add, remove, renames, order, reassignPackages } = parsed.data;

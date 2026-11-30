@@ -12,7 +12,7 @@ import { branchesInUse, readBranches } from '../services/branches.service.js';
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 
 const updateSettingSchema = z.object({
-  value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.unknown()))]),
+  value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
 });
 
 // Enforce system-pinned lost reasons at the boundary: they always come first
@@ -61,7 +61,7 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
 
   const parsed = updateSettingSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

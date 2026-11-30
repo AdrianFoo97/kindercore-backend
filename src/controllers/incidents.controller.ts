@@ -6,6 +6,7 @@ import { db } from '../db/client.js';
 import { incidentReportLogs, incidentReports, incidentReportStudents, leads, students, users } from '../db/schema.js';
 import { notify, notifyOwner } from '../services/notifications.service.js';
 import { incidentMessage, myReportMessage } from '../services/notifications.logic.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // Incident reports (Operation → Incidents), replacing the old Google Form.
 // Any staff member files one — teachers from their mobile app — and the
@@ -40,7 +41,7 @@ const createSchema = detailsSchema.refine(
 
 // Correcting the details. Status only moves through the log (addIncidentLog)
 // so every move is recorded with who, when and why.
-const updateSchema = detailsSchema.partial();
+const updateSchema = patchOf(detailsSchema);
 
 export const PARENT_REACTIONS = ['SATISFIED', 'NEUTRAL', 'CONCERNED', 'UPSET'] as const;
 
@@ -104,7 +105,7 @@ async function nameOf(userId: string, fallback: string): Promise<string> {
 }
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 /** Any signed-in staff member can file a report; "Reported by" is the caller, never typed in. */
 export async function createIncident(req: Request, res: Response): Promise<void> {

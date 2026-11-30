@@ -28,7 +28,7 @@ const scaleSchema = z.object({
 });
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 const NOT_FOUND = { message: 'Rating scale not found' };
 
 /** Blank descriptions are left out. */

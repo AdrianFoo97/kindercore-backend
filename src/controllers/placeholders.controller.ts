@@ -47,7 +47,7 @@ export async function getPlaceholders(_req: Request, res: Response): Promise<voi
 
 export async function createPlaceholder(req: Request, res: Response): Promise<void> {
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const id = randomUUID();
   const d = parsed.data;
   await db.insert(placeholderTeachers).values({
@@ -61,7 +61,7 @@ export async function createPlaceholder(req: Request, res: Response): Promise<vo
 
 export async function updatePlaceholder(req: Request, res: Response): Promise<void> {
   const parsed = schema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error' }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const d = parsed.data;
   const r = await db.update(placeholderTeachers).set({
     name: d.name, color: d.color, branchIds: d.branchIds, allowedSubjectIds: d.allowedSubjectIds?.length ? d.allowedSubjectIds : null,

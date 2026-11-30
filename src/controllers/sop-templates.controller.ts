@@ -4,6 +4,7 @@ import { asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { sopTemplates, sopTemplateCategories, sopCategories, sopSteps } from '../db/schema.js';
+import { patchOf } from '../validators/patchOf.js';
 
 // Flat, organization-wide library — not scoped per position (many SOPs
 // apply to everyone), so listing/reordering/displayOrder are all global.
@@ -66,7 +67,7 @@ export async function setTemplateCategories(req: Request, res: Response): Promis
   const { id } = req.params;
   const parsed = setCategoriesSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopTemplates).where(eq(sopTemplates.id, id));
@@ -96,7 +97,7 @@ const upsertTemplateSchema = z.object({
 export async function createTemplate(req: Request, res: Response): Promise<void> {
   const parsed = upsertTemplateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -123,13 +124,13 @@ export async function createTemplate(req: Request, res: Response): Promise<void>
   res.json(row);
 }
 
-const patchTemplateSchema = upsertTemplateSchema.partial();
+const patchTemplateSchema = patchOf(upsertTemplateSchema);
 
 export async function updateTemplate(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = patchTemplateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(sopTemplates).where(eq(sopTemplates.id, id));
@@ -159,7 +160,7 @@ const reorderSchema = z.object({
 export async function reorderTemplates(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

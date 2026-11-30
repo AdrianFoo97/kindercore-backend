@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { randomUUID } from 'crypto';
 import { db } from '../db/client.js';
 import { leadLabels, leadLabelAssignments, leads } from '../db/schema.js';
+import { patchOf } from '../validators/patchOf.js';
 
 const upsertSchema = z.object({
   name: z.string().min(1).max(100),
@@ -23,7 +24,7 @@ export async function listLeadLabels(_req: Request, res: Response): Promise<void
 export async function createLeadLabel(req: Request, res: Response): Promise<void> {
   const parsed = upsertSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(leadLabels).where(eq(leadLabels.name, parsed.data.name));
@@ -36,7 +37,7 @@ export async function createLeadLabel(req: Request, res: Response): Promise<void
   res.json({ ...row, leadCount: 0 });
 }
 
-const patchSchema = upsertSchema.partial();
+const patchSchema = patchOf(upsertSchema);
 
 export async function updateLeadLabel(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -44,7 +45,7 @@ export async function updateLeadLabel(req: Request, res: Response): Promise<void
   if (!existing) { res.status(404).json({ message: 'Label not found' }); return; }
   const parsed = patchSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   if (parsed.data.name) {
@@ -79,7 +80,7 @@ export async function setLeadLabels(req: Request, res: Response): Promise<void> 
   if (!existing) { res.status(404).json({ message: 'Lead not found' }); return; }
   const parsed = setLeadLabelsSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();

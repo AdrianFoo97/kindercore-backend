@@ -136,7 +136,7 @@ const createTeacherSchema = z.object({
 export async function createTeacher(req: Request, res: Response): Promise<void> {
   const parsed = createTeacherSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -242,7 +242,7 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   const { id } = req.params;
   const parsed = updateTeacherSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(teachers).where(eq(teachers.id, id));
@@ -329,7 +329,7 @@ const createClassroomSchema = z.object({
 export async function createClassroom(req: Request, res: Response): Promise<void> {
   const parsed = createClassroomSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const now = new Date();
@@ -357,7 +357,7 @@ export async function updateClassroom(req: Request, res: Response): Promise<void
   const { id } = req.params;
   const parsed = updateClassroomSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(classrooms).where(eq(classrooms.id, id));
@@ -392,14 +392,14 @@ const createSubjectSchema = z.object({
   color: z.string().min(1).max(7),
   lessonsPerWeek: z.number().int().positive().optional(),
   defaultDuration: z.number().int().min(15).optional(),
-  classLessons: z.record(z.number().int().min(0)).optional(),
+  classLessons: z.record(z.string(), z.number().int().min(0)).optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
 });
 
 export async function createSubject(req: Request, res: Response): Promise<void> {
   const parsed = createSubjectSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const id = randomUUID();
@@ -414,7 +414,7 @@ const updateSubjectSchema = z.object({
   color: z.string().min(1).max(7).optional(),
   lessonsPerWeek: z.number().int().positive().nullable().optional(),
   defaultDuration: z.number().int().min(15).nullable().optional(),
-  classLessons: z.record(z.number().int().min(0)).nullable().optional(),
+  classLessons: z.record(z.string(), z.number().int().min(0)).nullable().optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
 });
 
@@ -422,7 +422,7 @@ export async function updateSubject(req: Request, res: Response): Promise<void> 
   const { id } = req.params;
   const parsed = updateSubjectSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(subjects).where(eq(subjects.id, id));
@@ -497,7 +497,7 @@ const createTaskSchema = z.object({
 export async function createTask(req: Request, res: Response): Promise<void> {
   const parsed = createTaskSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const id = randomUUID();
@@ -526,7 +526,7 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = updateTaskSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const [existing] = await db.select().from(plannerTasks).where(eq(plannerTasks.id, id));
@@ -670,7 +670,7 @@ const createBlockSchema = z.object({
 export async function createBlock(req: Request, res: Response): Promise<void> {
   const parsed = createBlockSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { weekDate: weekDateStr, dayOfWeek, startMinute, durationMinutes, teacherId, subjectId, taskId, classroomId, assignedTeacherIds, notes, skipConflictCheck } = parsed.data;
@@ -725,7 +725,7 @@ export async function updateBlock(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = updateBlockSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -766,7 +766,7 @@ const duplicateBlockSchema = z.object({
 export async function duplicateBlock(req: Request, res: Response): Promise<void> {
   const parsed = duplicateBlockSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { blockId, dayOfWeek, startMinute } = parsed.data;
@@ -811,7 +811,7 @@ const copyWeekSchema = z.object({
 export async function copyWeek(req: Request, res: Response): Promise<void> {
   const parsed = copyWeekSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const sourceWeekDate = new Date(parsed.data.sourceWeekDate);
@@ -861,7 +861,7 @@ const checkConflictsSchema = z.object({
 export async function checkConflicts(req: Request, res: Response): Promise<void> {
   const parsed = checkConflictsSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { teacherId, classroomId, dayOfWeek, startMinute, durationMinutes, weekDate, excludeBlockId } = parsed.data;
@@ -920,7 +920,7 @@ const fullData = (b: z.infer<typeof blockDataSchema>) => ({
 /** Undo / redo one change: only the blocks it touched, in one checked step. */
 export async function postApplyBlockChanges(req: Request, res: Response): Promise<void> {
   const parsed = applySchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { weekDate, branchId, deletes, updates, creates } = parsed.data;
   const r = await applyBlockChanges(new Date(weekDate), branchId, { deletes, updates: updates.map(u => ({ id: u.id, data: fullData(u.data) })), creates: creates.map(fullData) });
   if ('problem' in r) { res.status(409).json({ message: r.problem }); return; }
@@ -929,7 +929,7 @@ export async function postApplyBlockChanges(req: Request, res: Response): Promis
 
 export async function replaceBlocks(req: Request, res: Response): Promise<void> {
   const parsed = replaceSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { weekDate, branchId, blocks } = parsed.data;
   const count = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, blocks.map(b => ({
     dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
@@ -984,7 +984,7 @@ export async function saveTimetable(req: Request, res: Response): Promise<void> 
   const schema = z.object({ name: z.string().min(1).max(191), weekDate: z.string(), branchId: z.string().max(36).optional(), id: z.string().max(36).optional() });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { name, weekDate } = parsed.data;

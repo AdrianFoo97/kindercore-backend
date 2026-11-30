@@ -166,7 +166,7 @@ setInterval(() => {
 export async function createLead(req: Request, res: Response): Promise<void> {
   const parsed = createLeadSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
@@ -588,7 +588,7 @@ export async function updateLead(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const parsed = updateLeadSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

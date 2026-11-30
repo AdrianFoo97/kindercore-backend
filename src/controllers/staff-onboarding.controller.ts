@@ -59,7 +59,7 @@ export async function getMyOnboarding(req: Request, res: Response): Promise<void
 
 export async function tickMyOnboarding(req: Request, res: Response): Promise<void> {
   const parsed = ticksSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { teacherId } = req.params;
   const [t] = await db.select({ progress: teachers.selfOnboardingProgress, name: teachers.name }).from(teachers).where(eq(teachers.id, teacherId));
   if (!t) { res.status(404).json({ message: 'Staff member not found' }); return; }
@@ -77,7 +77,7 @@ export async function tickMyOnboarding(req: Request, res: Response): Promise<voi
 
 export async function saveStaffOnboarding(req: Request, res: Response): Promise<void> {
   const parsed = progressSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { teacherId } = req.params;
   if (!(await staffExists(teacherId))) { res.status(404).json({ message: 'Staff member not found' }); return; }
 
@@ -95,7 +95,7 @@ export async function saveStaffOnboarding(req: Request, res: Response): Promise<
  */
 export async function saveOwnOnboardingSteps(req: Request, res: Response): Promise<void> {
   const parsed = progressSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: parsed.error.errors[0]?.message ?? 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error', errors: parsed.error.issues }); return; }
   const { teacherId } = req.params;
   if (!(await staffExists(teacherId))) { res.status(404).json({ message: 'Staff member not found' }); return; }
   await db.update(teachers)

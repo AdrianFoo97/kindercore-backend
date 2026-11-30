@@ -26,7 +26,7 @@ const settingsSchema = z.object({
 
 export async function saveNotificationSettings(req: Request, res: Response): Promise<void> {
   const parsed = settingsSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.errors }); return; }
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   // Only events your roles give you can be switched off (anything else isn't yours to change).
   const mine = new Set((await settingsFor(req.user!.id, req.user!.role)).map(e => e.kind));
   const notMine = parsed.data.muted.filter(k => !mine.has(k as never));

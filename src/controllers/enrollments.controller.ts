@@ -91,7 +91,7 @@ export async function createEnrollment(req: Request, res: Response): Promise<voi
 
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
   const { packageId, monthlyFee, feeOverridden, startDate, reason } = parsed.data;
@@ -173,7 +173,7 @@ export async function updateEnrollment(req: Request, res: Response): Promise<voi
 
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.errors });
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 

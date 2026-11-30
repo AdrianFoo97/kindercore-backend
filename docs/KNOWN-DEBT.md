@@ -34,15 +34,5 @@ real feature **or** hide the gate when `mock` is true — never ship a visibly f
 ### Migrations live in `server.ts`
 See decision record 0009 — no migration history, a very long `server.ts`. Revisit if the team or data grows.
 
-### Vulnerable packages (found 2026-11-30 by the security check)
-`npm audit` (production dependencies) — high / critical issues, most with a fix available:
-- **Backend (9 high, 1 critical):** proxy-addr (critical), body-parser, brace-expansion, drizzle-orm, ip-address, multer, mysql2,
-  nodemailer, path-to-regexp, zod.
-- **Frontend (9 high):** vite, react-router / react-router-dom, postcss, nanoid, browserslist, source-map-js, zod, **xlsx (no fix —
-  consider replacing it, e.g. with `exceljs`, or isolating its use)**.
-**Fix direction:** upgrade in a dedicated change (some are major versions — vite, react-router — so run the full suite), then
-re-run the security check. Until then pushes are blocked unless the user accepts them as known debt
-(`security-check.cjs --accept-current-packages` → `.claude/security-baseline.json`).
-
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

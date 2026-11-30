@@ -12,7 +12,7 @@ import {
 // step they're acting on (appraisalScoring.canActOnStage).
 
 const validationError = (res: Response, error: z.ZodError) =>
-  res.status(400).json({ message: error.errors[0]?.message ?? 'Validation error', errors: error.errors });
+  res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
 export async function actor(req: Request): Promise<Actor> {
   const user = req.user!;
