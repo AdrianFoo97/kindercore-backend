@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { classrooms, subjects, systemSettings, users } from '../../db/schema.js';
+import { classrooms, savedTimetables, subjects, systemSettings, teachers, users } from '../../db/schema.js';
 import { ensureBranchIds } from '../../services/branches.service.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { resetTables } from './testDb.js';
@@ -85,5 +85,38 @@ describe('Planner — branches', () => {
     const saved = rename.body.value as { id: string; name: string }[];
     expect(saved.slice(0, 2).map(b => b.id)).toEqual([A, B]);
     expect(saved[2].id).toBeTruthy(); // a new branch gets its own id
+  });
+});
+
+describe('Planner — adding the first branch', () => {
+  it('puts classes, subjects, teachers and saved timetables without a branch under the first branch as soon as branches are saved — no restart', async () => {
+    // A fresh install: no branches yet, and things made before there were any
+    await resetTables(teachers, savedTimetables);
+    await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
+    await db.insert(classrooms).values({ id: 'c-new', name: 'N1', createdAt: NOW, updatedAt: NOW });
+    await db.insert(subjects).values({ id: 's-new', name: 'Math', color: '#22c55e', createdAt: NOW });
+    await db.insert(teachers).values({ id: 't-new', name: 'Amy', color: '#7c3aed', createdAt: NOW, updatedAt: NOW });
+    await db.insert(savedTimetables).values({ id: 'tt-new', name: 'Term 1', blocks: [] as never, status: 'draft' as never, createdAt: NOW, updatedAt: NOW });
+
+    const saved = await admin.call('PATCH', `/api/settings/${BRANCHES_SETTING}`, { value: [{ name: 'Bukit Indah', address: 'x' }, { name: 'Skudai', address: 'y' }] });
+    expect(saved.status).toBe(200);
+    const first = (saved.body.value as { id: string }[])[0].id;
+    expect(first).toBeTruthy();
+
+    // Straight away — the Planner shows them under the first branch
+    expect(await classesAt(first)).toEqual(['N1']);
+    expect((await db.select().from(subjects).where(eq(subjects.id, 's-new')))[0].branchId).toBe(first);
+    expect((await db.select().from(teachers).where(eq(teachers.id, 't-new')))[0].branchIds).toEqual([first]);
+    expect((await db.select().from(savedTimetables).where(eq(savedTimetables.id, 'tt-new')))[0].branchId).toBe(first);
+    // …and the classes list for that branch, over HTTP, has the class
+    const list = (await admin.call('GET', `/api/planner/classrooms`)).body as { id: string; branchId: string }[];
+    expect(list.find(c => c.id === 'c-new')?.branchId).toBe(first);
+  });
+
+  it('leaves what already has a branch where it is', async () => {
+    await db.insert(classrooms).values({ id: 'c-b', name: 'K1', branchId: B, createdAt: NOW, updatedAt: NOW });
+    await admin.call('PATCH', `/api/settings/${BRANCHES_SETTING}`, { value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y' }] });
+    expect(await classesAt(B)).toEqual(['K1']);
+    expect(await classesAt(A)).toEqual([]);
   });
 });

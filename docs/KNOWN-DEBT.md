@@ -34,6 +34,14 @@ real feature **or** hide the gate when `mock` is true — never ship a visibly f
 ### Migrations live in `server.ts`
 See decision record 0009 — no migration history, a very long `server.ts`. Revisit if the team or data grows.
 
+### Six `ADD COLUMN … AFTER` steps still come before their anchor column
+In `server.ts`, these columns are placed after a column that a later step adds: `User.photoImageId`, `SopStep.imageId`,
+`SopTemplate.posterImageId`, `OperatingCost.importId`, `Department.headPositionId` and `Position.reportsToPositionId`.
+They're safe today only because of the `withoutPosition` retry. That retry also hides a mistyped anchor: the column is
+silently added at the end. **Fix direction:** reorder the six, then add a unit test that reads the `addColumns` list and fails
+when an `AFTER` anchor is added by a later step (or never). That turns the §9 rule into a check, and the retry can stay as a
+safety net.
+
 ### Deleting a planner task leaves blocks that point at it
 `DELETE /api/planner/tasks/:id` (`planner.controller.ts` `deleteTask`) removes only the task row. Its blocks stay in the
 working week and in saved / published snapshots (`SavedTimetable.blocks`) with a `taskId` that no longer exists (the delete
@@ -41,6 +49,15 @@ dialog says so). Those blocks then show as a nameless "Task" (`staffTimetable.lo
 in `rules.logic.ts` skip them: no time window or "at most N at once", and they count as work time even if the task was a break.
 **Fix direction:** on delete, either take its blocks out of the working week (with Undo) or refuse while it's planned; keep
 published snapshots readable (copy the name / colour into the snapshot, or soft-delete tasks).
+**Subjects too:** `deleteSubject` deletes the row outright, so its blocks and snapshots keep a `subjectId` that no longer
+exists. The staff app then shows "Lesson" / "To be confirmed" in the default colour (`staffTimetable.logic.ts`). Fixed by the
+same design: BR-PLAN-34 for tasks; BR-LIST-26 / 27 and decision 0013 (`plannedWhere`, `stampDeletedItem`) for subjects and
+classes.
+
+### `planner.controller.ts` is over 1,100 lines
+It holds teachers, classes, subjects, tasks, blocks and saved timetables. That's past the clean-code limit (~800). **Fix
+direction:** new planner endpoints (FB-14's lists, move, choices) go in their own controllers. Move the subjects / classes /
+tasks handlers out when that work touches them.
 
 ### Changing a rule's inputs doesn't re-check blocks already placed
 Decision 0010 checks every way a block *enters* the week. It doesn't cover changes to the rule inputs afterwards: a teacher's days,

@@ -79,7 +79,7 @@
 | Enquiry → enrolment funnel | **Leads** (statuses New → Contacted → Appointment booked → Follow-up → Enrolled / Lost / Rejected, with lost reasons), **marketing campaigns**, enquiry form, WhatsApp templates |
 | Fees | **Packages** per school year: programme + age + monthly price; a student's fee can be overridden; revenue counts from the enrolment month and stops for the year the child turns 7 |
 | Children | **Students** (from a lead): package, start date, withdraw with reason, reactivate, RFID **attendance**, onboarding checklist |
-| Classes & teaching | **Branches**, **classes** (days / hours), **subjects** (length, lessons per week per class), the **Operations Planner** and the published timetable |
+| Classes & teaching | **Branches** (address, optional opening hours), **classes** (days / hours), **subjects** (length, lessons per week per class), the **Operations Planner** and the published timetable |
 | Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |
 | Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), practice observations, career missions |
 | Pay & reward | Payroll, allowances, level incentives, **profit-sharing pool** (published monthly) and annual bonus; **points** (manual grant) and **rewards** |
@@ -95,3 +95,13 @@
 6. **Multi-branch:** does it differ per branch? Can staff work at two?
 7. Who may see it (access role, reporting line)? Is any of it **pay, child health or personal data**? Consent? Retention?
 8. How will we know it works — the measurable outcome (seats filled, fewer lost leads, on-time appraisals, staff retention)?
+
+## 8. How this school group works (from the user)
+Business knowledge the user has given, with the date. Start the next analysis from here.
+
+| Date | What the user told us | Where it's used |
+|---|---|---|
+| 2026-11-30 | **One programme across branches.** Subjects, classes and tasks are kept once for the whole school and assigned to the branches that use them. Class names are levels shared across branches (N1 at branch A and N1 at branch B are separate groups with the same name). | `school-lists.md` |
+| 2026-11-30 | **Branches can differ in timing, not in the subject itself.** A branch may run a class on its own days and hours, give a class more or fewer lessons a week of a subject, and use its own task days and time windows (e.g. lunch); the school sets a default for each, and a branch sets its own only where it differs. A subject's lesson length and daily limit are the same everywhere. Capacity is per branch. | `school-lists.md` BR-LIST-11 to 15 |
+| 2026-11-30 | **Teachers are staffed per branch.** A teacher at two branches may teach a class at one and not at the other, so what they may teach is set per branch. A teacher given a new branch may teach **nothing** there until someone sets it; nothing carries over from their other branch. | `school-lists.md` BR-LIST-16 |
+| 2026-11-30 | **A removed branch's history is kept.** Its past timetables are the school's record. Who removed it and when is recorded. | `school-lists.md` BR-LIST-8, 24, 25 |

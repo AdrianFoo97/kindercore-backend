@@ -20,6 +20,10 @@ supersedes the old one (and mark the old one "Superseded by NNNN") — don't edi
 | [0010](0010-planner-rules-everywhere.md) | Planner rules are enforced on every write path; staff read the published snapshot | Accepted (extended by 0011) |
 | [0011](0011-flag-broken-blocks-refuse-publish.md) | Detail changes may break planned blocks: flag them (server-side `blockProblems`), refuse to publish them or lessons with no teacher, hold a due scheduled one | Accepted |
 | [0012](0012-working-hours-hr-only-logged.md) | Working days and hours belong to HR; every change to them or to employment type is logged append-only (`StaffChangeLog`) | Accepted |
+| [0013](0013-school-wide-lists-assigned-to-branches.md) | Subjects, classes and tasks are school-wide, assigned to branches; a branch's own values live on the assignment row; the server resolves "the value at a branch" | Accepted (FB-14, not built) |
+| [0014](0014-teacher-choices-per-branch.md) | What a teacher may teach is per branch; "Any" is stored, "Nothing allowed yet" is derived and never means "Any" | Accepted (FB-14, not built) |
+| [0015](0015-school-lists-move-by-preview.md) | The move: tasks and choices at start-up; subjects / classes merged after a confirmed preview, planning view-only until then, one verified transaction | Accepted (FB-14, not built; extends 0009; two working defaults the user can still change) |
+| [0016](0016-branch-removal-warned-atomic-recorded.md) | Removing a branch: warned, one transaction, recorded append-only (`BranchRemoval`); own admin endpoints | Accepted (FB-14, not built) |
 
 ## Template
 

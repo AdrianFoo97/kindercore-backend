@@ -8,7 +8,7 @@ import { SYSTEM_LOST_REASON_LABELS } from '../constants/lostReasons.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { stripHiddenTemplates, visibleTemplateGroups } from '../services/messageTemplates.logic.js';
 import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, type Branch } from '../services/branches.logic.js';
-import { branchesInUse, readBranches } from '../services/branches.service.js';
+import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 
 const updateSettingSchema = z.object({
@@ -94,5 +94,11 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
     .values({ id: randomUUID(), key, value: val, updatedAt: now })
     .onDuplicateKeyUpdate({ set: { value: val, updatedAt: now } });
 
+  // Classes, subjects, teachers and blocks with no branch go to the first branch straight away — not only at the
+  // next server start (on a fresh install the Planner otherwise showed nothing after branches were added).
+  if (key === BRANCHES_SETTING) {
+    // The branches are saved either way; a failure here is logged (the next server start runs it again).
+    try { await ensureBranchIds(); } catch (e) { console.warn('[branches] Assigning unassigned rows skipped:', e instanceof Error ? e.message : e); }
+  }
   res.json({ key, value: val });
 }

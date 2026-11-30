@@ -20,7 +20,8 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
 - **One copy** of money, points, permission, scoring and planner-rule logic (§4) — reuse it, never re-implement it.
 - All AI goes through `services/ai/` (`runAiTask`); its output is checked in code before use (decision 0008).
 - Pay screens show real RM only, worked out on the server; points only by a supervisor's manual grant (decisions 0006 / 0007).
-- Backend route / controller / service / schema changed → `npm run arch:gen`; a migration → §9.
+- Backend route / controller / service / schema changed → `npm run arch:gen`; a migration → §9 (it must work from any older
+  released schema; never by hand on a deployed database).
 - Edit (PATCH) schemas use `patchOf(schema)` (`src/validators/patchOf.ts`), never zod's `.partial()` — in zod 4 `.partial()` fills in
   defaults, so a field left out of an edit would be overwritten.
 
@@ -166,6 +167,23 @@ Planner's Details menu).
   `db-schema.controller.ts` when that's impossible.
 - **After a migration** (in `server.ts`, decision 0009): wait until it has applied, re-dump the test `schema.sql` (see
   `TESTING.md`), add the `dbTableNotes.ts` line, run `arch:gen`, restart the backend container.
+- **A migration must work from ANY older released schema**, not just from your up-to-date one. Production can be several
+  releases behind, and every step runs on it in order.
+  - **Never put a column `AFTER` one that a later step adds.** On an older database MySQL refuses the step ("Unknown column"),
+    and the server doesn't start. As a safety net, `server.ts` retries such a step without its position
+    (`db/migrationSql.logic.ts` `withoutPosition`). Don't rely on it: put a new `ADD COLUMN` after the step that adds its
+    anchor, or leave out `AFTER`.
+  - A step that depends on a table's shape checks the shape first (`information_schema`), as `savedTimetableRepair` does.
+- **Release step:** before any push to production that changes migrations, the tester runs
+  `node .claude/scripts/check-migrations.cjs`. It rebuilds production's schema in a scratch database (`kc_migcheck`) from the
+  `production` branch's own migrations, then runs the new code's migrations on top, and the server must start. It proves the
+  path from released code; it **can't see drift made outside the code** (incident 2 below).
+- **Past incidents (2026-11-30, production wouldn't start / timetables failed):**
+  1. `User.displayName … AFTER photoImageId` ran before the step adding `photoImageId`. Fixed in hotfix `f9b4d46`: reorder plus the
+     retry above.
+  2. Production's `SavedTimetable` had been created outside the code, with `data` (LONGTEXT) instead of `blocks` (JSON), so every
+     timetable query failed. Fixed by `savedTimetableRepair` (adds `blocks`, copies valid `data`, makes `data` optional). Lesson:
+     never change a deployed database by hand (phpMyAdmin) — every change goes through `server.ts`.
 
 ## 10. Feature notes
 
@@ -192,6 +210,12 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   (the person's working days + hours; for a class, its days + hours). The staff app's day grid (`pages/timetable/timetableView.ts`)
   spans the opening hours and greys time outside `workHours`; Home's "Next up" card reuses the same query
   (`staffTimetableKey`), and both re-render each minute (`useNow`).
+- **Planned, not built (FB-14):** subjects and classes stop belonging to one branch (`Subject.branchId` / `Classroom.branchId`
+  today) and become school-wide lists assigned to branches, with per-branch teacher choices and a warned branch removal.
+  Design: decisions 0013–0016 (Accepted 2026-11-30); requirement `requirements/school-lists.md`. Until it lands, the code is as above.
+  **Agreed build order:** P1 → P2 → P3 (the planner rules BR-PLAN-34 to 44, first) → F2 (tasks per branch) → F3 (per-branch
+  teacher choices) → F4 → F5 → F6. F2 and F3 move their data at start-up with no view-only window; only the subject / class
+  merge waits for the planner's preview (decision 0015).
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

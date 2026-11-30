@@ -17,17 +17,23 @@
 | **Module** | A big area of the app, one per menu (Marketing, Students, HR, Finance, Operation, Analysis, Tools). |
 | **Function** | A finer permission inside a module (e.g. "Publish profit sharing"). |
 | **Reporting line / team** | Who reports to whom (set by HR). Someone's *team* is everyone below them, directly or further down. |
-| **Branch** | One school location. Classes, subjects and timetables belong to a branch; staff may work at several. |
-| **Class** | A group of children at a branch (e.g. N1, P2), with its own days and hours. |
-| **Subject** | What a class is taught, with a set lesson length and lessons per week per class. |
-| **Task** | A non-teaching block on the timetable (lunch break, day care duty, training). |
+| **Branch** | One school location, with a name, an address and (optionally) opening hours. Timetables belong to a branch; staff may work at several. Today classes and subjects belong to one branch; once `school-lists.md` is built they're school-wide and **assigned** to branches. |
+| **Class** | A group of children (e.g. N1, K2), usually named by level. Today it belongs to one branch, with its own days and hours. Once `school-lists.md` is built: one school-wide name, and **each branch it's assigned to runs its own copy** (own timetable row, teachers, children, capacity, and its own days and hours if the branch sets them). |
+| **Subject** | What a class is taught, with a set lesson length, a daily limit and lessons a week per class. Once `school-lists.md` is built: school-wide, with only lessons a week per class settable per branch. |
+| **Assigned (to a branch)** | A school-wide subject, class or task that a branch uses. Only what's assigned to a branch can be planned there (`school-lists.md`). |
+| **School-wide value / branch's own value** | A setting held once for the whole school (the default), which a branch may replace with its own for that branch only. A branch without its own follows the default, including later changes. Used for a class's days and hours, a subject's lessons a week per class, and a task's days and time windows (`school-lists.md`). Changed for one branch from the Planner; defaults are changed in Settings → Timetable. |
+| **Allowed (subjects and classes, per branch)** | What a teacher may teach at one branch: "Any" (anything assigned to that branch), "Only these", or "Nothing allowed yet". Set separately at each branch they work at (`school-lists.md`, agreed, not built). |
+| **Nothing allowed yet** | A teacher's subjects or classes at a branch before anyone has set them: at a branch newly given to them, or after their only allowed item there was removed. They can't be given lessons there (tasks are fine), and the Planner shows a warning until someone sets it. Nobody picks it. |
+| **Removed branch** | A branch taken off the branch list. Its past timetables are kept, read-only for planners and admins, and the removal (who, when) is recorded. A branch added again under the same name is a new branch. |
+| **The move (to school-wide lists)** | The one-time change of today's per-branch subjects and classes to school-wide ones. A preview lists every merge of same-named items for the planner to confirm or split first. |
+| **Task** | A non-teaching block on the timetable (lunch break, day care duty, training). School-wide; once `school-lists.md` is built, its days and time windows are a school-wide default that a branch may override. |
 | **Placeholder teacher** | A not-yet-hired teacher used for planning ahead; replaced by a real one later; never shown by name to staff. |
 | **Block** | One item on the timetable: a lesson or a task, on a day, at a time, for a length. |
 | **Locked block** | A block Auto-plan must keep exactly where it is. |
 | **Draft / Scheduled / Published / Past timetable** | A timetable being worked on / set to go live on a date / the one staff follow (one per branch) / replaced and kept for reference. |
-| **Opening hours** | The days and hours a branch is open (Settings → Working day); nothing is planned outside them. |
+| **Opening hours** | The days a branch is open and its one opening and closing time, set on the branch (Settings → Company → Branches). Optional; nothing is planned outside them. |
 | **Working copy** | The week open in the Planner editor. Every change auto-saves it as a draft; it's never what staff see. |
-| **Planning details** | The parts of a teacher, subject or class that planning uses: a teacher's lunch break and the subjects and classes they can teach (their working days and hours are on the HR staff record); a subject's lesson length, daily limit and lessons a week per class; a class's days and hours. Edited from the Planner's Details menu. |
+| **Planning details** | The parts of a teacher, subject or class that planning uses: a teacher's lunch break and the subjects and classes they can teach (per branch once `school-lists.md` is built; their working days and hours are on the HR staff record); a subject's lesson length, daily limit and lessons a week per class; a class's days and hours. Edited from the Planner's Details menu. |
 | **Lunch break (default / own)** | The free time a teacher's day must leave for lunch: the default in Settings → Working day, or the teacher's own length. Used for planning only, not pay. |
 | **Breaks a rule (block)** | A planned block that fails a planning rule against the details as they are now (e.g. after a teacher's hours were shortened). It's marked in the editor and stops Publish. A class that's only *short* of lessons isn't breaking. |
 | **Change log (working hours)** | The record of every change to a staff member's working days or hours: who, when, before and after. Entries can't be edited. Only HR and admins can read it. |
