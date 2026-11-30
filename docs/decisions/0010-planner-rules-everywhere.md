@@ -1,6 +1,7 @@
 # 0010. Planner rules are enforced on every write path; staff read the published snapshot
 
-- **Status:** Accepted
+- **Status:** Accepted — extended by 0011, which also amends the load / replace part (they refuse only double-booking and
+  deleted tasks; other breaks are flagged and stop publishing)
 - **Recorded:** 2026-11-29
 
 ## Context

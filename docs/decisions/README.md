@@ -17,7 +17,9 @@ supersedes the old one (and mark the old one "Superseded by NNNN") — don't edi
 | [0007](0007-honest-money-server-side.md) | Pay screens show real money only, worked out on the server | Accepted |
 | [0008](0008-one-ai-layer.md) | All AI goes through one layer, and its output is checked in code | Accepted |
 | [0009](0009-migrations-at-startup.md) | Database migrations run at start-up, idempotently | Accepted (with known costs) |
-| [0010](0010-planner-rules-everywhere.md) | Planner rules are enforced on every write path; staff read the published snapshot | Accepted |
+| [0010](0010-planner-rules-everywhere.md) | Planner rules are enforced on every write path; staff read the published snapshot | Accepted (extended by 0011) |
+| [0011](0011-flag-broken-blocks-refuse-publish.md) | Detail changes may break planned blocks: flag them (server-side `blockProblems`), refuse to publish them or lessons with no teacher, hold a due scheduled one | Accepted |
+| [0012](0012-working-hours-hr-only-logged.md) | Working days and hours belong to HR; every change to them or to employment type is logged append-only (`StaffChangeLog`) | Accepted |
 
 ## Template
 

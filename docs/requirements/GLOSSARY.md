@@ -26,6 +26,13 @@
 | **Locked block** | A block Auto-plan must keep exactly where it is. |
 | **Draft / Scheduled / Published / Past timetable** | A timetable being worked on / set to go live on a date / the one staff follow (one per branch) / replaced and kept for reference. |
 | **Opening hours** | The days and hours a branch is open (Settings → Working day); nothing is planned outside them. |
+| **Working copy** | The week open in the Planner editor. Every change auto-saves it as a draft; it's never what staff see. |
+| **Planning details** | The parts of a teacher, subject or class that planning uses: a teacher's lunch break and the subjects and classes they can teach (their working days and hours are on the HR staff record); a subject's lesson length, daily limit and lessons a week per class; a class's days and hours. Edited from the Planner's Details menu. |
+| **Lunch break (default / own)** | The free time a teacher's day must leave for lunch: the default in Settings → Working day, or the teacher's own length. Used for planning only, not pay. |
+| **Breaks a rule (block)** | A planned block that fails a planning rule against the details as they are now (e.g. after a teacher's hours were shortened). It's marked in the editor and stops Publish. A class that's only *short* of lessons isn't breaking. |
+| **Change log (working hours)** | The record of every change to a staff member's working days or hours: who, when, before and after. Entries can't be edited. Only HR and admins can read it. |
+| **Daily limit** | The most times a subject may appear in one class's day ("most per day"). |
+| **Next up** | The staff Home card showing what the person is doing now and next, from their published timetable. |
 | **Appraisal** | A periodic, form-based review of a staff member, scored by section and criterion, signed off and confirmed. |
 | **High Performer** | A staff member whose latest appraised score is in the top score band (Settings → Score bands). |
 | **Points** | A recognition currency granted by a supervisor by hand; spent on rewards. Never mixed with pay. |

@@ -49,7 +49,13 @@
 - **Send only what the screen shows.** No raw finance / pay data for the browser to compute from — work it out on the
   server (e.g. `GET /teachers/:id/pay-pools`, not the finance summary).
 - `GET /api/planner/teachers` redacts colleagues to name / colour for users without HR / Tools / Finance / Analysis;
-  pay & personal fields (`HR_ONLY_TEACHER_FIELDS`) can only be changed by HR / Admin.
+  pay & personal fields (`HR_ONLY_TEACHER_FIELDS`) can only be changed by HR / Admin — **including working days and hours**
+  (`WORK_HOURS_FIELDS`: contract terms that set hourly pay; decision 0012). `PUT /api/planner/teachers/:id` also
+  admits Tools (the Planner's Details menu) — so **a new pay- or HR-type teacher field must be added to `HR_ONLY_TEACHER_FIELDS`
+  / `PAY_EDIT_FIELDS`**, or Tools can change it.
+- **Staff timetable:** `GET /api/teachers/:id/timetable` (`selfOrLineManager`) sends that person's own blocks + working days / hours
+  only. `GET /api/timetable/classes/:id` is open to **every signed-in user** — it may carry school data only (subjects, times,
+  teacher names, class / branch hours), never anything personal or pay-related.
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
 - **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after

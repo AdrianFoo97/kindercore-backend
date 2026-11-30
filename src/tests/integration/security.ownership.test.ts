@@ -108,10 +108,60 @@ describe('Security — staff list and pay fields', () => {
     expect(r.body.every((t: { fixedSalaryAmount?: number }) => t.fixedSalaryAmount === 3200)).toBe(true);
   });
 
-  it('lets Planner (Tools) staff change a teacher\'s schedule', async () => {
-    const r = res();
-    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { workDays: [0, 1, 2] } }), r);
-    expect(r.statusCode).toBe(200);
+  it('stops Planner (Tools) staff changing a teacher\'s working days or hours — they set hourly pay; HR can', async () => {
+    for (const body of [{ workDays: [0, 1, 2] }, { workStartMinute: 480 }, { workEndMinute: 1020 }, { workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1] }]) {
+      const r = res();
+      await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body }), r);
+      expect(r.statusCode, JSON.stringify(body)).toBe(403);
+      expect(r.body.message).toBe('Only HR can change working days and hours.');
+    }
+    // …mixed with another HR-only field, the refusal names them all
+    const mixed = res();
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { workDays: [0], phone: '0199999999' } }), mixed);
+    expect([mixed.statusCode, mixed.body.message]).toEqual([403, 'Only HR can change: phone, workDays']);
+    const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect([row.workStartMinute, row.workEndMinute, row.workDays ?? null]).toEqual([null, null, null]); // nothing saved
+    // HR (whole school, so this teacher is in scope) can
+    const hr = res();
+    await updateTeacher(reqWith({ user: OFFICE, params: { id: 't-1' }, body: { workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2] } }), hr);
+    expect(hr.statusCode).toBe(200);
+    const [after] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect(after).toMatchObject({ workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2] });
+  });
+
+  it('lets Planner (Tools) staff re-send a teacher\'s working days and hours unchanged — in any order — with a lunch change', async () => {
+    await db.update(teachers).set({ workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2, 3] as never }).where(eq(teachers.id, 't-1'));
+    for (const workDays of [[0, 1, 2, 3], [3, 2, 1, 0]]) {
+      const r = res();
+      await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { workStartMinute: 480, workEndMinute: 1020, workDays, lunchBreakMinutes: 45 } }), r);
+      expect(r.statusCode, JSON.stringify(workDays)).toBe(200);
+    }
+    const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect(row).toMatchObject({ lunchBreakMinutes: 45, workStartMinute: 480, workEndMinute: 1020 });
+    // No days set, and an empty list sent: the same thing — not a change
+    await db.update(teachers).set({ workDays: null }).where(eq(teachers.id, 't-2'));
+    const empty = res();
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-2' }, body: { workDays: [], lunchBreakMinutes: 30 } }), empty);
+    expect(empty.statusCode).toBe(200);
+  });
+
+  it('treats a list as the same whatever its order — a different list still counts; subjects re-sent in another order save fine', async () => {
+    // The days stored in one order, re-sent in another: not a change
+    await db.update(teachers).set({ workDays: [2, 0, 1] as never }).where(eq(teachers.id, 't-1'));
+    const tools = res();
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { workDays: [0, 1, 2], lunchBreakMinutes: 30 } }), tools);
+    expect(tools.statusCode).toBe(200);
+    // …but a different list still is
+    const changed = res();
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { workDays: [0, 1] } }), changed);
+    expect(changed.statusCode).toBe(403);
+    // Another list field: HR re-sending a teacher\'s subjects in another order saves fine, as the same subjects
+    await db.update(teachers).set({ allowedSubjectIds: ['math-a', 'art-a'] as never }).where(eq(teachers.id, 't-1'));
+    const hr = res();
+    await updateTeacher(reqWith({ user: OFFICE, params: { id: 't-1' }, body: { allowedSubjectIds: ['art-a', 'math-a'], lunchBreakMinutes: 45 } }), hr);
+    expect(hr.statusCode).toBe(200);
+    const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect([...(row.allowedSubjectIds as string[])].sort()).toEqual(['art-a', 'math-a']);
   });
 
   it('stops Planner (Tools) staff changing pay', async () => {
@@ -124,8 +174,32 @@ describe('Security — staff list and pay fields', () => {
 
   it('does not block a form that re-sends unchanged pay values', async () => {
     const r = res();
-    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { fixedSalaryAmount: 3200, workDays: [1] } }), r);
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: { fixedSalaryAmount: 3200, lunchBreakMinutes: 45 } }), r);
     expect(r.statusCode).toBe(200);
+  });
+
+  it('lets Planner (Tools) staff change the planning details — lunch, subjects and classes', async () => {
+    const r = res();
+    const planning = { lunchBreakMinutes: 45, allowedSubjectIds: ['math-a'], allowedClassroomIds: ['n1'] };
+    await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body: planning }), r);
+    expect(r.statusCode).toBe(200);
+    const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect(row).toMatchObject(planning);
+  });
+
+  it('stops Planner (Tools) staff changing full- / part-time, phone, position or pay — it changes profit share and is HR’s call', async () => {
+    for (const body of [{ employmentType: 'part-time' }, { phone: '0199999999' }, { positionId: 'P-XX' }, { hourlyRate: 50 }]) {
+      const r = res();
+      await updateTeacher(reqWith({ user: TOOLS, params: { id: 't-1' }, body }), r);
+      expect(r.statusCode, Object.keys(body)[0]).toBe(403);
+      expect(r.body.message).toBe(`Only HR can change: ${Object.keys(body)[0]}`);
+    }
+    const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
+    expect([row.employmentType, row.phone, row.positionId, row.hourlyRate]).toEqual(['full-time', '0123456789', 'P-CT', null]);
+    // HR can
+    const hr = res();
+    await updateTeacher(reqWith({ user: OFFICE, params: { id: 't-1' }, body: { employmentType: 'part-time' } }), hr);
+    expect(hr.statusCode).toBe(200);
   });
 
   it('lets HR change pay', async () => {

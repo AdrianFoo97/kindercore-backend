@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';
 import { z } from 'zod';
-import { and, eq, desc, isNull, sql } from 'drizzle-orm';
+import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { ALL_STAFF, OUTSIDE_TEAM, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
@@ -14,6 +14,7 @@ import { activateDueTimetables, publishTimetable as publishTimetableNow, unpubli
 import { MAX_AT_ONCE, MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES, MAX_TIME_WINDOWS, MAX_TASKS_PER_DAY, MAX_TASKS_PER_WEEK } from '../services/planner/rules.logic.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
 import { personReportsToProblem } from '../services/orgStructure.logic.js';
+import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // TEACHERS
@@ -38,12 +39,19 @@ export const PAY_TEACHER_FIELDS = [
 ] as const;
 /** Changing these changes someone's pay (position and level set the salary). */
 const PAY_EDIT_FIELDS: readonly string[] = [...PAY_TEACHER_FIELDS, 'positionId', 'level'];
+/** A teacher's working days and hours. */
+export const WORK_HOURS_FIELDS = ['workStartMinute', 'workEndMinute', 'workDays'] as const;
+
 export const HR_ONLY_TEACHER_FIELDS = [
   'positionId', 'level', 'isFixedSalary', 'fixedSalaryAmount', 'salaryType', 'hourlyRate',
   'excludeFromProfitShare', 'excludeFromStaffCost', 'overrideProfitShareWeight', 'customProfitShareWeight',
   'hasEpf', 'hasSocso', 'hasEis', 'isActive', 'resignedAt', 'createdAt', 'phone', 'dob',
   // Who they report to decides who may appraise them — HR's call.
   'reportsToTeacherId',
+  // Full- / part-time is their contract — and part-time weights profit share (payroll.service), so it changes pay.
+  'employmentType',
+  // Working days and hours are their contract and set hourly pay (payroll.service) — HR only, never the Planner (BR-PLAN-31).
+  ...WORK_HOURS_FIELDS,
 ] as const;
 
 /** What this person may see across staff records. */
@@ -69,9 +77,19 @@ function withoutPay<T extends Record<string, unknown>>(row: T): T {
   return copy as T;
 }
 
-/** Comparable form: dates by calendar day, everything else as-is. */
+/** A list as a set: order doesn't matter, and empty is the same as none. Stored lists may come back as JSON text. */
+function comparableList(v: unknown): string | null | undefined {
+  let x = v;
+  if (typeof x === 'string' && x.startsWith('[')) { try { x = JSON.parse(x); } catch { return undefined; } }
+  if (!Array.isArray(x)) return undefined;
+  return x.length ? JSON.stringify([...x].map(String).sort()) : null;
+}
+
+/** Comparable form: dates by calendar day, lists by their contents (a re-sent unchanged list isn't a change), everything else as-is. */
 function comparable(v: unknown): unknown {
   if (v === undefined || v === null || v === '') return null;
+  const list = comparableList(v);
+  if (list !== undefined) return list;
   if (v instanceof Date) return v.toISOString().slice(0, 10);
   if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
   return v;
@@ -255,7 +273,8 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
     f in parsed.data && comparable((parsed.data as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
   const personal = changed(HR_ONLY_TEACHER_FIELDS);
   if (personal.length && !(view.hr && inStaffScope(view.scope, id))) {
-    res.status(403).json({ message: view.hr ? OUTSIDE_TEAM : `Only HR can change: ${personal.join(', ')}` });
+    const hoursOnly = personal.every(f => (WORK_HOURS_FIELDS as readonly string[]).includes(f));
+    res.status(403).json({ message: view.hr ? OUTSIDE_TEAM : hoursOnly ? 'Only HR can change working days and hours.' : `Only HR can change: ${personal.join(', ')}` });
     return;
   }
   const pay = changed(PAY_EDIT_FIELDS);
@@ -976,7 +995,20 @@ export async function getSavedTimetables(req: Request, res: Response): Promise<v
     createdAt: savedTimetables.createdAt,
     updatedAt: savedTimetables.updatedAt,
   }).from(savedTimetables).where(branchId ? eq(savedTimetables.branchId, branchId) : undefined).orderBy(desc(savedTimetables.updatedAt));
-  res.json(rows);
+  // With a branch and its working week: say which saved timetables the working copy is exactly — so the Planner
+  // home never asks "replace the working copy?" when nothing would be lost (the copy is shared; only the server knows).
+  const weekDate = typeof req.query.weekDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.weekDate) ? req.query.weekDate : null;
+  if (!branchId || !weekDate) { res.json(rows); return; }
+  const workingBlocks = await db.select().from(scheduleBlocks).where(and(eq(scheduleBlocks.weekDate, new Date(weekDate)), eq(scheduleBlocks.branchId, branchId)));
+  const working = weekFingerprint(workingBlocks);
+  // Only a timetable with the same number of blocks can match — read just those snapshots (they're large, and past
+  // timetables pile up), never the whole list's.
+  const candidates = rows.filter(r => Number(r.blockCount) === workingBlocks.length).map(r => r.id);
+  const snapshots = candidates.length
+    ? await db.select({ id: savedTimetables.id, blocks: savedTimetables.blocks }).from(savedTimetables).where(inArray(savedTimetables.id, candidates))
+    : [];
+  const matches = new Set(snapshots.filter(s => savedFingerprint(s.blocks) === working).map(s => s.id));
+  res.json(rows.map(r => ({ ...r, matchesWorkingCopy: matches.has(r.id) })));
 }
 
 export async function saveTimetable(req: Request, res: Response): Promise<void> {

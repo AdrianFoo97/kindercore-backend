@@ -12,7 +12,9 @@ export interface PublishedBlock {
   subjectId: string | null; taskId: string | null; classroomId: string | null;
 }
 
-export interface PublishedTimetable { branchId: string; branchName: string; name: string; publishedAt: Date | null; blocks: PublishedBlock[] }
+/** The branch's opening hours (minutes from midnight; null = not set) — the staff app's day grid spans them. */
+export interface OpenHours { openMinute: number | null; closeMinute: number | null }
+export interface PublishedTimetable { branchId: string; branchName: string; name: string; publishedAt: Date | null; blocks: PublishedBlock[]; hours: OpenHours }
 
 export interface Lookups {
   subjects: Map<string, { name: string; color: string }>;

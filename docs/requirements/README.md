@@ -9,7 +9,8 @@
 | Area | Document | Status |
 |---|---|---|
 | **Product backlog** — ideas, planned features, built-but-hidden features, recent releases | [BACKLOG.md](BACKLOG.md) | Living |
-| Operations Planner & staff timetable | [operations-planner.md](operations-planner.md) | Built (v1.216.0) |
+| Operations Planner & staff timetable | [operations-planner.md](operations-planner.md) | Built (v1.216.2). 2026-11-30 additions built but not released. BR-PLAN-31 to 44 agreed, not built. Open questions 7–11, 16 |
+| Staff records: who may change contract fields | [staff-records.md](staff-records.md) | Agreed; BR-STAFF-1 built, not released; BR-STAFF-3 not built |
 | The ECE business and its rules — sector, money, children, staff, data, how KinderCore models it | [DOMAIN.md](DOMAIN.md) | Living |
 | Terms used across the app | [GLOSSARY.md](GLOSSARY.md) | Living |
 

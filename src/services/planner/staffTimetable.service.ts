@@ -17,17 +17,30 @@ const parseList = (v: unknown): string[] => {
   return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
 };
 
+const parseDays = (v: unknown): number[] => {
+  let x = v;
+  if (typeof x === 'string') { try { x = JSON.parse(x); } catch { return []; } }
+  return Array.isArray(x) ? x.filter((d): d is number => Number.isInteger(d)) : [];
+};
+
+/** Working hours for the staff app's day grid (time outside is greyed). Days empty = every day; times null = not set. */
+const workHours = (startMinute: number | null, endMinute: number | null, days: unknown) => ({ startMinute, endMinute, days: parseDays(days) });
+
 /** Every branch's published timetable. */
 export async function publishedTimetables(): Promise<PublishedTimetable[]> {
   const [rows, branches] = await Promise.all([
     db.select().from(savedTimetables).where(eq(savedTimetables.status, 'published')),
     readBranches(),
   ]);
-  const branchName = new Map(branches.filter(b => b.id).map(b => [b.id!, b.name]));
-  return rows.map(r => ({
-    branchId: r.branchId ?? '', branchName: (r.branchId && branchName.get(r.branchId)) || 'School',
-    name: r.name, publishedAt: r.publishedAt ?? null, blocks: blocksFromJson(r.blocks),
-  }));
+  const byId = new Map(branches.filter(b => b.id).map(b => [b.id!, b]));
+  return rows.map(r => {
+    const branch = r.branchId ? byId.get(r.branchId) : undefined;
+    return {
+      branchId: r.branchId ?? '', branchName: branch?.name || 'School',
+      name: r.name, publishedAt: r.publishedAt ?? null, blocks: blocksFromJson(r.blocks),
+      hours: { openMinute: branch?.openMinute ?? null, closeMinute: branch?.closeMinute ?? null },
+    };
+  });
 }
 
 async function lookups(): Promise<Lookups> {
@@ -49,15 +62,17 @@ async function lookups(): Promise<Lookups> {
 export async function timetableOf(teacherId: string) {
   const [published, l, [person]] = await Promise.all([
     publishedTimetables(), lookups(),
-    db.select({ name: teachers.name, branchIds: teachers.branchIds }).from(teachers).where(eq(teachers.id, teacherId)),
+    db.select({ name: teachers.name, branchIds: teachers.branchIds, workStartMinute: teachers.workStartMinute, workEndMinute: teachers.workEndMinute, workDays: teachers.workDays })
+      .from(teachers).where(eq(teachers.id, teacherId)),
   ]);
   if (!person) return null;
   const theirs = published.filter(t => parseList(person.branchIds).includes(t.branchId));
   return {
     teacherName: person.name,
+    workHours: workHours(person.workStartMinute, person.workEndMinute, person.workDays),
     blocks: myTimetable(teacherId, published, l),
     /** The branches they work at and whether each has a published timetable yet. */
-    branches: theirs.map(t => ({ name: t.branchName, timetable: t.name, publishedAt: t.publishedAt })),
+    branches: theirs.map(t => ({ name: t.branchName, timetable: t.name, publishedAt: t.publishedAt, ...t.hours })),
   };
 }
 
@@ -79,7 +94,18 @@ export async function timetableOfClass(classId: string) {
   const [published, l] = await Promise.all([publishedTimetables(), lookups()]);
   const cls = classesInTimetables(published, l).find(c => c.id === classId);
   if (!cls) return null;
-  return { className: cls.name, branchName: cls.branchName, blocks: classTimetable(classId, published, l) };
+  // The class's own branch's opening hours (not whichever timetable happens to mention it first).
+  const [[room], branches] = await Promise.all([
+    db.select({ startMinute: classrooms.startMinute, endMinute: classrooms.endMinute, daysOfWeek: classrooms.daysOfWeek, branchId: classrooms.branchId }).from(classrooms).where(eq(classrooms.id, classId)),
+    readBranches(),
+  ]);
+  const branch = room?.branchId ? branches.find(b => b.id === room.branchId) : undefined;
+  const hours = { openMinute: branch?.openMinute ?? null, closeMinute: branch?.closeMinute ?? null };
+  return {
+    className: cls.name, branchName: cls.branchName, ...hours,
+    workHours: workHours(room?.startMinute ?? null, room?.endMinute ?? null, room?.daysOfWeek),
+    blocks: classTimetable(classId, published, l),
+  };
 }
 
 /**

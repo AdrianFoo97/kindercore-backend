@@ -54,6 +54,9 @@
   admin, cook / cleaner, driver. Structure is a **reporting line** — supervision, appraisal and approvals follow it.
 - **Employment law** (Employment Act 1955, amended 2022) ⚠: 45 hours a week; overtime rules; **maternity leave 98 days**,
   **paternity leave 7 days** (conditions apply); annual and sick leave by length of service; public holidays by state.
+  Rest breaks: no more than **5 hours in a row without a break of at least 30 minutes** (s.60A) ⚠. Normal hours of work are a
+  contract term, so changing them generally needs the employee's agreement ⚠. Both matter to timetable planning (lunch
+  break, working hours), and working hours also set the pay of hourly-paid staff.
 - **Statutory contributions** ⚠: **EPF / KWSP** (employer ~13% for wages ≤ RM5,000, ~12% above; employee ~11%), **SOCSO /
   PERKESO**, **EIS** (~0.2% each side), monthly tax deduction **PCB / MTD** (LHDN), HRD Corp levy where applicable.
 - **Minimum wage** ⚠: RM1,700 a month (from 2025; dates differ by employer size).

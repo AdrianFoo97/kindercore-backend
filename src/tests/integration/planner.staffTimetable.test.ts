@@ -48,7 +48,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await resetTables(savedTimetables, classrooms, subjects, plannerTasks, notifications, notificationMutes);
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
-  await db.insert(systemSettings).values({ id: 'set-branches', key: BRANCHES_SETTING, value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y' }] as never, updatedAt: NOW });
+  await db.insert(systemSettings).values({ id: 'set-branches', key: BRANCHES_SETTING, value: [{ id: A, name: 'Bukit Indah', address: 'x', openMinute: 450, closeMinute: 1080 }, { id: B, name: 'Skudai', address: 'y' }] as never, updatedAt: NOW });
   await db.insert(classrooms).values([{ id: 'n1', name: 'N1', branchId: A, createdAt: NOW, updatedAt: NOW }, { id: 'p1', name: 'P1', branchId: B, createdAt: NOW, updatedAt: NOW }]);
   await db.insert(subjects).values([
     { id: 'math', name: 'Math', color: '#ef4444', branchId: A, createdAt: NOW },
@@ -100,6 +100,35 @@ describe('Staff timetable — who sees what', () => {
     const n1 = await zed.call('GET', '/api/timetable/classes/n1');
     expect(n1.body.blocks.map((b: { subject: string; teachers: string[] }) => `${b.subject}:${b.teachers.join('+') || '-'}`)).toEqual(['Math:Tina', 'Math:Ben', 'Math:-']);
     expect((await zed.call('GET', '/api/timetable/classes/nope')).status).toBe(404);
+  });
+
+  it('sends each branch’s opening hours and the working hours, so the day grid shows the whole school day', async () => {
+    const mine = await tina.call('GET', '/api/teachers/t-tina/timetable');
+    expect(mine.body.branches.map((b: { name: string; openMinute: number | null; closeMinute: number | null }) => [b.name, b.openMinute, b.closeMinute]).sort())
+      .toEqual([['Bukit Indah', 450, 1080], ['Skudai', null, null]]);
+    const n1 = await zed.call('GET', '/api/timetable/classes/n1');
+    expect([n1.body.openMinute, n1.body.closeMinute]).toEqual([450, 1080]);
+    const p1 = await zed.call('GET', '/api/timetable/classes/p1'); // Skudai has no opening hours set
+    expect([p1.body.openMinute, p1.body.closeMinute]).toEqual([null, null]);
+    // …and the person’s working hours / the class’s hours, to grey the time outside them
+    expect(mine.body.workHours).toEqual({ startMinute: null, endMinute: null, days: [] }); // none set yet
+    await db.update(teachers).set({ workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2, 3] as never }).where(eq(teachers.id, 't-tina'));
+    await db.update(classrooms).set({ startMinute: 510, endMinute: 720, daysOfWeek: [0, 2, 4] as never }).where(eq(classrooms.id, 'n1'));
+    try {
+      expect((await tina.call('GET', '/api/teachers/t-tina/timetable')).body.workHours).toEqual({ startMinute: 480, endMinute: 1020, days: [0, 1, 2, 3] });
+      expect((await zed.call('GET', '/api/timetable/classes/n1')).body.workHours).toEqual({ startMinute: 510, endMinute: 720, days: [0, 2, 4] });
+      expect((await sam.call('GET', '/api/teachers/t-ben/timetable')).body.workHours).toEqual({ startMinute: null, endMinute: null, days: [] }); // Ben: none set
+    } finally {
+      await db.update(teachers).set({ workStartMinute: null, workEndMinute: null, workDays: null }).where(eq(teachers.id, 't-tina'));
+    }
+  });
+
+  it('gives a class its own branch’s opening hours — even when another branch’s timetable mentions it first', async () => {
+    // P1 is a Skudai class (no opening hours set); Bukit Indah’s timetable (open 7:30 AM–6 PM) also has a P1 lesson, listed first.
+    await db.update(savedTimetables).set({ blocks: [block({ teacherId: 't-tina', subjectId: 'math', classroomId: 'p1' })] as never }).where(eq(savedTimetables.id, 'tt-a'));
+    const p1 = await zed.call('GET', '/api/timetable/classes/p1');
+    expect(p1.status).toBe(200);
+    expect([p1.body.openMinute, p1.body.closeMinute]).toEqual([null, null]);
   });
 
   it('tells the staff at that branch when a timetable goes live — now or on its scheduled day — unless they switched it off', async () => {

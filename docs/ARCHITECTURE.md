@@ -103,7 +103,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
   `RequireView` guards matching the backend's rules) and the staff mobile app (`/teachers/:id/…`, bottom
   nav + top bar, shown on phone width). The same URL prefix serves both — authorisation keeps them apart
   (known debt in `CLAUDE.md`).
-- **Data**: React Query; keys are shared across pages so one change refreshes every screen (table in `CLAUDE.md`).
+- **Data**: React Query; keys are shared across pages so one change refreshes every screen (table in §8).
   API calls go through `src/api/client.ts` (`apiFetch`, cookies + CSRF header).
 - **Structure**: `src/api/` (one module per area) · `src/pages/<area>/` (page + its own components + pure
   `.ts` helpers) · `src/components/common/` (stable shared primitives only) · `src/tests/unit/` (pure logic).
@@ -145,9 +145,13 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['teacher-appraisals', teacherId]` | Appraisal history + average |
 | `['teacher-career', teacherId]` | Career readiness |
 | `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
-| `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable (staff app) |
+| `['planner-teachers']` | Staff list (`GET /api/planner/teachers`) — Planner, Edit Teacher, org chart, positions, access… |
+| `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
+| `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 
-A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three.
+A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
+subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
+Planner's Details menu).
 
 ## 9. Keeping the generated pages and the schema current
 
@@ -177,8 +181,17 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   once / times a day × days a week.
 - Timetables: draft → scheduled → published → past; one published per branch; max 10 drafts per branch; auto-save never changes
   a published one (it makes a "(draft)" copy). Going live (now or on its date) notifies that branch's staff (`TIMETABLE_PUBLISHED`).
+- **Details menu** (Teachers / Subjects / Classes, `pages/planner/PlanningDetailsModal.tsx` + pure `planningDetails.ts`) edits only
+  the fields planning uses, through the same `PUT /api/planner/teachers|subjects|classrooms/:id` as Edit Teacher and Settings →
+  Timetable — no planner-only endpoint. For a teacher that means lunch, subjects and classes. Working days and hours are
+  HR-only (decision 0012). The teacher route admits HR or Tools; the controller refuses HR-only and pay fields
+  (`HR_ONLY_TEACHER_FIELDS`, `PAY_EDIT_FIELDS`). For blocks that a detail change breaks, see decision 0011 (not built yet — `KNOWN-DEBT.md`).
 - Staff read the **published** snapshot at `/teachers/:id/timetable` (Mine / By class / My team) — only their own blocks are
-  sent; placeholder teachers are never named.
+  sent; placeholder teachers are never named. `services/planner/staffTimetable.service.ts` (+ pure `staffTimetable.logic.ts`)
+  also sends each branch's opening hours (`openMinute` / `closeMinute`, from the `company_branches` setting) and `workHours`
+  (the person's working days + hours; for a class, its days + hours). The staff app's day grid (`pages/timetable/timetableView.ts`)
+  spans the opening hours and greys time outside `workHours`; Home's "Next up" card reuses the same query
+  (`staffTimetableKey`), and both re-render each minute (`useNow`).
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

@@ -4771,7 +4771,8 @@ export const ARCHITECTURE: Architecture = {
         "planner.service",
         "publishing.service",
         "rules.logic",
-        "staffOnboarding.service"
+        "staffOnboarding.service",
+        "workingCopyMatch.logic"
       ],
       "controllers": [],
       "tables": [

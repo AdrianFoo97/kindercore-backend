@@ -10,13 +10,13 @@ const l: Lookups = {
   staff: new Map([['amy', { name: 'Amy' }], ['ben', { name: 'Ben' }]]), // 'ph-1' is a placeholder — not here
 };
 const block = (over: Partial<PublishedTimetable['blocks'][number]>) => ({ dayOfWeek: 0, startMinute: 540, durationMinutes: 60, teacherId: null, assignedTeacherIds: null, subjectId: null, taskId: null, classroomId: null, ...over });
-const skudai: PublishedTimetable = { branchId: 'b1', branchName: 'Skudai', name: 'Term 1', publishedAt: null, blocks: [
+const skudai: PublishedTimetable = { branchId: 'b1', branchName: 'Skudai', name: 'Term 1', publishedAt: null, hours: { openMinute: null, closeMinute: null }, blocks: [
   block({ teacherId: 'amy', subjectId: 'math', classroomId: 'n1', dayOfWeek: 1 }),
   block({ teacherId: 'ben', subjectId: 'art', classroomId: 'n1', startMinute: 600 }),
   block({ teacherId: 'amy', taskId: 'lunch', startMinute: 720, durationMinutes: 30 }),
   block({ teacherId: 'ph-1', subjectId: 'art', classroomId: 'n1', startMinute: 660 }),
 ] };
-const bukit: PublishedTimetable = { branchId: 'b2', branchName: 'Bukit Indah', name: 'Term 1', publishedAt: null, blocks: [
+const bukit: PublishedTimetable = { branchId: 'b2', branchName: 'Bukit Indah', name: 'Term 1', publishedAt: null, hours: { openMinute: null, closeMinute: null }, blocks: [
   block({ teacherId: 'ben', assignedTeacherIds: ['amy'], subjectId: 'math', classroomId: 'p1' }),
 ] };
 

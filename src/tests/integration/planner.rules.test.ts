@@ -182,6 +182,35 @@ describe('Planner — the server keeps to the rules', () => {
     expect((await admin.call('POST', '/api/planner/timetables', { name: 'Skudai', weekDate: WEEK, branchId: B })).status).toBe(201);
   });
 
+  it('says which saved timetable the working copy is exactly — not once a block changes, and only when asked for a week', async () => {
+    type Row = { id: string; name: string; matchesWorkingCopy?: boolean };
+    const x = (await admin.call('POST', '/api/planner/blocks', lesson({ startMinute: 480 }))).body.id; // Amy, N1, 8 AM
+    await admin.call('POST', '/api/planner/blocks', lesson({ startMinute: 600, teacherId: null })); // N1, 10 AM
+    await admin.call('POST', '/api/planner/timetables', { name: 'Term 1', weekDate: WEEK, branchId: A });
+    await admin.call('POST', '/api/planner/timetables', { name: 'Skudai', weekDate: WEEK, branchId: B }); // another branch’s
+    const list = async (q: string) => (await admin.call('GET', `/api/planner/timetables?${q}`)).body as Row[];
+    const matches = async () => Object.fromEntries((await list(`branchId=${A}&weekDate=${WEEK}`)).map(r => [r.name, r.matchesWorkingCopy]));
+    expect(await matches()).toEqual({ 'Term 1': true }); // just saved: the working copy is exactly Term 1
+    // Change one block (same number of blocks): no longer a match
+    const data = (start: number) => ({ dayOfWeek: 0, startMinute: start, durationMinutes: 60, teacherId: 'amy', subjectId: 'math', taskId: null, classroomId: 'n1', assignedTeacherIds: null, notes: null });
+    expect((await admin.call('POST', '/api/planner/blocks/apply', { weekDate: WEEK, branchId: A, deletes: [], updates: [{ id: x, data: data(540) }], creates: [] })).status).toBe(200);
+    expect(await matches()).toEqual({ 'Term 1': false });
+    // Put it back: a match again
+    await admin.call('POST', '/api/planner/blocks/apply', { weekDate: WEEK, branchId: A, deletes: [], updates: [{ id: x, data: data(480) }], creates: [] });
+    expect(await matches()).toEqual({ 'Term 1': true });
+    // A block more (a different number of blocks): not a match
+    const added = await admin.call('POST', '/api/planner/blocks', lesson({ dayOfWeek: 1, startMinute: 480, teacherId: null, subjectId: 'art' })); // Art, N1, Tuesday
+    expect([added.status, added.body.message]).toEqual([201, undefined]);
+    const extra = added.body.id;
+    expect(await matches()).toEqual({ 'Term 1': false });
+    await admin.call('DELETE', `/api/planner/blocks/${extra}`);
+    expect(await matches()).toEqual({ 'Term 1': true });
+    // Without a week (or with a malformed one) the field isn’t sent at all
+    for (const q of [`branchId=${A}`, `branchId=${A}&weekDate=2000-1-3`, `weekDate=${WEEK}`]) {
+      expect((await list(q)).every(r => !('matchesWorkingCopy' in r)), q).toBe(true);
+    }
+  });
+
   it('schedules next year’s timetable — the current one stays live until the day, then becomes past', async () => {
     await admin.call('POST', '/api/planner/blocks', lesson());
     const now = (await admin.call('POST', '/api/planner/timetables', { name: '2026', weekDate: WEEK, branchId: A })).body;

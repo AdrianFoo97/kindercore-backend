@@ -60,3 +60,14 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
 ## Coverage gaps (still untested)
 Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
 (beyond the key), the public job application + resume upload, and the candidates pipeline.
+Planner editor wiring inside `PlannerPage` (no test renders the whole editor): the task-delete confirmation text with
+"planned N times" (AC-PLAN-17), naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
+tested), writing the open timetable only once the branch is resolved, using `workingCopyIs` to accept `?t=` / the
+pointer (else untitled + toast) and waiting for `!blocksFetching` first, File → Open / Start new (stops when `clearAll`
+fails) / Rename recording the sync record, and switching branch only after a successful `saveNow()`. The parts are tested
+on their own: `useAutoSave` (save, sync record, `startFrom`, flush on leave, stale mark), `openTimetable.ts`
+(`workingCopyIs`, mark expiry, `inSyncWith`), `usePlannerData` (`save` / `load` / `clearAll` / `currentBlocks` /
+`blocksFetching`), the save request's `keepalive`.
+`planner.controller.ts` `comparableList`'s JSON-text branch (a list column read back as a string): the test DB's driver
+always returns arrays, and the function isn't exported, so no test reaches it. Staff Timetable page labels ("Not working", "You don't work on Fridays") — the grid
+maths is tested, the page isn't rendered.
