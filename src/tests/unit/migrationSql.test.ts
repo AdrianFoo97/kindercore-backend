@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { isUnknownColumn, withoutPosition } from '../../db/migrationSql.logic.js';
+import { isUnknownColumn, savedTimetableRepair, withoutPosition } from '../../db/migrationSql.logic.js';
 
 // Start-up migrations → "ADD COLUMN … AFTER `x`" on an older database where `x` doesn't exist yet
 // (production 2026-11-30: "Unknown column 'photoImageId' in 'User'" — the server wouldn't start).
@@ -57,5 +57,27 @@ describe('Start-up migrations — a column placed after one that isn’t there y
     // …and the runner in server.ts really does that retry
     const src = readFileSync(resolve(process.cwd(), 'src/server.ts'), 'utf8');
     expect(src).toMatch(/isUnknownColumn\(e\)\s*\?\s*withoutPosition\(sql\)/);
+  });
+});
+
+describe('Start-up migrations — a SavedTimetable table that keeps its blocks in `data`', () => {
+  // Production's table (2026-11-30): made outside this code, blocks in `data` LONGTEXT NOT NULL, no `blocks`.
+  const production = ['id', 'name', 'data', 'createdAt', 'updatedAt', 'status', 'publishedAt', 'publishAt', 'branchId'];
+
+  it('adds `blocks`, copies whatever in `data` is valid, fills the rest with an empty list, then requires it — and makes `data` optional', () => {
+    expect(savedTimetableRepair(production)).toEqual([
+      'ALTER TABLE `SavedTimetable` ADD COLUMN `blocks` JSON NULL AFTER `name`',
+      'UPDATE `SavedTimetable` SET `blocks` = `data` WHERE JSON_VALID(`data`)',
+      'UPDATE `SavedTimetable` SET `blocks` = JSON_ARRAY() WHERE `blocks` IS NULL',
+      'ALTER TABLE `SavedTimetable` MODIFY `blocks` JSON NOT NULL',
+      'ALTER TABLE `SavedTimetable` MODIFY `data` LONGTEXT NULL',
+    ]);
+    expect(savedTimetableRepair(production.map(c => c.toUpperCase()))).toHaveLength(5); // column names in any case
+  });
+
+  it('once `blocks` is there, only keeps `data` optional; a table without `data` (ours) is left alone', () => {
+    expect(savedTimetableRepair([...production, 'blocks'])).toEqual(['ALTER TABLE `SavedTimetable` MODIFY `data` LONGTEXT NULL']);
+    expect(savedTimetableRepair(['id', 'name', 'blocks', 'status', 'branchId'])).toEqual([]);
+    expect(savedTimetableRepair([])).toEqual([]); // no table at all
   });
 });

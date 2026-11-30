@@ -17,7 +17,7 @@ import { purgeOldNotifications } from './services/notifications.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
-import { isUnknownColumn, withoutPosition } from './db/migrationSql.logic.js';
+import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1453,6 +1453,17 @@ async function runMigrations() {
         // ER_DUP_KEYNAME    = index/key already exists
         if (e.code !== 'ER_DUP_FIELDNAME' && e.code !== 'ER_DUP_KEYNAME') throw e;
       }
+    }
+
+    // SavedTimetable made outside this code (production) keeps its blocks in `data` (LONGTEXT), not `blocks` —
+    // every timetable query failed there (2026-11-30). Bring it in line; anything valid in `data` is copied over.
+    {
+      const [cols] = await conn.execute<any[]>(
+        "SELECT `COLUMN_NAME` AS name FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'SavedTimetable'",
+      );
+      const steps = savedTimetableRepair(cols.map((c: { name: string }) => c.name));
+      for (const sql of steps) await conn.execute(sql);
+      if (steps.some(x => x.includes('ADD COLUMN `blocks`'))) console.log('[migrate] SavedTimetable: blocks column added (from the old `data` column)');
     }
 
     // Phase 2a: seed the Academic department and backfill every existing
