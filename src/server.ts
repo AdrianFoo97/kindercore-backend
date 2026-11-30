@@ -17,6 +17,7 @@ import { purgeOldNotifications } from './services/notifications.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
+import { isUnknownColumn, withoutPosition } from './db/migrationSql.logic.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1176,10 +1177,11 @@ async function runMigrations() {
     `ALTER TABLE \`Subject\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // ProfitSharePublication — publishing a month freezes its annual-bonus contribution too.
     `ALTER TABLE \`ProfitSharePublication\` ADD COLUMN \`annualBonusAmount\` DECIMAL(12,2) NULL AFTER \`poolAmount\``,
+    // User — their own profile photo (StoredImage id). Must come BEFORE displayName, which is placed after it
+    // (on a database that had neither, the other order failed: "Unknown column 'photoImageId'").
+    `ALTER TABLE \`User\` ADD COLUMN \`photoImageId\` VARCHAR(36) NULL AFTER \`authRoleId\``,
     // User — the name the app shows them by (null = their full name).
     `ALTER TABLE \`User\` ADD COLUMN \`displayName\` VARCHAR(60) NULL AFTER \`photoImageId\``,
-    // User — their own profile photo (StoredImage id).
-    `ALTER TABLE \`User\` ADD COLUMN \`photoImageId\` VARCHAR(36) NULL AFTER \`authRoleId\``,
     // SopStep — an optional photo per How-To Guide step (StoredImage id).
     `ALTER TABLE \`SopStep\` ADD COLUMN \`imageId\` VARCHAR(36) NULL AFTER \`linkedTemplateId\``,
     // SopTemplate — the AI-drawn poster, the guide version it was drawn from, and a new one awaiting review.
@@ -1434,7 +1436,14 @@ async function runMigrations() {
     // Phase 2: add new columns (idempotent — skip if already exists)
     for (const sql of addColumns) {
       try {
-        await conn.execute(sql);
+        try {
+          await conn.execute(sql);
+        } catch (e: any) {
+          // "AFTER `x`" where `x` comes from a later step (an older database): add it without the position.
+          const plain = isUnknownColumn(e) ? withoutPosition(sql) : null;
+          if (!plain) throw e;
+          await conn.execute(plain);
+        }
         const col = sql.match(/ADD COLUMN `(\w+)`/)?.[1];
         const key = sql.match(/ADD (?:UNIQUE )?(?:KEY|INDEX) `(\w+)`/)?.[1];
         if (col) console.log(`[migrate] Added column: ${col}`);
