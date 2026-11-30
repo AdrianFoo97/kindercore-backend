@@ -1,13 +1,15 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { teachers, sopTemplates, sopSteps, sopObservations, sopObservationStepResults, systemSettings } from '../../db/schema.js';
+import { teachers, sopTemplates, sopSteps, sopObservations, sopObservationStepResults, systemSettings, users } from '../../db/schema.js';
 import { advanceStage, createObservation, getObservation, getTeacherTraining, recordTrainingGiven, saveObservationMarking, sendBackForTraining } from '../../controllers/sop-observations.controller.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';
 
 // Called as an admin — these check the sign-off steps; who may see whom is in hr.performanceTeam.test.
 const ADMIN = { id: 'u-admin', email: 'admin@kindertech.test', role: 'ADMIN', teacherId: null };
+/** The signed-in admin's account — this file owns it (other files leave their own u-admin behind). */
+const ADMIN_NAME = 'Ada Assessor';
 const req = (body: unknown, params: Record<string, string>) => reqWith({ body, params, user: ADMIN });
 
 // Practice observations (HR → Practice Observations): a teacher is observed
@@ -18,7 +20,8 @@ const NOW = new Date('2026-01-01T00:00:00Z');
 const OBS = 'obs-1';
 
 beforeEach(async () => {
-  await resetTables(sopObservationStepResults, sopObservations, sopSteps, sopTemplates, teachers);
+  await resetTables(sopObservationStepResults, sopObservations, sopSteps, sopTemplates, teachers, users);
+  await db.insert(users).values({ id: ADMIN.id, email: ADMIN.email, name: ADMIN_NAME, passwordHash: 'x', role: 'ADMIN', activated: true, createdAt: NOW, updatedAt: NOW });
   await db.insert(teachers).values({ id: 't-1', name: 'Tina', color: '#7c3aed', createdAt: NOW, updatedAt: NOW });
   await db.insert(sopTemplates).values({ id: 'sop-1', title: 'Morning drop-off', createdAt: NOW, updatedAt: NOW });
   await db.insert(sopSteps).values([
@@ -66,13 +69,20 @@ describe('HR — practice observation sign-off', () => {
     expect(r.statusCode).toBe(400);
   });
 
-  it('certifies after the assessor signs off with nothing failed, and records each step\'s mark', async () => {
+  it('certifies after the assessor signs off with nothing failed — as the signed-in person, not the name typed — and records each step\'s mark', async () => {
     await advance(trainerSignOff);
-    const r = await advance(assessorSignOff);
-    expect(r.body).toMatchObject({ status: 'CERTIFIED', assessorName: 'Assessor Lim' });
+    const r = await advance(assessorSignOff); // the form says “Assessor Lim”
+    expect(r.body).toMatchObject({ status: 'CERTIFIED', assessorName: ADMIN_NAME });
     const results = await db.select().from(sopObservationStepResults).where(eq(sopObservationStepResults.observationId, OBS));
     expect(Object.fromEntries(results.map(x => [x.sopStepId, x.passed]))).toEqual({ 'step-1': 'PASS', 'step-2': 'NA' });
     expect(results.find(x => x.sopStepId === 'step-2')?.note).toBe('No child unwell today');
+  });
+
+  it('falls back to the name typed only when the signed-in account has no record', async () => {
+    await db.delete(users).where(eq(users.id, ADMIN.id));
+    await advance(trainerSignOff);
+    const r = await advance(assessorSignOff);
+    expect(r.body).toMatchObject({ status: 'CERTIFIED', assessorName: 'Assessor Lim' });
   });
 
   it('cannot be changed once certified', async () => {

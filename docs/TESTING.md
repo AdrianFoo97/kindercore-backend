@@ -7,19 +7,23 @@
 - Every test added / renamed / removed updates the Test Catalog in the same change (`check-test-catalog.cjs` checks it).
 - Every acceptance criterion (`AC-…`) has a test; every new test is proven able to fail.
 - Tests that touch data use the real test database — never a mocked `db`; never fixtures from the root `test data/` folder.
-- Related tests after a change; the full run before every commit; the security check before every push — never get around the guard.
+- Related tests after a change; the full run **once**, before every commit; the security check (not a second full run) before
+  every push — never get around the guard.
+- There are no "flaky" tests: a test that fails in the full run is a real bug, even if it passes alone (CI runs everything
+  together and stays red). Find the cause and fix it — usually a test depending on data another file left behind.
 
 ## When to run what
 
 | When | Command (from the KinderCore Project folder) | What it does |
 |---|---|---|
 | After implementing a feature / fix | `node .claude/scripts/run-related-tests.cjs` (`--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
-| Before committing (mandatory) | `node .claude/scripts/run-all-tests.cjs` | Type-check both, catalog check, ALL backend + frontend tests; records a fingerprint of the code that passed |
-| Before pushing (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked |
+| Before committing (mandatory, once) | `node .claude/scripts/run-all-tests.cjs` | Type-check both, catalog check, ALL backend + frontend tests; records a fingerprint of the code that passed (tracked files + new files under `src/`, `docs/`, `public/`) |
+| Before pushing (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked. No second full run |
 | Any time | `node .claude/scripts/check-test-catalog.cjs` | Every test in both projects listed in the catalog, nothing stale |
 
 A hook (`.claude/settings.json` → `.claude/scripts/guard-git.cjs`) **blocks a commit** unless the code on disk is exactly
-what passed the full run, and **blocks a push** unless the commit is that code AND it passed the security check.
+what passed the full run, and **blocks a push** unless the commits being pushed passed the security check (the full-run
+marker is checked only for commits).
 Never get around it. Known package issues accepted as debt live in `.claude/security-baseline.json` (only the user decides
 to add to it) and are listed in `KNOWN-DEBT.md`.
 
@@ -34,8 +38,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
 - **Never build fixtures from the root `test data/` folder** — real personal data; fixtures are committed to GitHub.
 - **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other.
-- Known flake: `hr.observations.test.ts` can fail in a full run — re-run it alone before treating it as broken
-  (the full-run script does this and reports it).
+- **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
+  when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
+  `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
 - AI is never called for real in tests — `useAiForTests(...)` fakes.
 - CI: GitHub Actions on every push to `test` (`.github/workflows/test.yml`: type-check + tests).
 
