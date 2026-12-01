@@ -14,8 +14,9 @@ import { NB, NB_PASSWORD, nbRows, type NbWho } from '../fixtures/staffNotices.js
 import { NOTICE_CATEGORY as CAT, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Notice categories (staff-noticeboard.md §14, AC-NB-43 to 53 — the server's side; ADR 0020), over real HTTP through the
-// real login: keeping the list (add, rename, recolour, icon, reorder, delete-and-move), the two built-ins known by their
-// marker (General, the default; New students, for school news), every notice in exactly one category, the category on
+// real login: keeping the list (add, rename, recolour, icon, reorder, delete-and-move), the three built-ins known by their
+// marker (General, the default; New students, for school news; Events, for school events — BR-NB-62, never deleted but
+// still holding ordinary notices), every notice in exactly one category, the category on
 // every notice payload, a category-only edit, and who may do what. The screens (form pre-fill, filter) come later.
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -84,24 +85,24 @@ async function news(id: string, daysAgo = 0) {
     postedAt: new Date(Date.now() - daysAgo * DAY),
   });
 }
-/** Four notices in Events: a draft, two posted (one asking for confirmation, 3 confirmed), and one past. */
-async function fourInEvents() {
-  const draft = await postAs('pat', { title: 'Concert costumes (draft)', categoryId: CAT.events }, 'draft');
-  const asking = await postAs('pat', { title: 'Concert rehearsal', categoryId: CAT.events, asksConfirm: true });
-  const plain = await postAs('hana', { title: 'Sports day', categoryId: CAT.events });
-  const past = await postAs('pat', { title: 'Hari Raya open house', categoryId: CAT.events });
+/** Four notices in a category (Events unless told): a draft, two posted (one asking for confirmation, 3 confirmed), and one past. */
+async function fourIn(categoryId: string = CAT.events) {
+  const draft = await postAs('pat', { title: 'Concert costumes (draft)', categoryId }, 'draft');
+  const asking = await postAs('pat', { title: 'Concert rehearsal', categoryId, asksConfirm: true });
+  const plain = await postAs('hana', { title: 'Sports day', categoryId });
+  const past = await postAs('pat', { title: 'Hari Raya open house', categoryId });
   await db.update(staffNotices).set({ showUntil: malaysiaDate(new Date(Date.now() - 2 * DAY)) }).where(eq(staffNotices.id, past));
   for (const who of ['anna', 'sam', 'ben'] as const) await confirmAs(who, asking);
   return { draft, asking, plain, past, all: [draft, asking, plain, past] };
 }
 
 describe('Notice categories — the list', () => {
-  it('lists the starting categories in order for everyone; General is marked the default and New students built in (AC-NB-42)', async () => {
+  it('lists the starting categories in order for everyone; General is marked the default, and New students and Events built in (AC-NB-42, AC-NB-59)', async () => {
     const { categories } = await listOf('anna');
     expect(categories.map((c: any) => [c.name, c.icon, c.color, c.builtIn, c.sortOrder])).toEqual([
       ['General', 'faBullhorn', '#14b8a6', 'DEFAULT', 0], ['Policy & procedure', 'faFileLines', '#3b82f6', null, 1],
       ['Health & safety', 'faShieldHalved', '#ef4444', null, 2], ['Holidays & closures', 'faCalendarXmark', '#22c55e', null, 3],
-      ['Events', 'faStar', '#ec4899', null, 4], ['Meetings & training', 'faUsers', '#a855f7', null, 5],
+      ['Events', 'faStar', '#ec4899', 'EVENTS', 4], ['Meetings & training', 'faUsers', '#a855f7', null, 5],
       ['Reminders & deadlines', 'faClock', '#f59e0b', null, 6], ['New students', 'faChildren', '#84cc16', 'SCHOOL_NEWS', 7],
     ]);
   });
@@ -122,7 +123,7 @@ describe('Notice categories — the list', () => {
   });
 
   it('counts every notice in a category — drafts, posted, withdrawn and past — and gives New students no count or starting values', async () => {
-    const { all } = await fourInEvents();
+    const { all } = await fourIn();
     const withdrawn = await postAs('pat', { categoryId: CAT.events, title: 'Cancelled outing' });
     expect((await as.pat.call('POST', `/api/staff-notices/${withdrawn}/withdraw`)).status).toBe(204);
     const { categories } = await listOf('hana');
@@ -146,12 +147,12 @@ describe('Notice categories — adding one', () => {
   });
 
   it('adds a new category last even after categories in the middle were deleted (never in the middle of the list)', async () => {
-    for (const id of [CAT.health, CAT.events]) expect((await as.hana.call('DELETE', `/api/staff-notice-categories/${id}`)).status).toBe(200);
+    for (const id of [CAT.health, CAT.meetings]) expect((await as.hana.call('DELETE', `/api/staff-notice-categories/${id}`)).status).toBe(200);
     const r = await as.hana.call('POST', '/api/staff-notice-categories', NEW_CATEGORY);
     expect(r.status).toBe(201);
     const { categories } = await listOf('anna');
     expect(categories.at(-1)).toMatchObject({ id: r.body.id, sortOrder: 8 });
-    expect(categories.map((c: any) => c.sortOrder)).toEqual([0, 1, 3, 5, 6, 7, 8]);
+    expect(categories.map((c: any) => c.sortOrder)).toEqual([0, 1, 3, 4, 6, 7, 8]);
   });
 
   it('refuses “ general ” and “new students” as names already used, and a blank name or one of 31 characters, each with the reason — nothing is added (AC-NB-45)', async () => {
@@ -177,7 +178,7 @@ describe('Notice categories — adding one', () => {
 
 describe('Notice categories — changing one', () => {
   it('renames and recolours Events on all its notices at once — board, past, the notice and the desktop list — without marking them Edited, touching confirmations or telling anyone (AC-NB-47)', async () => {
-    const { asking, plain, past, all } = await fourInEvents();
+    const { asking, plain, past, all } = await fourIn();
     const before = await untouched(all);
     const r = await as.hana.call('PATCH', `/api/staff-notice-categories/${CAT.events}`, { name: 'School events', color: '#D946EF' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
@@ -227,10 +228,13 @@ describe('Notice categories — changing one', () => {
   });
 
   it('never makes another category the default or built in, whatever an edit sends', async () => {
-    await as.pat.call('PATCH', `/api/staff-notice-categories/${CAT.events}`, { builtIn: 'DEFAULT', name: 'Events' });
+    await as.pat.call('PATCH', `/api/staff-notice-categories/${CAT.meetings}`, { builtIn: 'DEFAULT', name: 'Meetings & training' });
+    await as.pat.call('PATCH', `/api/staff-notice-categories/${CAT.health}`, { builtIn: 'EVENTS', name: 'Health & safety' });
+    await as.pat.call('PATCH', `/api/staff-notice-categories/${CAT.events}`, { builtIn: null, name: 'Events' });
     await as.pat.call('POST', '/api/staff-notice-categories', { ...NEW_CATEGORY, builtIn: 'SCHOOL_NEWS' });
+    await as.pat.call('POST', '/api/staff-notice-categories', { ...NEW_CATEGORY, name: 'More events', builtIn: 'EVENTS' });
     const rows = await db.select().from(staffNoticeCategories);
-    expect(rows.filter(r => r.builtIn).map(r => [r.id, r.builtIn]).sort()).toEqual([[CAT.general, 'DEFAULT'], [CAT.newStudents, 'SCHOOL_NEWS']]);
+    expect(rows.filter(r => r.builtIn).map(r => [r.id, r.builtIn]).sort()).toEqual([[CAT.events, 'EVENTS'], [CAT.general, 'DEFAULT'], [CAT.newStudents, 'SCHOOL_NEWS']]);
   });
 
   it('renames and recolours New students on every school news post on the board, but refuses it an icon or starting values (AC-NB-53)', async () => {
@@ -261,36 +265,38 @@ describe('Notice categories — changing one', () => {
 });
 
 describe('Notice categories — deleting one', () => {
-  it('moves Events’ 4 notices to General and deletes Events together — not Edited, no history line, Seen and Confirmed kept, nobody told (AC-NB-48)', async () => {
-    const { all } = await fourInEvents();
+  it('moves Meetings & training’s 4 notices to General and deletes it together — not Edited, no history line, Seen and Confirmed kept, nobody told (AC-NB-48)', async () => {
+    const { all } = await fourIn(CAT.meetings);
     const before = await untouched(all);
-    const r = await as.hana.call('DELETE', `/api/staff-notice-categories/${CAT.events}?moveTo=${CAT.general}`);
+    const r = await as.hana.call('DELETE', `/api/staff-notice-categories/${CAT.meetings}?moveTo=${CAT.general}`);
     expect(r).toMatchObject({ status: 200, body: { moved: 4 } });
     expect((await db.select().from(staffNotices)).map(n => n.categoryId)).toEqual([CAT.general, CAT.general, CAT.general, CAT.general]);
     expect(await untouched(all)).toEqual(before);
-    expect(await namesInOrder()).not.toContain('Events');
+    expect(await namesInOrder()).not.toContain('Meetings & training');
     expect((await listOf('hana')).categories.find((c: any) => c.id === CAT.general).noticeCount).toBe(4);
   });
 
   it('refuses to delete a category in use without one to move to, or moving to New students or itself — and then nothing changes (AC-NB-48)', async () => {
-    const { all } = await fourInEvents();
+    const { all } = await fourIn(CAT.meetings);
     const before = await untouched(all);
-    const del = (q: string) => as.hana.call('DELETE', `/api/staff-notice-categories/${CAT.events}${q}`);
+    const del = (q: string) => as.hana.call('DELETE', `/api/staff-notice-categories/${CAT.meetings}${q}`);
     expect(await del('')).toMatchObject({ status: 409, body: { message: '4 notices use it — pick a category to move them to.' } });
     const pickAnother = { status: 400, body: { message: 'Pick another category to move its notices to.' } };
     expect(await del(`?moveTo=${CAT.newStudents}`)).toMatchObject(pickAnother);
-    expect(await del(`?moveTo=${CAT.events}`)).toMatchObject(pickAnother);
+    expect(await del(`?moveTo=${CAT.meetings}`)).toMatchObject(pickAnother);
     expect(await del('?moveTo=ncat-gone')).toMatchObject(pickAnother);
-    expect(await namesInOrder()).toContain('Events');
-    expect((await db.select().from(staffNotices)).every(n => n.categoryId === CAT.events)).toBe(true);
+    expect(await namesInOrder()).toContain('Meetings & training');
+    expect((await db.select().from(staffNotices)).every(n => n.categoryId === CAT.meetings)).toBe(true);
     expect(await untouched(all)).toEqual(before);
   });
 
-  it('refuses to delete General or New students, with the reason, and deletes a category no notice uses straight away (AC-NB-48)', async () => {
-    expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.general}?moveTo=${CAT.events}`))
+  it('refuses to delete General, New students or Events, with the reason, and deletes a category no notice uses straight away (AC-NB-48, AC-NB-59)', async () => {
+    expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.general}?moveTo=${CAT.meetings}`))
       .toMatchObject({ status: 409, body: { message: '“General” is the default category — it can’t be deleted.' } });
-    expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.newStudents}?moveTo=${CAT.events}`))
+    expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.newStudents}?moveTo=${CAT.meetings}`))
       .toMatchObject({ status: 409, body: { message: '“New students” is built in for school news — it can’t be deleted.' } });
+    expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.events}`))
+      .toMatchObject({ status: 409, body: { message: '“Events” is built in for school events — it can’t be deleted.' } });
     expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.reminders}`)).toMatchObject({ status: 200, body: { moved: 0 } });
     expect(await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.reminders}`)).toMatchObject({ status: 404, body: { message: 'That category no longer exists.' } });
     expect(await namesInOrder()).toEqual(['General', 'Policy & procedure', 'Health & safety', 'Holidays & closures', 'Events', 'Meetings & training', 'New students']);
@@ -312,19 +318,19 @@ describe('Notice categories — deleting one', () => {
       await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeCategories, notifications);
       await db.insert(staffNoticeCategories).values(noticeCategoryRows);
       const id = await postAs('pat', { title: `Round ${round}` });
-      const inEvents = await postAs('pat', { title: `Already in Events ${round}`, categoryId: CAT.events });
+      const inMeetings = await postAs('pat', { title: `Already in Meetings ${round}`, categoryId: CAT.meetings });
       const version = await versionOf(id);
       const [saved, deleted] = await Promise.all([
-        as.hana.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], title: `Round ${round}`, categoryId: CAT.events, version }),
-        as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.events}?moveTo=${CAT.holidays}`),
+        as.hana.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], title: `Round ${round}`, categoryId: CAT.meetings, version }),
+        as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.meetings}?moveTo=${CAT.holidays}`),
       ]);
       expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
       expect([204, 400], JSON.stringify(saved.body)).toContain(saved.status);
       if (saved.status === 400) expect(saved.body.message).toBe(PICK);
       const ids = new Set((await db.select().from(staffNoticeCategories)).map(c => c.id));
-      expect(ids.has(CAT.events)).toBe(false);
+      expect(ids.has(CAT.meetings)).toBe(false);
       for (const n of await db.select().from(staffNotices)) expect(ids.has(n.categoryId), `${n.title} → ${n.categoryId}`).toBe(true);
-      expect((await loadNotice(inEvents))!.categoryId).toBe(CAT.holidays);
+      expect((await loadNotice(inMeetings))!.categoryId).toBe(CAT.holidays);
       expect(deleted.body.moved).toBe(saved.status === 204 ? 2 : 1);
     }
   }, 60_000);
@@ -451,9 +457,9 @@ describe('Notice categories — a notice’s category', () => {
   });
 
   it('names in the history the category the notice was really in — the one a delete moved it to while the form was open', async () => {
-    const id = await postAs('hana', { categoryId: CAT.events });
+    const id = await postAs('hana', { categoryId: CAT.meetings });
     const version = await versionOf(id);
-    expect((await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.events}?moveTo=${CAT.holidays}`)).status).toBe(200);
+    expect((await as.pat.call('DELETE', `/api/staff-notice-categories/${CAT.meetings}?moveTo=${CAT.holidays}`)).status).toBe(200);
     const r = await as.hana.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], categoryId: CAT.policy, version });
     expect(r.status, JSON.stringify(r.body)).toBe(204);
     const [latest] = await historyOf(id);
@@ -465,6 +471,33 @@ describe('Notice categories — a notice’s category', () => {
     expect((await edit('pat', id, { title: 'Fire drill moved to Monday', categoryId: CAT.events })).status).toBe(204);
     const [latest] = await historyOf(id);
     expect(latest).toMatchObject({ kind: 'EDITED', detail: null });
+  });
+});
+
+describe('Notice categories — Events, built in for school events', () => {
+  it('refuses to delete Events with notices in it — even renamed, even with a category to move them to — and nothing changes (AC-NB-59)', async () => {
+    const { all } = await fourIn();
+    const before = await untouched(all);
+    expect((await as.hana.call('PATCH', `/api/staff-notice-categories/${CAT.events}`, { name: 'School events' })).status).toBe(200);
+    const refused = { status: 409, body: { message: '“School events” is built in for school events — it can’t be deleted.' } };
+    expect(await as.hana.call('DELETE', `/api/staff-notice-categories/${CAT.events}?moveTo=${CAT.general}`)).toMatchObject(refused);
+    expect(await as.admin.call('DELETE', `/api/staff-notice-categories/${CAT.events}`)).toMatchObject(refused);
+    expect(await categoryRow(CAT.events)).toMatchObject({ name: 'School events', builtIn: 'EVENTS' });
+    expect((await db.select().from(staffNotices)).every(n => n.categoryId === CAT.events)).toBe(true);
+    expect(await untouched(all)).toEqual(before);
+  });
+
+  it('still takes an ordinary notice in Events — posted, as a draft, or moved there by an edit — after it’s renamed and given another icon (AC-NB-59)', async () => {
+    expect((await as.pat.call('PATCH', `/api/staff-notice-categories/${CAT.events}`, { name: 'School events', icon: 'faMusic', newNoticesAskConfirm: true })).status).toBe(200);
+    const posted = await postAs('pat', { title: 'Costumes due Friday', categoryId: CAT.events });
+    const draft = await postAs('hana', { title: 'Sports day helpers', categoryId: CAT.events }, 'draft');
+    const moved = await postAs('pat', { title: 'Concert seating' });
+    expect((await edit('pat', moved, { title: 'Concert seating', categoryId: CAT.events })).status).toBe(204);
+    for (const id of [posted, draft, moved]) expect((await loadNotice(id))!.categoryId, id).toBe(CAT.events);
+    const now = tag(CAT.events, 'School events', 'faMusic', '#ec4899');
+    expect((await as.anna.call('GET', `/api/staff-notices/${posted}`)).body.category).toEqual(now);
+    expect((await boardOf('anna')).filter(i => [posted, moved].includes(i.id)).map(i => i.category)).toEqual([now, now]);
+    expect(await categoryRow(CAT.events)).toMatchObject({ builtIn: 'EVENTS', newNoticesAskConfirm: true });
   });
 });
 

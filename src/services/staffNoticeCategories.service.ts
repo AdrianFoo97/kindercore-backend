@@ -28,5 +28,7 @@ export async function categoryLookup() {
       return row ? tagOf(row) : null;
     },
     schoolNews: (): CategoryTag | null => { const row = builtIn('SCHOOL_NEWS'); return row ? tagOf(row) : null; },
+    /** What school events show as (BR-NB-62). */
+    events: (): CategoryTag | null => { const row = builtIn('EVENTS'); return row ? tagOf(row) : null; },
   };
 }

@@ -44,7 +44,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   posts staff notices resets and loads `staffNoticeCategories` from `fixtures/staffNoticeCategories.ts` (the eight starting
   categories, fixed ids `NOTICE_CATEGORY.general` … `.newStudents`). A notice edit is a full replace: its body must carry every
   field (`pinned`, `asksConfirm`, `audience.branchIds` / `departmentIds`, `keepAttachmentIds`, `categoryId`) or it is a 400.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live

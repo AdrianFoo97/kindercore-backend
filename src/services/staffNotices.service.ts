@@ -3,11 +3,10 @@ import { and, desc, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { schoolNews, staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, systemSettings, teachers } from '../db/schema.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
-import { parseList } from '../utils/jsonList.js';
 import { fileStem } from './privateUploads.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { NEWS_SHOW_DAYS, recentVisibleNews } from './schoolNews.logic.js';
-import { currentStaff, type StaffMember } from './staffAudience.service.js';
+import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { categoryLookup } from './staffNoticeCategories.service.js';
 import {
   SHOW_DAYS_SETTING, boardOrder, canConfirm, effectivePinned, inAudience, isCurrent, readList, remindable, showDays, unreadCount,
@@ -32,12 +31,6 @@ export type NoticeRow = typeof staffNotices.$inferSelect;
 export async function mayPost(user: { id: string; role: string }): Promise<boolean> {
   return isAdminRole(user.role) || (await resolveGrants(user.id)).views.has(POST_NOTICES);
 }
-
-export const audienceOf = (n: Pick<NoticeRow, 'audienceEveryone' | 'audienceBranchIds' | 'audienceDepartmentIds'>): NoticeAudience => ({
-  everyone: n.audienceEveryone, branchIds: parseList(n.audienceBranchIds), departmentIds: parseList(n.audienceDepartmentIds),
-});
-
-export const audienceMembers = (staff: StaffMember[], a: NoticeAudience) => staff.filter(p => inAudience(p, a));
 
 /** The school-wide "Show new notices for" (days). */
 export async function showDaysSetting(): Promise<number> {

@@ -1,12 +1,21 @@
-// Notice categories (staff-noticeboard.md §14, BR-NB-43..61; ADR 0020): the school's list of kinds of notice, each with a
-// name, an icon from a fixed set and a colour. Two are built in and known by a marker, never by name (both can be
-// renamed): the default (General — new notices start on it, it can't be deleted) and New students (what school news
-// shows as — the children icon, never picked for a notice). Pure, unit-tested.
+// Notice categories (staff-noticeboard.md §14, BR-NB-43..62; ADR 0020, extended by 0022): the school's list of kinds of
+// notice, each with a name, an icon from a fixed set and a colour. Three are built in and known by a marker, never by name
+// (all can be renamed, none deleted): the default (General — new notices start on it), New students (what school news
+// shows as — the children icon, never picked for a notice) and Events (what school events show as — still pickable for a
+// notice, any icon). Pure, unit-tested.
 
 import { nameKey } from './branches.logic.js';
 
 export const NOTICE_CATEGORY_NAME_MAX = 30;
-export type BuiltIn = 'DEFAULT' | 'SCHOOL_NEWS';
+export type BuiltIn = 'DEFAULT' | 'SCHOOL_NEWS' | 'EVENTS';
+
+/** Events' colour when start-up has to make it (BR-NB-62): pink, or the first of these no other category has. */
+// Pink first, then hues far apart, so a fallback never sits next to a near-copy (BR-COLOUR-12).
+const EVENTS_COLOURS = ['#ec4899', '#06b6d4', '#eab308', '#8b5cf6', '#10b981', '#f97316', '#0ea5e9', '#f43f5e'];
+export const eventsCategoryColour = (taken: string[]): string => {
+  const used = new Set(taken.map(c => c.toLowerCase()));
+  return EVENTS_COLOURS.find(c => !used.has(c)) ?? EVENTS_COLOURS[0];
+};
 
 /** New students' icon — its own; never offered to another category or a notice. */
 export const SCHOOL_NEWS_ICON = 'faChildren';
@@ -43,7 +52,7 @@ export const STARTING_NOTICE_CATEGORIES: { name: string; icon: string; color: st
   { name: 'Policy & procedure', icon: 'faFileLines', color: '#3b82f6', builtIn: null, newNoticesAskConfirm: true, newNoticesNoEnd: true },
   { name: 'Health & safety', icon: 'faShieldHalved', color: '#ef4444', builtIn: null, newNoticesAskConfirm: true, newNoticesNoEnd: false },
   { name: 'Holidays & closures', icon: 'faCalendarXmark', color: '#22c55e', builtIn: null, newNoticesAskConfirm: false, newNoticesNoEnd: false },
-  { name: 'Events', icon: 'faStar', color: '#ec4899', builtIn: null, newNoticesAskConfirm: false, newNoticesNoEnd: false },
+  { name: 'Events', icon: 'faStar', color: '#ec4899', builtIn: 'EVENTS', newNoticesAskConfirm: false, newNoticesNoEnd: false },
   { name: 'Meetings & training', icon: 'faUsers', color: '#a855f7', builtIn: null, newNoticesAskConfirm: false, newNoticesNoEnd: false },
   { name: 'Reminders & deadlines', icon: 'faClock', color: '#f59e0b', builtIn: null, newNoticesAskConfirm: false, newNoticesNoEnd: false },
   { name: 'New students', icon: SCHOOL_NEWS_ICON, color: '#84cc16', builtIn: 'SCHOOL_NEWS', newNoticesAskConfirm: false, newNoticesNoEnd: false },
@@ -81,6 +90,7 @@ export function noticeCategoryDeleteRefusal(id: string, moveTo: string | undefin
   if (!row) return { status: 404, message: 'That category no longer exists.' };
   if (row.builtIn === 'DEFAULT') return { status: 409, message: `“${row.name}” is the default category — it can’t be deleted.` };
   if (row.builtIn === 'SCHOOL_NEWS') return { status: 409, message: `“${row.name}” is built in for school news — it can’t be deleted.` };
+  if (row.builtIn === 'EVENTS') return { status: 409, message: `“${row.name}” is built in for school events — it can’t be deleted.` };
   if (!usedBy) return null;
   if (!moveTo) return { status: 409, message: `${usedBy === 1 ? '1 notice uses' : `${usedBy} notices use`} it — pick a category to move ${usedBy === 1 ? 'it' : 'them'} to.` };
   const target = list.find(c => c.id === moveTo);

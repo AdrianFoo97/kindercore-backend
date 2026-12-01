@@ -1018,6 +1018,55 @@ CREATE TABLE `ScheduleBlock` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `SchoolEvent` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `body` text COLLATE utf8mb4_unicode_ci,
+  `place` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `firstDay` date NOT NULL,
+  `lastDay` date NOT NULL,
+  `startMinute` smallint DEFAULT NULL,
+  `endMinute` smallint DEFAULT NULL,
+  `audienceEveryone` tinyint(1) NOT NULL DEFAULT '1',
+  `audienceBranchIds` json DEFAULT NULL,
+  `audienceDepartmentIds` json DEFAULT NULL,
+  `inChargeTeacherId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `announced` json DEFAULT NULL,
+  `changedFrom` json DEFAULT NULL,
+  `lastToldAt` datetime(3) DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `confirmedAt` datetime(3) DEFAULT NULL,
+  `cancelledAt` datetime(3) DEFAULT NULL,
+  `boardUntil` date DEFAULT NULL,
+  `remindedWeekFor` date DEFAULT NULL,
+  `remindedDayFor` date DEFAULT NULL,
+  `version` int NOT NULL DEFAULT '1',
+  `createdByUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  `updatedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `SchoolEvent_status_lastDay_idx` (`status`,`lastDay`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `SchoolEventHistory` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `eventId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `at` datetime(3) NOT NULL,
+  `detail` json DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `SchoolEventHistory_event_at_idx` (`eventId`,`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `SchoolNews` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `kind` enum('ENROLMENT') COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1274,7 +1323,7 @@ CREATE TABLE `StaffNoticeCategory` (
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `icon` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `builtIn` enum('DEFAULT','SCHOOL_NEWS') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `builtIn` enum('DEFAULT','SCHOOL_NEWS','EVENTS') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `newNoticesAskConfirm` tinyint(1) NOT NULL DEFAULT '0',
   `newNoticesNoEnd` tinyint(1) NOT NULL DEFAULT '0',
   `sortOrder` int NOT NULL DEFAULT '0',
@@ -1320,7 +1369,7 @@ CREATE TABLE `StaffNoticeEvent` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `StaffNoticeSeen` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `itemKind` enum('NOTICE','SCHOOL_NEWS') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `itemKind` enum('NOTICE','SCHOOL_NEWS','EVENT') COLLATE utf8mb4_unicode_ci NOT NULL,
   `itemId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `seenAt` datetime(3) NOT NULL,

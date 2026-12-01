@@ -1,10 +1,13 @@
 # 0020. Notice categories follow task categories (0017); General and New students are marked by a built-in role, never by name; the icon set lives on the server
 
 - **Status:** Accepted 2026-12-01 (`requirements/staff-noticeboard.md` §14, BR-NB-43 to 61). **Built** 2026-12-01: server
-  v1.222.0, Settings page v1.223.0, staff screens v1.224.0; committed locally on `dev`, not yet on test. See "As built". The user approved the
+  v1.222.0, Settings page v1.223.0, staff screens v1.224.0; on test with the board (v1.224.0). See "As built". The user approved the
   plan's two choices: the categories ship **together with the board** (v1.221.0, the board, is committed locally first and not
   pushed; the categories are built on top; both go to test in one push); and a delete's move leaves **no history line** on the
   moved notices (BR-NB-49). Reuses decision 0017's pattern; extends decision 0018's lock order; access as decision 0019.
+  **Extended by 0022** (school events, building): a third marker, `EVENTS`, for the Events category (can't be deleted, events
+  show as it, still pickable for notices, icon not reserved; marked by name or made at start-up); "the two built-ins" below
+  now reads three, and the start-up repair treats only `SCHOOL_NEWS` as unusable.
 - **Recorded:** 2026-12-01
 
 ## Context

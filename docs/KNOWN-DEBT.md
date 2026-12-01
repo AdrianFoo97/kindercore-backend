@@ -84,5 +84,15 @@ decision 0012). Tools can still change `name` and `branchIds` (identity, and whe
 decision in [`requirements/operations-planner.md`](requirements/operations-planner.md) §12. **Fix direction:** once decided, add the
 chosen fields to the gated list, with Tools-only security cases.
 
+### "Is this a real calendar day?" exists twice
+`services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check
+inline (regex + `Date.parse` + ISO round-trip). **Fix direction:** when notices are next touched, make `showUntilProblem` use
+`isRealDay` (or move it next to `malaysiaDate`) and delete the inline copy.
+
+### `malaysiaHour` hard-codes +8
+`malaysiaHour` in `services/schoolEvents.logic.ts` adds 8 to the UTC hour, beside the one copy of Malaysia time
+(`MALAYSIA_OFFSET_MS` / `malaysiaDate` in `services/staffAccess.service.ts`). **Fix direction:** when `staffAccess.service.ts`
+is next touched, move `malaysiaHour` there, built on `MALAYSIA_OFFSET_MS`.
+
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

@@ -10,12 +10,12 @@ import { fileStem } from './privateUploads.service.js';
 import { categoryUsableForNotice } from './staffNoticeCategories.logic.js';
 import { NEWS_SHOW_DAYS } from './schoolNews.logic.js';
 import { malaysiaDate } from './staffAccess.service.js';
-import { currentStaff, type StaffMember } from './staffAudience.service.js';
+import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR, noticeAttachmentProblem, toAttachment } from './staffNoticeAttachments.service.js';
 import {
   audienceShapeProblem, changesOnlyCategory, newlyInAudience, noticeTextProblem, readList, remindable, showUntilProblem, type NoticeAudience,
 } from './staffNotices.logic.js';
-import { audienceMembers, audienceOf, loadNotice, type NoticeRow } from './staffNotices.service.js';
+import { loadNotice, type NoticeRow } from './staffNotices.service.js';
 
 // Staff noticeboard — writing (ADR 0018). Every rule is checked here, not only on screen. A write a form could clash
 // with raises `version` and records who made it; a save from an older version is refused (409) with who changed it and

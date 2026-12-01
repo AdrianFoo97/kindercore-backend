@@ -5865,6 +5865,12 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEvents.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "schoolNews.logic",
       "services": [],
       "controllers": [],
@@ -6088,6 +6094,8 @@ export const ARCHITECTURE: Architecture = {
     "RewardRedemption",
     "SavedTimetable",
     "ScheduleBlock",
+    "SchoolEvent",
+    "SchoolEventHistory",
     "SchoolNews",
     "SensitiveAccessLog",
     "SopCategory",

@@ -20,7 +20,8 @@ import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
 import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
-import { STARTING_NOTICE_CATEGORIES } from './services/staffNoticeCategories.logic.js';
+import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
+import { nameKey } from './services/branches.logic.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1151,13 +1152,13 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`SchoolNews_kind_sourceId_key\` (\`kind\`, \`sourceId\`)
     )`,
-    // Notice categories (ADR 0020): the school's list; two built in, known by a marker (both can be renamed).
+    // Notice categories (ADR 0020, 0022): the school's list; three built in, known by a marker (all can be renamed).
     `CREATE TABLE IF NOT EXISTS \`StaffNoticeCategory\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`name\` VARCHAR(191) NOT NULL,
       \`icon\` VARCHAR(40) NOT NULL,
       \`color\` VARCHAR(7) NOT NULL,
-      \`builtIn\` ENUM('DEFAULT','SCHOOL_NEWS') NULL,
+      \`builtIn\` ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL,
       \`newNoticesAskConfirm\` TINYINT(1) NOT NULL DEFAULT 0,
       \`newNoticesNoEnd\` TINYINT(1) NOT NULL DEFAULT 0,
       \`sortOrder\` INT NOT NULL DEFAULT 0,
@@ -1198,7 +1199,7 @@ async function runMigrations() {
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`StaffNoticeSeen\` (
       \`id\` VARCHAR(36) NOT NULL,
-      \`itemKind\` ENUM('NOTICE','SCHOOL_NEWS') NOT NULL,
+      \`itemKind\` ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL,
       \`itemId\` VARCHAR(36) NOT NULL,
       \`teacherId\` VARCHAR(36) NOT NULL,
       \`seenAt\` DATETIME(3) NOT NULL,
@@ -1206,6 +1207,50 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`StaffNoticeSeen_item_teacher_key\` (\`itemKind\`, \`itemId\`, \`teacherId\`),
       INDEX \`StaffNoticeSeen_teacher_idx\` (\`teacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // School events (ADR 0022, 0023): planned privately, confirmed to staff; an append-only history.
+    `CREATE TABLE IF NOT EXISTS \`SchoolEvent\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`status\` ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED') NOT NULL,
+      \`title\` VARCHAR(120) NOT NULL,
+      \`body\` TEXT NULL,
+      \`place\` VARCHAR(120) NULL,
+      \`firstDay\` DATE NOT NULL,
+      \`lastDay\` DATE NOT NULL,
+      \`startMinute\` SMALLINT NULL,
+      \`endMinute\` SMALLINT NULL,
+      \`audienceEveryone\` TINYINT(1) NOT NULL DEFAULT 1,
+      \`audienceBranchIds\` JSON NULL,
+      \`audienceDepartmentIds\` JSON NULL,
+      \`inChargeTeacherId\` VARCHAR(36) NULL,
+      \`announced\` JSON NULL,
+      \`changedFrom\` JSON NULL,
+      \`lastToldAt\` DATETIME(3) NULL,
+      \`reason\` VARCHAR(500) NULL,
+      \`confirmedAt\` DATETIME(3) NULL,
+      \`cancelledAt\` DATETIME(3) NULL,
+      \`boardUntil\` DATE NULL,
+      \`remindedWeekFor\` DATE NULL,
+      \`remindedDayFor\` DATE NULL,
+      \`version\` INT NOT NULL DEFAULT 1,
+      \`createdByUserId\` VARCHAR(36) NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      \`updatedByUserId\` VARCHAR(36) NULL,
+      \`updatedByName\` VARCHAR(191) NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`SchoolEvent_status_lastDay_idx\` (\`status\`, \`lastDay\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`SchoolEventHistory\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`eventId\` VARCHAR(36) NOT NULL,
+      \`kind\` VARCHAR(30) NOT NULL,
+      \`byUserId\` VARCHAR(36) NULL,
+      \`byName\` VARCHAR(191) NULL,
+      \`at\` DATETIME(3) NOT NULL,
+      \`detail\` JSON NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`SchoolEventHistory_event_at_idx\` (\`eventId\`, \`at\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`StaffNoticeEvent\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -1617,6 +1662,21 @@ async function runMigrations() {
       if (cols.get('color')?.nullable === 'NO') await conn.execute('ALTER TABLE `PlannerTask` MODIFY `color` VARCHAR(7) NULL');
     }
 
+    // School events (ADR 0022) add a third built-in category and a third seen kind. Appending an enum value is
+    // metadata-only in MySQL 8; each step runs only while its value is missing, before the categories block uses it.
+    for (const [table, column, value, type] of [
+      ['StaffNoticeCategory', 'builtIn', 'EVENTS', "ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL"],
+      ['StaffNoticeSeen', 'itemKind', 'EVENT', "ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL"],
+    ] as const) {
+      const [rows] = await conn.execute<any[]>(
+        'SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, column]);
+      const current = String(rows[0]?.t ?? '');
+      if (current && !current.includes(`'${value}'`)) {
+        await conn.execute(`ALTER TABLE \`${table}\` MODIFY \`${column}\` ${type}`);
+        console.log(`[migrate] ${table}.${column} gained ${value}`);
+      }
+    }
+
     // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every
     // notice goes into General, in one transaction (a restart never brings back one the school deleted). Then, on
     // every start: a missing built-in is put back (the app can't delete them), a notice with no / an unknown / the
@@ -1647,8 +1707,41 @@ async function runMigrations() {
         await insertCategory(STARTING_NOTICE_CATEGORIES.find(c => c.builtIn === builtIn)!, Number(last?.n ?? 0), new Date());
         console.log(`[migrate] Notice category ${builtIn} was missing — put back`);
       }
+      // Events becomes built in (BR-NB-62; ADR 0022) — once, while no category has the marker: the school's own
+      // "Events" (case and spaces don't count) gets it and keeps its look and notices; otherwise one is made. After
+      // this, the app can't delete it, so the step never runs again — a category named Events added later is ordinary.
+      const [[hasEvents]] = await conn.execute<any[]>("SELECT COUNT(*) AS n FROM `StaffNoticeCategory` WHERE `builtIn` = 'EVENTS'");
+      if (Number(hasEvents?.n ?? 0) === 0) {
+        await conn.beginTransaction();
+        try {
+          const [list] = await conn.execute<any[]>('SELECT `id`, `name`, `color`, `builtIn`, `sortOrder` FROM `StaffNoticeCategory` FOR UPDATE');
+          const named = list.find(r => !r.builtIn && nameKey(r.name) === nameKey('Events'));
+          // Checked again on the locked list: another process may have done it meanwhile.
+          if (list.some(r => r.builtIn === 'EVENTS')) {
+            // nothing to do
+          } else if (named) {
+            await conn.execute("UPDATE `StaffNoticeCategory` SET `builtIn` = 'EVENTS', `updatedAt` = ? WHERE `id` = ?", [new Date(), named.id]);
+            console.log(`[migrate] Notice category "${named.name}" is now the built-in Events`);
+          } else {
+            const start = STARTING_NOTICE_CATEGORIES.find(c => c.builtIn === 'EVENTS')!;
+            const next = list.reduce((m, r) => Math.max(m, Number(r.sortOrder) + 1), 0);
+            // A built-in renamed "Events" keeps the name — the new one takes the first free of Events, School events,
+            // School events 2… so no two share a name (BR-NB-45).
+            const taken = new Set(list.map(r => nameKey(String(r.name))));
+            const names = [start.name, 'School events', ...Array.from({ length: list.length }, (_, i) => `School events ${i + 2}`)];
+            const name = names.find(n => !taken.has(nameKey(n)))!;
+            await insertCategory({ ...start, name, color: eventsCategoryColour(list.map(r => String(r.color))) }, next, new Date());
+            console.log(`[migrate] Notice category "${name}" made (built in for school events)`);
+          }
+          await conn.commit();
+        } catch (e) {
+          await conn.rollback();
+          throw e;
+        }
+      }
+      // Only New students can't hold a notice — a notice in Events or the default stays where it is.
       const [repaired] = await conn.execute<any>(
-        "UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL OR `categoryId` NOT IN (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` IS NULL OR `builtIn` = 'DEFAULT')",
+        "UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL OR `categoryId` NOT IN (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` IS NULL OR `builtIn` <> 'SCHOOL_NEWS')",
       );
       if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} notice(s) had no usable category — given the default`);
       const [noticeCols] = await conn.execute<any[]>("SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'StaffNotice' AND COLUMN_NAME = 'categoryId'");

@@ -65,7 +65,8 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 
 Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old
 notifications, access log), then listen and start the **hourly jobs**: appraisal scheduler (creates due
-appraisals) and timetable publisher (publishes scheduled timetables). See ADR 0009.
+appraisals) and timetable publisher (publishes scheduled timetables). See ADR 0009. *Building (FB-20):* a third job,
+school event reminders, run at start-up and every 5 minutes so they go out at 07:00 Malaysia time (ADR 0023).
 
 ## 3. Cross-cutting concerns — where each lives
 
@@ -99,6 +100,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
+| Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news; school events (building, ADR 0022) |
 
 ## 5. Frontend
 
@@ -121,7 +123,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Students — records, enrolment, onboarding, attendance (RFID) | `students`, `attendance` | `StudentsPage`, `OnboardingPage` |
 | HRMS — staff records, recruitment, appraisals, training, points, payroll | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary` | `pages/appraisals`, `TeachersPage`, `CandidatesPage` |
 | Finance / Analysis — operating cost, P&L import, revenue, profit sharing | `finance`, `operating-cost`, `profit-sharing` | `pages/analysis` |
-| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner` | `pages/operations`, `pages/planner`, `pages/facilities` |
+| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner; school events (building) | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`; `school-events` (building) | `pages/operations`, `pages/planner`, `pages/facilities`; `pages/schoolEvents` (building) |
 | Staff app — home, career, pay, rewards, timetable | (the above, scoped to self / team) | `Teacher*Page`, `pages/timetable` |
 
 ## 7. Testing
@@ -154,6 +156,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 | `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
+| `['school-events', …]` *(building)* | School events: managers' list, each event, history, the form's check, Home "Coming up" (`api/schoolEvents.ts`). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -227,7 +230,7 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 
-### Staff noticeboard (FB-19) — built v1.221.0–v1.224.0, released together (not yet on test); decisions 0018–0021
+### Staff noticeboard (FB-19) — built v1.221.0–v1.224.0, released together (on test in v1.224.0); decisions 0018–0021
 Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (`/teachers/:id/notices`, in Career's place)
 and HRMS → Staff notices for posters (`/hr/staff-notices`). Tables `StaffNotice`, `StaffNoticeSeen` (notices **and** school
 news), `StaffNoticeEvent` (history), `StaffNoticeDeletion`. The audience is a rule worked out live by `inAudience`
@@ -240,7 +243,21 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   (`DEFAULT` / `SCHOOL_NEWS`), never by name. Every notice payload carries its category's look, read live. Lock order: category
   list → notice → seen rows. **Icons:** the server owns the allowed set (`NOTICE_CATEGORY_ICONS`); the frontend's
   `pages/staffNotices/noticeIcons.ts` owns the drawings and the picker's grid order. The board's filter is client-side, kept in
-  the address (`?category=`).
+  the address (`?category=`). *Building (ADR 0022):* a third marker, `EVENTS` (the Events category school events show as).
+
+### School events (FB-20) — Accepted 2026-12-01, building, not released; decisions 0022, 0023
+Requirement `requirements/school-events.md`. Managers (function `OPERATION_EVENTS_MANAGE`, Operation; Principal and Operations
+Manager by default) use `/operations/school-events` (+ `/new`, `/:eventId`, `/:eventId/edit`); staff open an event at
+`/teachers/:id/notices/events/:eventId` (bells link there; Home adds `?from=home`). The plan, as decided:
+- **Data:** `SchoolEvent` (statuses Planning → Confirmed → Postponed / Cancelled; past worked out on read; optional person in
+  charge `inChargeTeacherId`; `version`) and `SchoolEventHistory` (append-only). Staff see only what they were told
+  (`announced`, with `changedFrom` as the "Was …" note).
+- **Shared with the noticeboard:** the live audience (`inAudience`, §4); the seen table, with `itemKind` `EVENT` (a change that
+  tells staff clears the event's seen rows); the board, unread badge and Past notices, where an event is a third item type
+  (`EVENT`) in Latest, ordered by when staff were last told; the built-in Events category for its look.
+- **Rules:** pure `services/schoolEvents.logic.ts`. Lock order: event row → its seen rows. Bells: one kind, `SCHOOL_EVENT`.
+- **Reminders:** the job in §2, claimed by a conditional update on the event in the same transaction as the bells (ADR 0023).
+- **Home:** a "Coming up" card from one light endpoint (the caller's nearest 3).
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

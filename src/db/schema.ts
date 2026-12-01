@@ -14,6 +14,7 @@ import { index,
   uniqueIndex,
   double,
   date,
+  smallint,
 } from 'drizzle-orm/mysql-core';
 // Every JSON column but SystemSetting.value (it has its own reading) — see jsonColumn.
 import { jsonColumn } from './jsonColumn.js';
@@ -819,13 +820,13 @@ export const staffNotices = mysqlTable('StaffNotice', {
   updatedByName: varchar('updatedByName', { length: 191 }),
 }, t => ({ byStatus: index('StaffNotice_status_postedAt_idx').on(t.status, t.postedAt), byCategory: index('StaffNotice_categoryId_idx').on(t.categoryId) }));
 
-/** Notice categories (ADR 0020): the school's list; `builtIn` marks the default (General) and New students — never their names. */
+/** Notice categories (ADR 0020, 0022): the school's list; `builtIn` marks the default (General), New students and Events — never their names. */
 export const staffNoticeCategories = mysqlTable('StaffNoticeCategory', {
   id: varchar('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 191 }).notNull(),
   icon: varchar('icon', { length: 40 }).notNull(),
   color: varchar('color', { length: 7 }).notNull(),
-  builtIn: mysqlEnum('builtIn', ['DEFAULT', 'SCHOOL_NEWS']),
+  builtIn: mysqlEnum('builtIn', ['DEFAULT', 'SCHOOL_NEWS', 'EVENTS']),
   newNoticesAskConfirm: boolean('newNoticesAskConfirm').notNull().default(false),
   newNoticesNoEnd: boolean('newNoticesNoEnd').notNull().default(false),
   sortOrder: int('sortOrder').notNull().default(0),
@@ -833,10 +834,10 @@ export const staffNoticeCategories = mysqlTable('StaffNoticeCategory', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ oneEach: uniqueIndex('StaffNoticeCategory_builtIn_key').on(t.builtIn) }));
 
-/** Who has seen / confirmed a notice, and seen a school-news post — one row per person per item; the first time is kept. */
+/** Who has seen / confirmed a notice, and seen a school-news post or a school event — one row per person per item. */
 export const staffNoticeSeen = mysqlTable('StaffNoticeSeen', {
   id: varchar('id', { length: 36 }).primaryKey(),
-  itemKind: mysqlEnum('itemKind', ['NOTICE', 'SCHOOL_NEWS']).notNull(),
+  itemKind: mysqlEnum('itemKind', ['NOTICE', 'SCHOOL_NEWS', 'EVENT']).notNull(),
   itemId: varchar('itemId', { length: 36 }).notNull(),
   teacherId: varchar('teacherId', { length: 36 }).notNull(),
   seenAt: datetime('seenAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -845,6 +846,60 @@ export const staffNoticeSeen = mysqlTable('StaffNoticeSeen', {
   onePerPerson: uniqueIndex('StaffNoticeSeen_item_teacher_key').on(t.itemKind, t.itemId, t.teacherId),
   byTeacher: index('StaffNoticeSeen_teacher_idx').on(t.teacherId),
 }));
+
+/** What staff were told about an event's when and where (ADR 0022) — days 'YYYY-MM-DD', minutes after midnight (Malaysia). */
+export type EventTold = { firstDay: string; lastDay: string; startMinute: number | null; endMinute: number | null; place: string | null };
+
+/** School events (school-events.md; ADR 0022, 0023): planned privately, confirmed to an audience of staff. Past is worked out on read. */
+export const schoolEvents = mysqlTable('SchoolEvent', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  status: mysqlEnum('status', ['PLANNING', 'CONFIRMED', 'POSTPONED', 'CANCELLED']).notNull(),
+  title: varchar('title', { length: 120 }).notNull(),
+  body: text('body'),
+  place: varchar('place', { length: 120 }),
+  firstDay: date('firstDay', { mode: 'string' }).notNull(),
+  lastDay: date('lastDay', { mode: 'string' }).notNull(),
+  /** Minutes after midnight, the same on every day; null = no times. */
+  startMinute: smallint('startMinute'),
+  endMinute: smallint('endMinute'),
+  audienceEveryone: boolean('audienceEveryone').notNull().default(true),
+  audienceBranchIds: jsonColumn('audienceBranchIds').$type<string[]>(),
+  audienceDepartmentIds: jsonColumn('audienceDepartmentIds').$type<string[]>(),
+  /** Person in charge (Teacher.id; optional; checked in code, no foreign key). */
+  inChargeTeacherId: varchar('inChargeTeacherId', { length: 36 }),
+  /** What staff were last told — set at Confirm and every change that tells them. */
+  announced: jsonColumn('announced').$type<EventTold>(),
+  /** The previous `announced` at the latest change that told staff — the "Was …" note. */
+  changedFrom: jsonColumn('changedFrom').$type<EventTold>(),
+  /** When staff were last told (the board's order). */
+  lastToldAt: datetime('lastToldAt', { mode: 'date', fsp: 3 }),
+  /** The current postpone or cancel reason. */
+  reason: varchar('reason', { length: 500 }),
+  confirmedAt: datetime('confirmedAt', { mode: 'date', fsp: 3 }),
+  cancelledAt: datetime('cancelledAt', { mode: 'date', fsp: 3 }),
+  /** A cancelled event's last Malaysian day on the board's current list (BR-EV-19). */
+  boardUntil: date('boardUntil', { mode: 'string' }),
+  /** Reminder claims (ADR 0023): the first day each reminder was sent for — moving the dates sends again. */
+  remindedWeekFor: date('remindedWeekFor', { mode: 'string' }),
+  remindedDayFor: date('remindedDayFor', { mode: 'string' }),
+  version: int('version').notNull().default(1),
+  createdByUserId: varchar('createdByUserId', { length: 36 }).notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedByUserId: varchar('updatedByUserId', { length: 36 }),
+  updatedByName: varchar('updatedByName', { length: 191 }),
+}, t => ({ byStatus: index('SchoolEvent_status_lastDay_idx').on(t.status, t.lastDay) }));
+
+/** An event's history — append-only; who is null for the system (reminders). Deleting a Planning event deletes it too. */
+export const schoolEventHistory = mysqlTable('SchoolEventHistory', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  eventId: varchar('eventId', { length: 36 }).notNull(),
+  kind: varchar('kind', { length: 30 }).notNull(),
+  byUserId: varchar('byUserId', { length: 36 }),
+  byName: varchar('byName', { length: 191 }),
+  at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
+  detail: jsonColumn('detail').$type<Record<string, unknown>>(),
+}, t => ({ byEvent: index('SchoolEventHistory_event_at_idx').on(t.eventId, t.at) }));
 
 /** A notice's history, append-only: posted, edited, asked again (with the earlier words and records), pinned, reminded… */
 export const staffNoticeEvents = mysqlTable('StaffNoticeEvent', {

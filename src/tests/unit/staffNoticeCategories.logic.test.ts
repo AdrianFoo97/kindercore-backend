@@ -1,19 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import {
   NOTICE_CATEGORY_ICONS, NOTICE_CATEGORY_NAME_MAX, SCHOOL_NEWS_ICON, STARTING_NOTICE_CATEGORIES, builtInPatchProblem, categoryUsableForNotice,
-  nameProblemStatus, noticeCategoryDeleteRefusal, noticeCategoryIconProblem, noticeCategoryNameProblem,
+  eventsCategoryColour, nameProblemStatus, noticeCategoryDeleteRefusal, noticeCategoryIconProblem, noticeCategoryNameProblem,
 } from '../../services/staffNoticeCategories.logic.js';
 import { changesOnlyCategory } from '../../services/staffNotices.logic.js';
 import { nextSortOrder, reorderIssue } from '../../services/listOrder.logic.js';
 
 // Notice categories (staff-noticeboard.md §14, ADR 0020): the server's rules with no database — the starting list, the
-// icon set, a unique name of at most 30 characters, the two built-ins (General, the default; New students, for school
-// news) known by their marker and never deleted, deleting one in use only with somewhere to move its notices, and an
+// icon set, a unique name of at most 30 characters, the three built-ins (General, the default; New students, for school
+// news; Events, for school events — BR-NB-62) known by their marker and never deleted, Events' colour when start-up makes it, deleting one in use only with somewhere to move its notices, and an
 // edit that changes only the category never asking staff to confirm again.
 
 const list = [
   { id: 'gen', name: 'General', builtIn: 'DEFAULT' as const },
-  { id: 'events', name: 'Events', builtIn: null },
+  { id: 'events', name: 'Events', builtIn: 'EVENTS' as const },
+  { id: 'meetings', name: 'Meetings & training', builtIn: null },
   { id: 'health', name: 'Health & safety', builtIn: null },
   { id: 'news', name: 'New students', builtIn: 'SCHOOL_NEWS' as const },
 ];
@@ -25,7 +26,7 @@ describe('Notice categories — the starting list and the icon set', () => {
       ['Policy & procedure', 'faFileLines', '#3b82f6', null, true, true],
       ['Health & safety', 'faShieldHalved', '#ef4444', null, true, false],
       ['Holidays & closures', 'faCalendarXmark', '#22c55e', null, false, false],
-      ['Events', 'faStar', '#ec4899', null, false, false],
+      ['Events', 'faStar', '#ec4899', 'EVENTS', false, false],
       ['Meetings & training', 'faUsers', '#a855f7', null, false, false],
       ['Reminders & deadlines', 'faClock', '#f59e0b', null, false, false],
       ['New students', 'faChildren', '#84cc16', 'SCHOOL_NEWS', false, false],
@@ -104,23 +105,25 @@ describe('Notice categories — the two built-ins', () => {
 describe('Notice categories — deleting one', () => {
   it('never deletes General or New students — even when renamed — with the reason (AC-NB-48)', () => {
     const renamed = list.map(c => c.id === 'gen' ? { ...c, name: 'Announcements' } : c.id === 'news' ? { ...c, name: 'New friends' } : c);
-    expect(noticeCategoryDeleteRefusal('gen', 'events', renamed, 0)).toEqual({ status: 409, message: '“Announcements” is the default category — it can’t be deleted.' });
-    expect(noticeCategoryDeleteRefusal('news', 'events', renamed, 0)).toEqual({ status: 409, message: '“New friends” is built in for school news — it can’t be deleted.' });
+    expect(noticeCategoryDeleteRefusal('gen', 'meetings', renamed, 0)).toEqual({ status: 409, message: '“Announcements” is the default category — it can’t be deleted.' });
+    expect(noticeCategoryDeleteRefusal('news', 'meetings', renamed, 0)).toEqual({ status: 409, message: '“New friends” is built in for school news — it can’t be deleted.' });
   });
 
   it('deletes a category no notice uses; one notices use needs a category to move them to, saying how many (AC-NB-48)', () => {
-    expect(noticeCategoryDeleteRefusal('events', undefined, list, 0)).toBeNull();
-    expect(noticeCategoryDeleteRefusal('events', undefined, list, 1)).toEqual({ status: 409, message: '1 notice uses it — pick a category to move it to.' });
-    expect(noticeCategoryDeleteRefusal('events', undefined, list, 4)).toEqual({ status: 409, message: '4 notices use it — pick a category to move them to.' });
-    expect(noticeCategoryDeleteRefusal('events', 'gen', list, 4)).toBeNull();
-    expect(noticeCategoryDeleteRefusal('events', 'health', list, 4)).toBeNull();
+    expect(noticeCategoryDeleteRefusal('meetings', undefined, list, 0)).toBeNull();
+    expect(noticeCategoryDeleteRefusal('meetings', undefined, list, 1)).toEqual({ status: 409, message: '1 notice uses it — pick a category to move it to.' });
+    expect(noticeCategoryDeleteRefusal('meetings', undefined, list, 4)).toEqual({ status: 409, message: '4 notices use it — pick a category to move them to.' });
+    expect(noticeCategoryDeleteRefusal('meetings', 'gen', list, 4)).toBeNull();
+    expect(noticeCategoryDeleteRefusal('meetings', 'health', list, 4)).toBeNull();
+    // Events may take the notices of a category being deleted — it holds ordinary notices too.
+    expect(noticeCategoryDeleteRefusal('meetings', 'events', list, 4)).toBeNull();
   });
 
   it('refuses moving the notices into New students, into the category itself or into one that doesn’t exist (AC-NB-48)', () => {
     const pickAnother = { status: 400, message: 'Pick another category to move its notices to.' };
-    expect(noticeCategoryDeleteRefusal('events', 'news', list, 4)).toEqual(pickAnother);
-    expect(noticeCategoryDeleteRefusal('events', 'events', list, 4)).toEqual(pickAnother);
-    expect(noticeCategoryDeleteRefusal('events', 'gone', list, 4)).toEqual(pickAnother);
+    expect(noticeCategoryDeleteRefusal('meetings', 'news', list, 4)).toEqual(pickAnother);
+    expect(noticeCategoryDeleteRefusal('meetings', 'meetings', list, 4)).toEqual(pickAnother);
+    expect(noticeCategoryDeleteRefusal('meetings', 'gone', list, 4)).toEqual(pickAnother);
   });
 
   it('says when the category is already gone', () => {
@@ -128,13 +131,43 @@ describe('Notice categories — deleting one', () => {
   });
 });
 
+describe('Notice categories — Events, built in for school events', () => {
+  it('never deletes Events — even renamed — with the reason, whatever it holds or wherever its notices would go (AC-NB-59)', () => {
+    const refused = { status: 409, message: '“Events” is built in for school events — it can’t be deleted.' };
+    expect(noticeCategoryDeleteRefusal('events', undefined, list, 0)).toEqual(refused);
+    expect(noticeCategoryDeleteRefusal('events', 'gen', list, 2)).toEqual(refused);
+    const renamed = list.map(c => (c.id === 'events' ? { ...c, name: 'School events' } : c));
+    expect(noticeCategoryDeleteRefusal('events', 'gen', renamed, 0)).toEqual({ status: 409, message: '“School events” is built in for school events — it can’t be deleted.' });
+  });
+
+  it('lets Events change its icon and starting values like any category, and still hold an ordinary notice (AC-NB-59)', () => {
+    expect(builtInPatchProblem({ builtIn: 'EVENTS' }, { icon: 'faMusic', newNoticesAskConfirm: true, newNoticesNoEnd: true })).toBeNull();
+    expect(categoryUsableForNotice({ builtIn: 'EVENTS' })).toBe(true);
+  });
+
+  it('colours a new Events pink when no other category is pink — capitals don’t count — else the first free far-apart hue, never rose (BR-NB-62)', () => {
+    expect(eventsCategoryColour([])).toBe('#ec4899');
+    expect(eventsCategoryColour(['#14b8a6', '#84cc16'])).toBe('#ec4899');
+    expect(eventsCategoryColour(['#14b8a6', '#EC4899'])).toBe('#06b6d4');
+    expect(eventsCategoryColour(['#ec4899', '#06B6D4', '#eab308'])).toBe('#8b5cf6');
+    // Rose sits next to pink (BR-COLOUR-12): it's the last fallback, never the one after pink.
+    expect(eventsCategoryColour(['#ec4899'])).not.toBe('#f43f5e');
+  });
+
+  it('falls back to pink when every colour on its list is taken (sharing a colour is allowed)', () => {
+    const all = ['#ec4899', '#06b6d4', '#eab308', '#8b5cf6', '#10b981', '#f97316', '#0ea5e9', '#f43f5e'];
+    expect(eventsCategoryColour(all.slice(0, -1))).toBe('#f43f5e');
+    expect(eventsCategoryColour(all)).toBe('#ec4899');
+  });
+});
+
 describe('Notice categories — a list in the school’s own order', () => {
   it('takes a new order only when it lists exactly the categories there are now — each once', () => {
-    expect(reorderIssue(['news', 'gen', 'events', 'health'], list)).toBeNull();
+    expect(reorderIssue(['news', 'gen', 'events', 'meetings', 'health'], list)).toBeNull();
     const stale = 'The list changed — reload and try again.';
-    expect(reorderIssue(['news', 'gen', 'events'], list)).toBe(stale); // one missing (added meanwhile)
-    expect(reorderIssue(['news', 'gen', 'events', 'health', 'x'], list)).toBe(stale); // one deleted meanwhile
-    expect(reorderIssue(['news', 'gen', 'gen', 'health'], list)).toBe(stale); // twice
+    expect(reorderIssue(['news', 'gen', 'events', 'meetings'], list)).toBe(stale); // one missing (added meanwhile)
+    expect(reorderIssue(['news', 'gen', 'events', 'meetings', 'health', 'x'], list)).toBe(stale); // one deleted meanwhile
+    expect(reorderIssue(['news', 'gen', 'gen', 'meetings', 'health'], list)).toBe(stale); // twice
   });
 
   it('puts a new item after the highest place, even when deletes left gaps — never at the count; the first item of an empty list is 0', () => {
