@@ -87,8 +87,12 @@ on their own: `useAutoSave` (save, sync record, `startFrom`, flush on leave, sta
 (`workingCopyIs`, mark expiry, `inSyncWith`), `usePlannerData` (`save` / `load` / `clearAll` / `currentBlocks` /
 `blocksFetching`), the save request's `keepalive`.
 `planner.controller.ts` `comparableList`'s JSON-text branch (a list column read back as a string): the test DB's driver
-always returns arrays, and the function isn't exported, so no test reaches it. Staff Timetable page labels ("Not working", "You don't work on Fridays") — the grid
-maths is tested; the page is rendered only for the task stripes (`staffTimetablePage.test.tsx`).
+always returns arrays, and the function isn't exported, so no test reaches it. Staff Timetable page: only the Mine view is
+rendered (`staffTimetablePage.test.tsx` — task stripes, the unlabelled "Not working" band, the day-off notice, `?day=`); By class
+("Outside class hours", "N1 doesn't run on …") and My team are not rendered — the grid maths they share is tested.
+Staff app: the phone's tab bar itself (`TeacherMobileNav` — which tabs show, Guides only with Operation) isn't rendered; its
+`teacherNavMatch` is tested, and the desktop top bar's staff links are rendered (`navbarStaffLinks.test.tsx`). `TeacherHomePage`
+passing `/teachers/:id/my-career` to the identity card isn't rendered (the card is tested with and without `to`).
 Deleting a task: two people deleting / planning at the same moment (the row locks in `deleteTaskForGood`) — the server's 409
 at confirm is tested, the race itself isn't. `PlannerPage` handing `tasksLoaded` to the week (the hook and the week are each
 tested; the page's test fakes the data without it).

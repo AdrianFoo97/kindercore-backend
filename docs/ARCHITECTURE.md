@@ -223,6 +223,13 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 
+### Staff noticeboard (FB-19) — planned, not built; decisions 0018, 0019
+Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (in Career's place) and a desktop page for
+posters. Planned shape: `StaffNotice` (+ `StaffNoticeSeen` for notices **and** school news, `StaffNoticeEvent`,
+`StaffNoticeDeletion`); the audience is a rule worked out live by `inAudience` (`services/staffNotices.logic.ts`); staff reads
+are open to all signed-in users and filtered by the server; posting is `HR_NOTICES_POST`; attachments are private files
+like facility issues (PDF added to `privateUploads.service.ts`). Until it lands, none of this is in the code.
+
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.
 - **Settings → AI** (`/settings/ai`, admins): providers + API keys (encrypted via `secretBox.ts`, write-only; an env key such as

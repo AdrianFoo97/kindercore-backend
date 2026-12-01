@@ -25,6 +25,8 @@ supersedes the old one (and mark the old one "Superseded by NNNN") — don't edi
 | [0015](0015-school-lists-move-by-preview.md) | The move: tasks and choices at start-up; subjects / classes merged after a confirmed preview, planning view-only until then, one verified transaction | Accepted (FB-14, not built; extends 0009; two working defaults the user can still change) |
 | [0016](0016-branch-removal-warned-atomic-recorded.md) | Removing a branch: warned, one transaction, recorded append-only (`BranchRemoval`); own admin endpoints | Accepted (FB-14, not built) |
 | [0017](0017-task-categories-list-colour-from-category.md) | Task categories are a school-wide list (UUID ids, no DB foreign key, list-wide locks, delete = move + delete in one transaction); a task's colour is its category's, worked out on the server; a category is never behaviour | Accepted (FB-16, built v1.218.0) |
+| [0018](0018-staff-noticeboard-live-audience-one-seen-table.md) | Staff noticeboard: audience stored as a rule and worked out live on the server; one seen table for notices and school news; hard delete leaves a separate deletion record; edits carry a version (409 on a stale save) | Accepted (FB-19, not built) |
+| [0019](0019-post-staff-notices-function-in-hr.md) | "Post staff notices" is an HR function (`HR_NOTICES_POST`); a custom role carrying it opens HRMS for the holder's team — risk accepted by the user | Accepted (FB-19, not built) |
 
 ## Template
 

@@ -70,12 +70,13 @@ Planner publishes now, or picks a date → on that date the timetable goes live;
 at that branch are notified.
 
 ### UC-PLAN-4 Staff sees their timetable
-Staff member opens Timetable from Home → picks Mine, By class or My team from the dropdown beside the title → picks a day
-(Monday to Friday; today is marked) → sees the day as a time grid (BR-PLAN-28).
-- *Mine:* their own published lessons and tasks, across every branch they work at. Time outside their working hours is grey and
-  labelled "Not working". On a day they don't work, it says "You don't work on Wednesdays."
-- *By class:* picks a class → its lessons with teacher names. Time outside the class's hours is grey and labelled
-  "Outside class hours".
+Staff member opens the **Timetable** tab in the staff app's bottom tab bar → picks Mine, By class or My team from the
+dropdown beside the title → picks a day (Monday to Friday; today is marked) → sees the day as a time grid (BR-PLAN-28).
+- *Mine:* their own published lessons and tasks, across every branch they work at. Time outside their working hours is a
+  plain grey band with no visible label; a screen reader reads it as "Not working". On a day they don't work, it says
+  "You don't work on Wednesdays." above the grid.
+- *By class:* picks a class → its lessons with teacher names. Time outside the class's hours is a plain grey band with no
+  visible label; a screen reader reads it as "Outside class hours".
 - *My team (line managers only):* picks a person → that person's timetable, worded "They don't work on …".
 
 ### UC-PLAN-5 Edit planning details from the Planner
@@ -182,7 +183,7 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-25 | A timetable is named in place. Naming a new, unsaved timetable saves it as a draft under that name. A blank name is never saved. | As built 2026-11-30 |
 | BR-PLAN-26 | Opening or starting a timetable replaces the editor's working copy. The planner is asked first **only** when the working copy has blocks and isn't saved as any timetable. | As built 2026-11-30 |
 | BR-PLAN-27 | ~~Deleting a task needs confirmation that says how many times it's planned in this week's working copy. Its planned blocks stay on the timetable.~~ **To be replaced by BR-PLAN-34 and 35** (agreed, not built). Until then it works as struck through. | As built 2026-11-30; replaced by User 2026-11-30 |
-| BR-PLAN-28 | The staff timetable shows one day (Monday to Friday) as a time grid. The grid spans the opening hours of every branch shown (7 AM to 7 PM for a branch with none set), stretched to fit any block outside them. Overlapping blocks sit side by side. Time outside the person's working hours, or a class's hours, is grey and labelled, never shown by colour alone. A day off says so. Today shows a "now" line. | As built 2026-11-30 |
+| BR-PLAN-28 | The staff timetable shows one day (Monday to Friday) as a time grid. The grid spans the opening hours of every branch shown (7 AM to 7 PM for a branch with none set), stretched to fit any block outside them. Overlapping blocks sit side by side. Time outside the person's working hours, or a class's hours, is a plain grey band with no visible label; what it means ("Not working", "Outside class hours") is read to screen readers only. A whole day off is said in words above the grid ("You don't work on Fridays."). Today shows a "now" line. The staff timetable opens from its own tab in the staff app's bottom tab bar. | As built 2026-11-30; unlabelled grey band and Timetable as a tab: user 2026-12-01 |
 | BR-PLAN-29 | Staff Home's "Next up" shows, from the person's own published blocks: what's on now and what follows; else the next block today; else the first block of the next school day. With nothing published, it doesn't show. | As built 2026-11-30 |
 | BR-PLAN-30 | In the editor, the day filter and the teacher time-left breakdown are display only — they never change the plan. A teacher's breakdown shows each day's time left and the whole week's total, after resting the pointer on them for 1 second. | As built 2026-11-30 |
 
@@ -232,7 +233,7 @@ follows; else the next block today; else the first block of the next school day 
 | AC-PLAN-15 | Given a new timetable that isn't saved yet, when the planner types a name and presses Enter, then a draft with that name is saved and opened. When the name is left blank or Escape is pressed, then nothing is saved. | 25 |
 | AC-PLAN-16 | Given the working copy is saved as a draft, when the planner opens another timetable from the Planner home, then it opens without asking. Given the working copy has blocks but isn't saved as any timetable, then the planner is asked first. | 26 |
 | AC-PLAN-17 | ~~Given a task planned 3 times this week, when the planner deletes it, then the confirmation says it's planned 3 times and the blocks stay. On Cancel, nothing changes.~~ To be replaced by AC-PLAN-29 to 31. | 27 |
-| AC-PLAN-18 | Given a branch open 7:30 AM–6 PM and a teacher working 8 AM–5 PM on Monday to Thursday, when they open Mine for Monday, then the grid runs 7 AM–6 PM, with 7–8 AM and 5–6 PM grey and labelled "Not working". On Friday, it says "You don't work on Fridays." | 28 |
+| AC-PLAN-18 | Given a branch open 7:30 AM–6 PM and a teacher working 8 AM–5 PM on Monday to Thursday, when they open Mine for Monday, then the grid runs 7 AM–6 PM, with 7–8 AM and 5–6 PM as plain grey bands showing no text, each read to a screen reader as "Not working". On Friday, it says "You don't work on Fridays." above the grid. On a phone, Timetable is a tab in the bottom tab bar. | 28 |
 | AC-PLAN-19 | Given two blocks at overlapping times on one day, when the staff timetable shows that day, then they sit side by side, and other blocks are full width. | 28 |
 | AC-PLAN-20 | Given a branch with no opening hours set, when its timetable is shown, then the grid spans 7 AM–7 PM, stretched for any block outside that. | 28 |
 | AC-PLAN-21 | Given it's Tuesday 9:15 AM and the teacher has blocks 9–10 AM and 10:30–11 AM, then Next up says "Now · until 10 AM" and "Then …, 10:30 AM". At 10:10 AM it says "Next · 10:30 AM". After Friday's last block, or at the weekend, it shows Monday's first block. | 29 |
@@ -392,3 +393,4 @@ of the week (Excel) with a class sheet per class (subject only). Staff Home show
 | 2026-12-01 | Designer's decision (user's question 2026-11-30): the task editor's third tab is named **Planning** (tabs Basics · When · Planning). It holds "How often" (still the row's label) and "Include in Auto-plan". UC-PLAN-11 steps 3–4 and BR-PLAN-46 updated; no behaviour change. |
 | 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): BR-PLAN-45 and 46 and UC-PLAN-11 built; status updated. UC-PLAN-7 now opens the task from Details → Tasks…. No rule changed. |
 | 2026-12-01 | User decisions for BR-PLAN-34, 35 (being built): "working copy" means only each branch's Planner working week, not older stored weeks; the delete check counts working weeks, drafts, scheduled and published timetables, not past ones. A deleted task's name and colour stay in the stored past timetable, but opening a past timetable (Open loads it into the working copy) **leaves the deleted task's blocks out and names them** ("Left out: Lunch duty (2), deleted."). BR-PLAN-34, 35, UC-PLAN-7 and AC-PLAN-39, 47 reworded. A read-only View of past timetables is backlog FB-18. |
+| 2026-12-01 | User decision (raised in code review): in the staff timetable, time outside working or class hours is a plain grey band with no visible label. "Not working" and "Outside class hours" are for screen readers only, and a whole day off is still said in words above the grid. Timetable is now a tab in the staff app, no longer opened from Home. BR-PLAN-28, AC-PLAN-18 and UC-PLAN-4 updated. |

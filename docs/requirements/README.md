@@ -15,6 +15,7 @@
 | Task categories kept in Settings (name, colour; a task takes its category's colour) | [task-categories.md](task-categories.md) | Built (v1.218.0), on test, not yet production; BR-TCAT-18 stripes on the staff app built 2026-12-01, not yet committed |
 | Colours set by the system (subjects, task categories, teachers and placeholders), with a Change colour button | [item-colours.md](item-colours.md) | Agreed; task categories part built (v1.218.0, on test, not yet production); subjects, teachers, placeholders not built. Q6 (edit form) a working default |
 | Staff records: who may change contract fields | [staff-records.md](staff-records.md) | Agreed; BR-STAFF-1 built, not released; BR-STAFF-3 not built |
+| Staff noticeboard (Notices tab in the staff app, in Career's place; posting by access function; school news shown on it too) | [staff-noticeboard.md](staff-noticeboard.md) | Agreed, not built (2026-12-01); no open questions |
 | The ECE business and its rules — sector, money, children, staff, data, how KinderCore models it | [DOMAIN.md](DOMAIN.md) | Living |
 | Terms used across the app | [GLOSSARY.md](GLOSSARY.md) | Living |
 

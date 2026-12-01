@@ -83,7 +83,7 @@
 | Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |
 | Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), practice observations, career missions |
 | Pay & reward | Payroll, allowances, level incentives, **profit-sharing pool** (published monthly) and annual bonus; **points** (manual grant) and **rewards** |
-| Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news |
+| Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news (new enrolments, staff-wide, no child's name); staff noticeboard (agreed 2026-12-01, not built: `staff-noticeboard.md`) |
 | Finance & analysis | Operating costs (P&L import with AI), revenue, staff cost, profit sharing reports |
 
 ## 7. Questions a good ECE business analyst always asks
@@ -104,4 +104,6 @@ Business knowledge the user has given, with the date. Start the next analysis fr
 | 2026-11-30 | **One programme across branches.** Subjects, classes and tasks are kept once for the whole school and assigned to the branches that use them. Class names are levels shared across branches (N1 at branch A and N1 at branch B are separate groups with the same name). | `school-lists.md` |
 | 2026-11-30 | **Branches can differ in timing, not in the subject itself.** A branch may run a class on its own days and hours, give a class more or fewer lessons a week of a subject, and use its own task days and time windows (e.g. lunch); the school sets a default for each, and a branch sets its own only where it differs. A subject's lesson length and daily limit are the same everywhere. Capacity is per branch. | `school-lists.md` BR-LIST-11 to 15 |
 | 2026-11-30 | **Teachers are staffed per branch.** A teacher at two branches may teach a class at one and not at the other, so what they may teach is set per branch. A teacher given a new branch may teach **nothing** there until someone sets it; nothing carries over from their other branch. | `school-lists.md` BR-LIST-16 |
+| 2026-12-01 | **Management announces to staff; staff don't reply on the board.** The Principal and HR (HR Manager and above) post staff notices, to everyone or to chosen branches and / or departments. Policy notices may ask staff to confirm they've read them, followed up with a read list. Event notices end by themselves after a default time the school sets. New enrolments are shared with all staff as school news, also on the board. Today this goes through WhatsApp groups. | `staff-noticeboard.md` |
+| 2026-12-01 | **Enrolments motivate staff.** Every new child adds fee revenue, which feeds the monthly profit-sharing pool staff share in: more enrolments mean more to share. The user wants staff to notice each one, as motivation: school news counts as unread on the noticeboard until opened. | `staff-noticeboard.md` BR-NB-39 |
 | 2026-11-30 | **A removed branch's history is kept.** Its past timetables are the school's record. Who removed it and when is recorded. | `school-lists.md` BR-LIST-8, 24, 25 |

@@ -34,7 +34,8 @@
   - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
     reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
     views of a team member, e.g. their timetable — self, anyone above in the line, Tools, admins), `selfOrModule(…)`.
-  - Only read-only reference data may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
+  - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
+    may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
 
 ## Access roles
