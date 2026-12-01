@@ -54,6 +54,16 @@ exists. The staff app then shows "Lesson" / "To be confirmed" in the default col
 same design: BR-PLAN-34 for tasks; BR-LIST-26 / 27 and decision 0013 (`plannedWhere`, `stampDeletedItem`) for subjects and
 classes.
 
+### Some databases have foreign keys that `server.ts` never creates
+The dev database (checked 2026-11-30), and so the test `schema.sql` dumped from it, carry six Prisma-era foreign keys:
+`ScheduleBlock.taskId` / `subjectId` / `classroomId` (`ON DELETE SET NULL`), `Lead.appointmentCreatedByUserId` (`SET NULL`),
+`Student.leadId` / `packageId` (`RESTRICT`). `server.ts` creates none, so a database it built has none. The same action then
+behaves differently per environment: on dev and in the tests, deleting a task or subject blanks those working-copy blocks; on a
+database without the keys, the blocks keep an id that no longer exists (the entry above). Production wasn't checked.
+**Fix direction:** decide one way (create them in `server.ts`, or drop them), check production's
+`information_schema.REFERENTIAL_CONSTRAINTS` read-only, and re-dump `schema.sql`. Until then, don't rely on them: BR-PLAN-34
+(`plannedWhere`) must give the same answer with or without them, and new references are checked in the service (decision 0017).
+
 ### `planner.controller.ts` is over 1,100 lines
 It holds teachers, classes, subjects, tasks, blocks and saved timetables. That's past the clean-code limit (~800). **Fix
 direction:** new planner endpoints (FB-14's lists, move, choices) go in their own controllers. Move the subjects / classes /

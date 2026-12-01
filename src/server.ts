@@ -18,6 +18,7 @@ import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
 import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
+import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -631,11 +632,23 @@ async function runMigrations() {
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
     )`,
+    `CREATE TABLE IF NOT EXISTS \`PlannerTaskCategory\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`name\` VARCHAR(191) NOT NULL,
+      \`color\` VARCHAR(7) NOT NULL,
+      \`newTasksUseWorkTime\` TINYINT(1) NOT NULL DEFAULT 1,
+      \`sortOrder\` INT NOT NULL DEFAULT 0,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // category / color: the old fixed code and the task's own colour — NULL now, never written, dropped next release (ADR 0017).
     `CREATE TABLE IF NOT EXISTS \`PlannerTask\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`name\` VARCHAR(191) NOT NULL,
-      \`category\` ENUM('TEACHING','ADMIN','DUTY','BREAK','OTHER') NOT NULL,
-      \`color\` VARCHAR(7) NOT NULL,
+      \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
+      \`category\` VARCHAR(16) NULL,
+      \`color\` VARCHAR(7) NULL,
       \`defaultDuration\` INT NOT NULL DEFAULT 30,
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
@@ -1170,6 +1183,10 @@ async function runMigrations() {
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`icon\` VARCHAR(32) NULL`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timeWindows\` JSON NULL`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`maxAtOnce\` INT NULL`,
+    // Task categories (FB-16): filled and made NOT NULL by the task-categories step after this list.
+    // Collation stated (as on PlannerTaskCategory.id) so the join never meets "Illegal mix of collations" (ADR 0017).
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL`,
+    `ALTER TABLE \`PlannerTask\` ADD INDEX \`PlannerTask_categoryId_idx\` (\`categoryId\`)`,
     `ALTER TABLE \`ScheduleBlock\` ADD INDEX \`ScheduleBlock_weekDate_branchId_idx\` (\`weekDate\`, \`branchId\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
@@ -1464,6 +1481,53 @@ async function runMigrations() {
       const steps = savedTimetableRepair(cols.map((c: { name: string }) => c.name));
       for (const sql of steps) await conn.execute(sql);
       if (steps.some(x => x.includes('ADD COLUMN `blocks`'))) console.log('[migrate] SavedTimetable: blocks column added (from the old `data` column)');
+    }
+
+    // Task categories (FB-16, ADR 0017). Today's five are created ONCE — only while the list is empty, and the app
+    // never lets it go empty again, so a restart doesn't redo it and a deleted category doesn't come back. In the same
+    // transaction every task gets the category its old fixed code named. Then, on every start: a task with no (or an
+    // unknown) category gets the first one, and the old `category` / `color` columns become optional (never written).
+    {
+      const columnsOf = async (table: string) => {
+        const [cols] = await conn.execute<any[]>(
+          'SELECT `COLUMN_NAME` AS name, `IS_NULLABLE` AS nullable, `DATA_TYPE` AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table],
+        );
+        return new Map(cols.map((c: { name: string; nullable: string; type: string }) => [c.name, c]));
+      };
+      const [[countRow]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `PlannerTaskCategory`');
+      if (Number(countRow?.n ?? 0) === 0) {
+        const taskCols = await columnsOf('PlannerTask');
+        await conn.beginTransaction();
+        try {
+          const now = new Date();
+          for (const [i, c] of DEFAULT_TASK_CATEGORIES.entries()) {
+            const id = randomUUID();
+            await conn.execute(
+              'INSERT INTO `PlannerTaskCategory` (`id`, `name`, `color`, `newTasksUseWorkTime`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [id, c.name, c.color, c.newTasksUseWorkTime ? 1 : 0, i, now, now],
+            );
+            if (taskCols.has('category')) {
+              // A task whose own colour differs from its category's changes colour now — said in the log (BR-TCAT-15).
+              const [changed] = await conn.execute<any[]>('SELECT `name`, `color` FROM `PlannerTask` WHERE `category` = ? AND LOWER(COALESCE(`color`, \'\')) <> ?', [c.code, c.color]);
+              for (const t of changed) console.log(`[migrate] Task "${t.name}" now shows its category's colour (${c.name} ${c.color}, was ${t.color})`);
+              await conn.execute('UPDATE `PlannerTask` SET `categoryId` = ? WHERE `category` = ? AND `categoryId` IS NULL', [id, c.code]);
+            }
+          }
+          await conn.commit();
+          console.log(`[migrate] Task categories created: ${DEFAULT_TASK_CATEGORIES.map(c => c.name).join(', ')}`);
+        } catch (e) {
+          await conn.rollback();
+          throw e;
+        }
+      }
+      const [repaired] = await conn.execute<any>(
+        'UPDATE `PlannerTask` SET `categoryId` = (SELECT `id` FROM `PlannerTaskCategory` ORDER BY `sortOrder`, `createdAt` LIMIT 1) WHERE `categoryId` IS NULL OR `categoryId` NOT IN (SELECT `id` FROM `PlannerTaskCategory`)',
+      );
+      if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} task(s) had no category — given the first one`);
+      const cols = await columnsOf('PlannerTask');
+      if (cols.get('categoryId')?.nullable === 'YES') await conn.execute('ALTER TABLE `PlannerTask` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
+      if (cols.get('category') && (cols.get('category')?.nullable === 'NO' || cols.get('category')?.type === 'enum')) await conn.execute('ALTER TABLE `PlannerTask` MODIFY `category` VARCHAR(16) NULL');
+      if (cols.get('color')?.nullable === 'NO') await conn.execute('ALTER TABLE `PlannerTask` MODIFY `color` VARCHAR(7) NULL');
     }
 
     // Phase 2a: seed the Academic department and backfill every existing

@@ -1463,11 +1463,27 @@ export const subjects = mysqlTable('Subject', {
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
+/** Task categories — the school's own list (Settings → Task categories; FB-16, ADR 0017). A task's colour is its category's. */
+export const plannerTaskCategories = mysqlTable('PlannerTaskCategory', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  name: varchar('name', { length: 191 }).notNull(),
+  color: varchar('color', { length: 7 }).notNull(),
+  /** Whether a NEW task in it starts as counting as working time (off for Break) — only a starting value. */
+  newTasksUseWorkTime: boolean('newTasksUseWorkTime').notNull().default(true),
+  sortOrder: int('sortOrder').notNull().default(0),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+});
+
 export const plannerTasks = mysqlTable('PlannerTask', {
   id: varchar('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 191 }).notNull(),
-  category: mysqlEnum('category', ['TEACHING', 'ADMIN', 'DUTY', 'BREAK', 'OTHER']).notNull(),
-  color: varchar('color', { length: 7 }).notNull(),
+  /** Its category (PlannerTaskCategory.id) — the colour comes from there. */
+  categoryId: varchar('categoryId', { length: 36 }).notNull(),
+  /** @deprecated The old fixed category code — kept one release for rollback (ADR 0017), then dropped. Never written. */
+  category: varchar('category', { length: 16 }),
+  /** @deprecated The task's own colour — replaced by the category's; kept one release, then dropped. Never written. */
+  color: varchar('color', { length: 7 }),
   defaultDuration: int('defaultDuration').notNull().default(30),
   /** How many times a week it's done (per teacher when `requiredForAll`, else for the branch); null = no set number. */
   timesPerWeek: int('timesPerWeek'),

@@ -213,9 +213,12 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
 - **Planned, not built (FB-14):** subjects and classes stop belonging to one branch (`Subject.branchId` / `Classroom.branchId`
   today) and become school-wide lists assigned to branches, with per-branch teacher choices and a warned branch removal.
   Design: decisions 0013–0016 (Accepted 2026-11-30); requirement `requirements/school-lists.md`. Until it lands, the code is as above.
-  **Agreed build order:** P1 → P2 → P3 (the planner rules BR-PLAN-34 to 44, first) → F2 (tasks per branch) → F3 (per-branch
-  teacher choices) → F4 → F5 → F6. F2 and F3 move their data at start-up with no view-only window; only the subject / class
-  merge waits for the planner's preview (decision 0015).
+  **Agreed build order:** B (one task editor) → A (task categories, FB-16; released together with B) → P1 → P2 → P3 (the
+  planner rules BR-PLAN-34 to 44) → F2 (tasks per branch) → F3 (per-branch teacher choices) → F4 → F5 → F6. F2 and F3 move
+  their data at start-up with no view-only window; only the subject / class merge waits for the planner's preview (decision 0015).
+- **Planned, not built (FB-16):** task categories become a school-wide list in Settings (`PlannerTaskCategory`); a task's colour
+  is its category's, worked out on the server; task blocks are striped in the staff app too; the Planner's task pop-up
+  (Details → Tasks…) becomes the only task editor. Design: decision 0017; requirement `requirements/task-categories.md`.
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

@@ -2617,6 +2617,56 @@ export const ARCHITECTURE: Architecture = {
           "controller": "planner.controller"
         },
         {
+          "method": "GET",
+          "path": "/api/planner/task-categories",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "listTaskCategories",
+          "controller": "task-categories.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/task-categories/reorder",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "reorderTaskCategories",
+          "controller": "task-categories.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/task-categories",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "createTaskCategory",
+          "controller": "task-categories.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/planner/task-categories/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "updateTaskCategory",
+          "controller": "task-categories.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/planner/task-categories/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "deleteTaskCategory",
+          "controller": "task-categories.controller"
+        },
+        {
           "method": "PUT",
           "path": "/api/planner/blocks/replace",
           "middleware": [
@@ -4772,6 +4822,7 @@ export const ARCHITECTURE: Architecture = {
         "publishing.service",
         "rules.logic",
         "staffOnboarding.service",
+        "taskCategories.service",
         "workingCopyMatch.logic"
       ],
       "controllers": [],
@@ -4780,6 +4831,7 @@ export const ARCHITECTURE: Architecture = {
         "Classroom",
         "Department",
         "PlannerTask",
+        "PlannerTaskCategory",
         "Position",
         "SavedTimetable",
         "ScheduleBlock",
@@ -5037,6 +5089,17 @@ export const ARCHITECTURE: Architecture = {
         "Student",
         "StudentEnrollment",
         "SystemSetting"
+      ]
+    },
+    {
+      "id": "task-categories.controller",
+      "services": [
+        "taskCategories.logic"
+      ],
+      "controllers": [],
+      "tables": [
+        "PlannerTask",
+        "PlannerTaskCategory"
       ]
     },
     {
@@ -5614,6 +5677,7 @@ export const ARCHITECTURE: Architecture = {
     "Package",
     "PlaceholderTeacher",
     "PlannerTask",
+    "PlannerTaskCategory",
     "PointsEarningRule",
     "PointsRewardItem",
     "PointsTransaction",

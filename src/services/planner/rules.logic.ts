@@ -51,7 +51,7 @@ export interface PlanBlock {
 
 /** A task's planning rules (Settings → Tasks / the planner's task pop-up). */
 export interface PlanTask {
-  id: string; name: string; category: string; defaultDuration: number;
+  id: string; name: string; defaultDuration: number;
   /** Times a week — per teacher when `requiredForAll`, else for the branch. Null = no set number. */
   timesPerWeek: number | null;
   /** Days it may be done (0 = Monday); empty = any. */

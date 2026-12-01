@@ -24,6 +24,7 @@ supersedes the old one (and mark the old one "Superseded by NNNN") — don't edi
 | [0014](0014-teacher-choices-per-branch.md) | What a teacher may teach is per branch; "Any" is stored, "Nothing allowed yet" is derived and never means "Any" | Accepted (FB-14, not built) |
 | [0015](0015-school-lists-move-by-preview.md) | The move: tasks and choices at start-up; subjects / classes merged after a confirmed preview, planning view-only until then, one verified transaction | Accepted (FB-14, not built; extends 0009; two working defaults the user can still change) |
 | [0016](0016-branch-removal-warned-atomic-recorded.md) | Removing a branch: warned, one transaction, recorded append-only (`BranchRemoval`); own admin endpoints | Accepted (FB-14, not built) |
+| [0017](0017-task-categories-list-colour-from-category.md) | Task categories are a school-wide list (UUID ids, no DB foreign key, list-wide locks, delete = move + delete in one transaction); a task's colour is its category's, worked out on the server; a category is never behaviour | Accepted (FB-16, not built) |
 
 ## Template
 

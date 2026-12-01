@@ -785,8 +785,9 @@ CREATE TABLE `PlaceholderTeacher` (
 CREATE TABLE `PlannerTask` (
   `id` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `category` enum('TEACHING','ADMIN','DUTY','BREAK','OTHER') COLLATE utf8mb4_unicode_ci NOT NULL,
-  `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `categoryId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `category` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `color` varchar(7) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   `defaultDuration` int NOT NULL DEFAULT '30',
   `timesPerWeek` int DEFAULT NULL,
@@ -798,6 +799,20 @@ CREATE TABLE `PlannerTask` (
   `icon` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `timeWindows` json DEFAULT NULL,
   `maxAtOnce` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `PlannerTask_categoryId_idx` (`categoryId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PlannerTaskCategory` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `newTasksUseWorkTime` tinyint(1) NOT NULL DEFAULT '1',
+  `sortOrder` int NOT NULL DEFAULT '0',
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

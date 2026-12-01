@@ -1,6 +1,7 @@
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { classrooms, plannerTasks, savedTimetables, subjects, teachers, users } from '../../db/schema.js';
+import { classrooms, plannerTaskCategories, plannerTasks, savedTimetables, subjects, teachers, users } from '../../db/schema.js';
+import { FALLBACK_TASK_COLOR } from './taskCategories.service.js';
 import { readBranches } from '../branches.service.js';
 import { teamOf } from '../appraisalScoring.service.js';
 import { notifyPeople } from '../notifications.service.js';
@@ -47,13 +48,14 @@ async function lookups(): Promise<Lookups> {
   const [s, c, k, t] = await Promise.all([
     db.select({ id: subjects.id, name: subjects.name, color: subjects.color }).from(subjects),
     db.select({ id: classrooms.id, name: classrooms.name }).from(classrooms),
-    db.select({ id: plannerTasks.id, name: plannerTasks.name, color: plannerTasks.color, icon: plannerTasks.icon }).from(plannerTasks),
+    db.select({ id: plannerTasks.id, name: plannerTasks.name, color: plannerTaskCategories.color, icon: plannerTasks.icon }).from(plannerTasks)
+      .leftJoin(plannerTaskCategories, eq(plannerTasks.categoryId, plannerTaskCategories.id)), // colour = its category's (BR-TCAT-5)
     db.select({ id: teachers.id, name: teachers.name }).from(teachers),
   ]);
   return {
     subjects: new Map(s.map(r => [r.id, { name: r.name, color: r.color }])),
     classes: new Map(c.map(r => [r.id, { name: r.name }])),
-    tasks: new Map(k.map(r => [r.id, { name: r.name, color: r.color, icon: r.icon ?? null }])),
+    tasks: new Map(k.map(r => [r.id, { name: r.name, color: r.color ?? FALLBACK_TASK_COLOR, icon: r.icon ?? null }])),
     staff: new Map(t.map(r => [r.id, { name: r.name }])),
   };
 }

@@ -1,11 +1,12 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { classrooms, savedTimetables, scheduleBlocks, subjects, systemSettings, teachers, placeholderTeachers, plannerTasks, users } from '../../db/schema.js';
+import { classrooms, savedTimetables, scheduleBlocks, subjects, systemSettings, teachers, placeholderTeachers, plannerTasks, plannerTaskCategories, users } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
+import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 
 // Operations Planner over real HTTP: the server refuses a block that breaks a
 // teacher's rules or double-books them (across branches too); a branch's week
@@ -26,7 +27,8 @@ beforeAll(async () => {
   admin = await signIn(server.base, 'admin@kindertech.test', PASSWORD);
 }, 120_000);
 beforeEach(async () => {
-  await resetTables(scheduleBlocks, savedTimetables, classrooms, subjects, teachers, placeholderTeachers, plannerTasks);
+  await resetTables(scheduleBlocks, savedTimetables, classrooms, subjects, teachers, placeholderTeachers, plannerTasks, plannerTaskCategories);
+  await db.insert(plannerTaskCategories).values(taskCategoryRows);
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await db.insert(systemSettings).values({ id: 'set-branches', key: BRANCHES_SETTING, value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y' }] as never, updatedAt: NOW });
   await db.insert(classrooms).values([
@@ -129,7 +131,7 @@ describe('Planner — the server keeps to the rules', () => {
   });
 
   it('saves the tasks Auto-plan places as tasks — not as empty lessons — and re-plans them on the next run', async () => {
-    await db.insert(plannerTasks).values({ id: 'lunch', name: 'Lunch', category: 'BREAK', color: '#22c55e', defaultDuration: 30, timesPerDay: 1, daysOfWeek: [0] as never, requiredForAll: true, usesWorkTime: false, autoPlanned: true, createdAt: NOW });
+    await db.insert(plannerTasks).values({ id: 'lunch', name: 'Lunch', categoryId: CATEGORY.break, defaultDuration: 30, timesPerDay: 1, daysOfWeek: [0] as never, requiredForAll: true, usesWorkTime: false, autoPlanned: true, createdAt: NOW });
     await admin.call('POST', '/api/planner/blocks/auto-plan', { weekDate: WEEK, branchId: A });
     const week = (await admin.call('GET', `/api/planner/blocks?weekDate=${WEEK}&branchId=${A}`)).body as { taskId: string | null; subjectId: string | null; teacherId: string }[];
     const lunches = week.filter(b => b.taskId === 'lunch');
@@ -138,6 +140,25 @@ describe('Planner — the server keeps to the rules', () => {
     // Running it again re-plans the task too — never doubled.
     await admin.call('POST', '/api/planner/blocks/auto-plan', { weekDate: WEEK, branchId: A });
     expect(((await admin.call('GET', `/api/planner/blocks?weekDate=${WEEK}&branchId=${A}`)).body as { taskId: string | null }[]).filter(b => b.taskId === 'lunch')).toHaveLength(1);
+  });
+
+  it('plans a task exactly the same whatever category it’s in — a category named “Break” changes nothing', async () => {
+    await db.insert(plannerTasks).values({ id: 'lunch', name: 'Lunch', categoryId: CATEGORY.break, defaultDuration: 30, timesPerDay: 1, timesPerWeek: 3, daysOfWeek: [0, 1, 2] as never, requiredForAll: true, usesWorkTime: false, autoPlanned: true, timeWindows: [{ start: 720, end: 840 }] as never, createdAt: NOW });
+    // Auto-plan takes a fresh random seed each run; the same seed both times, so any difference is the category's doing.
+    const week = async () => {
+      const seed = vi.spyOn(Math, 'random').mockReturnValue(0.42);
+      try {
+        expect((await admin.call('POST', '/api/planner/blocks/auto-plan', { weekDate: WEEK, branchId: A })).status).toBe(200);
+      } finally { seed.mockRestore(); }
+      return ((await admin.call('GET', `/api/planner/blocks?weekDate=${WEEK}&branchId=${A}`)).body as { taskId: string | null; subjectId: string | null; teacherId: string; dayOfWeek: number; startMinute: number; durationMinutes: number }[])
+        .map(b => `${b.dayOfWeek} ${b.startMinute} ${b.durationMinutes} ${b.teacherId} ${b.taskId ?? b.subjectId}`).sort();
+    };
+    const inBreak = await week();
+    expect(inBreak.filter(b => b.endsWith('lunch'))).toHaveLength(3);
+    // Moved into a new category, "Meals", with every setting of its own the same
+    const meals = await admin.call('POST', '/api/planner/task-categories', { name: 'Meals', color: '#14b8a6', newTasksUseWorkTime: true });
+    expect((await admin.call('PUT', '/api/planner/tasks/lunch', { categoryId: meals.body.id })).status).toBe(200);
+    expect(await week()).toEqual(inBreak);
   });
 
   it('keeps locked blocks exactly where they are and re-plans the rest around them', async () => {

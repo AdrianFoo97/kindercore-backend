@@ -8,6 +8,7 @@ import {
   duplicateBlock, copyWeek, checkConflicts,
   getSavedTimetables, saveTimetable, loadTimetable, deleteSavedTimetable, publishTimetable, unpublishTimetable,
 } from '../controllers/planner.controller.js';
+import { createTaskCategory, deleteTaskCategory, listTaskCategories, reorderTaskCategories, updateTaskCategory } from '../controllers/task-categories.controller.js';
 import { authMiddleware, requireModule, requireAnyModule } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -48,6 +49,13 @@ plannerRouter.get('/tasks', authMiddleware, requireModule(MODULES.TOOLS), asyncH
 plannerRouter.post('/tasks', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(createTask));
 plannerRouter.put('/tasks/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(updateTask));
 plannerRouter.delete('/tasks/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(deleteTask));
+
+// Task categories (Settings → Task categories — FB-16). Literal paths before :id.
+plannerRouter.get('/task-categories', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(listTaskCategories));
+plannerRouter.post('/task-categories/reorder', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(reorderTaskCategories));
+plannerRouter.post('/task-categories', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(createTaskCategory));
+plannerRouter.put('/task-categories/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(updateTaskCategory));
+plannerRouter.delete('/task-categories/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(deleteTaskCategory));
 
 // Schedule Blocks
 // Before /blocks/:id, so "replace" isn't read as a block id.

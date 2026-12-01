@@ -60,7 +60,7 @@ export async function planContext(): Promise<PlanContext> {
     }] as const)]),
     classes: new Map(c.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, startMinute: r.startMinute, endMinute: r.endMinute, daysOfWeek: nums(r.daysOfWeek) }])),
     subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay }])),
-    tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, category: r.category, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce }])),
+    tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce }])),
   };
 }
 

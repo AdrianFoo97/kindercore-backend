@@ -37,8 +37,9 @@ export function removedBranchIds(before: Branch[], after: Branch[]): string[] {
 export interface CopyClass { id: string; name: string; capacity: number | null; startMinute: number | null; endMinute: number | null; daysOfWeek: unknown }
 export interface CopySubject { id: string; name: string; color: string; lessonsPerWeek: number | null; defaultDuration: number | null; classLessons: Record<string, number> | null }
 
-/** Names compared the way people read them: spaces and case don't make a different class. */
-const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+/** Names compared the way people read them: spaces and case don't make a different item (class, subject, task category). */
+export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+const key = nameKey;
 
 /** Only these classes / subjects (by id); a list left out means all of them, an empty list means none. */
 export interface CopyPick { classIds?: string[]; subjectIds?: string[] }

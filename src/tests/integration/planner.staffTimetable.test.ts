@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { classrooms, notificationMutes, notifications, plannerTasks, savedTimetables, subjects, systemSettings, teachers, users } from '../../db/schema.js';
+import { classrooms, notificationMutes, notifications, plannerTaskCategories, plannerTasks, savedTimetables, subjects, systemSettings, teachers, users } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { activateDueTimetables } from '../../services/planner/publishing.service.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
+import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 
 // Staff app → the published timetable, over real HTTP:
 //  • each person sees only their own lessons and tasks (every branch they work at);
@@ -46,7 +47,8 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
-  await resetTables(savedTimetables, classrooms, subjects, plannerTasks, notifications, notificationMutes);
+  await resetTables(savedTimetables, classrooms, subjects, plannerTasks, plannerTaskCategories, notifications, notificationMutes);
+  await db.insert(plannerTaskCategories).values(taskCategoryRows);
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await db.insert(systemSettings).values({ id: 'set-branches', key: BRANCHES_SETTING, value: [{ id: A, name: 'Bukit Indah', address: 'x', openMinute: 450, closeMinute: 1080 }, { id: B, name: 'Skudai', address: 'y' }] as never, updatedAt: NOW });
   await db.insert(classrooms).values([{ id: 'n1', name: 'N1', branchId: A, createdAt: NOW, updatedAt: NOW }, { id: 'p1', name: 'P1', branchId: B, createdAt: NOW, updatedAt: NOW }]);
@@ -54,7 +56,7 @@ beforeEach(async () => {
     { id: 'math', name: 'Math', color: '#ef4444', branchId: A, createdAt: NOW },
     { id: 'art', name: 'Art', color: '#22c55e', branchId: B, createdAt: NOW },
   ]);
-  await db.insert(plannerTasks).values({ id: 'lunch', name: 'Lunch Break', category: 'BREAK', color: '#22c55e', createdAt: NOW, updatedAt: NOW } as never);
+  await db.insert(plannerTasks).values({ id: 'lunch', name: 'Lunch Break', categoryId: CATEGORY.break, createdAt: NOW });
   await db.insert(savedTimetables).values([
     published('tt-a', A, [
       block({ teacherId: 't-tina', subjectId: 'math', classroomId: 'n1' }),
@@ -80,6 +82,13 @@ describe('Staff timetable — who sees what', () => {
     expect(r.body.blocks.map((b: { title: string; branchName: string; dayOfWeek: number }) => `${b.dayOfWeek} ${b.title} ${b.branchName}`))
       .toEqual(['0 Math Bukit Indah', '0 Lunch Break Bukit Indah', '2 Art Skudai']);
     expect(JSON.stringify(r.body)).not.toContain('t-ben');
+  });
+
+  it('shows a task in its category’s colour on the staff timetable — and in the new colour as soon as the category is recoloured', async () => {
+    const lunch = async () => ((await tina.call('GET', '/api/teachers/t-tina/timetable')).body.blocks as { title: string; color: string }[]).find(b => b.title === 'Lunch Break')!;
+    expect((await lunch()).color).toBe('#22c55e'); // Break's green
+    await db.update(plannerTaskCategories).set({ color: '#14b8a6' }).where(eq(plannerTaskCategories.id, CATEGORY.break));
+    expect((await lunch()).color).toBe('#14b8a6');
   });
 
   it('lets a supervisor see the timetable of anyone below them in the reporting line — and list that team', async () => {

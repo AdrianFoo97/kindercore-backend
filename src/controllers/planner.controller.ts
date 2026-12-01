@@ -5,7 +5,8 @@ import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { ALL_STAFF, OUTSIDE_TEAM, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
-import { teachers, classrooms, subjects, plannerTasks, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
+import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
+import { FALLBACK_TASK_COLOR, selectTasks } from '../services/planner/taskCategories.service.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
 import { managerChainOf } from '../services/appraisalScoring.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
@@ -487,10 +488,27 @@ export async function postCopyBranch(req: Request, res: Response): Promise<void>
 // PLANNER TASKS
 // ══════════════════════════════════════════════════════════════════════════════
 
+/** A task as sent: its colour is its category's (BR-TCAT-5). */
+const taskOut = (r: Awaited<ReturnType<typeof selectTasks>>[number]) => ({
+  ...r, color: r.color ?? FALLBACK_TASK_COLOR, daysOfWeek: parseJson(r.daysOfWeek) ?? null, timeWindows: parseJson(r.timeWindows) ?? null,
+  requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned,
+});
+
 export async function getTasks(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(plannerTasks).orderBy(plannerTasks.name);
-  res.json(rows.map(r => ({ ...r, daysOfWeek: parseJson(r.daysOfWeek) ?? null, timeWindows: parseJson(r.timeWindows) ?? null, requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned })));
+  res.json((await selectTasks()).map(taskOut));
 }
+
+async function sendTask(res: Response, id: string, status = 200): Promise<void> {
+  const [row] = await selectTasks().where(eq(plannerTasks.id, id));
+  res.status(status).json(row ? taskOut(row) : null);
+}
+
+/** The category a task is being saved into — locked so it can't be deleted while the task is written; null when it's gone. */
+async function categoryFor(tx: Pick<typeof db, 'select'>, id: string) {
+  const [row] = await tx.select().from(plannerTaskCategories).where(eq(plannerTaskCategories.id, id)).for('share');
+  return row ?? null;
+}
+const NO_CATEGORY = 'That category no longer exists — pick another.';
 
 /** How often and when a task is done — and whether every teacher needs it. */
 const taskPlanFields = {
@@ -505,13 +523,15 @@ const taskPlanFields = {
   timeWindows: z.array(z.object({ start: z.number().int().min(0).max(1440), end: z.number().int().min(0).max(1440) }).refine(w => w.end > w.start, { message: 'A time window must end after it starts.' })).max(MAX_TIME_WINDOWS).nullable().optional(),
 };
 
+/** The column is VARCHAR(191) — a longer name is refused with a reason, not a server error. */
+const MAX_TASK_NAME = 191;
+// A task has no colour of its own and no fixed category code: it names a category (BR-TCAT-5, ADR 0017).
 const createTaskSchema = z.object({
-  name: z.string().min(1),
-  category: z.enum(['TEACHING', 'ADMIN', 'DUTY', 'BREAK', 'OTHER']),
-  color: z.string().min(1).max(7),
+  name: z.string().min(1).max(MAX_TASK_NAME),
+  categoryId: z.string().min(1).max(36),
   defaultDuration: z.number().int().min(1).optional().default(30),
   ...taskPlanFields,
-});
+}).strict();
 
 export async function createTask(req: Request, res: Response): Promise<void> {
   const parsed = createTaskSchema.safeParse(req.body);
@@ -520,26 +540,31 @@ export async function createTask(req: Request, res: Response): Promise<void> {
     return;
   }
   const id = randomUUID();
-  await db.insert(plannerTasks).values({
-    id, name: parsed.data.name, category: parsed.data.category, color: parsed.data.color, defaultDuration: parsed.data.defaultDuration,
-    timesPerWeek: parsed.data.timesPerWeek ?? null, daysOfWeek: parsed.data.daysOfWeek?.length ? parsed.data.daysOfWeek : null, requiredForAll: parsed.data.requiredForAll ?? false,
-    // A break doesn't count as working time unless said otherwise.
-    usesWorkTime: parsed.data.usesWorkTime ?? parsed.data.category !== 'BREAK',
-    autoPlanned: parsed.data.autoPlanned ?? true,
-    timesPerDay: parsed.data.timesPerDay ?? null, icon: parsed.data.icon ?? null, timeWindows: parsed.data.timeWindows?.length ? parsed.data.timeWindows : null, maxAtOnce: parsed.data.maxAtOnce ?? null,
-    createdAt: new Date(),
+  const d = parsed.data;
+  const ok = await db.transaction(async tx => {
+    const category = await categoryFor(tx, d.categoryId);
+    if (!category) return false;
+    await tx.insert(plannerTasks).values({
+      id, name: d.name, categoryId: d.categoryId, defaultDuration: d.defaultDuration,
+      timesPerWeek: d.timesPerWeek ?? null, daysOfWeek: d.daysOfWeek?.length ? d.daysOfWeek : null, requiredForAll: d.requiredForAll ?? false,
+      // Not said → the category's starting value (e.g. a new Break doesn't count as working time — BR-TCAT-10).
+      usesWorkTime: d.usesWorkTime ?? !!category.newTasksUseWorkTime,
+      autoPlanned: d.autoPlanned ?? true,
+      timesPerDay: d.timesPerDay ?? null, icon: d.icon ?? null, timeWindows: d.timeWindows?.length ? d.timeWindows : null, maxAtOnce: d.maxAtOnce ?? null,
+      createdAt: new Date(),
+    });
+    return true;
   });
-  const [created] = await db.select().from(plannerTasks).where(eq(plannerTasks.id, id));
-  res.status(201).json(created);
+  if (!ok) { res.status(400).json({ message: NO_CATEGORY }); return; }
+  await sendTask(res, id, 201);
 }
 
 const updateTaskSchema = z.object({
-  name: z.string().min(1).optional(),
-  category: z.enum(['TEACHING', 'ADMIN', 'DUTY', 'BREAK', 'OTHER']).optional(),
-  color: z.string().min(1).max(7).optional(),
+  name: z.string().min(1).max(MAX_TASK_NAME).optional(),
+  categoryId: z.string().min(1).max(36).optional(),
   defaultDuration: z.number().int().min(1).optional(),
   ...taskPlanFields,
-});
+}).strict();
 
 export async function updateTask(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -548,17 +573,22 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select().from(plannerTasks).where(eq(plannerTasks.id, id));
+  const [existing] = await db.select({ id: plannerTasks.id }).from(plannerTasks).where(eq(plannerTasks.id, id));
   if (!existing) { res.status(404).json({ message: 'Task not found' }); return; }
 
   const { daysOfWeek, timeWindows, ...rest } = parsed.data;
-  await db.update(plannerTasks).set({
-    ...rest,
-    ...(daysOfWeek !== undefined ? { daysOfWeek: daysOfWeek?.length ? daysOfWeek : null } : {}),
-    ...(timeWindows !== undefined ? { timeWindows: timeWindows?.length ? timeWindows : null } : {}),
-  }).where(eq(plannerTasks.id, id));
-  const [updated] = await db.select().from(plannerTasks).where(eq(plannerTasks.id, id));
-  res.json(updated);
+  const ok = await db.transaction(async tx => {
+    // Moving it to another category changes only its colour — its own "counts as working time" stays (BR-TCAT-10).
+    if (rest.categoryId && !(await categoryFor(tx, rest.categoryId))) return false;
+    await tx.update(plannerTasks).set({
+      ...rest,
+      ...(daysOfWeek !== undefined ? { daysOfWeek: daysOfWeek?.length ? daysOfWeek : null } : {}),
+      ...(timeWindows !== undefined ? { timeWindows: timeWindows?.length ? timeWindows : null } : {}),
+    }).where(eq(plannerTasks.id, id));
+    return true;
+  });
+  if (!ok) { res.status(400).json({ message: NO_CATEGORY }); return; }
+  await sendTask(res, id);
 }
 
 export async function deleteTask(req: Request, res: Response): Promise<void> {
@@ -597,8 +627,8 @@ const blockSelect = {
   taskName: plannerTasks.name,
   taskUsesWorkTime: plannerTasks.usesWorkTime,
   taskIcon: plannerTasks.icon,
-  taskCategory: plannerTasks.category,
-  taskColor: plannerTasks.color,
+  // A task's colour is its category's (BR-TCAT-5).
+  taskColor: plannerTaskCategories.color,
   classroomName: classrooms.name,
   classroomCapacity: classrooms.capacity,
 };
@@ -610,6 +640,7 @@ function queryBlocks() {
     .leftJoin(teachers, eq(scheduleBlocks.teacherId, teachers.id))
     .leftJoin(subjects, eq(scheduleBlocks.subjectId, subjects.id))
     .leftJoin(plannerTasks, eq(scheduleBlocks.taskId, plannerTasks.id))
+    .leftJoin(plannerTaskCategories, eq(plannerTasks.categoryId, plannerTaskCategories.id))
     .leftJoin(classrooms, eq(scheduleBlocks.classroomId, classrooms.id));
 }
 
@@ -632,7 +663,7 @@ function reshapeBlock(row: any) {
     updatedAt: row.updatedAt,
     teacher: row.teacherName ? { name: row.teacherName, color: row.teacherColor } : null,
     subject: row.subjectName ? { name: row.subjectName, color: row.subjectColor } : null,
-    task: row.taskName ? { name: row.taskName, category: row.taskCategory, color: row.taskColor, usesWorkTime: row.taskUsesWorkTime !== false && (row.taskUsesWorkTime as unknown) !== 0, icon: row.taskIcon ?? null } : null,
+    task: row.taskName ? { name: row.taskName, color: row.taskColor ?? FALLBACK_TASK_COLOR, usesWorkTime: row.taskUsesWorkTime !== false && (row.taskUsesWorkTime as unknown) !== 0, icon: row.taskIcon ?? null } : null,
     classroom: row.classroomName ? { name: row.classroomName, capacity: row.classroomCapacity } : null,
   };
 }

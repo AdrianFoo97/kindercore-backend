@@ -150,7 +150,7 @@ describe('Planner — Auto-plan', () => {
   });
 
   it('keeps a task inside its time windows — and Auto-plan plans it there', () => {
-    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', category: 'BREAK', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 660, end: 900 }] };
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 660, end: 900 }] };
     const ctx: PlanContext = { ...ctxOf([teacher('amy', { workStartMinute: 480, workEndMinute: 1020 })], [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch]]) };
     const lunches = autoPlan(A, [], ctx).placed.filter(b => b.taskId === 'lunch');
     expect(lunches).toHaveLength(5);
@@ -169,7 +169,7 @@ describe('Planner — Auto-plan', () => {
   });
 
   it('lets only so many do a task at the same time — e.g. 2 on lunch at once — and Auto-plan keeps to it', () => {
-    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', category: 'BREAK', defaultDuration: 60, timesPerWeek: null, timesPerDay: 1, days: [0], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 720, end: 900 }], maxAtOnce: 2 };
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 60, timesPerWeek: null, timesPerDay: 1, days: [0], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 720, end: 900 }], maxAtOnce: 2 };
     const four = ['a', 'b', 'c', 'd'].map(id => teacher(id, { workStartMinute: 480, workEndMinute: 1020 }));
     const ctx: PlanContext = { ...ctxOf(four, [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch]]) };
     const lunches = autoPlan(A, [], ctx).placed.filter(b => b.taskId === 'lunch');
@@ -180,7 +180,7 @@ describe('Planner — Auto-plan', () => {
   });
 
   it('staggers an every-teacher task across its allowed time — not everyone at lunch at once', () => {
-    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', category: 'BREAK', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [0], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 720, end: 840 }] };
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [0], requiredForAll: true, usesWorkTime: false, autoPlanned: true, windows: [{ start: 720, end: 840 }] };
     const four = ['a', 'b', 'c', 'd'].map(id => teacher(id, { workStartMinute: 480, workEndMinute: 1020 }));
     const ctx: PlanContext = { ...ctxOf(four, [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch]]) };
     const starts = autoPlan(A, [], ctx, { seed: 3 }).placed.filter(b => b.taskId === 'lunch').map(b => b.startMinute);
@@ -190,7 +190,7 @@ describe('Planner — Auto-plan', () => {
   });
 
   it('plans times a day × days a week — twice a day on 5 days is 10 a week, each day no more than twice', () => {
-    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', category: 'BREAK', defaultDuration: 30, timesPerWeek: 5, timesPerDay: 2, days: [], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 30, timesPerWeek: 5, timesPerDay: 2, days: [], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
     const ctx: PlanContext = { ...ctxOf([teacher('amy', { workStartMinute: 480, workEndMinute: 1020 })], [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch]]) };
     const lunches = autoPlan(A, [], ctx).placed.filter(b => b.taskId === 'lunch');
     expect(lunches).toHaveLength(10);
@@ -203,10 +203,10 @@ describe('Planner — Auto-plan', () => {
   });
 
   it('plans each task its times a week on its days — every teacher’s own, near the middle of their day — and no more (unless it’s by hand only)', () => {
-    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', category: 'BREAK', defaultDuration: 60, timesPerWeek: 3, days: [0, 1, 2], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
-    const duty: PlanTask = { id: 'duty', name: 'Gate duty', category: 'DUTY', defaultDuration: 30, timesPerWeek: 2, days: [], requiredForAll: false, usesWorkTime: true, autoPlanned: true };
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 60, timesPerWeek: 3, days: [0, 1, 2], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
+    const duty: PlanTask = { id: 'duty', name: 'Gate duty', defaultDuration: 30, timesPerWeek: 2, days: [], requiredForAll: false, usesWorkTime: true, autoPlanned: true };
     const byHand: PlanTask = { ...duty, id: 'hand', name: 'Assembly', autoPlanned: false };
-    const tea: PlanTask = { ...duty, id: 'tea', name: 'Tea break', category: 'BREAK', defaultDuration: 30, timesPerWeek: null, timesPerDay: 2, days: [4], requiredForAll: true, usesWorkTime: false };
+    const tea: PlanTask = { ...duty, id: 'tea', name: 'Tea break', defaultDuration: 30, timesPerWeek: null, timesPerDay: 2, days: [4], requiredForAll: true, usesWorkTime: false };
     const ctx: PlanContext = { ...ctxOf([teacher('amy', { workStartMinute: 480, workEndMinute: 1020 }), teacher('cal', { workStartMinute: 480, workEndMinute: 1020 })], [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch], [duty.id, duty], [byHand.id, byHand], [tea.id, tea]]) };
     const { placed } = autoPlan(A, [], ctx);
     const lunches = placed.filter(b => b.taskId === 'lunch');

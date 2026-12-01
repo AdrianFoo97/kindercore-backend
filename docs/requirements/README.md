@@ -9,9 +9,11 @@
 | Area | Document | Status |
 |---|---|---|
 | **Product backlog** — ideas, planned features, built-but-hidden features, recent releases | [BACKLOG.md](BACKLOG.md) | Living |
-| Operations Planner & staff timetable | [operations-planner.md](operations-planner.md) | Built (v1.216.2). 2026-11-30 additions built but not released. BR-PLAN-31 to 44 agreed, not built. Open questions 7–11, 16 |
+| Operations Planner & staff timetable | [operations-planner.md](operations-planner.md) | Built (v1.216.2). 2026-11-30 additions built but not released. BR-PLAN-31 to 46 agreed, not built (45, 46: task setup in one place, Planner → Details → Tasks). Open questions 7–11, 16 |
 | School-wide subjects, classes and tasks, assigned to branches | [school-lists.md](school-lists.md) | Agreed, not built (2026-11-30); no open questions |
 | Branches and their opening hours (Settings → Company → Branches) | [branches.md](branches.md) | Agreed, not built (2026-11-30); no open questions |
+| Task categories kept in Settings (name, colour; a task takes its category's colour) | [task-categories.md](task-categories.md) | Agreed, not built (2026-11-30); BR-TCAT-18 look with the designer |
+| Colours set by the system (subjects, task categories, teachers and placeholders), with a Change colour button | [item-colours.md](item-colours.md) | Agreed, not built (2026-11-30); Q6 (edit form) a working default |
 | Staff records: who may change contract fields | [staff-records.md](staff-records.md) | Agreed; BR-STAFF-1 built, not released; BR-STAFF-3 not built |
 | The ECE business and its rules — sector, money, children, staff, data, how KinderCore models it | [DOMAIN.md](DOMAIN.md) | Living |
 | Terms used across the app | [GLOSSARY.md](GLOSSARY.md) | Living |

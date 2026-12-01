@@ -35,6 +35,13 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   rebuilds `kindercore_test` from `schema.sql` each run; tests load typed fixtures from `src/tests/fixtures/` and call
   `resetTables()` (refuses any DB not ending in `_test`). Locally this is the docker MySQL on port 3307 — dev data is never touched.
 - **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
+- **A task needs a category** (`PlannerTask.categoryId` is NOT NULL): any file that inserts tasks resets and loads
+  `plannerTaskCategories` from `fixtures/taskCategories.ts` (the five start-up categories, fixed ids `CATEGORY.break` …).
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`): it builds its own
+  `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
+  until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
+- **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
+  server runs in the test's own process).
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
 - **Never build fixtures from the root `test data/` folder** — real personal data; fixtures are committed to GitHub.
 - **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other.
@@ -65,6 +72,10 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
 ## Coverage gaps (still untested)
 Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
 (beyond the key), the public job application + resume upload, and the candidates pipeline.
+Task categories: AC-TCAT-5 (a deleted task's colour copied into past timetables) waits for BR-PLAN-34, which isn't built;
+the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
+route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
+(the editor and `taskForm` are tested on their own); hatching of task blocks (AC-TCAT-17, AC-COLOUR-13 — not part of this change).
 Planner editor wiring inside `PlannerPage` (no test renders the whole editor): the task-delete confirmation text with
 "planned N times" (AC-PLAN-17), naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
 tested), writing the open timetable only once the branch is resolved, using `workingCopyIs` to accept `?t=` / the

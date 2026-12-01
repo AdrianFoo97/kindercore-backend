@@ -7,6 +7,10 @@
   - **Agreed, not built:** BR-PLAN-33 to 44 (the user's answers and decisions of 2026-11-30):
     the working-hours change log, planned tasks can't be deleted, re-check after a detail change, setup flags.
     Open questions 7–11 and 16 still need the user's answer (11 and 16 have working assumptions).
+  - **Agreed, not built:** BR-PLAN-45 and 46 (2026-11-30): tasks are set up in one place, the Planner's Details menu
+    ("Tasks…" to edit, "New task…" to add; the tray only lists tasks to drag; Settings → Operations → Tasks is retired), and
+    the task editor's "How often" choice.
+    Ships with `task-categories.md`.
 - **Owner (business):** Principal / whoever plans the timetable (Tools module)
 - **Last updated:** 2026-11-30
 
@@ -58,7 +62,8 @@ Every change saves automatically as a draft. *Alt:* the planner filters which da
 above the day column (display only — BR-PLAN-30).
 
 ### UC-PLAN-2 Auto-plan
-Planner presses Auto-plan → the system re-plans all unlocked lessons and auto-planned tasks of the branch around locked blocks,
+Planner presses Auto-plan → the system re-plans all unlocked lessons and the tasks with a set number included in Auto-plan
+(BR-PLAN-46) of the branch around locked blocks,
 other branches' bookings and the rules → reports anything it couldn't place and why. Each run may give a different valid week.
 
 ### UC-PLAN-3 Publish or schedule
@@ -95,11 +100,11 @@ Actor: Planner. Preconditions: the editor is open for a branch.
   it asks first only when it isn't (BR-PLAN-26). Opening the timetable already in the editor just goes back to it.
 
 ### UC-PLAN-7 Delete a task
-Planner opens a task → Delete task → a confirmation names the task and says how many times it's planned this week, and that
+Planner opens a task (today from the tray's pencil; once BR-PLAN-45 is built, in Details → Tasks) → Delete task → a confirmation names the task and says how many times it's planned this week, and that
 those blocks stay on the timetable → Planner confirms → the task is deleted for good (BR-PLAN-27). *Alt:* Cancel → nothing changes.
 
 **Agreed, not built (replaces the flow above):**
-1. Planner opens a task → Delete task.
+1. Planner opens the task in Details → Tasks → Delete task.
 2. If the task is planned anywhere, deleting is refused (BR-PLAN-34). The dialog says where: each branch and timetable
    (working copy, draft, scheduled or published), and how many times. Nothing is deleted.
 3. To delete it, the planner first removes it from each of those timetables. A published one needs a new draft, published again.
@@ -122,6 +127,27 @@ Planner opens the editor → a teacher with no working hours, or a class with no
 - *a teacher with no working hours, for someone with HR access to that teacher:* the teacher's HR staff record;
 - *a teacher with no working hours, for anyone else:* there's no link; the warning says HR must set them.
 
+### UC-PLAN-11 Set up tasks (agreed, not built)
+Actor: Planner. Preconditions: the editor is open for a branch. Tasks are set up **only** here (BR-PLAN-45).
+Creating and editing are **separate pop-ups** (BR-PLAN-45).
+1. *To edit:* Planner opens **Details → Tasks…**. The pop-up opens on the first task (by name). The task picker is the
+   pop-up's title: a dropdown to switch task, as in the other Details pop-ups. The planner changes the task shown, or deletes
+   it with "Delete task" (UC-PLAN-7). Save stays off, with "Nothing changed yet", until something changes.
+2. *To add:* Planner opens **Details → New task…**, or "Add a task" in the tray's empty Tasks tab. A separate pop-up opens,
+   titled "New task" (no picker), with the button "Add task".
+3. Both pop-ups open on the **Basics** tab. The task form has three tabs and one Save: **Basics**, **When** and **Planning**
+   (which field sits on which tab is the designer's, `UI-CONVENTIONS.md` §5). A new task can be added from Basics alone; the
+   rest start with sensible values.
+4. The **Planning** tab holds **How often**: "Any number" or "A set number" (times a day, on how many days a week). Only with
+   a set number does the tab show who it's for ("for each teacher" or "for the branch") and "Include in Auto-plan", which
+   only works with a set number (BR-PLAN-46).
+5. Before saving, a change that breaks planned blocks is counted (BR-PLAN-36). Save → only what changed is saved.
+- *Alt:* with unsaved changes in Tasks…, the task can't be switched until they're saved or cancelled, as in the other Details pop-ups.
+- *Alt:* no tasks yet → Details → Tasks… is off, with the hint "No tasks yet — add one with New task…"; the tray's Tasks tab
+  says "No tasks yet." with "Add a task" (opens New task).
+- *Alt:* "A set number" → "Any number" → back: who it's for and "Include in Auto-plan" come back as they were.
+- *Later (`school-lists.md`):* the task's branches, and its days and time windows per branch, are set here too (UC-LIST-4); the default with "Use for every branch" (BR-LIST-41).
+
 ### UC-PLAN-8 Staff sees "Next up" on Home
 Staff member opens Home → the "Next up" card shows, from their published timetable: what's on now (until when) and what
 follows; else the next block today; else the first block of the next school day (BR-PLAN-29). Tapping it opens Timetable.
@@ -140,7 +166,7 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-8 | A lesson is always its subject's set length. | User 2026-11-27 |
 | BR-PLAN-9 | A class gets exactly the set number of lessons of a subject per week — never more. | User 2026-11-27 |
 | BR-PLAN-10 | A subject appears at most its "most per day" times per class per day (default 1). | User 2026-11-27 |
-| BR-PLAN-11 | A task is done only on its days, within its allowed time windows, at most N people at once (if set), and as often as set: times a day × days a week (per teacher when required for all). **Changing:** a task's days and time windows become per branch (`school-lists.md` BR-LIST-15; agreed, not built). | User 2026-11-27 |
+| BR-PLAN-11 | A task is done only on its days, within its allowed time windows, at most N people at once (if set), and, when it has a set number, as often as set: times a day × days a week, for each teacher or for the branch (BR-PLAN-46). With "Any number", how often isn't limited. **Changing:** a task's days and time windows become per branch (`school-lists.md` BR-LIST-15; agreed, not built). | User 2026-11-27 |
 | BR-PLAN-12 | Locked blocks are never moved by Auto-plan; a locked block missing its subject or teacher gets just that filled. | User 2026-11-27 |
 | BR-PLAN-13 | Placeholder teachers are planned under the same rules, used by Auto-plan after real teachers, and handed to a real teacher in one checked step. They are never shown by name to staff. | User 2026-11-27 |
 | BR-PLAN-14 | Each branch has at most one published timetable; publishing (now or on its date) makes the previous one past. | User 2026-11-27 |
@@ -170,7 +196,7 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-33 | **Every change** to a staff member's working days or hours, the first value included, is logged with: whose record, who changed it, when (Malaysia time), and the value before and after. A log entry can't be edited or deleted. **Only HR and admins** can read the log; the staff member can't see their own. It's kept as long as payroll records (7 years ⚠, to confirm with LHDN). The same log records employment-type changes (`staff-records.md` BR-STAFF-3). | User 2026-11-30 (Q3, Q12); no-edit is normal audit practice |
 | BR-PLAN-34 | A task **can't be deleted while it's planned anywhere**: in any branch's working copy, in a draft, or in a scheduled or published timetable. (Tasks are shared by every branch.) The refusal lists each branch and timetable, and how many times the task is planned there. The server enforces this too. A **past** timetable doesn't block deletion. When the task is deleted, its **name and colour are copied into every past timetable** that uses it, so they keep showing it. | User 2026-11-30 (Q4, Q13, and the copy decision); "scheduled" included because it becomes published on its date |
 | BR-PLAN-35 | A task planned nowhere can be deleted after confirmation. Once deleted, it can't come back onto any timetable by any path (undo, redo, load, Auto-plan). | User 2026-11-30 (Q4), with BR-PLAN-1 |
-| BR-PLAN-36 | Before a planning-detail change is saved, the person saving is told how many planned blocks it would break and at which branches. They then save anyway or cancel. This applies **everywhere a planning detail is saved**: the Details pop-ups, the task pop-up in the Planner, the staff record (Edit Teacher), Settings → Timetable, and branch opening hours (Settings → Company → Branches, `branches.md` BR-BRANCH-10). The count covers **every branch's working copy and the published and scheduled timetables, not drafts**. Drafts are still checked when opened and before they're published (BR-PLAN-37, 38). | User 2026-11-30 (Q5, Q15, and the count decision); the task pop-up confirmed included 2026-11-30 |
+| BR-PLAN-36 | Before a planning-detail change is saved, the person saving is told how many planned blocks it would break and at which branches. They then save anyway or cancel. This applies **everywhere a planning detail is saved**: the Details pop-ups, the task editor in the Planner (Details → Tasks), the staff record (Edit Teacher), Settings → Timetable, and branch opening hours (Settings → Company → Branches, `branches.md` BR-BRANCH-10). The count covers **every branch's working copy and the published and scheduled timetables, not drafts**. Drafts are still checked when opened and before they're published (BR-PLAN-37, 38). | User 2026-11-30 (Q5, Q15, and the count decision); the task pop-up confirmed included 2026-11-30 |
 | BR-PLAN-37 | A block that **breaks a rule** (BR-PLAN-39) is marked in the editor with the reason, in the same words as a refusal. The editor shows how many blocks break a rule and lets the planner step to each one. This covers locked blocks, which Auto-plan leaves where they are. | User 2026-11-30 (Q5) |
 | BR-PLAN-38 | A timetable can't be **published or scheduled** while any of its blocks breaks a rule. The refusal says how many blocks and leads to the first. The server enforces this too. For a timetable that's already live or scheduled, see BR-PLAN-41 and 42. | User 2026-11-30 (Q5); "scheduled" included because scheduling is publishing on a date |
 | BR-PLAN-39 | A block **breaks a rule** when it fails any of BR-PLAN-2 to 11 against the details as they are *now*. A class with *fewer* lessons of a subject than its lessons a week is not breaking; it shows as "still short", as today. A class with *more* is breaking. | User 2026-11-30 (Q5); "short isn't breaking" as built |
@@ -179,6 +205,13 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-42 | A **scheduled** timetable that breaks a rule on its date **doesn't go live**. The published one stays until the scheduled one is fixed, and the people with Planner access are notified. | User 2026-11-30 (Q14) |
 | BR-PLAN-43 | **Lessons a week of 0 (or blank) means the class doesn't have that subject.** A lesson of that subject can't be placed in that class by any path. Lowering it to 0 makes the class's planned lessons of that subject break a rule (BR-PLAN-39). | User 2026-11-30 |
 | BR-PLAN-44 | **A lesson with no teacher stops Publish and scheduling**, the same as a block that breaks a rule (BR-PLAN-38, and BR-PLAN-41 and 42 for a live or scheduled one). No class may be left without a teacher. A task with no one on it **never** stops Publish. A lesson on a placeholder teacher counts as having a teacher (BR-PLAN-13). | User 2026-11-30 (child safety; Q17 lessons only; Q18 placeholders count) |
+
+**Agreed 2026-11-30, not built yet** (task setup; ships with `task-categories.md`):
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-PLAN-45 | **Tasks are set up in one place: the Planner's Details menu.** Adding, changing and deleting a task happen only there, and **creating and editing are separate**: (1) **Details → Tasks…** edits existing tasks: the task picker is the pop-up's title, "Delete task" is there, and Save stays off with "Nothing changed yet" until something changes. With no tasks it is off, with the hint "No tasks yet — add one with New task…". (2) **Details → New task…** opens a separate pop-up titled "New task", with the button "Add task". Both open on the Basics tab. The tray's Tasks tab only lists tasks to drag onto the week: no edit pencil, no "+ New task" and **no link to edit tasks**. An empty tab says "No tasks yet." with "Add a task", which opens New task. Settings has **no Tasks page** (Settings → Operations → Tasks is retired); task categories have their own Settings page (`task-categories.md` BR-TCAT-19). Who may set up tasks is unchanged: Planner access (today the Tools module, through access roles). | Designer's decision, agreed by the user 2026-11-30; no tray link ("edit task no need to show here") and separate create ("separate create task … by not combining into the task popup"): user 2026-11-30 |
+| BR-PLAN-46 | **How often a task is done** is either **"Any number"** (no limit: as often as wanted, on its days and in its time windows) or **"A set number"** (times a day, on all or some of its days a week). Only a task with a set number has: (1) **who the number is for**, "for each teacher" (each teacher needs their own, e.g. lunch) or "for the branch" (the branch needs it that often in total, e.g. gate duty); and (2) **"Include in Auto-plan"**. With "Any number" those two settings are hidden, **kept as they were**, and have no effect: Auto-plan places only tasks with a set number, and there's nothing to count per teacher or per branch. Choosing "A set number" again brings them back unchanged. All of this sits on the task editor's **Planning** tab (tabs Basics · When · Planning). This replaces the old "Limit how often" and "Every teacher needs it" switches in wording only; no planning behaviour changes. | Designer's spec (`UI-CONVENTIONS.md` §5), agreed by the user 2026-11-30; behaviour as built (checked in the code 2026-11-30) |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -235,7 +268,12 @@ follows; else the next block today; else the first block of the next school day 
 | AC-PLAN-45 | Given a draft with one lesson that has no teacher, when the planner publishes or schedules it, then it's refused with the count, and the server refuses it too. Given the only block with no one on it is a task, or a lesson is on a placeholder teacher, then it publishes. | 44, 13 |
 | AC-PLAN-46 | Given a teacher's lessons at 4–5 PM in branch A's working copy (2), branch B's published timetable (1) and a draft (3), when their hours are cut to end at 3 PM, then the pre-save count is 3, naming branches A and B. The draft's blocks aren't counted, but they're marked when the draft is opened. | 36 |
 | AC-PLAN-47 | Given a task used only in a past timetable, when it's deleted, then the past timetable still shows the task's name and colour. | 34 |
-| AC-PLAN-48 | Given a task planned in the working copy, when its days are narrowed in the task pop-up so 2 planned blocks fall outside them, then before saving the planner is told 2 blocks would break. | 36 |
+| AC-PLAN-48 | Given a task planned in the working copy, when its days are narrowed in Details → Tasks so 2 planned blocks fall outside them, then before saving the planner is told 2 blocks would break. | 36 |
+| AC-PLAN-49 | Given the Planner with tasks, then the tray's Tasks tab shows the tasks to drag with no pencil, no "+ New task" and no link to edit tasks. Given no tasks, the tab says "No tasks yet." and "Add a task" opens the New task pop-up, and Details → Tasks… is off with "No tasks yet — add one with New task…". Given Settings, there's no Tasks page. | 45 |
+| AC-PLAN-50 | Given Details → New task…, then a pop-up titled "New task" (no task picker) opens on Basics. When the planner adds "Staff meeting" with only Basics filled in and presses "Add task", then it's saved, with "Any number" as how often. | 45, 46 |
+| AC-PLAN-53 | Given Details → Tasks…, then the pop-up opens on Basics for the first task by name, with the task picker as its title and "Delete task"; Save is off with "Nothing changed yet". When the planner changes a field, Save turns on, and the task can't be switched in the picker until the change is saved or cancelled. | 45, 24 |
+| AC-PLAN-51 | Given "Lunch" with a set number of 1 a day, "for each teacher" and "Include in Auto-plan" on, when the planner switches to "Any number", then those two settings are hidden. When they switch back to "A set number" before saving, both come back as they were. When they save with "Any number", then Auto-plan doesn't place Lunch, and placing Lunch by hand isn't limited by a count. | 46, 11 |
+| AC-PLAN-52 | Given today's tasks, when the release with the new task editor starts, then every task plans exactly as before: a task that had "Limit how often" off shows "Any number"; one that had it on shows "A set number" with the same numbers, "for each teacher" where "Every teacher needs it" was on (else "for the branch"), and the same "Include in Auto-plan". The week Auto-plan makes follows the same rules. | 46 |
 
 ## 8. Data, privacy and audit
 - Timetables are stored per branch with their status and dates. Staff receive only their own blocks (and class timetables);
@@ -269,7 +307,7 @@ of the week (Excel) with a class sheet per class (subject only). Staff Home show
 - **Agreed, not built — cases the build must handle:**
   - *A detail changed outside the Planner* (HR on the staff record, Settings → Timetable, branch opening hours, a task's rules,
     a teacher taken off a branch): the blocks are still flagged and Publish still refused (BR-PLAN-37, 38). Telling the person
-    who saves on those screens is BR-PLAN-36, the task pop-up included. After BR-PLAN-31, HR is the *main* source of hour changes, and HR may not know the timetable.
+    who saves on those screens is BR-PLAN-36, the task editor (Details → Tasks) included. After BR-PLAN-31, HR is the *main* source of hour changes, and HR may not know the timetable.
   - *The published timetable starts breaking a rule* (e.g. HR shortens hours of someone staff are following on the live
     timetable). The planner can't publish a fix until every block is fixed, while the live one keeps running with a red warning (BR-PLAN-41).
   - *Lesson length changed:* every lesson of that subject is then the wrong length (BR-PLAN-8) and is flagged. The warning before
@@ -348,4 +386,8 @@ of the week (Excel) with a class sheet per class (subject only). Staff Home show
 | 2026-11-30 | Built (not released): BR-PLAN-31 on the server — working days and hours are HR-only fields; others get "Only HR can change working days and hours." (AC-PLAN-25). BR-PLAN-18 and the status updated. The change log (BR-PLAN-33) is still to build. |
 | 2026-11-30 | User change: a branch's opening hours are set on the branch (Settings → Company → Branches, when adding it and in its edit); the Opening hours section on Settings → Working day is removed (Working day keeps the lunch break). Rules in the new `branches.md` (BR-BRANCH-1 to 15). Cross-references added to BR-PLAN-7, BR-PLAN-36, the Admin actor and the edge cases. What opening hours do in planning is unchanged. |
 | 2026-11-30 | `school-lists.md` agreed (user's answers to its questions 1–9): BR-PLAN-11, 19, 22 and 23 marked as changing, and BR-PLAN-20 and AC-PLAN-11 as to be replaced. Task days and time windows, and teachers' allowed subjects and classes, become per branch. Subject and class settings become school-wide with branch values. |
+| 2026-11-30 | New `task-categories.md` (draft): a task's category becomes a school-wide list kept in Settings. No planning rule here depends on a category (checked in the code). |
 | 2026-11-30 | `school-lists.md` follow-ups answered: BR-PLAN-40 gains a warning for a teacher with "Nothing allowed yet" at the branch being planned (BR-LIST-37). |
+| 2026-11-30 | Task setup in one place (designer's decision, agreed by the user): BR-PLAN-45 (Planner → Details → Tasks only; the tray only lists tasks to drag; Settings → Operations → Tasks retired) and BR-PLAN-46 (the task editor's "Any number / A set number"; "for each teacher / for the branch" and "Include in Auto-plan" only with a set number, kept when hidden; wording only, no behaviour change). UC-PLAN-11 added; UC-PLAN-2 and 7, BR-PLAN-11 and 36, AC-PLAN-48 reworded; AC-PLAN-49 to 52 added. |
+| 2026-11-30 | User decisions, followed by the code being built: the tray's Tasks tab has **no "Edit tasks…" link** ("edit task no need to show here"); **creating and editing a task are separate pop-ups** ("separate create task … by not combining into the task popup"): Details → Tasks… edits (picker as title, Save off with "Nothing changed yet" until a change, "Delete task"; off with "No tasks yet — add one with New task…" when there are none) and Details → New task… adds ("New task", button "Add task"); both open on Basics. BR-PLAN-45, UC-PLAN-11 and AC-PLAN-49, 50 updated; AC-PLAN-53 added. |
+| 2026-12-01 | Designer's decision (user's question 2026-11-30): the task editor's third tab is named **Planning** (tabs Basics · When · Planning). It holds "How often" (still the row's label) and "Include in Auto-plan". UC-PLAN-11 steps 3–4 and BR-PLAN-46 updated; no behaviour change. |
