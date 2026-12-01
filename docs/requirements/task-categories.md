@@ -1,9 +1,10 @@
 # Task categories kept in Settings — Requirements
 
-- **Status:** Agreed, not built. The user answered questions 1 to 3 on 2026-11-30. The look that tells a task from a lesson of
-  the same colour (BR-TCAT-18) is the designer's to confirm; the rule itself stands.
+- **Status:** Built (v1.218.0): on the test site, not yet in production. The user answered questions 1 to 3 on 2026-11-30.
+  BR-TCAT-18's stripes and icon on the staff app's day grid and Next up were missing from v1.218.0; now built (2026-12-01,
+  not yet committed), shipping with the next version.
 - **Owner (business):** Whoever plans the timetable (anyone with access to Settings → Operations → Task categories)
-- **Last updated:** 2026-11-30
+- **Last updated:** 2026-12-01
 - **Related:** `operations-planner.md` (tasks, BR-PLAN-5, 11, 34, 36; task setup in one place, BR-PLAN-45, 46); `school-lists.md`
   (tasks are school-wide, BR-LIST-3, 15); backlog FB-16. `item-colours.md` (agreed 2026-11-30): a category's colour
   is set by the system, with Change colour, apart from subjects' colours (BR-TCAT-4, 18).
@@ -139,7 +140,7 @@ Actor: anyone who may set up tasks. Planner → Details → Tasks… (edit) or N
 | BR-TCAT-16 | A task's category is always shown by its **name** (in the task editor and on the Task categories page), never as a code such as "BREAK". | BA |
 | BR-TCAT-17 | **Where the category colour shows.** Wherever a block is coloured by **what it is**, a task block takes its category's colour: the Planner's **Class** and **Teacher** views, the staff app's timetable (Mine, By class, My team) and Next up. A task's icon, its chip in the Planner's tray, its row in the Task view and its dot in the task editor's category field take the same colour. **Exception, as built:** in the Planner's **Task view** the row already says which task it is, so its blocks keep the **teacher's** colour, to tell teachers apart. | User 2026-11-30 (teacher view); every other view by what it is: BA (one meaning per colour); Task view: as built |
 | BR-TCAT-18 | **A task never looks like a lesson** (the look is the designer's to confirm). Subjects and categories are **one colour group**: the system gives a new one, or a Change colour, a colour no subject or category has (`item-colours.md` BR-COLOUR-2). A category and a subject can still share a colour (today's five keep their colours, BR-TCAT-15 and BR-COLOUR-7), so colour is never the only difference: it's the **pattern and the icon**: a task block is hatched (diagonal stripes) with its icon, and a lesson block is plain, in **every** view where both show, the staff app's day grid and Next up included (today only the Planner hatches tasks). When a category's colour is also a subject's (or the reverse), the form says so quietly ("Malay has this colour too") beside Change colour, and saving is allowed (BR-COLOUR-10). | BA, from the user's screenshot (green lunch beside green Malay); recommendation for the designer; one colour group: User 2026-11-30 (`item-colours.md` Q4) |
-| BR-TCAT-19 | **Where it lives in Settings:** the category list is its own page, **Settings → Operations → Task categories**. Settings has no page for tasks themselves (the old Settings → Operations → Tasks is retired; tasks are set up in Planner → Details → Tasks, BR-PLAN-45). Searching Settings for "tasks" still finds the Task categories page, with a note that tasks are set up in Planner → Details → Tasks. | User 2026-11-30 (agreed the designer's one-place decision; a "Task categories" page in Settings) |
+| BR-TCAT-19 | **Where it lives in Settings:** the category list is its own page, **Settings → Operations → Task categories**. Settings has no page for tasks themselves (the old Settings → Operations → Tasks is retired; tasks are set up in Planner → Details → Tasks, BR-PLAN-45). Searching Settings for "tasks" still finds the Task categories page; the result shows the page's usual description, nothing more. The **page itself** says that tasks are set up in the Planner (Details → Tasks), with a way to open the Planner. | User 2026-11-30 (agreed the designer's one-place decision; a "Task categories" page in Settings); the note on the page, not in the search result: designer's spec and house rule (no taglines; notes only on the page), as built v1.218.0 |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -161,7 +162,7 @@ Actor: anyone who may set up tasks. Planner → Details → Tasks… (edit) or N
 | AC-TCAT-15 | Given "Lunch Break" in Break (green), when the planner changes Break's colour with Change colour (say to teal), then Lunch Break's blocks are teal in the Planner's Class and Teacher views, its icon, chip and Task-view row are teal, and it's teal on the staff app's timetable and Next up. In the Task view, its blocks still show each teacher's colour. | 17, 8 |
 | AC-TCAT-16 | Given the task editor, then it offers no colour for the task; the colour shown is the category's. | 8 |
 | AC-TCAT-17 | Given Break and the subject Malay are both green, when a teacher has lunch next to a Malay lesson, then in the Planner's Teacher and Class views and on the staff app's day grid the lunch block is striped with its icon and the Malay block is plain. When the planner opens Break to edit it, the form says Malay has this colour too, and saving is allowed. When they press Change colour, then Break gets a colour no subject or category has. | 18, BR-COLOUR-6, 10 |
-| AC-TCAT-18 | Given Settings, then there's a Task categories page and no Tasks page. When someone searches Settings for "tasks", then the Task categories page is found, with a note that tasks are set up in Planner → Details → Tasks. | 19 |
+| AC-TCAT-18 | Given Settings, then there's a Task categories page and no Tasks page. When someone searches Settings for "tasks", then the Task categories page is found (shown with its description, "Categories and colours for timetable tasks."). When they open it, then the page says tasks themselves are set up in the Planner: Details → Tasks. | 19 |
 | AC-TCAT-19 | Given a category renamed "Meals" with "New tasks count as working time" off, and Break's turned on, when the planner adds a task in Meals, then the switch starts off; in Break it starts on. No behaviour anywhere follows the code or name "Break". | 10, 11 |
 
 ## 8. Data, privacy and audit
@@ -193,8 +194,8 @@ None. Changing a category's colour doesn't notify staff; they simply see the new
 - **Archived tasks** (FB-12, a later idea): if built, an archived task still has a category, so it counts as using it.
 - **Tasks per branch** (`school-lists.md`, agreed, not built): changes a task's days and time windows per branch, not its
   category. The two changes don't depend on each other.
-- **A bookmark to the old Settings → Tasks page:** the page no longer exists. Where it should lead is for the architect and
-  designer (suggestion: to Task categories, which carries the note to Planner → Details → Tasks).
+- **A bookmark to the old Settings → Tasks page:** the page no longer exists; the old address opens Task categories (as
+  built v1.218.0), which carries the note pointing to Planner → Details → Tasks.
 
 ## 12. Open questions
 | # | Question | Options | Recommendation | Answer (date) |
@@ -232,7 +233,9 @@ None. Changing a category's colour doesn't notify staff; they simply see the new
 - The one-time move of today's five follows ADR 0009 (migrations at start-up).
 - Settings: today Settings → Operations → Tasks (`settingsNav.ts` key `tasks`, `/settings/timetable/tasks`, access
   `only('TOOLS')`, rendered by `TimetableSettingsPage.tsx`). It's replaced by a Task categories entry in the same group, with
-  "tasks" among its search keywords and a description pointing to Planner → Details → Tasks (BR-TCAT-19). Access stays
+  "tasks" among its search keywords (BR-TCAT-19). As built (v1.218.0): `settingsNav.ts` key `task-categories`,
+  `/settings/task-categories` (the old `/settings/timetable/tasks` redirects there); the note pointing to the Planner is on
+  `TaskCategoriesPage.tsx`, not in the search description. Access stays
   configurable through access roles (today `only('TOOLS')`).
 - Task editor redesign (tabs Basics · When · Planning): `kindercore-frontend/docs/UI-CONVENTIONS.md` §5 and
   `operations-planner.md` BR-PLAN-45, 46.
@@ -246,3 +249,5 @@ None. Changing a category's colour doesn't notify staff; they simply see the new
 | 2026-11-30 | Cross-reference to `item-colours.md` (draft): a category's colour may become set by the system (its questions 2 and 4). No rule changed yet. |
 | 2026-11-30 | The user answered `item-colours.md` questions 2 and 4: a category's colour is set by the system, changed only with Change colour, and kept apart from subjects' colours (one colour group). BR-TCAT-4 and 18, UC-TCAT-1 and AC-TCAT-2, 4, 15, 17 updated. Today's five keep their set colours (BR-TCAT-15 unchanged). |
 | 2026-11-30 | Wording only, following `operations-planner.md` BR-PLAN-45 (user decision): creating and editing a task are separate pop-ups, Details → Tasks… (edit) and Details → New task… (add). Goal, actors, scope and UC-TCAT-3 say so. No rule changed. |
+| 2026-12-01 | As built (v1.218.0, on the test site, not yet in production). **Status: Built (v1.218.0).** BR-TCAT-19 and AC-TCAT-18 reworded to match the build (tester's finding): searching Settings for "tasks" finds the Task categories page with its usual description; the note that tasks are set up in the Planner is on the page itself, not in the search result (designer's spec; house rule: no taglines). Edge case: the old Settings → Tasks address opens Task categories. Found not built: BR-TCAT-18's stripes and icon on the staff app's day grid and Next up (reported; rule unchanged). |
+| 2026-12-01 | BR-TCAT-18 on the staff app (stripes and icon on the day grid and Next up) built, not yet committed; status updated. |

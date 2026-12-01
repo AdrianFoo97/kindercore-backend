@@ -1,7 +1,11 @@
 # Colours picked by the system (subjects, task categories, teachers) — Requirements
 
-- **Status:** Agreed, not built. The user answered questions 1 to 5 on 2026-11-30. Question 6 (editing) wasn't asked
-  separately: the recommendation is the working default, and the user may still change it.
+- **Status:** Agreed; **partly built (v1.218.0)**, on the test site, not yet in production: the **task category** form
+  (Settings → Task categories) gets its colour from the system, with Change colour and no grid, kept apart from subjects'
+  and other categories' colours (BR-COLOUR-12), with a quiet note when a colour is shared. **Not built:** the subject, staff
+  record and placeholder teacher forms (they still pick colours as before). The user answered questions 1 to 5 on
+  2026-11-30. Question 6 (editing) wasn't asked separately: the recommendation is the working default, and the user may
+  still change it.
 - **Owner (business):** Whoever plans the timetable (Tools module); for teachers, whoever edits staff records
 - **Last updated:** 2026-12-01
 - **Related:** `school-lists.md` (a subject's colour is school-wide, BR-LIST-13; the move's colour pick, BR-LIST-30);
@@ -188,3 +192,4 @@ None open. Question 6 is a working default (below).
 | 2026-11-30 | First draft from the user's request on the "New Subject" pop-up. Today's colour behaviour checked in the code and dev data. Architect's input folded in (one picking rule, subjects and categories in one group, prefer unused rather than refuse). Open questions 1–6. Backlog FB-17. |
 | 2026-11-30 | The user answered questions 1 to 5: classes stay without a colour (1 a); task categories (2) and teachers with placeholders (3) included; two colour groups (4 b); the 15 planner colours without grey, and a made colour farthest from those in use when all are used (5). Question 6 (Change colour only, on add and edit) taken as the working default. Conditional wording removed from BR-COLOUR-1 to 5 and AC-COLOUR-11, 12. **Status: Agreed, not built.** `task-categories.md` BR-TCAT-4, 18 updated to match. |
 | 2026-12-01 | From the designer's review of the built Task categories page (a new category given amber beside Duty's orange): **BR-COLOUR-12** added (a new item gets the free colour farthest from those in use; Change colour picks at random among free colours at least 30 degrees from any in use), with AC-COLOUR-14, 15; UC-COLOUR-1, 2 and BR-COLOUR-6 point to it. A working default, not asked of the user. |
+| 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): the task category part is built (BR-COLOUR-1, 2, 5, 10, 12 on the task category form). Subjects, teachers and placeholders not built. Status updated; no rule changed. |

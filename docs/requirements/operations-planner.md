@@ -7,12 +7,11 @@
   - **Agreed, not built:** BR-PLAN-33 to 44 (the user's answers and decisions of 2026-11-30):
     the working-hours change log, planned tasks can't be deleted, re-check after a detail change, setup flags.
     Open questions 7–11 and 16 still need the user's answer (11 and 16 have working assumptions).
-  - **Agreed, not built:** BR-PLAN-45 and 46 (2026-11-30): tasks are set up in one place, the Planner's Details menu
-    ("Tasks…" to edit, "New task…" to add; the tray only lists tasks to drag; Settings → Operations → Tasks is retired), and
-    the task editor's "How often" choice.
-    Ships with `task-categories.md`.
+  - **Built (v1.218.0), on the test site, not yet in production:** BR-PLAN-45 and 46: tasks are set up in one place, the
+    Planner's Details menu ("Tasks…" to edit, "New task…" to add; the tray only lists tasks to drag; Settings → Operations →
+    Tasks is retired), and the task editor's "How often" choice. Shipped with `task-categories.md`.
 - **Owner (business):** Principal / whoever plans the timetable (Tools module)
-- **Last updated:** 2026-11-30
+- **Last updated:** 2026-12-01
 
 ## 1. Business context and goal
 Each branch needs a weekly timetable: which teacher teaches which subject to which class, when, plus non-teaching tasks
@@ -100,13 +99,13 @@ Actor: Planner. Preconditions: the editor is open for a branch.
   it asks first only when it isn't (BR-PLAN-26). Opening the timetable already in the editor just goes back to it.
 
 ### UC-PLAN-7 Delete a task
-Planner opens a task (today from the tray's pencil; once BR-PLAN-45 is built, in Details → Tasks) → Delete task → a confirmation names the task and says how many times it's planned this week, and that
+Planner opens a task (in Details → Tasks…, BR-PLAN-45) → Delete task → a confirmation names the task and says how many times it's planned this week, and that
 those blocks stay on the timetable → Planner confirms → the task is deleted for good (BR-PLAN-27). *Alt:* Cancel → nothing changes.
 
 **Agreed, not built (replaces the flow above):**
 1. Planner opens the task in Details → Tasks → Delete task.
 2. If the task is planned anywhere, deleting is refused (BR-PLAN-34). The dialog says where: each branch and timetable
-   (working copy, draft, scheduled or published), and how many times. Nothing is deleted.
+   (working week, draft, scheduled or published; past timetables don't count), and how many times. Nothing is deleted.
 3. To delete it, the planner first removes it from each of those timetables. A published one needs a new draft, published again.
 4. If it's planned nowhere → confirmation → the task is deleted for good (BR-PLAN-35).
 
@@ -127,7 +126,7 @@ Planner opens the editor → a teacher with no working hours, or a class with no
 - *a teacher with no working hours, for someone with HR access to that teacher:* the teacher's HR staff record;
 - *a teacher with no working hours, for anyone else:* there's no link; the warning says HR must set them.
 
-### UC-PLAN-11 Set up tasks (agreed, not built)
+### UC-PLAN-11 Set up tasks (built, v1.218.0)
 Actor: Planner. Preconditions: the editor is open for a branch. Tasks are set up **only** here (BR-PLAN-45).
 Creating and editing are **separate pop-ups** (BR-PLAN-45).
 1. *To edit:* Planner opens **Details → Tasks…**. The pop-up opens on the first task (by name). The task picker is the
@@ -194,8 +193,8 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-31 | A staff member's **working days and working hours** can be set or changed only by someone with HR access to that person (the HR module, with that person among the staff they look after). This holds on every screen and on the server. It doesn't cover placeholder teachers: working assumption until open question 11 is answered. | User 2026-11-30 (Q3). **Built** (not released): the server refuses anyone but HR in scope and admins with "Only HR can change working days and hours." |
 | BR-PLAN-32 | ~~In Details → Teachers, someone without HR access to that teacher sees their working days and hours read-only, with a note that HR sets them.~~ **Removed 2026-11-30:** the Planner doesn't show a teacher's working days or hours at all, for anyone (BR-PLAN-18). | User 2026-11-30 (Q3); removed by User 2026-11-30 |
 | BR-PLAN-33 | **Every change** to a staff member's working days or hours, the first value included, is logged with: whose record, who changed it, when (Malaysia time), and the value before and after. A log entry can't be edited or deleted. **Only HR and admins** can read the log; the staff member can't see their own. It's kept as long as payroll records (7 years ⚠, to confirm with LHDN). The same log records employment-type changes (`staff-records.md` BR-STAFF-3). | User 2026-11-30 (Q3, Q12); no-edit is normal audit practice |
-| BR-PLAN-34 | A task **can't be deleted while it's planned anywhere**: in any branch's working copy, in a draft, or in a scheduled or published timetable. (Tasks are shared by every branch.) The refusal lists each branch and timetable, and how many times the task is planned there. The server enforces this too. A **past** timetable doesn't block deletion. When the task is deleted, its **name and colour are copied into every past timetable** that uses it, so they keep showing it. | User 2026-11-30 (Q4, Q13, and the copy decision); "scheduled" included because it becomes published on its date |
-| BR-PLAN-35 | A task planned nowhere can be deleted after confirmation. Once deleted, it can't come back onto any timetable by any path (undo, redo, load, Auto-plan). | User 2026-11-30 (Q4), with BR-PLAN-1 |
+| BR-PLAN-34 | A task **can't be deleted while it's planned anywhere**: in any branch's working copy, in a draft, or in a scheduled or published timetable. (Tasks are shared by every branch.) "Working copy" means **only the Planner's working week** of each branch, not older stored weeks. The check counts every branch's working week, drafts, scheduled and published timetables, and **not past** ones. The refusal lists each branch and timetable, and how many times the task is planned there. The server enforces this too. A **past** timetable doesn't block deletion. When the task is deleted, its **name and colour are copied into every past timetable** that uses it (kept in the stored timetable). | User 2026-11-30 (Q4, Q13, and the copy decision); "scheduled" included because it becomes published on its date; "working copy" = the working week only: user 2026-12-01 |
+| BR-PLAN-35 | A task planned nowhere can be deleted after confirmation. Once deleted, it can't come back onto any timetable by any path (undo, redo, load, Auto-plan). **Opening a past timetable** that holds a deleted task (Open loads it into the working copy) leaves that task's blocks **out**, and says so by name and count, e.g. "Left out: Lunch duty (2), deleted." Seeing a past timetable as it was, with the deleted task in its kept name and colour, needs a read-only View (backlog FB-18, not built). | User 2026-11-30 (Q4), with BR-PLAN-1; left out and named when opened: user 2026-12-01 |
 | BR-PLAN-36 | Before a planning-detail change is saved, the person saving is told how many planned blocks it would break and at which branches. They then save anyway or cancel. This applies **everywhere a planning detail is saved**: the Details pop-ups, the task editor in the Planner (Details → Tasks), the staff record (Edit Teacher), Settings → Timetable, and branch opening hours (Settings → Company → Branches, `branches.md` BR-BRANCH-10). The count covers **every branch's working copy and the published and scheduled timetables, not drafts**. Drafts are still checked when opened and before they're published (BR-PLAN-37, 38). | User 2026-11-30 (Q5, Q15, and the count decision); the task pop-up confirmed included 2026-11-30 |
 | BR-PLAN-37 | A block that **breaks a rule** (BR-PLAN-39) is marked in the editor with the reason, in the same words as a refusal. The editor shows how many blocks break a rule and lets the planner step to each one. This covers locked blocks, which Auto-plan leaves where they are. | User 2026-11-30 (Q5) |
 | BR-PLAN-38 | A timetable can't be **published or scheduled** while any of its blocks breaks a rule. The refusal says how many blocks and leads to the first. The server enforces this too. For a timetable that's already live or scheduled, see BR-PLAN-41 and 42. | User 2026-11-30 (Q5); "scheduled" included because scheduling is publishing on a date |
@@ -206,7 +205,7 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-43 | **Lessons a week of 0 (or blank) means the class doesn't have that subject.** A lesson of that subject can't be placed in that class by any path. Lowering it to 0 makes the class's planned lessons of that subject break a rule (BR-PLAN-39). | User 2026-11-30 |
 | BR-PLAN-44 | **A lesson with no teacher stops Publish and scheduling**, the same as a block that breaks a rule (BR-PLAN-38, and BR-PLAN-41 and 42 for a live or scheduled one). No class may be left without a teacher. A task with no one on it **never** stops Publish. A lesson on a placeholder teacher counts as having a teacher (BR-PLAN-13). | User 2026-11-30 (child safety; Q17 lessons only; Q18 placeholders count) |
 
-**Agreed 2026-11-30, not built yet** (task setup; ships with `task-categories.md`):
+**Agreed 2026-11-30, built v1.218.0** (task setup; shipped with `task-categories.md`; on the test site, not yet in production):
 
 | ID | Rule | Source |
 |---|---|---|
@@ -259,7 +258,7 @@ follows; else the next block today; else the first block of the next school day 
 | AC-PLAN-36 | Given a teacher with no working hours, a class with no hours, and a class with no lessons a week of any subject, when the planner opens the editor, then each carries a warning and the reason shows on hover. The class warnings open Details → Classes or Subjects. For a user with HR access to that teacher, the teacher warning opens the teacher's HR staff record. Planning other teachers and classes still works. | 40 |
 | AC-PLAN-37 | Given a planner without HR access to a teacher who has no working hours, when they hover over the warning, then it says HR must set the working hours, and it offers no link. | 40 |
 | AC-PLAN-38 | Given log entries for a teacher's hours, when HR or an admin opens them, then they see them. When the staff member themselves, or anyone else, asks for them, then it's refused. | 33 |
-| AC-PLAN-39 | Given a task used only in a past timetable, when the planner deletes it, then it's deleted, and the past timetable still shows the task by its name. | 34 |
+| AC-PLAN-39 | Given a task "Lunch duty" used only in a past timetable (2 blocks), when the planner deletes it, then it's deleted. When the planner then opens that past timetable, then the 2 blocks are left out and the Planner says "Left out: Lunch duty (2), deleted." | 34, 35 |
 | AC-PLAN-40 | Given 2 lessons planned for a teacher at 4–5 PM, when HR shortens the teacher's hours to end at 3 PM on the staff record (Edit Teacher), then before saving HR is told "2 planned blocks would break a rule", with the branch. The same happens for a class's hours changed in Settings → Timetable, and for a branch's opening hours. | 36 |
 | AC-PLAN-41 | Given the published timetable has blocks for a teacher at 4–5 PM, when HR shortens the teacher's hours to 3 PM, then the published timetable stays live for staff, the Planner home and editor show a red warning, and the people with Planner access are notified. | 41 |
 | AC-PLAN-42 | Given a timetable scheduled for 1 January that breaks a rule on that date, when the date comes, then it doesn't go live, the current published one stays, and the people with Planner access are notified. Once it's fixed, it can go live. | 42 |
@@ -267,7 +266,7 @@ follows; else the next block today; else the first block of the next school day 
 | AC-PLAN-44 | Given N1 has 2 Art lessons planned, when Art's lessons a week for N1 is changed to 0, then before saving the person is told 2 blocks would break, and after saving both are marked as breaking a rule. | 43, 36, 37 |
 | AC-PLAN-45 | Given a draft with one lesson that has no teacher, when the planner publishes or schedules it, then it's refused with the count, and the server refuses it too. Given the only block with no one on it is a task, or a lesson is on a placeholder teacher, then it publishes. | 44, 13 |
 | AC-PLAN-46 | Given a teacher's lessons at 4–5 PM in branch A's working copy (2), branch B's published timetable (1) and a draft (3), when their hours are cut to end at 3 PM, then the pre-save count is 3, naming branches A and B. The draft's blocks aren't counted, but they're marked when the draft is opened. | 36 |
-| AC-PLAN-47 | Given a task used only in a past timetable, when it's deleted, then the past timetable still shows the task's name and colour. | 34 |
+| AC-PLAN-47 | Given a task used only in a past timetable, when it's deleted, then the stored past timetable keeps the task's name and colour on its blocks (so the deleted task is named when the timetable is opened, AC-PLAN-39). Given a task planned only in an older stored week of the working copy (not the working week), when it's deleted, then the delete isn't refused. | 34, 35 |
 | AC-PLAN-48 | Given a task planned in the working copy, when its days are narrowed in Details → Tasks so 2 planned blocks fall outside them, then before saving the planner is told 2 blocks would break. | 36 |
 | AC-PLAN-49 | Given the Planner with tasks, then the tray's Tasks tab shows the tasks to drag with no pencil, no "+ New task" and no link to edit tasks. Given no tasks, the tab says "No tasks yet." and "Add a task" opens the New task pop-up, and Details → Tasks… is off with "No tasks yet — add one with New task…". Given Settings, there's no Tasks page. | 45 |
 | AC-PLAN-50 | Given Details → New task…, then a pop-up titled "New task" (no task picker) opens on Basics. When the planner adds "Staff meeting" with only Basics filled in and presses "Add task", then it's saved, with "Any number" as how often. | 45, 46 |
@@ -391,3 +390,5 @@ of the week (Excel) with a class sheet per class (subject only). Staff Home show
 | 2026-11-30 | Task setup in one place (designer's decision, agreed by the user): BR-PLAN-45 (Planner → Details → Tasks only; the tray only lists tasks to drag; Settings → Operations → Tasks retired) and BR-PLAN-46 (the task editor's "Any number / A set number"; "for each teacher / for the branch" and "Include in Auto-plan" only with a set number, kept when hidden; wording only, no behaviour change). UC-PLAN-11 added; UC-PLAN-2 and 7, BR-PLAN-11 and 36, AC-PLAN-48 reworded; AC-PLAN-49 to 52 added. |
 | 2026-11-30 | User decisions, followed by the code being built: the tray's Tasks tab has **no "Edit tasks…" link** ("edit task no need to show here"); **creating and editing a task are separate pop-ups** ("separate create task … by not combining into the task popup"): Details → Tasks… edits (picker as title, Save off with "Nothing changed yet" until a change, "Delete task"; off with "No tasks yet — add one with New task…" when there are none) and Details → New task… adds ("New task", button "Add task"); both open on Basics. BR-PLAN-45, UC-PLAN-11 and AC-PLAN-49, 50 updated; AC-PLAN-53 added. |
 | 2026-12-01 | Designer's decision (user's question 2026-11-30): the task editor's third tab is named **Planning** (tabs Basics · When · Planning). It holds "How often" (still the row's label) and "Include in Auto-plan". UC-PLAN-11 steps 3–4 and BR-PLAN-46 updated; no behaviour change. |
+| 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): BR-PLAN-45 and 46 and UC-PLAN-11 built; status updated. UC-PLAN-7 now opens the task from Details → Tasks…. No rule changed. |
+| 2026-12-01 | User decisions for BR-PLAN-34, 35 (being built): "working copy" means only each branch's Planner working week, not older stored weeks; the delete check counts working weeks, drafts, scheduled and published timetables, not past ones. A deleted task's name and colour stay in the stored past timetable, but opening a past timetable (Open loads it into the working copy) **leaves the deleted task's blocks out and names them** ("Left out: Lunch duty (2), deleted."). BR-PLAN-34, 35, UC-PLAN-7 and AC-PLAN-39, 47 reworded. A read-only View of past timetables is backlog FB-18. |

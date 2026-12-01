@@ -157,6 +157,8 @@ export function eligibilityProblems(b: PlanBlock, ctx: PlanContext): string[] {
   }
   const subject = b.subjectId ? ctx.subjects.get(b.subjectId) : undefined;
   if (b.subjectId && !subject) out.push('That subject no longer exists.');
+  // A deleted task can't come back (BR-PLAN-35) — only checked when the context lists the tasks.
+  if (b.taskId && ctx.tasks && !ctx.tasks.has(b.taskId)) out.push('That task no longer exists.');
   if (subject && b.branchId && subject.branchId && subject.branchId !== b.branchId) out.push(`${subject.name} is taught at another branch.`);
   // A lesson is always its subject's set length (Settings → Subjects).
   if (subject?.defaultDuration && !b.taskId && b.durationMinutes !== subject.defaultDuration) out.push(`${subject.name} lessons are ${length(subject.defaultDuration)} long.`);
@@ -208,6 +210,13 @@ export function weekClash(week: PlanBlock[], otherBranches: PlanBlock[], ctx: Pl
     if (problem) return `${DAY[week[i].dayOfWeek] ?? ''} ${time(week[i].startMinute)}: ${problem}`;
   }
   return null;
+}
+
+/** A whole week holding a task that no longer exists — the first one, with when it is — or null (BR-PLAN-35). */
+export function deletedTaskIn(week: PlanBlock[], ctx: PlanContext): string | null {
+  if (!ctx.tasks) return null;
+  const b = week.find(x => x.taskId && !ctx.tasks!.has(x.taskId));
+  return b ? `${DAY[b.dayOfWeek] ?? ''} ${time(b.startMinute)}: That task no longer exists.` : null;
 }
 
 /** Everything wrong with a block, in plain words. [] = it can go in. */

@@ -34,6 +34,9 @@ and time windows (default + override). Each branch runs its own copy of a class 
 - **One copy of "where is it planned":** `plannedWhere(ref, scope)` (built first for BR-PLAN-34) counts an item's blocks in
   each branch's working copy (every `ScheduleBlock` row of the branch) and in saved snapshots by status. Unassign uses scope
   "this branch: working copy, scheduled, published" (BR-LIST-22); delete uses "everywhere but past" (BR-LIST-26, BR-PLAN-34).
+  *Clarified 2026-12-01 (user, P1 plan):* "working copy" means the branch's rows in the **working week** only (server
+  `WORKING_WEEK` = frontend `PLANNER_WEEK`, `2000-01-03`). Rows in any other week can't be opened in the editor, so they don't
+  count.
 - **Deleting is for good**, after `plannedWhere` says nowhere: one `stampDeletedItem` (generalising 0011's `stampDeletedTask`)
   writes the name (and a subject's / task's colour) into past snapshots first; then the item, its assignment rows, its
   lessons-a-week keys and its place in teachers' choices go, in one transaction. A class is no longer only switched off.

@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { classrooms, placeholderTeachers, plannerTasks, scheduleBlocks, subjects, systemSettings, teachers } from '../../db/schema.js';
-import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
+import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
 import { autoPlan } from './autoPlan.logic.js';
 import { readBranches } from '../branches.service.js';
 
@@ -100,7 +100,7 @@ export async function replaceBranchWeek(weekDate: Date, branchId: string, blocks
   if (blocks.length) {
     const [ctx, every] = await Promise.all([planContext(), weekBlocks(weekDate)]);
     const week: PlanBlock[] = blocks.map(b => ({ branchId, dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes, teacherId: b.teacherId, assignedTeacherIds: b.assignedTeacherIds ?? [], subjectId: b.subjectId, taskId: b.taskId, classroomId: b.classroomId }));
-    const clash = weekClash(week, every.filter(o => o.branchId !== branchId), ctx);
+    const clash = deletedTaskIn(week, ctx) ?? weekClash(week, every.filter(o => o.branchId !== branchId), ctx);
     if (clash) throw new WeekClashError(clash);
   }
   const now = new Date();

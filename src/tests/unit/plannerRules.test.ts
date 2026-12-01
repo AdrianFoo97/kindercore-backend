@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockProblems, clashProblems, eligibilityProblems, lessonCountProblems, taskProblems, teacherProblems, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from '../../services/planner/rules.logic.js';
+import { blockProblems, clashProblems, deletedTaskIn, eligibilityProblems,lessonCountProblems, taskProblems, teacherProblems, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from '../../services/planner/rules.logic.js';
 import { autoPlan } from '../../services/planner/autoPlan.logic.js';
 
 // Operations Planner — the rules every block must meet, and Auto-plan.
@@ -80,6 +80,34 @@ describe('Planner — rules', () => {
     expect(clashProblems(mine, [here], ctx, { sameBranchToo: false })).toEqual([]);
     expect(clashProblems(mine, [elsewhere], ctx, { sameBranchToo: false })).toEqual(['amy is already at another branch then.']);
     expect(blockProblems(block({ teacherId: 'amy', startMinute: 600 }), [elsewhere, here], ctx)).toEqual([]);
+  });
+});
+
+describe('Planner — a deleted task can’t come back', () => {
+  const gate: PlanTask = { id: 'gate', name: 'Gate duty', defaultDuration: 30, timesPerWeek: null, days: [], requiredForAll: false, usesWorkTime: true, autoPlanned: false };
+  const withTasks: PlanContext = { ...ctxOf([teacher('amy')], [cls('n1')], []), tasks: new Map([[gate.id, gate]]) };
+
+  it('refuses a block of a task that no longer exists — “That task no longer exists.” — but not a task that does', () => {
+    expect(eligibilityProblems(block({ taskId: 'gate', teacherId: 'amy', durationMinutes: 30 }), withTasks)).toEqual([]);
+    expect(eligibilityProblems(block({ taskId: 'gone', teacherId: 'amy', durationMinutes: 30 }), withTasks)).toEqual(['That task no longer exists.']);
+    expect(blockProblems(block({ taskId: 'gone', teacherId: 'amy', durationMinutes: 30 }), [], withTasks)).toContain('That task no longer exists.');
+  });
+
+  it('only checks tasks when it’s been given the list of tasks — without it, a task block isn’t called deleted', () => {
+    const noTasks = ctxOf([teacher('amy')], [cls('n1')], []);
+    expect(eligibilityProblems(block({ taskId: 'gone', teacherId: 'amy', durationMinutes: 30 }), noTasks)).toEqual([]);
+  });
+
+  it('finds the first block of a deleted task in a whole week, and says when it is (undo, redo, load)', () => {
+    const week = [
+      block({ taskId: 'gate', dayOfWeek: 0, startMinute: 480, durationMinutes: 30 }),
+      block({ subjectId: 'math', dayOfWeek: 1, startMinute: 540 }),
+      block({ taskId: 'gone', dayOfWeek: 2, startMinute: 750, durationMinutes: 30 }),
+      block({ taskId: 'gone-too', dayOfWeek: 3, startMinute: 600, durationMinutes: 30 }),
+    ];
+    expect(deletedTaskIn(week, withTasks)).toBe('Wednesday 12:30 PM: That task no longer exists.');
+    expect(deletedTaskIn(week.slice(0, 2), withTasks)).toBeNull();
+    expect(deletedTaskIn(week, ctxOf([], [], []))).toBeNull(); // no task list → nothing to judge by
   });
 });
 

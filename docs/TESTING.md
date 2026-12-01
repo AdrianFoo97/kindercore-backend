@@ -35,6 +35,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   rebuilds `kindercore_test` from `schema.sql` each run; tests load typed fixtures from `src/tests/fixtures/` and call
   `resetTables()` (refuses any DB not ending in `_test`). Locally this is the docker MySQL on port 3307 — dev data is never touched.
 - **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
+- **A block's task, subject and class must exist** (`ScheduleBlock` has foreign keys on `taskId`, `subjectId`, `classroomId`):
+  a test that loads or writes blocks naming a subject / class / task inserts that row first, or the write fails with a 500.
+  Deleting a task sets its blocks' `taskId` to NULL in any week the server didn't refuse for (e.g. an older stored week).
 - **A task needs a category** (`PlannerTask.categoryId` is NOT NULL): any file that inserts tasks resets and loads
   `plannerTaskCategories` from `fixtures/taskCategories.ts` (the five start-up categories, fixed ids `CATEGORY.break` …).
 - **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`): it builds its own
@@ -72,12 +75,11 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
 ## Coverage gaps (still untested)
 Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
 (beyond the key), the public job application + resume upload, and the candidates pipeline.
-Task categories: AC-TCAT-5 (a deleted task's colour copied into past timetables) waits for BR-PLAN-34, which isn't built;
-the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
+Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
 route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
-(the editor and `taskForm` are tested on their own); hatching of task blocks (AC-TCAT-17, AC-COLOUR-13 — not part of this change).
-Planner editor wiring inside `PlannerPage` (no test renders the whole editor): the task-delete confirmation text with
-"planned N times" (AC-PLAN-17), naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
+(the editor and `taskForm` are tested on their own).
+Planner editor wiring inside `PlannerPage` — only the task-delete flow renders the whole page (`plannerTaskDelete.test.tsx`,
+with `usePlannerData`, `useAutoSave` and the API faked — the pattern for more): naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
 tested), writing the open timetable only once the branch is resolved, using `workingCopyIs` to accept `?t=` / the
 pointer (else untitled + toast) and waiting for `!blocksFetching` first, File → Open / Start new (stops when `clearAll`
 fails) / Rename recording the sync record, and switching branch only after a successful `saveNow()`. The parts are tested
@@ -86,4 +88,7 @@ on their own: `useAutoSave` (save, sync record, `startFrom`, flush on leave, sta
 `blocksFetching`), the save request's `keepalive`.
 `planner.controller.ts` `comparableList`'s JSON-text branch (a list column read back as a string): the test DB's driver
 always returns arrays, and the function isn't exported, so no test reaches it. Staff Timetable page labels ("Not working", "You don't work on Fridays") — the grid
-maths is tested, the page isn't rendered.
+maths is tested; the page is rendered only for the task stripes (`staffTimetablePage.test.tsx`).
+Deleting a task: two people deleting / planning at the same moment (the row locks in `deleteTaskForGood`) — the server's 409
+at confirm is tested, the race itself isn't. `PlannerPage` handing `tasksLoaded` to the week (the hook and the week are each
+tested; the page's test fakes the data without it).

@@ -6,13 +6,14 @@ import { db } from '../db/client.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { ALL_STAFF, OUTSIDE_TEAM, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
-import { FALLBACK_TASK_COLOR, selectTasks } from '../services/planner/taskCategories.service.js';
+import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
+import { deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
 import { managerChainOf } from '../services/appraisalScoring.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
 import { WeekClashError, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
 import { activateDueTimetables, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow } from '../services/planner/publishing.service.js';
-import { MAX_AT_ONCE, MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES, MAX_TIME_WINDOWS, MAX_TASKS_PER_DAY, MAX_TASKS_PER_WEEK } from '../services/planner/rules.logic.js';
+import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
 import { personReportsToProblem } from '../services/orgStructure.logic.js';
 import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
@@ -484,121 +485,6 @@ export async function postCopyBranch(req: Request, res: Response): Promise<void>
   res.json(await copyBranch(fromBranchId, toBranchId, { classIds, subjectIds }));
 }
 
-// ══════════════════════════════════════════════════════════════════════════════
-// PLANNER TASKS
-// ══════════════════════════════════════════════════════════════════════════════
-
-/** A task as sent: its colour is its category's (BR-TCAT-5). */
-const taskOut = (r: Awaited<ReturnType<typeof selectTasks>>[number]) => ({
-  ...r, color: r.color ?? FALLBACK_TASK_COLOR, daysOfWeek: parseJson(r.daysOfWeek) ?? null, timeWindows: parseJson(r.timeWindows) ?? null,
-  requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned,
-});
-
-export async function getTasks(_req: Request, res: Response): Promise<void> {
-  res.json((await selectTasks()).map(taskOut));
-}
-
-async function sendTask(res: Response, id: string, status = 200): Promise<void> {
-  const [row] = await selectTasks().where(eq(plannerTasks.id, id));
-  res.status(status).json(row ? taskOut(row) : null);
-}
-
-/** The category a task is being saved into — locked so it can't be deleted while the task is written; null when it's gone. */
-async function categoryFor(tx: Pick<typeof db, 'select'>, id: string) {
-  const [row] = await tx.select().from(plannerTaskCategories).where(eq(plannerTaskCategories.id, id)).for('share');
-  return row ?? null;
-}
-const NO_CATEGORY = 'That category no longer exists — pick another.';
-
-/** How often and when a task is done — and whether every teacher needs it. */
-const taskPlanFields = {
-  timesPerWeek: z.number().int().min(1).max(MAX_TASKS_PER_WEEK).nullable().optional(),
-  daysOfWeek: z.array(z.number().int().min(0).max(4)).max(5).nullable().optional(),
-  requiredForAll: z.boolean().optional(),
-  usesWorkTime: z.boolean().optional(),
-  autoPlanned: z.boolean().optional(),
-  timesPerDay: z.number().int().min(1).max(MAX_TASKS_PER_DAY).nullable().optional(),
-  icon: z.string().max(32).nullable().optional(),
-  maxAtOnce: z.number().int().min(1).max(MAX_AT_ONCE).nullable().optional(),
-  timeWindows: z.array(z.object({ start: z.number().int().min(0).max(1440), end: z.number().int().min(0).max(1440) }).refine(w => w.end > w.start, { message: 'A time window must end after it starts.' })).max(MAX_TIME_WINDOWS).nullable().optional(),
-};
-
-/** The column is VARCHAR(191) — a longer name is refused with a reason, not a server error. */
-const MAX_TASK_NAME = 191;
-// A task has no colour of its own and no fixed category code: it names a category (BR-TCAT-5, ADR 0017).
-const createTaskSchema = z.object({
-  name: z.string().min(1).max(MAX_TASK_NAME),
-  categoryId: z.string().min(1).max(36),
-  defaultDuration: z.number().int().min(1).optional().default(30),
-  ...taskPlanFields,
-}).strict();
-
-export async function createTask(req: Request, res: Response): Promise<void> {
-  const parsed = createTaskSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const id = randomUUID();
-  const d = parsed.data;
-  const ok = await db.transaction(async tx => {
-    const category = await categoryFor(tx, d.categoryId);
-    if (!category) return false;
-    await tx.insert(plannerTasks).values({
-      id, name: d.name, categoryId: d.categoryId, defaultDuration: d.defaultDuration,
-      timesPerWeek: d.timesPerWeek ?? null, daysOfWeek: d.daysOfWeek?.length ? d.daysOfWeek : null, requiredForAll: d.requiredForAll ?? false,
-      // Not said → the category's starting value (e.g. a new Break doesn't count as working time — BR-TCAT-10).
-      usesWorkTime: d.usesWorkTime ?? !!category.newTasksUseWorkTime,
-      autoPlanned: d.autoPlanned ?? true,
-      timesPerDay: d.timesPerDay ?? null, icon: d.icon ?? null, timeWindows: d.timeWindows?.length ? d.timeWindows : null, maxAtOnce: d.maxAtOnce ?? null,
-      createdAt: new Date(),
-    });
-    return true;
-  });
-  if (!ok) { res.status(400).json({ message: NO_CATEGORY }); return; }
-  await sendTask(res, id, 201);
-}
-
-const updateTaskSchema = z.object({
-  name: z.string().min(1).max(MAX_TASK_NAME).optional(),
-  categoryId: z.string().min(1).max(36).optional(),
-  defaultDuration: z.number().int().min(1).optional(),
-  ...taskPlanFields,
-}).strict();
-
-export async function updateTask(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const parsed = updateTaskSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const [existing] = await db.select({ id: plannerTasks.id }).from(plannerTasks).where(eq(plannerTasks.id, id));
-  if (!existing) { res.status(404).json({ message: 'Task not found' }); return; }
-
-  const { daysOfWeek, timeWindows, ...rest } = parsed.data;
-  const ok = await db.transaction(async tx => {
-    // Moving it to another category changes only its colour — its own "counts as working time" stays (BR-TCAT-10).
-    if (rest.categoryId && !(await categoryFor(tx, rest.categoryId))) return false;
-    await tx.update(plannerTasks).set({
-      ...rest,
-      ...(daysOfWeek !== undefined ? { daysOfWeek: daysOfWeek?.length ? daysOfWeek : null } : {}),
-      ...(timeWindows !== undefined ? { timeWindows: timeWindows?.length ? timeWindows : null } : {}),
-    }).where(eq(plannerTasks.id, id));
-    return true;
-  });
-  if (!ok) { res.status(400).json({ message: NO_CATEGORY }); return; }
-  await sendTask(res, id);
-}
-
-export async function deleteTask(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const [existing] = await db.select().from(plannerTasks).where(eq(plannerTasks.id, id));
-  if (!existing) { res.status(404).json({ message: 'Task not found' }); return; }
-
-  await db.delete(plannerTasks).where(eq(plannerTasks.id, id));
-  res.status(204).end();
-}
 
 // ══════════════════════════════════════════════════════════════════════════════
 // SCHEDULE BLOCKS — helpers
@@ -1105,10 +991,18 @@ export async function loadTimetable(req: Request, res: Response): Promise<void> 
   // Replaces only this timetable's branch's week — in one step, so a failure leaves the week as it was.
   const branchId = saved.branchId ?? (await readBranches())[0]?.id;
   if (!branchId) { res.status(400).json({ message: 'Set up a branch first (Settings → Company).' }); return; }
-  const blockData = parseJson(saved.blocks) as BlockData[] ?? [];
+  // Unreadable stored blocks must not empty the working week: refuse before replacing anything.
+  const stored = typeof saved.blocks === 'string' ? (() => { try { return JSON.parse(saved.blocks as string); } catch { return null; } })() : saved.blocks;
+  if (!Array.isArray(stored)) { res.status(400).json({ message: 'This timetable can’t be read — nothing was changed.' }); return; }
+  // A deleted task can't come back (BR-PLAN-35): its blocks are left out, and named so the planner knows why.
+  const live = await liveTaskIds();
+  const leftOut = deletedTasksIn(stored, live);
+  const blockData = (stored as BlockData[]).filter(b => !b.taskId || live.has(b.taskId));
   const count = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, blockData.map(b => ({ ...b, assignedTeacherIds: b.assignedTeacherIds ?? null }))));
-  if (count !== null) res.json({ message: 'Timetable loaded', blockCount: count });
+  if (count !== null) res.json({ message: 'Timetable loaded', blockCount: count, leftOut });
 }
+
+const liveTaskIds = async () => new Set((await db.select({ id: plannerTasks.id }).from(plannerTasks)).map(t => t.id));
 
 /** Each branch keeps at most this many drafts. */
 export const MAX_DRAFTS = 10;
@@ -1118,6 +1012,13 @@ const publishSchema = z.object({ at: z.string().datetime({ offset: true }).nulla
 export async function publishTimetable(req: Request, res: Response): Promise<void> {
   const parsed = publishSchema.safeParse(req.body ?? {});
   if (!parsed.success) { res.status(400).json({ message: 'Pick a valid date to publish on.' }); return; }
+  // Staff never get a timetable holding a deleted task (BR-PLAN-35) — open it and save it first (Load leaves it out).
+  const [saved] = await db.select({ blocks: savedTimetables.blocks }).from(savedTimetables).where(eq(savedTimetables.id, req.params.id));
+  const gone = saved ? deletedTasksIn(saved.blocks, await liveTaskIds()) : [];
+  if (gone.length) {
+    res.status(409).json({ message: `This timetable still has “${gone[0].name}”, which was deleted. Open it and save it before publishing.` });
+    return;
+  }
   const r = await publishTimetableNow(req.params.id, parsed.data.at ? new Date(parsed.data.at) : null);
   if (!r) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
   res.json({ id: req.params.id, ...r });

@@ -2584,7 +2584,7 @@ export const ARCHITECTURE: Architecture = {
             "requireModule(MODULES.TOOLS)"
           ],
           "handler": "getTasks",
-          "controller": "planner.controller"
+          "controller": "planner-tasks.controller"
         },
         {
           "method": "POST",
@@ -2594,7 +2594,17 @@ export const ARCHITECTURE: Architecture = {
             "requireModule(MODULES.TOOLS)"
           ],
           "handler": "createTask",
-          "controller": "planner.controller"
+          "controller": "planner-tasks.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/planner/tasks/:id/planned-where",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.TOOLS)"
+          ],
+          "handler": "getTaskPlannedWhere",
+          "controller": "planner-tasks.controller"
         },
         {
           "method": "PUT",
@@ -2604,7 +2614,7 @@ export const ARCHITECTURE: Architecture = {
             "requireModule(MODULES.TOOLS)"
           ],
           "handler": "updateTask",
-          "controller": "planner.controller"
+          "controller": "planner-tasks.controller"
         },
         {
           "method": "DELETE",
@@ -2614,7 +2624,7 @@ export const ARCHITECTURE: Architecture = {
             "requireModule(MODULES.TOOLS)"
           ],
           "handler": "deleteTask",
-          "controller": "planner.controller"
+          "controller": "planner-tasks.controller"
         },
         {
           "method": "GET",
@@ -4812,12 +4822,27 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "planner-tasks.controller",
+      "services": [
+        "plannedWhere.logic",
+        "plannedWhere.service",
+        "rules.logic",
+        "taskCategories.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "PlannerTask",
+        "PlannerTaskCategory"
+      ]
+    },
+    {
       "id": "planner.controller",
       "services": [
         "appraisalScoring.service",
         "branches.service",
         "orgStructure.logic",
         "performanceScope.service",
+        "plannedWhere.logic",
         "planner.service",
         "publishing.service",
         "rules.logic",

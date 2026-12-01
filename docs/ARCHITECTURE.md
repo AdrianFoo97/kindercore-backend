@@ -148,6 +148,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
 | `['planner-teachers']` | Staff list (`GET /api/planner/teachers`) — Planner, Edit Teacher, org chart, positions, access… |
 | `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
+| `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
@@ -194,7 +195,8 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   browser mirror `pages/planner/plannerRules.ts` / `taskRules.ts` / `dropCheck.ts` (cursor and drop use the same check).
   **A new rule goes in both + a test.** Refuse with the plain-words reason, never silently.
 - Rules: teacher branch / subjects / classes / working days + hours (no hours = can't be planned) / no double-booking across
-  branches / lunch; class days + hours; branch opening days + hours (Settings → Working day; grey = closed); a lesson is its
+  branches / lunch; class days + hours; branch opening days + hours (set on the branch, Settings → Company → Branches; grey =
+  closed); a lesson is its
   subject's length; lessons per week is the exact number; subject max per day per class; task days / time windows / at most N at
   once / times a day × days a week.
 - Timetables: draft → scheduled → published → past; one published per branch; max 10 drafts per branch; auto-save never changes
@@ -216,9 +218,10 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   **Agreed build order:** B (one task editor) → A (task categories, FB-16; released together with B) → P1 → P2 → P3 (the
   planner rules BR-PLAN-34 to 44) → F2 (tasks per branch) → F3 (per-branch teacher choices) → F4 → F5 → F6. F2 and F3 move
   their data at start-up with no view-only window; only the subject / class merge waits for the planner's preview (decision 0015).
-- **Planned, not built (FB-16):** task categories become a school-wide list in Settings (`PlannerTaskCategory`); a task's colour
-  is its category's, worked out on the server; task blocks are striped in the staff app too; the Planner's task pop-up
-  (Details → Tasks…) becomes the only task editor. Design: decision 0017; requirement `requirements/task-categories.md`.
+- **Task categories (FB-16, built in v1.218.0) — decision 0017:** a school-wide list, Settings → Task categories
+  (`PlannerTaskCategory`; `controllers/task-categories.controller.ts`, pure `services/planner/taskCategories.logic.ts`). A task's
+  colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
+  Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

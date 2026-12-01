@@ -3,11 +3,11 @@ import {
   getTeachers, createTeacher, updateTeacher, deleteTeacher,
   getClassrooms, createClassroom, updateClassroom, deleteClassroom,
   getSubjects, createSubject, updateSubject, deleteSubject, postCopyBranch, replaceBlocks, postAutoPlan, postSwapBlocks, postApplyBlockChanges,
-  getTasks, createTask, updateTask, deleteTask,
   getBlocks, createBlock, updateBlock, deleteBlock,
   duplicateBlock, copyWeek, checkConflicts,
   getSavedTimetables, saveTimetable, loadTimetable, deleteSavedTimetable, publishTimetable, unpublishTimetable,
 } from '../controllers/planner.controller.js';
+import { createTask, deleteTask, getTaskPlannedWhere, getTasks, updateTask } from '../controllers/planner-tasks.controller.js';
 import { createTaskCategory, deleteTaskCategory, listTaskCategories, reorderTaskCategories, updateTaskCategory } from '../controllers/task-categories.controller.js';
 import { authMiddleware, requireModule, requireAnyModule } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
@@ -47,6 +47,7 @@ plannerRouter.post('/branches/copy', authMiddleware, requireModule(MODULES.TOOLS
 // Tasks
 plannerRouter.get('/tasks', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(getTasks));
 plannerRouter.post('/tasks', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(createTask));
+plannerRouter.get('/tasks/:id/planned-where', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(getTaskPlannedWhere));
 plannerRouter.put('/tasks/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(updateTask));
 plannerRouter.delete('/tasks/:id', authMiddleware, requireModule(MODULES.TOOLS), asyncHandler(deleteTask));
 
