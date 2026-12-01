@@ -4,7 +4,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, sensitiveAccessLogs, staffNoticeSeen, staffNotices, systemSettings, teachers, users,
+  authRoleModules, authRoles, authRoleViews, positions, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen, staffNotices, systemSettings,
+  teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
@@ -12,6 +13,7 @@ import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.se
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows, type Persona } from '../fixtures/personas.js';
+import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Who may open each kind of sensitive record — every person, over real HTTP,
 // signed in through the real login. The sweep proves the wrong people are
@@ -51,6 +53,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },
   // Staff notices: posters (HR here holds "Post staff notices") and admins manage them and see who read each one.
   { what: 'Every staff notice, drafts and deletion records', path: '/api/staff-notices/manage', allowed: ['hr', 'admin'] },
+  // Notice categories: every signed-in person reads the list (the board filter) — the counts and starting values only posters (next test).
+  { what: 'The notice category list', path: '/api/staff-notice-categories', allowed: ['teacher', 'owner', 'hr', 'finance', 'analysis', 'admin'] },
   { what: 'Staff notice drafts (not yet posted)', path: '/api/staff-notices/drafts', allowed: ['hr', 'admin'] },
   { what: 'Who has read a staff notice', path: `/api/staff-notices/${NOTICE}/read-list`, allowed: ['hr', 'admin'] },
   { what: 'A staff notice’s history (earlier words, who read it)', path: `/api/staff-notices/${NOTICE}/history`, allowed: ['hr', 'admin'] },
@@ -63,7 +67,7 @@ const callers = {} as Record<Who, Caller>;
 
 beforeAll(async () => {
   resetAccessDedupe();
-  await resetTables(sensitiveAccessLogs, staffNoticeSeen, staffNotices, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
+  await resetTables(sensitiveAccessLogs, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   const rows = await personaRows();
   await db.insert(authRoles).values(rows.authRoles);
@@ -76,8 +80,9 @@ beforeAll(async () => {
   await db.insert(authRoleViews).values({ id: 'arv-hr-notices', authRoleId: 'role-hr', view: 'HR_NOTICES_POST', createdAt: new Date() });
   await db.update(teachers).set({ branchIds: [NOTICE_BRANCH] }).where(eq(teachers.id, PERSONAS.teacher.teacherId));
   fs.writeFileSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), '%PDF-1.4 matrix');
+  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   await db.insert(staffNotices).values({
-    id: NOTICE, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
+    id: NOTICE, categoryId: NOTICE_CATEGORY.general, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
     attachments: [{ id: `${NOTICE_FILE}.pdf`, kind: 'pdf', mime: 'application/pdf', size: 15, name: 'map.pdf' }],
     createdByUserId: PERSONAS.hr.id, createdAt: new Date(), postedAt: new Date(), postedByName: 'HR', updatedAt: new Date(),
   });

@@ -4,8 +4,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeDeletions,
-  staffNoticeEvents, staffNoticeSeen, staffNotices, systemSettings, teachers, userAuthRoles, users,
+  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeCategories,
+  staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, systemSettings, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { staffMemberFor } from '../../services/staffAudience.service.js';
@@ -18,6 +18,7 @@ import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.se
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { BRANCH, CUSTOM_POSTER_ROLE, DEPT, NB, NB_PASSWORD, NB_STAFF, nbRows, nbTeacherRow, type NbWho } from '../fixtures/staffNotices.js';
+import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Staff noticeboard (requirement staff-noticeboard.md, AC-NB-1 to 30 and 40, 41), over real HTTP through the real login:
 // who may post, who a notice reaches (worked out live), seen / confirmed, Remind, edits, withdraw, delete, attachments and
@@ -27,7 +28,7 @@ import { BRANCH, CUSTOM_POSTER_ROLE, DEPT, NB, NB_PASSWORD, NB_STAFF, nbRows, nb
 const DAY = 24 * 60 * 60 * 1000;
 const EVERYONE = { everyone: true, branchIds: [], departmentIds: [] };
 const ONLY_A = { everyone: false, branchIds: [BRANCH.A], departmentIds: [] };
-const BASE = { title: 'New pick-up procedure', body: 'From 5 January parents collect at gate B.', audience: EVERYONE, pinned: false, asksConfirm: false, showUntil: null as string | null };
+const BASE = { title: 'New pick-up procedure', body: 'From 5 January parents collect at gate B.', audience: EVERYONE, pinned: false, asksConfirm: false, showUntil: null as string | null, categoryId: NOTICE_CATEGORY.general as string };
 const PDF = Buffer.from('%PDF-1.4\n% staff notice test\n');
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -48,7 +49,8 @@ async function resetPeople() {
 
 beforeAll(async () => {
   await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, notifications, notificationMutes,
-    userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
+    userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, staffNoticeCategories);
+  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   const rows = await nbRows();
   await db.insert(departments).values(rows.departments);
   await db.insert(positions).values(rows.positions);
@@ -100,7 +102,7 @@ const versionOf = async (id: string) => (await loadNotice(id))!.version;
 /** "I've read this", sending the version the person read (as the app does). */
 const confirmAs = async (who: keyof typeof as, id: string) => as[who].call('POST', `/api/staff-notices/${id}/confirm`, { version: await versionOf(id) });
 const edit = async (who: keyof typeof as, id: string, over: Partial<typeof BASE> & { reconfirm?: boolean; keepAttachmentIds?: string[] } = {}) =>
-  as[who].call('PATCH', `/api/staff-notices/${id}`, { ...BASE, ...over, version: await versionOf(id) });
+  as[who].call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], ...over, version: await versionOf(id) });
 /** Staff-notice bell messages, by who got them. */
 async function told(): Promise<Record<string, string[]>> {
   const rows = await db.select().from(notifications).where(eq(notifications.kind, 'STAFF_NOTICE'));
@@ -345,12 +347,12 @@ describe('Staff notices — what a notice holds', () => {
     const id = await postAs('pat');
     const old = await versionOf(id);
     expect((await edit('hana', id, { title: 'Changed by Hana' })).status).toBe(204);
-    const stale = await as.pat.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, title: 'Pat’s change', version: old });
+    const stale = await as.pat.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], title: 'Pat’s change', version: old });
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ updatedByName: 'Hana HR', notice: { title: 'Changed by Hana' } });
     expect((await loadNotice(id))!.title).toBe('Changed by Hana');
     expect((await as.pat.call('DELETE', `/api/staff-notices/${id}`)).status).toBe(204);
-    expect((await as.pat.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, version: old })).status).toBe(404);
+    expect((await as.pat.call('PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], version: old })).status).toBe(404);
   });
 });
 
@@ -759,7 +761,7 @@ describe('Staff notices — withdraw, put back and delete', () => {
     const v = await versionOf(id);
     for (const [method, url, body] of [
       ['GET', '/api/staff-notices/manage'], ['GET', '/api/staff-notices/audience-count?everyone=true'],
-      ['POST', '/api/staff-notices', { ...BASE, action: 'post' }], ['PATCH', `/api/staff-notices/${id}`, { ...BASE, version: v }],
+      ['POST', '/api/staff-notices', { ...BASE, action: 'post' }], ['PATCH', `/api/staff-notices/${id}`, { ...BASE, keepAttachmentIds: [], version: v }],
       ['POST', `/api/staff-notices/${id}/post`, { version: v }], ['POST', `/api/staff-notices/${id}/pin`, { pinned: true }],
       ['POST', `/api/staff-notices/${id}/withdraw`], ['POST', `/api/staff-notices/${id}/restore`], ['POST', `/api/staff-notices/${id}/remind`],
       ['GET', `/api/staff-notices/${id}/read-list`], ['GET', `/api/staff-notices/${id}/history`], ['DELETE', `/api/staff-notices/${id}`],

@@ -8,6 +8,7 @@ import { fileStem } from './privateUploads.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { NEWS_SHOW_DAYS, recentVisibleNews } from './schoolNews.logic.js';
 import { currentStaff, type StaffMember } from './staffAudience.service.js';
+import { categoryLookup } from './staffNoticeCategories.service.js';
 import {
   SHOW_DAYS_SETTING, boardOrder, canConfirm, effectivePinned, inAudience, isCurrent, readList, remindable, showDays, unreadCount,
   type NoticeAudience,
@@ -78,7 +79,7 @@ async function countsFor(notices: AudienceCols[], staff: StaffMember[]) {
 
 /** What a list row needs — a short preview, never the whole text. */
 const LIST_COLUMNS = {
-  id: staffNotices.id, title: staffNotices.title, preview: sql<string>`LEFT(${staffNotices.body}, ${PREVIEW_CHARS})`,
+  id: staffNotices.id, categoryId: staffNotices.categoryId, title: staffNotices.title, preview: sql<string>`LEFT(${staffNotices.body}, ${PREVIEW_CHARS})`,
   postedAt: staffNotices.postedAt, postedByName: staffNotices.postedByName, editedAt: staffNotices.editedAt, showUntil: staffNotices.showUntil,
   pinned: staffNotices.pinned, asksConfirm: staffNotices.asksConfirm, attachments: staffNotices.attachments,
   audienceEveryone: staffNotices.audienceEveryone, audienceBranchIds: staffNotices.audienceBranchIds, audienceDepartmentIds: staffNotices.audienceDepartmentIds,
@@ -109,7 +110,7 @@ async function recentSchoolNews(now: Date) {
 // Staff aren't sent who posted a notice (BR-NB-9, user 2026-12-01) — only those who may post are.
 export async function boardFor(me: StaffMember | null, poster: boolean, now = new Date()) {
   if (!me) return [];
-  const [notices, news, staff] = await Promise.all([currentPosted(now), recentSchoolNews(now), poster ? currentStaff(now) : Promise.resolve([])]);
+  const [notices, news, staff, categories] = await Promise.all([currentPosted(now), recentSchoolNews(now), poster ? currentStaff(now) : Promise.resolve([]), categoryLookup()]);
   const mine = notices.filter(n => inAudience(me, audienceOf(n)));
   const [noticeSeen, newsSeen, counts] = await Promise.all([
     seenRows('NOTICE', mine.map(n => n.id), me.id),
@@ -123,7 +124,7 @@ export async function boardFor(me: StaffMember | null, poster: boolean, now = ne
       const r = seenNotice.get(n.id);
       const confirmed = !!r?.confirmedAt;
       return {
-        type: 'NOTICE' as const, id: n.id, title: n.title, preview: n.preview,
+        type: 'NOTICE' as const, id: n.id, title: n.title, preview: n.preview, category: categories.of(n.categoryId),
         at: n.postedAt!, ...(poster ? { postedByName: n.postedByName } : {}), editedAt: n.editedAt, showUntil: n.showUntil,
         pinned: effectivePinned(n, now), asksConfirm: n.asksConfirm,
         seen: !!r, confirmed, waiting: n.asksConfirm && !confirmed,
@@ -131,7 +132,7 @@ export async function boardFor(me: StaffMember | null, poster: boolean, now = ne
       };
     }),
     ...news.map(p => ({
-      type: 'SCHOOL_NEWS' as const, id: p.id, title: p.title, body: p.body, at: p.postedAt,
+      type: 'SCHOOL_NEWS' as const, id: p.id, title: p.title, body: p.body, at: p.postedAt, category: categories.schoolNews(),
       pinned: false, waiting: false, seen: seenNews.has(p.id),
     })),
   ];
@@ -159,10 +160,11 @@ export async function draftCount(): Promise<number> {
 /** Past notices for one staff member: posted, in their audience, Show until passed — the most recently ended first. */
 export async function pastFor(me: StaffMember | null, now = new Date()) {
   if (!me) return [];
-  const past = (await pastPosted(now)).filter(n => inAudience(me, audienceOf(n))).slice(0, PAST_LIMIT);
+  const [all, categories] = await Promise.all([pastPosted(now), categoryLookup()]);
+  const past = all.filter(n => inAudience(me, audienceOf(n))).slice(0, PAST_LIMIT);
   const seen = new Map((await seenRows('NOTICE', past.map(n => n.id), me.id)).map(r => [r.itemId, r]));
   return past.map(n => ({
-    type: 'NOTICE' as const, id: n.id, title: n.title, preview: n.preview, at: n.postedAt!,
+    type: 'NOTICE' as const, id: n.id, title: n.title, preview: n.preview, category: categories.of(n.categoryId), at: n.postedAt!,
     showUntil: n.showUntil, asksConfirm: n.asksConfirm,
     seen: seen.has(n.id), confirmed: !!seen.get(n.id)?.confirmedAt, attachmentCount: (n.attachments ?? []).length,
   }));
@@ -174,10 +176,10 @@ export const mayRead = (n: NoticeRow, me: StaffMember | null, poster: boolean) =
 
 /** One notice as the caller may see it: their own status; posters also its counts and audience. */
 export async function noticeFor(n: NoticeRow, me: StaffMember | null, poster: boolean, now = new Date()) {
-  const [mine] = me ? await seenRows('NOTICE', [n.id], me.id) : [];
+  const [[mine], categories] = await Promise.all([me ? seenRows('NOTICE', [n.id], me.id) : Promise.resolve([]), categoryLookup()]);
   const inIt = !!me && inAudience(me, audienceOf(n));
   const base = {
-    id: n.id, status: n.status, title: n.title, body: n.body, attachments: attachmentsOf(n),
+    id: n.id, status: n.status, title: n.title, body: n.body, attachments: attachmentsOf(n), category: categories.of(n.categoryId),
     postedAt: n.postedAt, editedAt: n.editedAt, showUntil: n.showUntil,
     current: isCurrent(n.showUntil, now), pinned: effectivePinned(n, now), asksConfirm: n.asksConfirm,
     seenAt: mine?.seenAt ?? null, confirmedAt: mine?.confirmedAt ?? null,
@@ -258,7 +260,7 @@ export async function historyFor(n: NoticeRow, now = new Date()) {
 export async function manageList(now = new Date()) {
   const [notices, deletions, staff] = await Promise.all([
     db.select({
-      id: staffNotices.id, status: staffNotices.status, title: staffNotices.title, pinned: staffNotices.pinned, asksConfirm: staffNotices.asksConfirm,
+      id: staffNotices.id, categoryId: staffNotices.categoryId, status: staffNotices.status, title: staffNotices.title, pinned: staffNotices.pinned, asksConfirm: staffNotices.asksConfirm,
       showUntil: staffNotices.showUntil, postedAt: staffNotices.postedAt, postedByName: staffNotices.postedByName, updatedAt: staffNotices.updatedAt,
       updatedByName: staffNotices.updatedByName, withdrawnAt: staffNotices.withdrawnAt,
       audienceEveryone: staffNotices.audienceEveryone, audienceBranchIds: staffNotices.audienceBranchIds, audienceDepartmentIds: staffNotices.audienceDepartmentIds,
@@ -270,10 +272,10 @@ export async function manageList(now = new Date()) {
     }).from(staffNoticeDeletions).orderBy(desc(staffNoticeDeletions.deletedAt)),
     currentStaff(now),
   ]);
-  const counts = await countsFor(notices, staff);
+  const [counts, categories] = await Promise.all([countsFor(notices, staff), categoryLookup()]);
   return {
     notices: notices.map(n => ({
-      id: n.id, status: n.status, title: n.title, audience: audienceOf(n), pinned: effectivePinned(n, now), asksConfirm: n.asksConfirm,
+      id: n.id, status: n.status, title: n.title, category: categories.of(n.categoryId), audience: audienceOf(n), pinned: effectivePinned(n, now), asksConfirm: n.asksConfirm,
       showUntil: n.showUntil, current: isCurrent(n.showUntil, now), postedAt: n.postedAt, postedByName: n.postedByName,
       updatedAt: n.updatedAt, updatedByName: n.updatedByName, withdrawnAt: n.withdrawnAt, counts: counts.get(n.id)!,
     })),

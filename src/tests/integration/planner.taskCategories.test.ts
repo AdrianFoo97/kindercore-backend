@@ -72,6 +72,22 @@ describe('Task categories — the list', () => {
     expect(list.at(-1)).toMatchObject({ id: r.body.id, name: 'Training', color: '#14b8a6', newTasksUseWorkTime: true, sortOrder: 5, taskCount: 0 });
   });
 
+  it('adds a new category last even after categories in the middle were deleted (never in the middle of the list)', async () => {
+    for (const id of [CATEGORY.admin, CATEGORY.duty]) expect((await admin.call('DELETE', `/api/planner/task-categories/${id}`)).status).toBe(200);
+    const r = await admin.call('POST', '/api/planner/task-categories', { name: 'Training', color: '#14b8a6', newTasksUseWorkTime: true });
+    expect(r.status).toBe(201);
+    expect((await categories()).map(c => [c.name, c.sortOrder])).toEqual([['Teaching', 0], ['Break', 3], ['Other', 4], ['Training', 5]]);
+  });
+
+  it('adds a name only once when two people add it at the same moment — the other is told it’s taken, never a server error', async () => {
+    for (let round = 0; round < 8; round++) {
+      const body = { name: `Training ${round}`, color: '#14b8a6', newTasksUseWorkTime: true };
+      const [a, b] = await Promise.all([admin.call('POST', '/api/planner/task-categories', body), paula.call('POST', '/api/planner/task-categories', body)]);
+      expect([a.status, b.status].sort(), `round ${round}: ${JSON.stringify([a.body, b.body])}`).toEqual([201, 409]);
+      expect((await categories()).filter(c => c.name === body.name)).toHaveLength(1);
+    }
+  });
+
   it('refuses a name another category has — “ break ” is Break — with the reason, and adds nothing', async () => {
     const r = await admin.call('POST', '/api/planner/task-categories', { name: ' break ', color: '#14b8a6', newTasksUseWorkTime: true });
     expect(r.status).toBe(409);

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_TASK_CATEGORIES, MAX_CATEGORY_NAME, categoryNameIssue, deleteRefusal, reorderIssue } from '../../services/planner/taskCategories.logic.js';
+import { DEFAULT_TASK_CATEGORIES, MAX_CATEGORY_NAME, categoryNameIssue, deleteRefusal } from '../../services/planner/taskCategories.logic.js';
+import { reorderIssue } from '../../services/listOrder.logic.js';
 
 // Task categories (task-categories.md): the server's rules for the school's own list — the starting five, a name that
 // is unique (capitals and spaces don't count), never deleting the last one, and moving a category's tasks when it goes.

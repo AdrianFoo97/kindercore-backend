@@ -39,8 +39,3 @@ export function deleteRefusal(id: string, moveTo: string | undefined, categories
   return null;
 }
 
-/** A new order must list exactly the categories there are now — else someone changed the list meanwhile. */
-export const reorderIssue = (orderedIds: string[], current: Pick<TaskCategoryRow, 'id'>[]): string | null =>
-  orderedIds.length === current.length && new Set(orderedIds).size === orderedIds.length && current.every(c => orderedIds.includes(c.id))
-    ? null
-    : 'The list changed — reload and try again.';

@@ -8,9 +8,11 @@ import { Request, Response } from 'express';
 import { asc, count, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
+import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import { plannerTaskCategories, plannerTasks } from '../db/schema.js';
 import { patchOf } from '../validators/patchOf.js';
-import { MAX_CATEGORY_NAME, categoryNameIssue, deleteRefusal, reorderIssue } from '../services/planner/taskCategories.logic.js';
+import { MAX_CATEGORY_NAME, categoryNameIssue, deleteRefusal } from '../services/planner/taskCategories.logic.js';
+import { nextSortOrder, reorderIssue } from '../services/listOrder.logic.js';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const categorySchema = z.object({
@@ -41,14 +43,15 @@ export async function createTaskCategory(req: Request, res: Response): Promise<v
   if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const d = parsed.data;
   const id = randomUUID();
-  const issue = await db.transaction(async tx => {
+  // Two people adding at once can deadlock (lock the list, then insert) — run again, it sees the other's row.
+  const issue = await retryOnDeadlock(() => db.transaction(async tx => {
     const list = await lockedList(tx);
     const problem = categoryNameIssue(d.name, list);
     if (problem) return problem;
     const now = new Date();
-    await tx.insert(plannerTaskCategories).values({ id, name: d.name.trim(), color: d.color.toLowerCase(), newTasksUseWorkTime: d.newTasksUseWorkTime, sortOrder: list.length, createdAt: now, updatedAt: now });
+    await tx.insert(plannerTaskCategories).values({ id, name: d.name.trim(), color: d.color.toLowerCase(), newTasksUseWorkTime: d.newTasksUseWorkTime, sortOrder: nextSortOrder(list), createdAt: now, updatedAt: now });
     return null;
-  });
+  }));
   if (issue) { res.status(409).json({ message: issue }); return; }
   res.status(201).json({ id });
 }

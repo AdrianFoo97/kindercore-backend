@@ -40,7 +40,11 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Deleting a task sets its blocks' `taskId` to NULL in any week the server didn't refuse for (e.g. an older stored week).
 - **A task needs a category** (`PlannerTask.categoryId` is NOT NULL): any file that inserts tasks resets and loads
   `plannerTaskCategories` from `fixtures/taskCategories.ts` (the five start-up categories, fixed ids `CATEGORY.break` …).
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`): it builds its own
+- **A notice needs a category** (`StaffNotice.categoryId` is NOT NULL; the server refuses a missing one): any file that inserts or
+  posts staff notices resets and loads `staffNoticeCategories` from `fixtures/staffNoticeCategories.ts` (the eight starting
+  categories, fixed ids `NOTICE_CATEGORY.general` … `.newStudents`). A notice edit is a full replace: its body must carry every
+  field (`pinned`, `asksConfirm`, `audience.branchIds` / `departmentIds`, `keepAttachmentIds`, `categoryId`) or it is a 400.
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -78,6 +82,9 @@ Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivat
 Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
 route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
 (the editor and `taskForm` are tested on their own).
+Notice categories (piece 1, the server): the form pre-filling General and following a category’s starting values
+(AC-NB-43, 50), the board’s category filter and what it marks seen (AC-NB-54 to 58), and the Settings page come with the screens.
+The server’s icon set isn’t checked against Font Awesome by a test (the backend has no Font Awesome; checked by hand, 2026-12-01).
 Planner editor wiring inside `PlannerPage` — only the task-delete flow renders the whole page (`plannerTaskDelete.test.tsx`,
 with `usePlannerData`, `useAutoSave` and the API faked — the pattern for more): naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
 tested), writing the open timetable only once the branch is resolved, using `workingCopyIs` to accept `?t=` / the

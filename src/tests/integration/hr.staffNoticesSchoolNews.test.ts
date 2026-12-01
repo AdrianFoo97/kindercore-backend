@@ -2,20 +2,21 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeDeletions,
-  staffNoticeEvents, staffNoticeSeen, staffNotices, teachers, userAuthRoles, users,
+  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeCategories,
+  staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { purgeOldNewsSeen } from '../../services/staffNoticesWrite.service.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { NB, NB_PASSWORD, nbRows, nbTeacherRow } from '../fixtures/staffNotices.js';
+import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // School news on the Notices board (staff-noticeboard.md BR-NB-32 to 40, AC-NB-31 to 39), over real HTTP: every post of
 // the last 14 days is on every staff member's board (Home keeps its 5), marked as automatic, never confirmable, pinned or
 // managed; it counts as unread until it's shown in their Notices list — never because Home showed it.
 
 const DAY = 24 * 60 * 60 * 1000;
-const BASE = { title: 'Staff meeting', body: 'Friday 3pm in the hall.', audience: { everyone: true, branchIds: [], departmentIds: [] }, pinned: false, asksConfirm: false, showUntil: null };
+const BASE = { title: 'Staff meeting', body: 'Friday 3pm in the hall.', audience: { everyone: true, branchIds: [], departmentIds: [] }, pinned: false, asksConfirm: false, showUntil: null, categoryId: NOTICE_CATEGORY.general };
 
 let server: LiveServer;
 let anna: Caller; // Teacher, Branch A
@@ -47,7 +48,8 @@ async function postNotice(over: Partial<typeof BASE> = {}): Promise<string> {
 
 beforeAll(async () => {
   await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes,
-    userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
+    userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, staffNoticeCategories);
+  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   const rows = await nbRows();
   await db.insert(departments).values(rows.departments);
   await db.insert(positions).values(rows.positions);

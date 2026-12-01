@@ -148,3 +148,19 @@ export function readList<P extends { id: string }>(
     confirmed: people.filter(p => p.state === 'CONFIRMED').length,
   };
 }
+
+/** What an edit can change on a notice (besides its files). */
+export interface NoticeContent { title: string; body: string; audience: NoticeAudience; pinned: boolean; asksConfirm: boolean; showUntil: string | null; categoryId: string }
+
+/**
+ * Did an edit change only the notice's category (BR-NB-54)? Then it's still an edit (Edited, history) but never asks
+ * staff to confirm again. `filesChanged`: attachments were added or removed.
+ */
+export function changesOnlyCategory(before: NoticeContent, after: NoticeContent, filesChanged: boolean): boolean {
+  const sameAudience = (a: NoticeAudience, b: NoticeAudience) => a.everyone === b.everyone
+    && (a.everyone || (JSON.stringify([...a.branchIds].sort()) === JSON.stringify([...b.branchIds].sort())
+      && JSON.stringify([...a.departmentIds].sort()) === JSON.stringify([...b.departmentIds].sort())));
+  return before.categoryId !== after.categoryId && !filesChanged
+    && before.title.trim() === after.title.trim() && before.body === after.body && before.pinned === after.pinned
+    && before.asksConfirm === after.asksConfirm && before.showUntil === after.showUntil && sameAudience(before.audience, after.audience);
+}

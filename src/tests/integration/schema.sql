@@ -1261,8 +1261,27 @@ CREATE TABLE `StaffNotice` (
   `updatedAt` datetime(3) NOT NULL,
   `updatedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `updatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `categoryId` varchar(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `StaffNotice_status_postedAt_idx` (`status`,`postedAt`)
+  KEY `StaffNotice_status_postedAt_idx` (`status`,`postedAt`),
+  KEY `StaffNotice_categoryId_idx` (`categoryId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffNoticeCategory` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `icon` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `color` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `builtIn` enum('DEFAULT','SCHOOL_NEWS') COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `newNoticesAskConfirm` tinyint(1) NOT NULL DEFAULT '0',
+  `newNoticesNoEnd` tinyint(1) NOT NULL DEFAULT '0',
+  `sortOrder` int NOT NULL DEFAULT '0',
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `StaffNoticeCategory_builtIn_key` (`builtIn`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

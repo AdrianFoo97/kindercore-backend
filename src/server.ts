@@ -20,6 +20,7 @@ import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
 import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
+import { STARTING_NOTICE_CATEGORIES } from './services/staffNoticeCategories.logic.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1150,11 +1151,27 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`SchoolNews_kind_sourceId_key\` (\`kind\`, \`sourceId\`)
     )`,
+    // Notice categories (ADR 0020): the school's list; two built in, known by a marker (both can be renamed).
+    `CREATE TABLE IF NOT EXISTS \`StaffNoticeCategory\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`name\` VARCHAR(191) NOT NULL,
+      \`icon\` VARCHAR(40) NOT NULL,
+      \`color\` VARCHAR(7) NOT NULL,
+      \`builtIn\` ENUM('DEFAULT','SCHOOL_NEWS') NULL,
+      \`newNoticesAskConfirm\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`newNoticesNoEnd\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`sortOrder\` INT NOT NULL DEFAULT 0,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`StaffNoticeCategory_builtIn_key\` (\`builtIn\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Staff noticeboard (ADR 0018): notices, who has seen / confirmed them (and school news), their history, deletion records.
     `CREATE TABLE IF NOT EXISTS \`StaffNotice\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`status\` ENUM('DRAFT','POSTED','WITHDRAWN') NOT NULL,
       \`title\` VARCHAR(120) NOT NULL,
+      \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL,
       \`body\` TEXT NOT NULL,
       \`attachments\` JSON NULL,
       \`audienceEveryone\` TINYINT(1) NOT NULL DEFAULT 1,
@@ -1254,6 +1271,9 @@ async function runMigrations() {
     // Collation stated (as on PlannerTaskCategory.id) so the join never meets "Illegal mix of collations" (ADR 0017).
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL`,
     `ALTER TABLE \`PlannerTask\` ADD INDEX \`PlannerTask_categoryId_idx\` (\`categoryId\`)`,
+    // Notice categories (ADR 0020): a database that already has StaffNotice gets the column; the index keeps a delete-and-move from locking the table.
+    `ALTER TABLE \`StaffNotice\` ADD COLUMN \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL`,
+    `ALTER TABLE \`StaffNotice\` ADD INDEX \`StaffNotice_categoryId_idx\` (\`categoryId\`)`,
     `ALTER TABLE \`ScheduleBlock\` ADD INDEX \`ScheduleBlock_weekDate_branchId_idx\` (\`weekDate\`, \`branchId\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
@@ -1595,6 +1615,44 @@ async function runMigrations() {
       if (cols.get('categoryId')?.nullable === 'YES') await conn.execute('ALTER TABLE `PlannerTask` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
       if (cols.get('category') && (cols.get('category')?.nullable === 'NO' || cols.get('category')?.type === 'enum')) await conn.execute('ALTER TABLE `PlannerTask` MODIFY `category` VARCHAR(16) NULL');
       if (cols.get('color')?.nullable === 'NO') await conn.execute('ALTER TABLE `PlannerTask` MODIFY `color` VARCHAR(7) NULL');
+    }
+
+    // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every
+    // notice goes into General, in one transaction (a restart never brings back one the school deleted). Then, on
+    // every start: a missing built-in is put back (the app can't delete them), a notice with no / an unknown / the
+    // New students category goes to the default, and the column becomes required.
+    {
+      const insertCategory = (c: (typeof STARTING_NOTICE_CATEGORIES)[number], i: number, now: Date) => conn.execute(
+        'INSERT INTO `StaffNoticeCategory` (`id`, `name`, `icon`, `color`, `builtIn`, `newNoticesAskConfirm`, `newNoticesNoEnd`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [randomUUID(), c.name, c.icon, c.color, c.builtIn, c.newNoticesAskConfirm ? 1 : 0, c.newNoticesNoEnd ? 1 : 0, i, now, now],
+      );
+      const [[countRow]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `StaffNoticeCategory`');
+      if (Number(countRow?.n ?? 0) === 0) {
+        await conn.beginTransaction();
+        try {
+          const now = new Date();
+          for (const [i, c] of STARTING_NOTICE_CATEGORIES.entries()) await insertCategory(c, i, now);
+          await conn.execute("UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL");
+          await conn.commit();
+          console.log(`[migrate] Notice categories created: ${STARTING_NOTICE_CATEGORIES.map(c => c.name).join(', ')}`);
+        } catch (e) {
+          await conn.rollback();
+          throw e;
+        }
+      }
+      for (const builtIn of ['DEFAULT', 'SCHOOL_NEWS'] as const) {
+        const [[has]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `StaffNoticeCategory` WHERE `builtIn` = ?', [builtIn]);
+        if (Number(has?.n ?? 0) > 0) continue;
+        const [[last]] = await conn.execute<any[]>('SELECT COALESCE(MAX(`sortOrder`), -1) + 1 AS n FROM `StaffNoticeCategory`');
+        await insertCategory(STARTING_NOTICE_CATEGORIES.find(c => c.builtIn === builtIn)!, Number(last?.n ?? 0), new Date());
+        console.log(`[migrate] Notice category ${builtIn} was missing — put back`);
+      }
+      const [repaired] = await conn.execute<any>(
+        "UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL OR `categoryId` NOT IN (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` IS NULL OR `builtIn` = 'DEFAULT')",
+      );
+      if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} notice(s) had no usable category — given the default`);
+      const [noticeCols] = await conn.execute<any[]>("SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'StaffNotice' AND COLUMN_NAME = 'categoryId'");
+      if (noticeCols[0]?.nullable === 'YES') await conn.execute('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
     }
 
     // Phase 2a: seed the Academic department and backfill every existing

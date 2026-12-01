@@ -6,7 +6,7 @@ import {
   audienceCount, draftList, historyFor, loadNotice, manageList, noticeFor, readListFor,
 } from '../services/staffNotices.service.js';
 import {
-  createNotice, deleteNotice, editNotice, postDraft, remindNotice, restoreNotice, setPinned, withdrawNotice,
+  PICK_CATEGORY, createNotice, deleteNotice, editNotice, postDraft, remindNotice, restoreNotice, setPinned, withdrawNotice,
   type Actor, type WriteResult,
 } from '../services/staffNoticesWrite.service.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -19,23 +19,28 @@ import { NOT_AVAILABLE } from './staffNotices.controller.js';
 
 const audienceSchema = z.object({
   everyone: z.boolean(),
-  branchIds: z.array(z.string().max(36)).max(100).default([]),
-  departmentIds: z.array(z.string().max(20)).max(100).default([]),
+  branchIds: z.array(z.string().max(36)).max(100),
+  departmentIds: z.array(z.string().max(20)).max(100),
 });
-// Lengths are checked with the form's own words (noticeTextProblem); these caps only stop absurd requests.
+// Lengths are checked with the form's own words (noticeTextProblem); these caps only stop absurd requests. Every field is
+// required, no defaults: the edit is a full replace (columnsOf writes every column), so a field left out must be refused,
+// never quietly turned into "not pinned" / "no attachments" (ARCHITECTURE: PATCH bodies).
 const noticeFields = {
   title: z.string().max(2000),
   body: z.string().max(50000),
   audience: audienceSchema,
-  pinned: z.boolean().default(false),
-  asksConfirm: z.boolean().default(false),
+  pinned: z.boolean(),
+  asksConfirm: z.boolean(),
   showUntil: z.string().max(10).nullable(),
+  // Missing, empty or absurd → the form's own words, not zod's (AC-NB-44).
+  categoryId: z.string({ error: PICK_CATEGORY }).min(1, PICK_CATEGORY).max(36, PICK_CATEGORY),
 };
 const createSchema = z.object({ ...noticeFields, action: z.enum(['draft', 'post']) });
 const editSchema = z.object({
   ...noticeFields,
   version: z.number().int().min(1),
-  keepAttachmentIds: z.array(z.string().max(60)).max(10).default([]),
+  keepAttachmentIds: z.array(z.string().max(60)).max(10),
+  // Leaving it out is the harmless choice (keep the confirmations).
   reconfirm: z.boolean().default(false),
 });
 const versionSchema = z.object({ version: z.number().int().min(1) });

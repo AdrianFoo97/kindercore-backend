@@ -4168,6 +4168,55 @@ export const ARCHITECTURE: Architecture = {
       "endpoints": [
         {
           "method": "GET",
+          "path": "/api/staff-notice-categories",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "listNoticeCategories",
+          "controller": "staffNoticeCategories.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notice-categories/reorder",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "reorderNoticeCategories",
+          "controller": "staffNoticeCategories.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notice-categories",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "createNoticeCategory",
+          "controller": "staffNoticeCategories.controller"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/staff-notice-categories/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "updateNoticeCategory",
+          "controller": "staffNoticeCategories.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/staff-notice-categories/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "deleteNoticeCategory",
+          "controller": "staffNoticeCategories.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/staff-notices",
           "middleware": [
             "authMiddleware"
@@ -5311,6 +5360,20 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "staffNoticeCategories.controller",
+      "services": [
+        "listOrder.logic",
+        "staffNoticeCategories.logic",
+        "staffNoticeCategories.service",
+        "staffNotices.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "StaffNotice",
+        "StaffNoticeCategory"
+      ]
+    },
+    {
       "id": "staffNotices.controller",
       "services": [
         "privateUploads.service",
@@ -5355,6 +5418,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "task-categories.controller",
       "services": [
+        "listOrder.logic",
         "taskCategories.logic"
       ],
       "controllers": [],
@@ -5585,6 +5649,12 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "StoredImage"
       ]
+    },
+    {
+      "id": "listOrder.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "messageTemplates.logic",
@@ -5869,6 +5939,20 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "staffNoticeCategories.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "staffNoticeCategories.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "StaffNoticeCategory"
+      ]
+    },
+    {
       "id": "staffNotices.logic",
       "services": [],
       "controllers": [],
@@ -5894,6 +5978,7 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "StaffNotice",
+        "StaffNoticeCategory",
         "StaffNoticeDeletion",
         "StaffNoticeEvent",
         "StaffNoticeSeen"
@@ -6017,6 +6102,7 @@ export const ARCHITECTURE: Architecture = {
     "SpeechClip",
     "StaffJoinRequest",
     "StaffNotice",
+    "StaffNoticeCategory",
     "StaffNoticeDeletion",
     "StaffNoticeEvent",
     "StaffNoticeSeen",

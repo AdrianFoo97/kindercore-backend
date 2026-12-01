@@ -788,6 +788,8 @@ export const schoolNews = mysqlTable('SchoolNews', {
 // and/or departments) worked out live on every read — never a stored list of people.
 export const staffNotices = mysqlTable('StaffNotice', {
   id: varchar('id', { length: 36 }).primaryKey(),
+  /** Its category (required; ADR 0020). */
+  categoryId: varchar('categoryId', { length: 36 }).notNull(),
   status: mysqlEnum('status', ['DRAFT', 'POSTED', 'WITHDRAWN']).notNull(),
   title: varchar('title', { length: 120 }).notNull(),
   body: text('body').notNull(),
@@ -815,7 +817,21 @@ export const staffNotices = mysqlTable('StaffNotice', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedByUserId: varchar('updatedByUserId', { length: 36 }),
   updatedByName: varchar('updatedByName', { length: 191 }),
-}, t => ({ byStatus: index('StaffNotice_status_postedAt_idx').on(t.status, t.postedAt) }));
+}, t => ({ byStatus: index('StaffNotice_status_postedAt_idx').on(t.status, t.postedAt), byCategory: index('StaffNotice_categoryId_idx').on(t.categoryId) }));
+
+/** Notice categories (ADR 0020): the school's list; `builtIn` marks the default (General) and New students — never their names. */
+export const staffNoticeCategories = mysqlTable('StaffNoticeCategory', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  name: varchar('name', { length: 191 }).notNull(),
+  icon: varchar('icon', { length: 40 }).notNull(),
+  color: varchar('color', { length: 7 }).notNull(),
+  builtIn: mysqlEnum('builtIn', ['DEFAULT', 'SCHOOL_NEWS']),
+  newNoticesAskConfirm: boolean('newNoticesAskConfirm').notNull().default(false),
+  newNoticesNoEnd: boolean('newNoticesNoEnd').notNull().default(false),
+  sortOrder: int('sortOrder').notNull().default(0),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ oneEach: uniqueIndex('StaffNoticeCategory_builtIn_key').on(t.builtIn) }));
 
 /** Who has seen / confirmed a notice, and seen a school-news post — one row per person per item; the first time is kept. */
 export const staffNoticeSeen = mysqlTable('StaffNoticeSeen', {

@@ -142,12 +142,14 @@ describe('Security — every sensitive area is limited to the right role', () =>
     }
   });
 
-  it('only those who may post staff notices write, manage, remind or see who read a notice (Post staff notices)', () => {
+  it('only those who may post staff notices write, manage, remind, see who read a notice or keep the notice categories (Post staff notices)', () => {
     for (const [m, p] of [
       ['GET', '/api/staff-notices/manage'], ['GET', '/api/staff-notices/drafts'], ['GET', '/api/staff-notices/audience-count'], ['POST', '/api/staff-notices'],
       ['PATCH', '/api/staff-notices/:id'], ['DELETE', '/api/staff-notices/:id'], ['POST', '/api/staff-notices/:id/post'],
       ['POST', '/api/staff-notices/:id/pin'], ['POST', '/api/staff-notices/:id/withdraw'], ['POST', '/api/staff-notices/:id/restore'],
       ['POST', '/api/staff-notices/:id/remind'], ['GET', '/api/staff-notices/:id/read-list'], ['GET', '/api/staff-notices/:id/history'],
+      ['POST', '/api/staff-notice-categories'], ['POST', '/api/staff-notice-categories/reorder'], ['PATCH', '/api/staff-notice-categories/:id'],
+      ['DELETE', '/api/staff-notice-categories/:id'],
     ] as const) {
       expect(gateOf(m, p)?.[0], `${m} ${p}`).toMatch(/^requireView\((POST_NOTICES|'HR_NOTICES_POST')\)$/);
     }

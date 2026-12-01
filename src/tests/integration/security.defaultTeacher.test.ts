@@ -152,8 +152,8 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/staff-notices/manage'],
     ['GET', '/api/staff-notices/drafts'],
     ['GET', '/api/staff-notices/audience-count?everyone=true'],
-    ['POST', '/api/staff-notices', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, action: 'post' }],
-    ['PATCH', '/api/staff-notices/any', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, version: 1 }],
+    ['POST', '/api/staff-notices', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, categoryId: 'any', action: 'post' }],
+    ['PATCH', '/api/staff-notices/any', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, categoryId: 'any', version: 1 }],
     ['DELETE', '/api/staff-notices/any'],
     ['POST', '/api/staff-notices/any/post', { version: 1 }],
     ['POST', '/api/staff-notices/any/pin', { pinned: true }],
@@ -163,6 +163,11 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/staff-notices/any/read-list'],
     ['GET', '/api/staff-notices/any/history'],
     ['PATCH', '/api/settings/staff_notice_show_days', { value: 10 }],
+    // …and keeping the notice category list (ADR 0020).
+    ['POST', '/api/staff-notice-categories', { name: 'x', icon: 'faStar', color: '#123456', newNoticesAskConfirm: false, newNoticesNoEnd: false }],
+    ['POST', '/api/staff-notice-categories/reorder', { orderedIds: ['any'] }],
+    ['PATCH', '/api/staff-notice-categories/any', { name: 'x' }],
+    ['DELETE', '/api/staff-notice-categories/any'],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

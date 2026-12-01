@@ -92,4 +92,6 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'POST /api/staff-notices/:id/confirm': '"I\'ve read this" for the caller only — 404 unless they are in its audience; can\'t be undone.',
   'GET /api/staff-notices/:id/attachments/:fileId': 'A notice\'s photo / PDF — the handler serves it only to its audience while posted, posters and admins.',
   'POST /api/school-news/seen': 'Marks school news posts seen for the caller only — only posts still on the board.',
+  // Notice categories (ADR 0020): the board filter needs every category's name, icon and colour.
+  'GET /api/staff-notice-categories': 'The notice category list (name, icon, colour, order) for the board filter — no personal data; how many notices use each, the starting values and the icon set only for those who may post.',
 };
