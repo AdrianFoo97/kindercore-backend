@@ -41,6 +41,8 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent'], ANALYSIS),
   // Operations → Working day — for whoever plans the timetable.
   ...byKey(['planner_lunch_minutes'], [{ module: MODULES.TOOLS }]),
+  // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29).
+  ...byKey(['staff_notice_show_days'], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
 };
 
 /** Statutory contributions (Payroll → Allowances): EPF / SOCSO / EIS rates, ceilings and switches. */

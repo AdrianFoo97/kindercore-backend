@@ -10,6 +10,7 @@ import { stripHiddenTemplates, visibleTemplateGroups } from '../services/message
 import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, type Branch } from '../services/branches.logic.js';
 import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
+import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -69,6 +70,12 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   let val = parsed.data.value as any;
   if (key === 'lost_reasons') {
     val = normalizeLostReasons(val);
+  }
+  // Staff notices' "Show new notices for": whole days 1–365, refused with the reason — never clamped (BR-NB-29).
+  if (key === SHOW_DAYS_SETTING) {
+    const daysProblem = showDaysProblem(val);
+    if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
+    val = Number(val);
   }
   // Branches: each keeps a lasting id (classes and subjects point at it) — and
   // one that still has classes or subjects can't be removed.

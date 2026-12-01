@@ -1236,6 +1236,83 @@ CREATE TABLE `StaffJoinRequest` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffNotice` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('DRAFT','POSTED','WITHDRAWN') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `body` text COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attachments` json DEFAULT NULL,
+  `audienceEveryone` tinyint(1) NOT NULL DEFAULT '1',
+  `audienceBranchIds` json DEFAULT NULL,
+  `audienceDepartmentIds` json DEFAULT NULL,
+  `pinned` tinyint(1) NOT NULL DEFAULT '0',
+  `asksConfirm` tinyint(1) NOT NULL DEFAULT '0',
+  `showUntil` date DEFAULT NULL,
+  `version` int NOT NULL DEFAULT '1',
+  `createdByUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `postedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `postedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `postedAt` datetime(3) DEFAULT NULL,
+  `editedAt` datetime(3) DEFAULT NULL,
+  `lastRemindedAt` datetime(3) DEFAULT NULL,
+  `withdrawnAt` datetime(3) DEFAULT NULL,
+  `withdrawnByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  `updatedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `StaffNotice_status_postedAt_idx` (`status`,`postedAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffNoticeDeletion` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `postedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `postedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `postedAt` datetime(3) DEFAULT NULL,
+  `deletedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `deletedByName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `deletedAt` datetime(3) NOT NULL,
+  `audienceCount` int NOT NULL,
+  `seenCount` int NOT NULL,
+  `confirmedCount` int NOT NULL,
+  `asksConfirm` tinyint(1) NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffNoticeEvent` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `noticeId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `at` datetime(3) NOT NULL,
+  `detail` json DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `StaffNoticeEvent_notice_at_idx` (`noticeId`,`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffNoticeSeen` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `itemKind` enum('NOTICE','SCHOOL_NEWS') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `itemId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `seenAt` datetime(3) NOT NULL,
+  `confirmedAt` datetime(3) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `StaffNoticeSeen_item_teacher_key` (`itemKind`,`itemId`,`teacherId`),
+  KEY `StaffNoticeSeen_teacher_idx` (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `StoredImage` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `kind` varchar(32) COLLATE utf8mb4_unicode_ci NOT NULL,

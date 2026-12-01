@@ -148,6 +148,21 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/profit-sharing/publications/2025/0/unpublish', { reason: 'x' }],
     // Hiding school news — whoever runs enrolment (Students).
     ['POST', '/api/school-news/any/hide'],
+    // Staff notices — posting, managing, reminding and seeing who read one need "Post staff notices"; so does its setting.
+    ['GET', '/api/staff-notices/manage'],
+    ['GET', '/api/staff-notices/drafts'],
+    ['GET', '/api/staff-notices/audience-count?everyone=true'],
+    ['POST', '/api/staff-notices', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, action: 'post' }],
+    ['PATCH', '/api/staff-notices/any', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, version: 1 }],
+    ['DELETE', '/api/staff-notices/any'],
+    ['POST', '/api/staff-notices/any/post', { version: 1 }],
+    ['POST', '/api/staff-notices/any/pin', { pinned: true }],
+    ['POST', '/api/staff-notices/any/withdraw'],
+    ['POST', '/api/staff-notices/any/restore'],
+    ['POST', '/api/staff-notices/any/remind'],
+    ['GET', '/api/staff-notices/any/read-list'],
+    ['GET', '/api/staff-notices/any/history'],
+    ['PATCH', '/api/settings/staff_notice_show_days', { value: 10 }],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

@@ -31,13 +31,14 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(Object.keys(APPROVED_ANY_SIGNED_IN).filter(k => !actual.has(k))).toEqual([]);
   });
 
-  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, or your own profile photo and display name', () => {
+  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices and seeing school news (your own records), or your own profile photo and display name', () => {
     const writes = signedInOnly.filter(e => e.method !== 'GET').map(key).sort();
     expect(writes).toEqual([
       'DELETE /api/auth/me/photo', 'DELETE /api/purchase-requests/:id', 'PATCH /api/purchase-requests/:id',
       'POST /api/bug-reports', 'POST /api/facility-issues', 'POST /api/feature-requests', 'POST /api/incidents',
       'POST /api/notifications/:id/read', 'POST /api/notifications/read-all', 'POST /api/purchase-requests',
-      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-steps/images', 'POST /api/upload/bug-report-photos',
+      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-steps/images',
+      'POST /api/staff-notices/:id/confirm', 'POST /api/staff-notices/:id/seen', 'POST /api/upload/bug-report-photos',
       'PUT /api/auth/me/display-name', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
     ]);
   });
@@ -138,6 +139,17 @@ describe('Security — every sensitive area is limited to the right role', () =>
       ['POST', '/api/auth/invite'], ['PUT', '/api/auth/users/:id/auth-roles'], ['POST', '/api/auth-roles'],
     ] as const) {
       expect(gateOf(m, p), `${m} ${p}`).toEqual(['adminMiddleware']);
+    }
+  });
+
+  it('only those who may post staff notices write, manage, remind or see who read a notice (Post staff notices)', () => {
+    for (const [m, p] of [
+      ['GET', '/api/staff-notices/manage'], ['GET', '/api/staff-notices/drafts'], ['GET', '/api/staff-notices/audience-count'], ['POST', '/api/staff-notices'],
+      ['PATCH', '/api/staff-notices/:id'], ['DELETE', '/api/staff-notices/:id'], ['POST', '/api/staff-notices/:id/post'],
+      ['POST', '/api/staff-notices/:id/pin'], ['POST', '/api/staff-notices/:id/withdraw'], ['POST', '/api/staff-notices/:id/restore'],
+      ['POST', '/api/staff-notices/:id/remind'], ['GET', '/api/staff-notices/:id/read-list'], ['GET', '/api/staff-notices/:id/history'],
+    ] as const) {
+      expect(gateOf(m, p)?.[0], `${m} ${p}`).toMatch(/^requireView\((POST_NOTICES|'HR_NOTICES_POST')\)$/);
     }
   });
 });

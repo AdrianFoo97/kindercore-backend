@@ -67,6 +67,38 @@ export async function notifyPeople(message: NotificationMessage, userIds: string
   }
 }
 
+/**
+ * Tell many staff members something personal (an every-staff event — e.g. a staff notice), each with their own link
+ * (it carries their staff record id): one query for who switched it off, one for the accounts, one insert — not a
+ * round of queries per person. Only personal events (they need a staff record, not a role). Never throws.
+ */
+export async function notifyEachPerson(
+  kind: NotificationMessage['kind'],
+  build: (teacherId: string) => NotificationMessage,
+  userIds: string[],
+  opts: { actorUserId?: string | null } = {},
+): Promise<void> {
+  try {
+    const event = NOTIFICATION_EVENTS.find(e => e.kind === kind);
+    if (!event?.audience.personal) return;
+    const muted = new Set((await db.select({ userId: notificationMutes.userId }).from(notificationMutes)
+      .where(eq(notificationMutes.kind, kind))).map(m => m.userId));
+    const named = [...new Set(userIds)].filter(id => id !== opts.actorUserId && !muted.has(id));
+    if (!named.length) return;
+    const people = await db.select({ id: users.id, teacherId: users.teacherId }).from(users)
+      .where(and(inArray(users.id, named), eq(users.activated, true)));
+    const now = new Date();
+    const rows = people.flatMap(p => {
+      if (!p.teacherId) return [];
+      const m = build(p.teacherId);
+      return [{ id: randomUUID(), userId: p.id, kind: m.kind, title: m.title, body: m.body, link: m.link, createdAt: now }];
+    });
+    if (rows.length) await db.insert(notifications).values(rows);
+  } catch (e) {
+    console.warn(`[notifications] Couldn't send ${kind}:`, e instanceof Error ? e.message : e);
+  }
+}
+
 /** Whether this person's roles (or staff record, for personal events) give them this message. */
 async function may(message: NotificationMessage, p: { id: string; role: string; teacherId: string | null }): Promise<boolean> {
   const admin = isAdmin(p.role);

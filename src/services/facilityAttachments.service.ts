@@ -21,7 +21,8 @@ export function attachmentProblem(files: { mimetype: string; size: number }[]): 
   if (files.length > MAX_FACILITY_ATTACHMENTS) return `Attach up to ${MAX_FACILITY_ATTACHMENTS} photos or videos`;
   for (const f of files) {
     const kind = attachmentKind(f.mimetype);
-    if (!kind) return TYPE_MESSAGE;
+    // Its own kinds only — the shared list also has PDFs (staff notices), which a facility issue doesn't take.
+    if (kind !== 'image' && kind !== 'video') return TYPE_MESSAGE;
     const max = kind === 'video' ? MAX_FACILITY_VIDEO_BYTES : MAX_FACILITY_IMAGE_BYTES;
     if (f.size > max) return `Each ${kind} must be under ${max / MB} MB`;
   }

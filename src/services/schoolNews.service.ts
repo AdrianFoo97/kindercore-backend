@@ -1,8 +1,9 @@
 import { randomUUID } from 'crypto';
-import { and, eq, gte, isNotNull } from 'drizzle-orm';
+import { eq, gte } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { packages, schoolNews, students, systemSettings, users } from '../db/schema.js';
-import { notifyPeople } from './notifications.service.js';
+import { packages, schoolNews, students, systemSettings } from '../db/schema.js';
+import { notifyEachPerson } from './notifications.service.js';
+import { currentStaff } from './staffAudience.service.js';
 import { schoolNewsMessage } from './notifications.logic.js';
 import { ENROLMENT_NEWS_SETTING, NEWS_SHOW_DAYS, enrolmentNews, enrolmentNewsOn, visibleNews } from './schoolNews.logic.js';
 
@@ -29,17 +30,17 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
     const now = opts.now ?? new Date();
     const news = enrolmentNews({ programme: s.programme, age: s.age }, s.startDate ?? s.enrolledAt, now);
     if (!news) return;
+    const newsId = randomUUID();
     try {
-      await db.insert(schoolNews).values({ id: randomUUID(), kind: 'ENROLMENT', sourceId: studentId, title: news.title, body: news.body, postedAt: now });
+      await db.insert(schoolNews).values({ id: newsId, kind: 'ENROLMENT', sourceId: studentId, title: news.title, body: news.body, postedAt: now });
     } catch (e: any) {
       if (e?.code === DUPLICATE_KEY || e?.cause?.code === DUPLICATE_KEY) return; // already posted for this child
       throw e;
     }
-    const staff = await db.select({ id: users.id, teacherId: users.teacherId }).from(users)
-      .where(and(eq(users.activated, true), isNotNull(users.teacherId)));
-    for (const p of staff) {
-      await notifyPeople(schoolNewsMessage({ teacherId: p.teacherId!, title: news.title, body: news.body }), [p.id], { actorUserId: opts.actorUserId });
-    }
+    // Everyone on the staff now (not people who have left) — the same people the Notices board shows it to.
+    const staff = await currentStaff(now);
+    await notifyEachPerson('SCHOOL_NEWS', teacherId => schoolNewsMessage({ teacherId, newsId, title: news.title, body: news.body }),
+      staff.map(p => p.userId), { actorUserId: opts.actorUserId });
   } catch (e) {
     console.warn('[school-news] Enrolment post skipped:', e instanceof Error ? e.message : e);
   }

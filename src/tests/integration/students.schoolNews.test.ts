@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  leads, notifications, packages, schoolNews, studentEnrollments, students, systemSettings, userAuthRoles, users,
+  leads, notifications, packages, schoolNews, studentEnrollments, students, systemSettings, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { postEnrolmentNews } from '../../services/schoolNews.service.js';
 import { ENROLMENT_NEWS_SETTING } from '../../services/schoolNews.logic.js';
@@ -14,11 +14,13 @@ import { PKG, seedPackages } from '../fixtures/students.js';
 // School news, over real HTTP: when the front desk enrols a child (a package
 // assigned), everyone on the staff sees it on Home and is told — the class and
 // start date only, never the child's name. Once per child; old imports aren't
-// news; it can be switched off; the front desk can hide a post.
+// news; it can be switched off; the front desk can hide a post. The bell opens
+// the post on the Notices board, and goes only to people still on the staff.
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const CHILD = 'Aisha Rahman';
 const TINA_TEACHER = 't-tina';
+const LEFT_TEACHER = 't-left';
 
 let server: LiveServer;
 let desk: Caller; // Front Desk Officer (Students)
@@ -28,8 +30,13 @@ let leadSeq = 0;
 const today = () => new Date().toISOString().slice(0, 10);
 
 beforeAll(async () => {
-  await resetTables(notifications, userAuthRoles, users);
+  await resetTables(notifications, userAuthRoles, users, teachers);
+  await db.insert(teachers).values([
+    { id: TINA_TEACHER, name: 'Tina Teacher', color: '#7c3aed', createdAt: NOW, updatedAt: NOW },
+    { id: LEFT_TEACHER, name: 'Leo Left', color: '#7c3aed', resignedAt: new Date('2025-06-30T00:00:00Z'), createdAt: NOW, updatedAt: NOW },
+  ]);
   await db.insert(users).values([
+    await activeUser({ id: 'u-left', email: 'left@kindertech.test', name: 'Leo Left', role: 'USER', teacherId: LEFT_TEACHER }),
     await activeUser({ id: 'u-desk', email: 'desk@kindertech.test', name: 'Dana Desk', role: 'USER' }),
     await activeUser({ id: 'u-tina', email: 'tina@kindertech.test', name: 'Tina Teacher', role: 'USER', teacherId: TINA_TEACHER }),
   ]);
@@ -70,8 +77,14 @@ describe('School news — a new enrolment', () => {
     expect(news[0].title).toBe('A new friend is joining Kindergarten (5Y)!');
     expect(JSON.stringify(news)).not.toContain('Aisha');
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
-    expect(told.filter(n => n.kind === 'SCHOOL_NEWS').map(n => n.link)).toEqual([`/teachers/${TINA_TEACHER}/home`]);
+    expect(told.filter(n => n.kind === 'SCHOOL_NEWS').map(n => n.link)).toEqual([`/teachers/${TINA_TEACHER}/notices?news=${news[0].id}`]);
     expect(JSON.stringify(told.filter(n => n.kind === 'SCHOOL_NEWS'))).not.toContain('Aisha');
+  });
+
+  it('tells only people still on the staff — never someone who has left', async () => {
+    await enrol(today());
+    const told = await db.select().from(notifications).where(eq(notifications.kind, 'SCHOOL_NEWS'));
+    expect(told.map(n => n.userId)).toEqual(['u-tina']);
   });
 
   it('posts once per child, and not for an old start date (an import of past students)', async () => {

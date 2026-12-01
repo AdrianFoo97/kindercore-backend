@@ -13,10 +13,14 @@ import { index,
   primaryKey,
   uniqueIndex,
   double,
+  date,
 } from 'drizzle-orm/mysql-core';
 // Every JSON column but SystemSetting.value (it has its own reading) — see jsonColumn.
 import { jsonColumn } from './jsonColumn.js';
 import { customType } from 'drizzle-orm/mysql-core';
+
+/** A private uploaded file (privateUploads.service StoredAttachment) — each upload says which kinds it takes. */
+type StoredFile = { id: string; kind: 'image' | 'video' | 'pdf'; mime: string; size: number; name: string };
 
 /** Raw bytes (up to 16 MB) — for images kept in the database. */
 const mediumBlob = customType<{ data: Buffer; driverData: Buffer }>({ dataType() { return 'mediumblob'; } });
@@ -780,6 +784,79 @@ export const schoolNews = mysqlTable('SchoolNews', {
   hiddenByUserId: varchar('hiddenByUserId', { length: 36 }),
 }, t => ({ oncePerSource: uniqueIndex('SchoolNews_kind_sourceId_key').on(t.kind, t.sourceId) }));
 
+// Staff noticeboard (requirement staff-noticeboard.md, ADR 0018). Who a notice reaches is a rule (everyone, or branches
+// and/or departments) worked out live on every read — never a stored list of people.
+export const staffNotices = mysqlTable('StaffNotice', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  status: mysqlEnum('status', ['DRAFT', 'POSTED', 'WITHDRAWN']).notNull(),
+  title: varchar('title', { length: 120 }).notNull(),
+  body: text('body').notNull(),
+  /** Photos / PDFs — files in the private upload root (staffNoticeAttachments.service), served only to the audience. */
+  attachments: jsonColumn('attachments').$type<StoredFile[]>(),
+  audienceEveryone: boolean('audienceEveryone').notNull().default(true),
+  audienceBranchIds: jsonColumn('audienceBranchIds').$type<string[]>(),
+  audienceDepartmentIds: jsonColumn('audienceDepartmentIds').$type<string[]>(),
+  pinned: boolean('pinned').notNull().default(false),
+  asksConfirm: boolean('asksConfirm').notNull().default(false),
+  /** Last Malaysian day it shows ('YYYY-MM-DD'); null = no end. */
+  showUntil: date('showUntil', { mode: 'string' }),
+  /** Raised by every write a form could clash with — a save from an older version gets 409 (ADR 0018). */
+  version: int('version').notNull().default(1),
+  createdByUserId: varchar('createdByUserId', { length: 36 }).notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  postedByUserId: varchar('postedByUserId', { length: 36 }),
+  postedByName: varchar('postedByName', { length: 191 }),
+  postedAt: datetime('postedAt', { mode: 'date', fsp: 3 }),
+  editedAt: datetime('editedAt', { mode: 'date', fsp: 3 }),
+  lastRemindedAt: datetime('lastRemindedAt', { mode: 'date', fsp: 3 }),
+  withdrawnAt: datetime('withdrawnAt', { mode: 'date', fsp: 3 }),
+  withdrawnByUserId: varchar('withdrawnByUserId', { length: 36 }),
+  /** The last version-raising write: when and by whom (the 409 says it). */
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedByUserId: varchar('updatedByUserId', { length: 36 }),
+  updatedByName: varchar('updatedByName', { length: 191 }),
+}, t => ({ byStatus: index('StaffNotice_status_postedAt_idx').on(t.status, t.postedAt) }));
+
+/** Who has seen / confirmed a notice, and seen a school-news post — one row per person per item; the first time is kept. */
+export const staffNoticeSeen = mysqlTable('StaffNoticeSeen', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  itemKind: mysqlEnum('itemKind', ['NOTICE', 'SCHOOL_NEWS']).notNull(),
+  itemId: varchar('itemId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  seenAt: datetime('seenAt', { mode: 'date', fsp: 3 }).notNull(),
+  confirmedAt: datetime('confirmedAt', { mode: 'date', fsp: 3 }),
+}, t => ({
+  onePerPerson: uniqueIndex('StaffNoticeSeen_item_teacher_key').on(t.itemKind, t.itemId, t.teacherId),
+  byTeacher: index('StaffNoticeSeen_teacher_idx').on(t.teacherId),
+}));
+
+/** A notice's history, append-only: posted, edited, asked again (with the earlier words and records), pinned, reminded… */
+export const staffNoticeEvents = mysqlTable('StaffNoticeEvent', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  noticeId: varchar('noticeId', { length: 36 }).notNull(),
+  kind: varchar('kind', { length: 30 }).notNull(),
+  byUserId: varchar('byUserId', { length: 36 }),
+  byName: varchar('byName', { length: 191 }),
+  at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
+  detail: jsonColumn('detail'),
+}, t => ({ byNotice: index('StaffNoticeEvent_notice_at_idx').on(t.noticeId, t.at) }));
+
+/** What's left of a deleted notice (BR-NB-31): who, when and the counts — no text, no reader names. */
+export const staffNoticeDeletions = mysqlTable('StaffNoticeDeletion', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  title: varchar('title', { length: 120 }).notNull(),
+  postedByUserId: varchar('postedByUserId', { length: 36 }),
+  postedByName: varchar('postedByName', { length: 191 }),
+  postedAt: datetime('postedAt', { mode: 'date', fsp: 3 }),
+  deletedByUserId: varchar('deletedByUserId', { length: 36 }).notNull(),
+  deletedByName: varchar('deletedByName', { length: 191 }).notNull(),
+  deletedAt: datetime('deletedAt', { mode: 'date', fsp: 3 }).notNull(),
+  audienceCount: int('audienceCount').notNull(),
+  seenCount: int('seenCount').notNull(),
+  confirmedCount: int('confirmedCount').notNull(),
+  asksConfirm: boolean('asksConfirm').notNull(),
+});
+
 // Feature ideas sent from the ⋯ menu (Request a feature). Admins review them in
 // Tools → Feature requests; the sender only gets a "sent" confirmation — no status to follow.
 export const featureRequests = mysqlTable('FeatureRequest', {
@@ -868,7 +945,7 @@ export const facilityIssues = mysqlTable('FacilityIssue', {
   statusNote: varchar('statusNote', { length: 1000 }),
   // Photos / videos from the reporter — files live in the private upload
   // root (facilityAttachments.service), served only to reporter + managers.
-  attachments: jsonColumn('attachments').$type<{ id: string; kind: 'image' | 'video'; mime: string; size: number; name: string }[]>(),
+  attachments: jsonColumn('attachments').$type<StoredFile[]>(),
   reportedByUserId: varchar('reportedByUserId', { length: 36 }).notNull(),
   reportedByName: varchar('reportedByName', { length: 191 }).notNull(),
   statusUpdatedByName: varchar('statusUpdatedByName', { length: 191 }),
@@ -896,8 +973,8 @@ export const purchaseRequests = mysqlTable('PurchaseRequest', {
   cost: decimal('cost', { precision: 10, scale: 2 }),
   // Receipt photo — private upload root (purchaseReceipts.service), managers only.
   // Photos the requester attached (e.g. the exact product) — private files, see purchasePhotos.service.
-  photos: jsonColumn('photos').$type<{ id: string; kind: 'image' | 'video'; mime: string; size: number; name: string }[]>(),
-  receipt: jsonColumn('receipt').$type<{ id: string; kind: 'image' | 'video'; mime: string; size: number; name: string }>(),
+  photos: jsonColumn('photos').$type<StoredFile[]>(),
+  receipt: jsonColumn('receipt').$type<StoredFile>(),
   declineReason: varchar('declineReason', { length: 500 }),
   // The supervisor's note on the item ("Out of stock at MR DIY, trying again
   // next week") — shown on the list and to the requester.

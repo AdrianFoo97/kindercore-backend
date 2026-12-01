@@ -7,7 +7,7 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED';
+  | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE';
 
 export interface NotificationMessage { kind: NotificationKind; title: string; body: string | null; link: string }
 
@@ -78,6 +78,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_APPRAISAL_READY', category: 'About you', label: 'Your appraisal', description: 'Your appraisal is signed off and waiting for you to confirm.', audience: PERSONAL },
   { kind: 'MY_POINTS', category: 'About you', label: 'Points you receive', description: 'You’re granted points.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
+  { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
   { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered or approved.', audience: PERSONAL },
@@ -316,9 +317,24 @@ export function featureRequestedMessage(f: { title: string; requestedByName: str
   };
 }
 
-/** School news, to one staff member — opens their Home, where the news card is. */
-export function schoolNewsMessage(n: { teacherId: string; title: string; body: string }): NotificationMessage {
-  return { kind: 'SCHOOL_NEWS', title: clip(n.title, 191), body: clip(n.body, 300), link: `/teachers/${encodeURIComponent(n.teacherId)}/home` };
+/** School news, to one staff member — opens their Notices board on that post (never the child it came from). */
+export function schoolNewsMessage(n: { teacherId: string; newsId: string; title: string; body: string }): NotificationMessage {
+  return {
+    kind: 'SCHOOL_NEWS', title: clip(n.title, 191), body: clip(n.body, 300),
+    link: `/teachers/${encodeURIComponent(n.teacherId)}/notices?news=${encodeURIComponent(n.newsId)}`,
+  };
+}
+
+const NOTICE_TITLES = { NEW: 'New notice', UPDATED: 'Updated notice', REMIND: 'Please confirm you’ve read' } as const;
+
+/** A staff notice, to one staff member (requirement §9) — opens the notice. */
+export function staffNoticeMessage(n: { teacherId: string; noticeId: string; title: string; why: keyof typeof NOTICE_TITLES }): NotificationMessage {
+  return {
+    kind: 'STAFF_NOTICE',
+    title: clip(`${NOTICE_TITLES[n.why]}: ${n.title}`, 191),
+    body: null,
+    link: `/teachers/${encodeURIComponent(n.teacherId)}/notices/${encodeURIComponent(n.noticeId)}`,
+  };
 }
 
 /** A branch's timetable went live — opens their own timetable. */

@@ -4,20 +4,18 @@ import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import path from 'path';
 import { db } from '../db/client.js';
-import { facilityIssues, users } from '../db/schema.js';
+import { facilityIssues } from '../db/schema.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import {
   FACILITY_ATTACHMENTS_DIR, attachmentProblem, discardUploads, toAttachment,
 } from '../services/facilityAttachments.service.js';
-import { sendPrivateFile } from '../services/privateUploads.service.js';
+import { fileStem, sendPrivateFile } from '../services/privateUploads.service.js';
 import { notify, notifyOwner } from '../services/notifications.service.js';
 import { facilityMessage, myReportMessage } from '../services/notifications.logic.js';
+import { nameOf } from '../services/userNames.service.js';
 
 /** The AuthView that makes someone a facility manager (Admin → Views); Admins always are. */
 export const FACILITY_MANAGE_VIEW = 'OPERATION_FACILITY_MANAGE';
-
-/** A stored file name without its extension (e.g. 'abc.jpg' → 'abc'). */
-export const fileStem = (name: string) => name.replace(/\.[a-z0-9]+$/i, '');
 
 // Facility issues (Operation → Facilities): any staff member reports
 // something broken — a door, a leaking pipe, the aircon — and facility
@@ -46,10 +44,6 @@ const statusSchema = z.object({
 const validationError = (res: Response, error: z.ZodError) =>
   res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
 
-async function nameOf(userId: string, fallback: string): Promise<string> {
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  return u?.name ?? fallback;
-}
 
 async function loadOne(id: string) {
   const [row] = await db.select().from(facilityIssues).where(eq(facilityIssues.id, id));

@@ -163,5 +163,6 @@ describe('Notifications — every access role', () => {
       // Everything they get except the one they switched off.
       expect((r.body.items as { kind: string }[]).map(n => n.kind).sort(), who).toEqual(broadcast(kinds).slice(1).sort());
     }
-  });
+    // ~100 real requests and notifies (every role saves its settings, then gets every event): 2.5–5 s on a busy machine, over the 5 s default.
+  }, 30_000);
 });

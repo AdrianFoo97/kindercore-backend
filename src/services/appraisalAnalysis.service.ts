@@ -7,16 +7,12 @@ import { scorable } from './appraisalRuns.service.js';
 import { loadTemplate, type TemplateDetail } from './appraisalTemplates.service.js';
 import { sectionNames, xyPoints, type AnalysisPeriod, type SectionRow } from './appraisalAnalysis.logic.js';
 import { inStaffScope, type StaffScope } from './performanceScope.service.js';
+import { parseList } from '../utils/jsonList.js';
 
 // HRMS → Appraisal analysis (see appraisalAnalysis.logic.ts). Only COMPLETED
 // appraisals count (signed off and confirmed), only for the staff the asker may
 // see in Performance Management (their team, or everyone with whole-school HR).
 
-const parseList = (v: unknown): string[] => {
-  let x = v;
-  if (typeof x === 'string') { try { x = JSON.parse(x); } catch { return []; } }
-  return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
-};
 
 /** The forms that have completed appraisals, each with the section names that can go on an axis. */
 export async function analysisForms(scope: StaffScope) {

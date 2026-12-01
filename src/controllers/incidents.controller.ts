@@ -3,10 +3,11 @@ import { randomUUID } from 'crypto';
 import { asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { incidentReportLogs, incidentReports, incidentReportStudents, leads, students, users } from '../db/schema.js';
+import { incidentReportLogs, incidentReports, incidentReportStudents, leads, students } from '../db/schema.js';
 import { notify, notifyOwner } from '../services/notifications.service.js';
 import { incidentMessage, myReportMessage } from '../services/notifications.logic.js';
 import { patchOf } from '../validators/patchOf.js';
+import { nameOf } from '../services/userNames.service.js';
 
 // Incident reports (Operation → Incidents), replacing the old Google Form.
 // Any staff member files one — teachers from their mobile app — and the
@@ -99,10 +100,6 @@ async function resolveStudents(ids: string[]): Promise<{ studentId: string; chil
   return rows.map(r => ({ studentId: r.id, childName: r.studentName ?? r.leadName ?? 'Unnamed child' }));
 }
 
-async function nameOf(userId: string, fallback: string): Promise<string> {
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  return u?.name ?? fallback;
-}
 
 const validationError = (res: Response, error: z.ZodError) =>
   res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });

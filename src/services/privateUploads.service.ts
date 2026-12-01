@@ -14,9 +14,11 @@ export const MB = 1024 * 1024;
 const EXT_BY_MIME: Record<string, string> = {
   'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
   'video/mp4': '.mp4', 'video/quicktime': '.mov', 'video/webm': '.webm',
+  'application/pdf': '.pdf',
 };
 
-export type AttachmentKind = 'image' | 'video';
+/** Each upload says which kinds it takes (privateUpload `kinds`) — a PDF only where it's asked for (staff notices). */
+export type AttachmentKind = 'image' | 'video' | 'pdf';
 
 export interface StoredAttachment {
   /** Stored file name (uuid + extension) — also its id in the download URL. */
@@ -28,11 +30,17 @@ export interface StoredAttachment {
   name: string;
 }
 
-/** 'image' / 'video' for a type we accept, otherwise null. */
+/** 'image' / 'video' / 'pdf' for a type we accept, otherwise null. */
 export function attachmentKind(mime: string): AttachmentKind | null {
   if (!(mime in EXT_BY_MIME)) return null;
-  return mime.startsWith('video/') ? 'video' : 'image';
+  return mime === 'application/pdf' ? 'pdf' : mime.startsWith('video/') ? 'video' : 'image';
 }
+
+/**
+ * A stored file name without its extension ('abc.jpg' → 'abc'). The app asks for files without it — a CDN answers
+ * addresses ending in .jpg/.png/.pdf itself, breaking the signed-in request. The one copy.
+ */
+export const fileStem = (name: string) => name.replace(/\.[a-z0-9]+$/i, '');
 
 /** Deletes uploaded files that won't be kept (the request was refused). */
 export function discardUploads(files: { path: string }[]): void {

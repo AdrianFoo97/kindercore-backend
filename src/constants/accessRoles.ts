@@ -27,6 +27,9 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'Publish a month’s profit-sharing pool so staff see it on Pay, or take it back with a reason. Staff see no month until it’s published.' },
   { key: 'HR_SEE_PAY', module: MODULES.HR, label: 'See pay & salaries',
     description: 'Salaries, allowances, pay settings and payroll for the staff they can see. Without it, HRMS shows no pay at all.' },
+  // An HR function (user, 2026-12-01; ADR 0019): it comes with the HR module, which also opens their team's staff records.
+  { key: 'HR_NOTICES_POST', module: MODULES.HR, label: 'Post staff notices',
+    description: 'Post notices to staff (everyone, or chosen branches / departments), ask them to confirm, see who has read them, and edit, withdraw or delete any notice. Comes with the HR module.' },
 ];
 export const ACCESS_FUNCTION_KEYS = ACCESS_FUNCTIONS.map(f => f.key);
 
@@ -68,9 +71,9 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
   role('TEAM_LEAD', 'HRMS', 'Team Lead',
     'HRMS for the people under them in the reporting line — their records, appraisals, training and points. No pay.', [MODULES.HR]),
   role('HR_MANAGER', 'HRMS', 'HR Manager',
-    'All of HRMS for every staff member — recruitment, staff records, appraisals, points. No pay.', [MODULES.HR], ['HR_SEE_ALL_STAFF']),
+    'All of HRMS for every staff member — recruitment, staff records, appraisals, points, staff notices. No pay.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_NOTICES_POST']),
   role('HR_DIRECTOR', 'HRMS', 'HR Director',
-    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY']),
+    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY', 'HR_NOTICES_POST']),
   role('ACCOUNTS_EXECUTIVE', 'Finance', 'Accounts Executive',
     'Finance: operating costs.', [MODULES.FINANCE]),
   role('FINANCE_MANAGER', 'Finance', 'Finance Manager',

@@ -39,11 +39,14 @@ export function enrolmentNews(pkg: { programme: string; age: number }, start: Da
 /** Whether the on/off setting allows enrolment posts (missing or anything but false = on). */
 export const enrolmentNewsOn = (value: unknown): boolean => value !== false && value !== 'false';
 
-/** Posts shown on Home: not hidden, posted within NEWS_SHOW_DAYS, newest first, at most NEWS_LIST_LIMIT. */
-export function visibleNews<T extends { postedAt: Date; hiddenAt: Date | null }>(rows: T[], now: Date): T[] {
+/** Every post still showing: not hidden, posted within NEWS_SHOW_DAYS, newest first — the Notices board shows them all. */
+export function recentVisibleNews<T extends { postedAt: Date; hiddenAt: Date | null }>(rows: T[], now: Date): T[] {
   const from = now.getTime() - NEWS_SHOW_DAYS * DAY_MS;
   return rows
     .filter(r => !r.hiddenAt && r.postedAt.getTime() >= from)
-    .sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime())
-    .slice(0, NEWS_LIST_LIMIT);
+    .sort((a, b) => b.postedAt.getTime() - a.postedAt.getTime());
 }
+
+/** Posts shown on Home: as recentVisibleNews, at most NEWS_LIST_LIMIT. */
+export const visibleNews = <T extends { postedAt: Date; hiddenAt: Date | null }>(rows: T[], now: Date): T[] =>
+  recentVisibleNews(rows, now).slice(0, NEWS_LIST_LIMIT);

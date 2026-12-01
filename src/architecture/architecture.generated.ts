@@ -4163,6 +4163,216 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staffNotices.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/staff-notices",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getBoard",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/summary",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getSummary",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/past",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getPast",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/manage",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "getManage",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/drafts",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "getDrafts",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/audience-count",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "getAudienceCount",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')",
+            "noticeAttachmentsUpload"
+          ],
+          "handler": "postNotice",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-news/seen",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "postNewsSeen",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/:id",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getNotice",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/seen",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "postSeen",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/confirm",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "postConfirm",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/:id/attachments/:fileId",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getAttachment",
+          "controller": "staffNotices.controller"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/staff-notices/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')",
+            "noticeAttachmentsUpload"
+          ],
+          "handler": "patchNotice",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/staff-notices/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "removeNotice",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/post",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "postPostDraft",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/pin",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "postPin",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/withdraw",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "postWithdraw",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/restore",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "postRestore",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/staff-notices/:id/remind",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "postRemind",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/:id/read-list",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "getReadList",
+          "controller": "staffNoticesManage.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-notices/:id/history",
+          "middleware": [
+            "authMiddleware",
+            "requireView('HR_NOTICES_POST')"
+          ],
+          "handler": "getHistory",
+          "controller": "staffNoticesManage.controller"
+        }
+      ]
+    },
+    {
       "id": "students.routes",
       "mount": "/api/students",
       "endpoints": [
@@ -4627,12 +4837,12 @@ export const ARCHITECTURE: Architecture = {
         "facilityAttachments.service",
         "notifications.logic",
         "notifications.service",
-        "privateUploads.service"
+        "privateUploads.service",
+        "userNames.service"
       ],
       "controllers": [],
       "tables": [
-        "FacilityIssue",
-        "User"
+        "FacilityIssue"
       ]
     },
     {
@@ -4681,7 +4891,8 @@ export const ARCHITECTURE: Architecture = {
       "id": "incidents.controller",
       "services": [
         "notifications.logic",
-        "notifications.service"
+        "notifications.service",
+        "userNames.service"
       ],
       "controllers": [],
       "tables": [
@@ -4689,8 +4900,7 @@ export const ARCHITECTURE: Architecture = {
         "IncidentReportLog",
         "IncidentReportStudent",
         "Lead",
-        "Student",
-        "User"
+        "Student"
       ]
     },
     {
@@ -4962,7 +5172,8 @@ export const ARCHITECTURE: Architecture = {
         "branches.logic",
         "branches.service",
         "checklist.logic",
-        "messageTemplates.logic"
+        "messageTemplates.logic",
+        "staffNotices.logic"
       ],
       "controllers": [],
       "tables": [
@@ -5097,6 +5308,31 @@ export const ARCHITECTURE: Architecture = {
         "staffTimetable.service"
       ],
       "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "staffNotices.controller",
+      "services": [
+        "privateUploads.service",
+        "staffAudience.service",
+        "staffNoticeAttachments.service",
+        "staffNotices.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "staffNoticesManage.controller",
+      "services": [
+        "staffAudience.service",
+        "staffNoticeAttachments.service",
+        "staffNotices.service",
+        "staffNoticesWrite.service",
+        "userNames.service"
+      ],
+      "controllers": [
+        "staffNotices.controller"
+      ],
       "tables": []
     },
     {
@@ -5572,8 +5808,7 @@ export const ARCHITECTURE: Architecture = {
         "Package",
         "SchoolNews",
         "Student",
-        "SystemSetting",
-        "User"
+        "SystemSetting"
       ]
     },
     {
@@ -5618,6 +5853,53 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "staffAudience.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Position",
+        "Teacher",
+        "User"
+      ]
+    },
+    {
+      "id": "staffNoticeAttachments.service",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "staffNotices.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "staffNotices.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SchoolNews",
+        "StaffNotice",
+        "StaffNoticeDeletion",
+        "StaffNoticeEvent",
+        "StaffNoticeSeen",
+        "SystemSetting",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "staffNoticesWrite.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "StaffNotice",
+        "StaffNoticeDeletion",
+        "StaffNoticeEvent",
+        "StaffNoticeSeen"
+      ]
+    },
+    {
       "id": "staffOnboarding.service",
       "services": [],
       "controllers": [],
@@ -5651,6 +5933,14 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "userNames.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "User"
+      ]
     }
   ],
   "tables": [
@@ -5726,6 +6016,10 @@ export const ARCHITECTURE: Architecture = {
     "SopTemplateRevision",
     "SpeechClip",
     "StaffJoinRequest",
+    "StaffNotice",
+    "StaffNoticeDeletion",
+    "StaffNoticeEvent",
+    "StaffNoticeSeen",
     "StoredImage",
     "Student",
     "StudentAttendance",

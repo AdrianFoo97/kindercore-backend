@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage,
+  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -60,11 +60,11 @@ describe('Notifications — what each one says and where it opens', () => {
   });
 
   it('offers the “about you” notifications to every staff member, whatever their roles — and to no one without a staff record', () => {
-    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'SCHOOL_NEWS', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
+    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
     const teacher = notificationSettings([{ name: 'Teacher', modules: ['OPERATION'], functions: [] }], false, [], true);
     expect(teacher.map(e => e.kind)).toEqual(personal);
-    // School news and a new timetable come from being on the staff; the rest are about your own work.
-    const staffWide = ['SCHOOL_NEWS', 'TIMETABLE_PUBLISHED'];
+    // School news, staff notices and a new timetable come from being on the staff; the rest are about your own work.
+    const staffWide = ['SCHOOL_NEWS', 'STAFF_NOTICE', 'TIMETABLE_PUBLISHED'];
     expect(teacher.every(e => e.from[0] === (staffWide.includes(e.kind) ? 'Being on the staff' : 'Your own work'))).toBe(true);
     expect(notificationSettings([], true, [], false).some(e => personal.includes(e.kind))).toBe(false);
     expect(mayReceive('MY_POINTS', [], false, true)).toBe(true);
@@ -88,5 +88,19 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(shown.find(e => e.kind === 'NEW_LEAD')).toMatchObject({ from: ['Marketing Executive', 'Principal'], enabled: true });
     expect(shown.find(e => e.kind === 'NEW_APPLICATION')).toMatchObject({ from: ['Principal'], enabled: false });
     expect(shown.some(e => e.kind === 'INCIDENT_REPORTED')).toBe(false);
+  });
+
+  it('says “New notice”, “Updated notice” or “Please confirm you’ve read” with the title, and opens that notice in the staff app', () => {
+    expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'Pick-up', why: 'NEW' }))
+      .toEqual({ kind: 'STAFF_NOTICE', title: 'New notice: Pick-up', body: null, link: '/teachers/t1/notices/n1' });
+    expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'Pick-up', why: 'UPDATED' }).title).toBe('Updated notice: Pick-up');
+    expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'Pick-up', why: 'REMIND' }).title).toBe('Please confirm you’ve read: Pick-up');
+    expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'x'.repeat(400), why: 'NEW' }).title.length).toBeLessThanOrEqual(191);
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'STAFF_NOTICE')).toMatchObject({ label: 'Staff notices', category: 'School' });
+  });
+
+  it('opens a school news post on the Notices board, never the child it came from', () => {
+    expect(schoolNewsMessage({ teacherId: 't1', newsId: 'p1', title: 'A new friend is joining Full Day (4Y)!', body: 'Starting 5 Jan 2027' }))
+      .toEqual({ kind: 'SCHOOL_NEWS', title: 'A new friend is joining Full Day (4Y)!', body: 'Starting 5 Jan 2027', link: '/teachers/t1/notices?news=p1' });
   });
 });

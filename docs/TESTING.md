@@ -96,3 +96,13 @@ passing `/teachers/:id/my-career` to the identity card isn't rendered (the card 
 Deleting a task: two people deleting / planning at the same moment (the row locks in `deleteTaskForGood`) — the server's 409
 at confirm is tested, the race itself isn't. `PlannerPage` handing `tasksLoaded` to the week (the hook and the week are each
 tested; the page's test fakes the data without it).
+
+Staff noticeboard (backend: `hr.staffNotices`, `hr.staffNoticesSchoolNews`, `staffNotices.logic`; frontend: `noticeDisplay`, `noticeText`,
+`noticeFlows`, `teacherTabBar`, the nav tests). Screens not rendered in a test: HRMS → Staff notices (list, detail, history,
+put back), Past notices and Drafts pages, Settings → Staff notices (its rule `showDaysProblem` is tested, the page isn't), the
+Navbar's HRMS "Staff Notices" entry, hiding school news from the board, opening a PDF, the form's "ask everyone again" choice
+and its "Save and ask everyone" banner, and the bell opening the board at a post (`?news=`). A role editor that lets "Post staff notices"
+be picked without HR (AC-NB-2) — the server checks only the function, as for every function; the race between "I've read this" and an
+"ask everyone again" edit (the row lock in `confirmNotice`) — the stale-version 409 is tested, the race isn't; files discarded when a
+create / edit throws (only a refused one is tested); `purgeOldNewsSeen` running at start-up (the function is tested, not its call in
+`server.ts`).

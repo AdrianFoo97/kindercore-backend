@@ -7,16 +7,12 @@ import { teamOf } from '../appraisalScoring.service.js';
 import { notifyPeople } from '../notifications.service.js';
 import { timetablePublishedMessage } from '../notifications.logic.js';
 import { blocksFromJson, classTimetable, classesInTimetables, myTimetable, type Lookups, type PublishedTimetable } from './staffTimetable.logic.js';
+import { parseList } from '../../utils/jsonList.js';
 
 // Staff app → the published timetable (see staffTimetable.logic.ts), plus the
 // people someone may look at: themselves and everyone below them in the
 // reporting line (their team) — set by HR, never by job title.
 
-const parseList = (v: unknown): string[] => {
-  let x = v;
-  if (typeof x === 'string') { try { x = JSON.parse(x); } catch { return []; } }
-  return Array.isArray(x) ? x.filter((s): s is string => typeof s === 'string') : [];
-};
 
 const parseDays = (v: unknown): number[] => {
   let x = v;

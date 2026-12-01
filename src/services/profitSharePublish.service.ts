@@ -7,6 +7,7 @@ import { monthPool } from './poolMath.service.js';
 import { poolSettings } from './payPools.service.js';
 import { notifyPeople } from './notifications.service.js';
 import { profitSharePublishedMessage } from './notifications.logic.js';
+import { nameOf } from './userNames.service.js';
 import {
   MONTHS_IN_YEAR, publishProblem, publishedMonths, toSen, unpublishProblem, type PublishedMonth,
 } from './profitSharePublish.logic.js';
@@ -60,10 +61,6 @@ export async function publicationOverview(year: number) {
   };
 }
 
-async function nameOf(userId: string, fallback: string): Promise<string> {
-  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.id, userId));
-  return u?.name || fallback;
-}
 
 /** Publish a finished month: freeze its team pool and annual-bonus contribution, then tell every staff member. */
 export async function publishMonth(year: number, month: number, by: { id: string; email: string }): Promise<void> {

@@ -82,4 +82,14 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'POST /api/purchase-requests/:id/bought-myself': 'Marking your own self-buy as bought (cost + receipt) — the handler allows only the requester, only for "I\'ll buy it myself" requests, and only once approved.',
   'GET /api/purchase-requests/:id/photos/:fileId': 'A purchase request\'s photo — the handler only serves it to the requester, shopping-list managers or Admins.',
   'GET /api/facility-issues/:id/attachments/:fileId': 'A report\'s photo / video — the handler only serves it to the reporter, facility managers or Admins.',
+  // Staff noticeboard (ADR 0018): every staff member reads it. The handlers filter to the caller — only posted, current notices
+  // whose audience includes them now, and only their own seen / confirmed state; drafts and withdrawn notices only for posters.
+  'GET /api/staff-notices': 'The caller\'s Notices board — only notices whose audience includes them now, plus school news; their own seen / confirmed state only.',
+  'GET /api/staff-notices/summary': 'The caller\'s own unread and waiting counts for the Notices tab.',
+  'GET /api/staff-notices/past': 'The caller\'s own past notices — only those whose audience includes them now.',
+  'GET /api/staff-notices/:id': 'One notice — the handler answers 404 unless it\'s posted and the caller is in its audience (posters see any); only the caller\'s own status.',
+  'POST /api/staff-notices/:id/seen': 'Marks a notice seen for the caller only — 404 unless it\'s posted and they are in its audience.',
+  'POST /api/staff-notices/:id/confirm': '"I\'ve read this" for the caller only — 404 unless they are in its audience; can\'t be undone.',
+  'GET /api/staff-notices/:id/attachments/:fileId': 'A notice\'s photo / PDF — the handler serves it only to its audience while posted, posters and admins.',
+  'POST /api/school-news/seen': 'Marks school news posts seen for the caller only — only posts still on the board.',
 };

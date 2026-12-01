@@ -14,6 +14,7 @@ import { REPLACED_ROLE_NAMES } from './constants/accessRoles.js';
 import path from 'path';
 import { BADGES_DIR, PRIVATE_UPLOAD_ROOT, UPLOAD_ROOT } from './routes/upload.routes.js';
 import { purgeOldNotifications } from './services/notifications.service.js';
+import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
@@ -1149,6 +1150,72 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       UNIQUE KEY \`SchoolNews_kind_sourceId_key\` (\`kind\`, \`sourceId\`)
     )`,
+    // Staff noticeboard (ADR 0018): notices, who has seen / confirmed them (and school news), their history, deletion records.
+    `CREATE TABLE IF NOT EXISTS \`StaffNotice\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`status\` ENUM('DRAFT','POSTED','WITHDRAWN') NOT NULL,
+      \`title\` VARCHAR(120) NOT NULL,
+      \`body\` TEXT NOT NULL,
+      \`attachments\` JSON NULL,
+      \`audienceEveryone\` TINYINT(1) NOT NULL DEFAULT 1,
+      \`audienceBranchIds\` JSON NULL,
+      \`audienceDepartmentIds\` JSON NULL,
+      \`pinned\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`asksConfirm\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`showUntil\` DATE NULL,
+      \`version\` INT NOT NULL DEFAULT 1,
+      \`createdByUserId\` VARCHAR(36) NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`postedByUserId\` VARCHAR(36) NULL,
+      \`postedByName\` VARCHAR(191) NULL,
+      \`postedAt\` DATETIME(3) NULL,
+      \`editedAt\` DATETIME(3) NULL,
+      \`lastRemindedAt\` DATETIME(3) NULL,
+      \`withdrawnAt\` DATETIME(3) NULL,
+      \`withdrawnByUserId\` VARCHAR(36) NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      \`updatedByUserId\` VARCHAR(36) NULL,
+      \`updatedByName\` VARCHAR(191) NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`StaffNotice_status_postedAt_idx\` (\`status\`, \`postedAt\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`StaffNoticeSeen\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`itemKind\` ENUM('NOTICE','SCHOOL_NEWS') NOT NULL,
+      \`itemId\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`seenAt\` DATETIME(3) NOT NULL,
+      \`confirmedAt\` DATETIME(3) NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`StaffNoticeSeen_item_teacher_key\` (\`itemKind\`, \`itemId\`, \`teacherId\`),
+      INDEX \`StaffNoticeSeen_teacher_idx\` (\`teacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`StaffNoticeEvent\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`noticeId\` VARCHAR(36) NOT NULL,
+      \`kind\` VARCHAR(30) NOT NULL,
+      \`byUserId\` VARCHAR(36) NULL,
+      \`byName\` VARCHAR(191) NULL,
+      \`at\` DATETIME(3) NOT NULL,
+      \`detail\` JSON NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`StaffNoticeEvent_notice_at_idx\` (\`noticeId\`, \`at\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`StaffNoticeDeletion\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`title\` VARCHAR(120) NOT NULL,
+      \`postedByUserId\` VARCHAR(36) NULL,
+      \`postedByName\` VARCHAR(191) NULL,
+      \`postedAt\` DATETIME(3) NULL,
+      \`deletedByUserId\` VARCHAR(36) NOT NULL,
+      \`deletedByName\` VARCHAR(191) NOT NULL,
+      \`deletedAt\` DATETIME(3) NOT NULL,
+      \`audienceCount\` INT NOT NULL,
+      \`seenCount\` INT NOT NULL,
+      \`confirmedCount\` INT NOT NULL,
+      \`asksConfirm\` TINYINT(1) NOT NULL,
+      PRIMARY KEY (\`id\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Feature requests — any staff member sends an idea from the ⋯ menu; admins review them.
     `CREATE TABLE IF NOT EXISTS \`FeatureRequest\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -2882,6 +2949,9 @@ runMigrations()
   .then(() => purgeOldNotifications()
     .then(n => { if (n) console.log(`[notifications] Removed ${n} older than 180 days`); })
     .catch(e => console.warn('[notifications] Clean-up skipped:', e?.message ?? e)))
+  // School-news "seen" records go once their post is long off every board (staffNoticesWrite.service).
+  .then(() => purgeOldNewsSeen()
+    .catch(e => console.warn('[staff-notices] Clean-up skipped:', e?.message ?? e)))
   // Access log entries are kept for a year (accessLog.service).
   .then(() => purgeOldAccessLog()
     .then(n => { if (n) console.log(`[access-log] Removed ${n} entries older than a year`); })

@@ -45,7 +45,7 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
  └──────┬──────────────────────┬───────────────────────┬─────────────────┘
         │                      │                       │
    MySQL 8 (kindercore)   Uploads on disk          External APIs
-   84 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
+   90 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
                                                      Google Calendar, ElevenLabs (TTS),
                                                      email
 ```
@@ -150,6 +150,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
+| `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`). One prefix: any notice write calls `invalidateStaffNotices`, which refreshes them all |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -223,12 +224,16 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 
-### Staff noticeboard (FB-19) — planned, not built; decisions 0018, 0019
-Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (in Career's place) and a desktop page for
-posters. Planned shape: `StaffNotice` (+ `StaffNoticeSeen` for notices **and** school news, `StaffNoticeEvent`,
-`StaffNoticeDeletion`); the audience is a rule worked out live by `inAudience` (`services/staffNotices.logic.ts`); staff reads
-are open to all signed-in users and filtered by the server; posting is `HR_NOTICES_POST`; attachments are private files
-like facility issues (PDF added to `privateUploads.service.ts`). Until it lands, none of this is in the code.
+### Staff noticeboard (FB-19) — built 2026-12-01, not yet committed; decisions 0018, 0019
+Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (`/teachers/:id/notices`, in Career's place)
+and HRMS → Staff notices for posters (`/hr/staff-notices`). Tables `StaffNotice`, `StaffNoticeSeen` (notices **and** school
+news), `StaffNoticeEvent` (history), `StaffNoticeDeletion`. The audience is a rule worked out live by `inAudience`
+(`services/staffNotices.logic.ts`). Reading is in `staffNotices.service.ts`, writing in `staffNoticesWrite.service.ts`. Staff
+reads are open to every signed-in user and filtered by the server. Posting is `requireView('HR_NOTICES_POST')`. Attachments are
+private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploads.service.ts`).
+- **Notice categories (§14) — planned, not built, ships with the board; decision 0020:** a list like task categories. General and New
+  students are found by a unique `builtIn` marker, there's one icon set on the server, and the lock order is category list →
+  notice → seen rows. Until it lands, none of it is in the code.
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

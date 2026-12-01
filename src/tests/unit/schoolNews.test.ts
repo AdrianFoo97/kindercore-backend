@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { NEWS_LIST_LIMIT, NEWS_MAX_PAST_START_DAYS, NEWS_SHOW_DAYS, enrolmentNews, enrolmentNewsOn, visibleNews } from '../../services/schoolNews.logic.js';
+import { NEWS_LIST_LIMIT, NEWS_MAX_PAST_START_DAYS, NEWS_SHOW_DAYS, enrolmentNews, enrolmentNewsOn, recentVisibleNews, visibleNews } from '../../services/schoolNews.logic.js';
 
 // School news — what an enrolment post says, and which posts Home shows.
 
@@ -34,5 +34,13 @@ describe('School news', () => {
     expect(visibleNews(rows, TODAY).map(r => r.id)).toEqual(['b', 'a']);
     const many = Array.from({ length: NEWS_LIST_LIMIT + 3 }, (_, i) => post(`p${i}`, i % NEWS_SHOW_DAYS));
     expect(visibleNews(many, TODAY)).toHaveLength(NEWS_LIST_LIMIT);
+  });
+
+  it('lists every recent post nobody hid on the Notices board, newest first, with no limit of 5 (AC-NB-33)', () => {
+    const post = (id: string, ago: number, hidden = false) => ({ id, postedAt: daysAgo(ago), hiddenAt: hidden ? TODAY : null });
+    const many = Array.from({ length: 7 }, (_, i) => post(`p${i}`, i + 1));
+    expect(recentVisibleNews([...many, post('hidden', 1, true), post('old', NEWS_SHOW_DAYS + 1)], TODAY).map(r => r.id))
+      .toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5', 'p6']);
+    expect(recentVisibleNews([post('edge', NEWS_SHOW_DAYS)], TODAY).map(r => r.id)).toEqual(['edge']);
   });
 });

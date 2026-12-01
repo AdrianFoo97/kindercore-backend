@@ -1,11 +1,14 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, sensitiveAccessLogs, systemSettings, teachers, users,
+  authRoleModules, authRoles, authRoleViews, positions, sensitiveAccessLogs, staffNoticeSeen, staffNotices, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
+import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows, type Persona } from '../fixtures/personas.js';
@@ -19,6 +22,10 @@ import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows, type Persona
 type Who = Persona | 'nobody';
 const EVERYONE: Who[] = ['nobody', 'teacher', 'owner', 'hr', 'finance', 'analysis', 'admin'];
 const OWNER = OWNER_TEACHER_ID;
+/** A staff notice for one branch (Tina works there, Olive doesn't), with a PDF attached. */
+const NOTICE = 'matrix-notice';
+const NOTICE_FILE = 'matrix-notice-file';
+const NOTICE_BRANCH = 'br-matrix';
 
 /** Each sensitive read, and exactly who may open it. Everyone else must be refused. */
 const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
@@ -42,6 +49,13 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },
+  // Staff notices: posters (HR here holds "Post staff notices") and admins manage them and see who read each one.
+  { what: 'Every staff notice, drafts and deletion records', path: '/api/staff-notices/manage', allowed: ['hr', 'admin'] },
+  { what: 'Staff notice drafts (not yet posted)', path: '/api/staff-notices/drafts', allowed: ['hr', 'admin'] },
+  { what: 'Who has read a staff notice', path: `/api/staff-notices/${NOTICE}/read-list`, allowed: ['hr', 'admin'] },
+  { what: 'A staff notice’s history (earlier words, who read it)', path: `/api/staff-notices/${NOTICE}/history`, allowed: ['hr', 'admin'] },
+  // Its attachment: only its audience (Tina's branch), posters and admins — not staff outside it, nor office logins with no staff record.
+  { what: 'A staff notice’s attachment', path: `/api/staff-notices/${NOTICE}/attachments/${NOTICE_FILE}`, allowed: ['teacher', 'hr', 'admin'] },
 ];
 
 let server: LiveServer;
@@ -49,7 +63,7 @@ const callers = {} as Record<Who, Caller>;
 
 beforeAll(async () => {
   resetAccessDedupe();
-  await resetTables(sensitiveAccessLogs, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
+  await resetTables(sensitiveAccessLogs, staffNoticeSeen, staffNotices, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   const rows = await personaRows();
   await db.insert(authRoles).values(rows.authRoles);
@@ -58,6 +72,15 @@ beforeAll(async () => {
   await db.insert(positions).values(rows.positions);
   await db.insert(teachers).values(rows.teachers);
   await db.insert(users).values(rows.users);
+  // The HR officer may post staff notices (as the HR Manager / Director roles do); Tina works at the notice's branch.
+  await db.insert(authRoleViews).values({ id: 'arv-hr-notices', authRoleId: 'role-hr', view: 'HR_NOTICES_POST', createdAt: new Date() });
+  await db.update(teachers).set({ branchIds: [NOTICE_BRANCH] }).where(eq(teachers.id, PERSONAS.teacher.teacherId));
+  fs.writeFileSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), '%PDF-1.4 matrix');
+  await db.insert(staffNotices).values({
+    id: NOTICE, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
+    attachments: [{ id: `${NOTICE_FILE}.pdf`, kind: 'pdf', mime: 'application/pdf', size: 15, name: 'map.pdf' }],
+    createdByUserId: PERSONAS.hr.id, createdAt: new Date(), postedAt: new Date(), postedByName: 'HR', updatedAt: new Date(),
+  });
   await db.insert(systemSettings).values({ id: 'set-secret-probe', key: 'secret.matrix_probe', value: JSON.stringify('do-not-leak'), updatedAt: new Date() });
   server = await startLiveServer();
   callers.nobody = anonymous(server.base);
@@ -65,6 +88,7 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(async () => {
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
+  fs.rmSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), { force: true });
   await server?.close();
   await pool.end();
 });

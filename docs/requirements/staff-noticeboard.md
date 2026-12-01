@@ -1,13 +1,14 @@
 # Staff noticeboard — Requirements
 
-- **Status:** Agreed (2026-12-01), not built. Questions 1 to 11 answered by the user 2026-12-01; no open questions.
+- **Status:** Agreed (2026-12-01); built 2026-12-01, not yet committed. Questions 1 to 11 answered by the user 2026-12-01.
+  **§14 Notice categories: Agreed** (2026-12-01, questions 12 to 18 answered), not built. No open questions.
 - **Owner (business):** Whoever may post staff notices (through their access roles; by default the Principal, HR Manager and
   HR Director roles)
 - **Last updated:** 2026-12-01
 - **Related:** `UI-CONVENTIONS.md` (staff tab bar, decided 2026-12-01: Career opens from Home's identity card); backlog FB-19
   (this feature) and FB-102 (Rewards and Leaderboard tabs held back, five tabs at most); ADR 0002 (access by roles, never by
   job title); school news (Settings → Students → School news, the automatic "new friend joining" posts on staff Home); How-to
-  guides (SOPs).
+  guides (SOPs). Notice categories (§14): `task-categories.md` (the model followed) and `item-colours.md` (BR-COLOUR-2, 12).
 
 ## 1. Business context and goal
 Management needs one place to tell staff what they need to know: a new pick-up procedure, a school closure, a staff meeting,
@@ -119,7 +120,7 @@ Actor: staff member. Staff app → Notices tab.
 1. The list shows the notices meant for them: those waiting for their confirmation first, then pinned ones, then the rest
    (notices and school news together), newest first (BR-NB-12). Unread notices and unread school news are marked. The tab
    shows how many of them are unread.
-2. They open a notice: title, who posted it and when, "Edited" if it was, the text and the attachments. Opening it marks it
+2. They open a notice: title, when it was posted, "Edited" if it was (not who posted it, BR-NB-9), the text and the attachments. Opening it marks it
    seen (BR-NB-13).
 3. If it asks for confirmation, they press "I've read this" (wording: the designer's). It's recorded with the time
    (BR-NB-14).
@@ -152,7 +153,8 @@ Actor: the system; staff member; anyone with the Students module.
 1. A child is given a package with a start date no more than 30 days past, and school news is switched on (Settings →
    Students → School news). The system posts "A new friend is joining <programme> (<age>Y)!" with the start date
    (BR-NB-34, 35).
-2. It shows on every staff member's Home (as today) and on their Notices board, marked as automatic school news, for 14 days
+2. It shows on every staff member's Home (as today) and on their Notices board, marked as automatic school news (shown as
+   the New students category once §14 is built, BR-NB-50), for 14 days
    (BR-NB-32, 33, 36). It counts in each staff member's Notices tab unread number until it's shown to them in their Notices
    list (BR-NB-39); seeing it on Home doesn't count.
 3. Each staff member gets the School news bell notification, as today; it opens the board, which shows the post and so
@@ -161,7 +163,8 @@ Actor: the system; staff member; anyone with the Students module.
 
 ## 6. Business rules
 Rules on school news (BR-NB-32 to 40) describe today's school news as built and add only where it shows; a change to school
-news itself is a change to these rules.
+news itself is a change to these rules. Rules on notice categories and the board's category filter are BR-NB-43 to 61, in
+§14.5.
 
 | ID | Rule | Source |
 |---|---|---|
@@ -173,7 +176,7 @@ news itself is a change to these rules.
 | BR-NB-6 | **The audience is worked out now, not when the notice was posted.** Someone who joins, or moves into the audience (a new branch, a new position), sees its current notices, including those asking for confirmation, and is asked to confirm. Someone who moves out no longer sees it and leaves its read list; confirmations they gave are kept in the notice's history. Nobody gets a notification for a notice just because they moved into its audience. | User 2026-12-01 (Q2 c, "worked out live") |
 | BR-NB-7 | **No empty audience.** A notice can't be posted, or saved with an audience change, while its audience has nobody in it. The form shows how many staff are in the audience, and the reason when it's none. | BA; house rule (disable until valid) |
 | BR-NB-8 | **What a notice holds.** A **title** (required; up to 120 characters); a **text** (required; plain text with line breaks, up to 5,000 characters; web links can be tapped); **attachments** (optional; up to 5, each a photo or a PDF of up to 10 MB); **Pinned** (on / off, off by default); **"Ask staff to confirm they've read it"** (on / off, off by default); **Show until** (a date, pre-filled, may be cleared; BR-NB-19, 30). | Attachments: user 2026-12-01 (Q4 b); title and text limits: BA proposal, the user may change them |
-| BR-NB-9 | **Who posted and when** shows on every notice: the poster's name as the app shows it, and the date and time it was posted (Malaysia time). An edited notice also shows "Edited" with the date. | BA |
+| BR-NB-9 | **When it was posted** shows on every notice: staff see the date and time it was posted (Malaysia time) and, if edited, "Edited" with the date; board and Past notices rows show only the date. **Staff never see who posted it.** Those who may post, and admins, see the poster (and who edited it) in HRMS → Staff notices: the list, the notice page, the history, and Drafts ("Edited by …"). | User 2026-12-01 ("no need to show who publish"); BA |
 | BR-NB-10 | **Drafts.** A notice can be saved as a draft before posting. A draft is seen only by those who may post. Nobody is told about it, and it has no read list. | BA |
 | BR-NB-11 | **Telling staff.** Posting a notice sends a bell notification to everyone in its audience except the poster: "New notice: <title>", opening the notice. Like every notification, a staff member may switch this one off in Settings → Notifications. That stops only the bell: the notice still shows as unread in Notices, and a confirmation is still asked for. | BA; switch-off: as built for every notification |
 | BR-NB-12 | **Order in Notices.** First, notices waiting for this person's confirmation; then pinned notices; then the rest, notices and school news together. Newest first within each group. Unread notices and unread school news are marked, and the Notices tab shows how many of them are unread (school news counts, BR-NB-39, 40; the look is the designer's). | BA; school news in the count: user 2026-12-01 (Q10) |
@@ -199,7 +202,7 @@ news itself is a change to these rules.
 | BR-NB-30 | **Pre-filling Show until.** When a new notice is started, its Show until date is filled in as the day it's started plus the setting's days (e.g. started 1 December, 30 days → 31 December). The poster may change it to any date from today on, or clear it (no end). Once filled in, the date is the notice's own: it never moves by itself, including when a draft is posted days later, and changing the setting changes no existing notice or draft. | User 2026-12-01 (Q5: "The poster can change or clear it"); fixed once filled: house rule (no silent changes) |
 | BR-NB-31 | **What deleting keeps.** The notice's history keeps one short **deletion record** for a deleted posted notice: its title, who posted it and when, who deleted it and when, and how many staff had seen and confirmed it at that moment ("9 of 12 confirmed"). It keeps no text, no attachments and no names of who read it. Those who may post, and admins, see it in the history marked deleted. A deleted draft leaves no record. | BA (so the school can still tell a notice existed and was deleted; what's wanted gone is gone) |
 | BR-NB-32 | **School news on the board.** Every school news post shows on the Notices board as well as on Home, for the same staff and the same 14 days. It stays on Home exactly as today (at most 5, newest first). On the board every school news post from the last 14 days is listed (no limit of 5). It's the same post in both places, not a copy. | User 2026-12-01 (Q8: "show school news in Notices too"; "the new enrolment should show in the board too"); no limit on the board: BA |
-| BR-NB-33 | **School news is marked as automatic.** On the board a school news post is marked "School news" (look and wording: the designer's) and shows no poster's name, only when it was posted. It's never shown as written by a person. | User 2026-12-01 (Q8); BA |
+| BR-NB-33 | **School news is marked as automatic.** On the board a school news post shows as the built-in category **New students** (BR-NB-50: the children icon, its colour and name; this replaces the "School news" label) and shows no poster's name, only when it was posted. It's never shown as written by a person. | User 2026-12-01 (Q8); New students: user 2026-12-01 (§14, Q14); BA |
 | BR-NB-34 | **What school news says.** Only the programme and age group the child is enrolled in, and the start date: "A new friend is joining Full Day (4Y)!" with "Starting 5 Jan 2027 — let's make them welcome." (or "Started …" when the start date has passed). **Never** the child's name, photo, parents, fees, health or any other detail. A staff-wide post shows nothing more than this. | As built (school news, v1.20x); ⚠ PDPA (children's names and photos only with parent consent; minimum data), to confirm |
 | BR-NB-35 | **When school news is posted.** Once per child, when the child is given a package (enrolled), while Settings → Students → School news ("Share new enrolments") is on. Not when the start date is more than 30 days past (an import of old records isn't news). Switching the setting off stops new posts on both Home and the board; posts already made stay for their 14 days. New enrolments are the only kind of school news. | As built |
 | BR-NB-36 | **School news never asks for anything.** It never asks for confirmation, is never pinned, has no read list (nobody sees who opened it), and doesn't go to Past notices: after 14 days it leaves the board and Home together. Nobody can edit, withdraw or delete it; it can only be hidden (BR-NB-37). | User 2026-12-01 (Q8; Q10: "never-confirmable and never-pinned"); no Past notices: BA |
@@ -220,7 +223,7 @@ news itself is a change to these rules.
 | AC-NB-7 | Given an audience that matches nobody (e.g. a department with no staff), then the form shows "0 staff" and Post stays off with the reason. A post sent straight to the server with that audience is refused. | 7 |
 | AC-NB-8 | Given a current notice for Branch A that asks for confirmation, when a new staff member joins at Branch A, then they see it at the top of Notices waiting for their confirmation, and they get no notification for it. When a Branch A staff member moves to Branch B, then they no longer see it and they leave its read list, and the confirmation they gave is still in its history. | 6, 14 |
 | AC-NB-9 | Given the form, then Post stays off until there's a title (at most 120 characters) and text (at most 5,000), with the reason shown. A sixth attachment, a file over 10 MB, or a file that isn't a photo or PDF is refused with the reason. | 8 |
-| AC-NB-10 | Given a posted notice, then it shows the poster's name and the date and time it was posted, in Malaysia time. After an edit, it also shows "Edited" with the date. | 9, 20 |
+| AC-NB-10 | Given a posted notice, then a staff member sees the date and time it was posted, in Malaysia time, and no poster name on the notice or on its board or Past notices row (only the date). After an edit, it also shows "Edited" with the date. Someone who may post sees the poster in HRMS → Staff notices (list, notice page, history) and "Edited by …" in Drafts. | 9, 20 |
 | AC-NB-11 | Given a notice saved as a draft, then only those who may post see it, nobody is told, and a staff member sending a request straight to the server can't read it. When it's posted, then it behaves as AC-NB-4. | 10 |
 | AC-NB-12 | Given a staff member who switched off notice notifications, when a notice for them is posted, then no bell notification arrives, but the notice shows as unread in Notices and the tab's unread count goes up. | 11, 12 |
 | AC-NB-13 | Given three notices for a staff member: one asking for their confirmation, one pinned, one plain and newer, then Notices lists them in that order: confirmation, pinned, plain. | 12, 18 |
@@ -241,7 +244,7 @@ news itself is a change to these rules.
 | AC-NB-28 | Given a fresh school, then Settings → Staff notices shows "Show new notices for" as 30 days. Someone who may post can change it to 14; a staff member without the function doesn't see the page, and a change sent straight to the server is refused. Typing 0, 366, 2.5 or leaving it empty keeps what was typed, shows the reason, and keeps Save off. | 29 |
 | AC-NB-29 | Given the setting is 30 days, when someone starts a new notice on 1 December, then Show until is already 31 December. When they clear it and post, then the notice has no end and is still current a year later. When they set it to 30 November instead, then Post stays off with the reason. | 19, 30 |
 | AC-NB-30 | Given a draft started on 1 December with Show until 31 December, when the setting is changed to 14 days and the draft is posted on 5 December, then its Show until is still 31 December; no existing notice's date has changed. | 30 |
-| AC-NB-31 | Given school news is on, when a child is given a Full Day (4Y) package starting 5 January, then every staff member sees "A new friend is joining Full Day (4Y)!" with the start date on Home and on the Notices board, marked as school news with no poster's name, and gets the School news bell, which opens the post on the board. The post shows no name, photo, parent, fee or other detail of the child, on the screen or in what the server sends. | 32, 33, 34, 38 |
+| AC-NB-31 | Given school news is on, when a child is given a Full Day (4Y) package starting 5 January, then every staff member sees "A new friend is joining Full Day (4Y)!" with the start date on Home and on the Notices board, shown as New students with no poster's name, and gets the School news bell, which opens the post on the board. The post shows no name, photo, parent, fee or other detail of the child, on the screen or in what the server sends. | 32, 33, 34, 38 |
 | AC-NB-32 | Given a school news post, then on the board it has no "I've read this" button, no pin and no read list (someone who may post can't see who opened it). Someone who may post sees no Edit, Withdraw or Delete on it. 15 days after it was posted, it's on neither Home nor the board, and not under Past notices. | 36 |
 | AC-NB-33 | Given 7 school news posts in the last 14 days, then Home shows the 5 newest and the board shows all 7, among the other notices by date, below pinned notices and notices waiting for confirmation. | 12, 32 |
 | AC-NB-34 | Given a staff member with the Students module, when they hide a school news post from the board and confirm, then it's off the board and Home for every staff member, and who hid it and when is recorded. Given someone with "Post staff notices" but no Students module, then they see no Hide on school news, and a hide sent straight to the server is refused. | 37 |
@@ -312,10 +315,11 @@ No reports beyond the read list. Later, if asked: confirmation rate by notice or
 - **A lasting policy with the default end.** Every new notice ends after the default length unless the poster clears the
   date. A policy asking for confirmation that reaches its date goes to Past notices and stops asking, so a joiner after that
   date isn't asked to confirm it. Posters should clear the date on lasting policies; the form should make the date easy to
-  see next to "Ask staff to confirm" (the designer's).
+  see next to "Ask staff to confirm" (the designer's). Once §14 is built, new Policy & procedure notices start with no
+  end date (BR-NB-51).
 - **Deleting a confirmed notice** loses the record of who was told (BR-NB-22). The dialog says how many confirmed; Withdraw
   is the way to take it down and keep the evidence.
-- **A poster loses the function or leaves:** their notices stay, still showing their name; others who may post manage them.
+- **A poster loses the function or leaves:** their notices stay (posters still see their name in HRMS → Staff notices); others who may post manage them.
 - **A branch or department is removed:** notices aimed only at it reach nobody; they stay in the history. Editing one asks
   for a new audience (BR-NB-7).
 - **Someone at two branches** gets one copy of a notice aimed at both, and one notification.
@@ -360,6 +364,7 @@ No reports beyond the read list. Later, if asked: confirmation rate by notice or
 | 9 | **Should school news say which branch the child joins?** Today a child has no branch recorded (only a package: programme and age group), so the post can't say the branch, and goes to every staff member. In a multi-branch school, staff at one branch learn of children joining another. | (a) As today: programme, age group and start date, to every staff member. (b) Record a child's branch (a separate change to enrolment), then add the branch to the post, still to everyone. (c) As (b), and send it only to that branch's staff. | **(a) now**. The board shouldn't wait on recording a child's branch. If you want (b) or (c), it becomes a backlog item for Students. | **(a)** as today (user, 2026-12-01): BR-NB-38 |
 | 10 | **Does school news count as "new" on the Notices tab?** | (a) No: no seen record, not in the unread number, and gone after 14 days (not in Past notices). (b) Yes: it raises the unread number until opened. | (a). In a January intake it would keep the number high and hide the notices that need reading. | **(b) Yes** (user, 2026-12-01): "new enrolment actually tied to the staff profit sharing, more enrolment mens more to share. it's for motivaiton". Still never confirmable, never pinned. BR-NB-39, 40; it leaves the count when its 14 days end or it's hidden |
 | 11 | **Switching off "Ask staff to confirm" on a posted notice.** The opposite case (switching it on) is decided: it asks everyone again (BR-NB-41). | (a) It stops asking, nobody is told, confirmations already given stay in the history, Seen stays. (b) Not allowed once posted: withdraw and post a new one. | **(a)**. Posters sometimes switch it on by mistake; undoing that shouldn't need a new notice. | **(a)** "Stops asking, quietly" (user, 2026-12-01): BR-NB-42 |
+| 12 to 18 | **Notice categories** (2026-12-01). | See §14.9 | See §14.9 | Answered 2026-12-01, §14.9 |
 
 ## 13. Implementation notes (for developers)
 - **Access:** modules in `src/constants/authModules.ts`; functions and built-in roles in `src/constants/accessRoles.ts`
@@ -401,6 +406,247 @@ No reports beyond the read list. Later, if asked: confirmation rate by notice or
 - **Dev data, 2026-12-01:** 3 departments (Academic, Management, Support Team); the Principal and Shadow Principal positions
   both carry the built-in Principal role.
 
+## 14. Notice categories
+Agreed 2026-12-01 (the user answered questions 12 to 18, §14.9); not built. Ships in the same release as the board (user, 2026-12-01). The rules sit here, not in §6, so the change
+reads as one piece; they bind as §6 does. Where they change an earlier rule (BR-NB-33, school news's label on the board),
+that rule says so.
+
+### 14.1 Business context and goal
+The user, 2026-12-01, looking at the built board, where every row looks the same (title, preview, "poster · date"):
+> "do you think the notice can be categorized, then can have their own icon".
+
+And, choosing the starting list, on the new-enrolment posts:
+> "maybe e.g. when student enrol? that one should be what kind of category".
+
+On a kindergarten's board, notices come in a few recurring kinds: a new or changed **policy or procedure** (pick-up,
+medication, child protection), **health and safety** (a hand-foot-and-mouth disease case, haze, a fire drill), a
+**holiday or closure** (public and state holidays, a flood closure), a **school event** (concert, graduation, sports day,
+festive celebrations), a **staff meeting or training**, **reminders and deadlines** (lesson plans, progress reports,
+portfolios), and the automatic **new students** posts. Staff scan the board between classes, on a phone. Without
+categories they must read every title to tell a fire drill from a concert rehearsal.
+
+**Goal:** every notice, and every school news post on the board, shows one **category**: an icon, a colour and a name, so
+staff can tell the kind at a glance, and can show one kind only. The school keeps its own list of categories in Settings.
+
+**How we'll know it works:**
+- On a phone, a staff member can point to the health and safety notices on the board without opening any.
+- After three months, fewer than half of the posted notices are in General. If most are, posters aren't using categories
+  and the list needs a rethink. (Someone who may post can count this from the desktop list.)
+
+**What exists that this follows** (checked in the code, 2026-12-01):
+
+| Where | What it does | How notice categories relate |
+|---|---|---|
+| Task categories (Settings → Operations → Task categories, `task-categories.md`) | School-wide list: name, colour (set by the system, Change colour), order, a setting that's only a starting value. Deleting one in use asks where its tasks move, in one step (BR-TCAT-13). No behaviour depends on a category's name (BR-TCAT-11). | The model followed. Differences: the icon belongs to the category here, and new notices start on a fixed default (General), not the first in the list. |
+| Item colours (`item-colours.md`) | Colours set by the system, never picked; Change colour gives a random free colour, kept apart from those in use (BR-COLOUR-12). | Notice categories are a **third colour group** (BR-NB-46; `item-colours.md` BR-COLOUR-2). |
+| Icon pickers | Mission categories and How-to guides offer a fixed, short set of Font Awesome icons. The Planner's task icons are a fixed set of 12. | The same: a fixed set, picked, Font Awesome only. |
+| School news on the board (as built) | A children icon in a tinted tile, "School news · <when>" (BR-NB-33). | Now shown as the built-in category **New students**, with the same children icon (BR-NB-50). |
+
+### 14.2 Scope
+**In:**
+- one school-wide list of notice categories in Settings: name, icon, colour, order, and two starting values for new notices;
+- **General**, the school's default category, which new notices start on and which can't be deleted;
+- **New students**, a built-in category that the school news posts show as on the board;
+- every notice in exactly one category, picked on the notice form, shown wherever a notice is listed or opened;
+- renaming, changing, reordering and deleting categories; the starting list, made once;
+- a **category filter** on the staff Notices board (one category at a time).
+
+**Out / later:**
+- Filtering by more than one category at once; a filter remembered between visits; a filter on Past notices or on the
+  desktop list (the designer may add the same dropdown to the desktop list; not required).
+- Staff switching off notifications for one category. A safety notice must never be one a staff member has muted.
+- The category in the bell notification. It stays "New notice: <title>" (BR-NB-11).
+- The category on Home's school news card. Home stays as today (BR-NB-32).
+- A category deciding who a notice goes to. The audience is always chosen on the notice (BR-NB-5).
+- A category making a notice urgent or pinning it. The app has no phone push (§11): an emergency still needs a phone call
+  or WhatsApp.
+- More than one category on a notice; categories per branch; reports by category beyond the count above.
+
+### 14.3 User stories
+- As a staff member, I want to see at a glance which notices are about health and safety, so I act on those first.
+- As a staff member, I want to show only one kind of notice (e.g. Events before the concert), so I find what I need fast.
+- As a staff member in the January intake, I want to show only New students, or hide them by picking another category, so
+  dozens of enrolment posts don't bury the rest.
+- As someone who may post, I want to mark a notice as a policy, so staff know it's a lasting rule and not news.
+- As someone who may post, I want new policy notices to ask for confirmation and have no end date unless I change them, so
+  I don't forget and a new joiner is still asked to confirm next year.
+- As someone who may post, I want to add an "Inspection & compliance" category before a KPM or JKM visit season, without a
+  developer.
+
+### 14.4 Use cases
+#### UC-NB-6 Keep the category list
+Actor: anyone who may post staff notices, and admins. Settings → HRMS → Employee Relations (the page is the designer's; a
+section on the Staff notices page is the BA's suggestion).
+1. The list shows each category in order: its icon in its colour, its name, and how many notices use it. **General** is
+   marked as the default; **New students** is marked as built in, for school news (wording: the designer's).
+2. They add a category: a name and an icon picked from the set. The colour is already set by the system; Change colour gives
+   another (BR-NB-46). The two starting values start off. It goes to the end of the list.
+3. They edit a category: the same fields. Before saving, the form says how many notices use it, and that the change shows
+   on all of them. For **New students**, only the name and colour (Change colour) can be changed: the icon is fixed and it
+   has no starting values (BR-NB-50).
+4. They change the order (e.g. drag a row). The notice form and the board's filter offer categories in this order.
+
+*Alt:* a name already used (ignoring capitals and spaces at either end) → Save stays off, with the reason.
+*Alt:* an icon or colour another category has → the form says so quietly; saving is allowed (BR-NB-45, 46).
+*For the designer:* the notice form's category dropdown can end with "Manage categories" (everyone who may post may manage
+them), as the How-to guides category menu does.
+
+#### UC-NB-7 Delete a category
+Actor: as UC-NB-6.
+1. No notice uses it → a confirmation → it's deleted.
+2. Notices use it (drafts, posted, withdrawn or past) → the dialog says how many and asks which other category to move them
+   to (any but New students) → on confirm, they move and the category is deleted, together (BR-NB-49).
+
+*Alt:* General or New students → no Delete is offered; a delete sent straight to the server is refused, with the reason.
+
+#### UC-NB-8 Give a notice its category
+Actor: anyone who may post. The notice form (UC-NB-1).
+1. A new notice starts on **General** (BR-NB-44). The poster may pick another from a dropdown showing each category's icon,
+   colour and name. New students isn't offered.
+2. "Ask staff to confirm" and "Show until" start as the picked category says, and follow the category picked until the
+   poster sets that field by hand (BR-NB-51).
+3. Posting or saving shows the notice in its category's icon, colour and name.
+
+#### UC-NB-9 Scan and filter the board
+Actor: staff member. Notices tab (UC-NB-2).
+1. Each notice shows its category's icon in its colour, and the category name with the date (e.g. "Health &
+   safety · 3 Dec"; no poster, BR-NB-9). School news shows as New students, with no poster (BR-NB-50). The order doesn't change
+   (BR-NB-12).
+2. They pick a category in the filter. The board shows only that category, still grouped as To confirm, Pinned and Latest
+   (BR-NB-57). The tab's unread number doesn't change.
+3. If notices waiting for their confirmation are in other categories, the board says so, with a way to show all
+   (BR-NB-58).
+4. They open a notice and come back: the filter is still on. They leave the tab and come back later: it's back on All
+   categories (BR-NB-60).
+
+*Alt:* nothing in that category → "No notices in Events." with a way to show all categories (BR-NB-61).
+
+### 14.5 Business rules
+| ID | Rule | Source |
+|---|---|---|
+| BR-NB-43 | **Notice categories are a list kept in Settings**, school-wide (not per branch), not fixed in the app. Every notice (draft, posted, withdrawn or past) has **exactly one** category from the list, filled in on the form, never empty. Every school news post shows on the board as the built-in category New students (BR-NB-50). | User 2026-12-01 ("can be categorized"; Q12: required, pre-filled); kept in Settings: house rule (lists that grow are configurable) |
+| BR-NB-44 | **General, the default.** The list always has one **default category**, General, made at the start (BR-NB-53). A new notice starts on it, wherever it sits in the list; the poster may pick another. It **can't be deleted**, and the default can't be moved to another category. It can be renamed, recoloured, given another icon or starting values, and moved in the list like any other; renamed, it's still the default (renamed "Announcements", new notices start on Announcements). | User 2026-12-01 (Q13: "start on general"); can't be deleted, only one default: BA, as suggested by the coordinator |
+| BR-NB-45 | **What a category holds.** A **name** (required; up to 30 characters, so it fits beside the poster and date on a phone; unique, ignoring capitals and spaces at either end, New students included); an **icon** (required; from a fixed set, BR-NB-47); a **colour** (always set, by the system, BR-NB-46); a **place in the list**; two **starting values** (BR-NB-51). Two categories may share an icon: the form says so quietly ("Events has this icon too"), and saving is allowed. | BA; 30 characters: BA, the user may change it; shared icon allowed: as BR-COLOUR-10 for colours |
+| BR-NB-46 | **Colour.** Set by the system, never picked from a grid; changed only with **Change colour** (`item-colours.md` BR-COLOUR-1, 5, 6), which keeps it apart from the colours in use (BR-COLOUR-12). Notice categories, New students included, are **their own colour group** (`item-colours.md` BR-COLOUR-2, group C): "used" means used by another notice category, not by subjects, task categories or teachers. Two categories may share a colour; the form says so quietly and saving is allowed (BR-COLOUR-10). The starting list's colours are set once by meaning (BR-NB-53, §14.10). | User 2026-12-01 (Q17: set by the app, own group, Change colour; starting colours by meaning) |
+| BR-NB-47 | **Icons are Font Awesome only, from a fixed set** of about 30 that suit a school's notices (the set is the designer's; examples in §14.10). The set is fixed in the app, so it's shown as a grid of icons to pick from, not a dropdown. The children icon belongs to New students only and isn't in the set; nor is the pin. The server refuses an icon not in the set. | User 2026-12-01 ("their own icon"); house rule (Font Awesome only); children icon reserved: user 2026-12-01 |
+| BR-NB-48 | **Renaming, recolouring or changing the icon** of a category changes it at once on everything in it, for every staff member: current, past and withdrawn notices, drafts, and (for New students) the school news posts on the board. The notices themselves don't change: no "Edited", no change to Seen or Confirmed, nobody is told, nothing in their history. | BA, as BR-TCAT-7, 8 |
+| BR-NB-49 | **Deleting a category.** One no notice uses: after a confirmation. One notices use (any status): the dialog says how many and asks which other category to move them to (any but New students); on confirm, they move and the category is deleted, together (both or neither). Moved notices don't show "Edited", get **no line in their history** (as BR-NB-48), keep their Seen and Confirmed records, and nobody is told. The server refuses to delete a category in use unless the category to move to is given. **General and New students can't be deleted** (BR-NB-44, 50), so the list is never empty. Deletion records of deleted notices (BR-NB-31) hold no category and aren't affected. | User 2026-12-01 (Q16: move, then delete, in one step; no history line on moved notices), as BR-TCAT-13 |
+| BR-NB-50 | **New students, the category for school news.** Made by the app at the start (BR-NB-53). Every school news post shows on the board as it: the children icon in its colour, its name and when it was posted, never a poster's name (this replaces the "School news" label in BR-NB-33). It **can't be deleted**, **can't be picked for any notice** (the form doesn't offer it and the server refuses it), its **icon is fixed** and offered to no other category, and it has **no starting values**. It **can be renamed** (e.g. "New friends") and **recoloured** with Change colour, and moved in the list. School news keeps every other rule (BR-NB-32, 34 to 40): never asks for confirmation, never pinned, 14 days, Hide; and Home's school news card is unchanged. With school news switched off, New students stays in the list, with nothing new in it. | User 2026-12-01 ("when student enrol? that one should be what kind of category"; named "New students", children icon, can't be deleted, can't be picked, icon not offered to others); renaming and recolouring allowed: BA (the school's own words; the reserved icon keeps it recognisable) |
+| BR-NB-51 | **Starting values on a category.** Each category except New students has two settings, both off for a new category: **"New notices ask staff to confirm"** and **"New notices have no end date"**. On a **new** notice, "Ask staff to confirm" starts as the category's setting, and Show until starts cleared (no end) or as the school default (BR-NB-30); each follows the category picked until the poster sets that field by hand. They're **only starting values**: the notice's own fields decide. Changing a category's settings changes no existing notice or draft. Moving a notice to another category (by an edit or a delete, BR-NB-49) never changes its own fields. **No category or name gets any other behaviour:** none is pinned by itself, none goes higher in the list, none is sent differently. | User 2026-12-01 (Q15 b: "starting values only"; nothing pins itself); as BR-TCAT-10, 11 |
+| BR-NB-52 | **Where the category shows.** Wherever a notice is listed or opened: the staff board (current and past), the notice itself, the desktop list of notices, the read list and the history; and New students on school news posts on the board. Always as the **icon in its colour and the name** (the name may be read out rather than shown in a tight row, the designer's call): never colour alone. Not on Home's school news card and not in the bell. The board's order doesn't depend on the category (BR-NB-12). | BA; never colour alone: as BR-COLOUR-11 |
+| BR-NB-53 | **The starting list.** When the release starts, the list is made once, in this order: General, Policy & procedure, Health & safety, Holidays & closures, Events, Meetings & training, Reminders & deadlines, New students, with the icons, colours and starting values in §14.10. General is the default. Every notice that already exists goes into General (categories ship with the board, so on the test and production sites there are none). A restart doesn't redo it, and a category the school deleted doesn't come back. | User 2026-12-01 (Q14: the seven recommended; New students added); once at start-up: ADR 0009 practice, as BR-TCAT-15 |
+| BR-NB-54 | **Changing a notice's category** is an edit (BR-NB-20): the notice shows "Edited", the history records who, when, and the earlier category. On its own it never asks "ask everyone again": confirmations stay and nobody is told. | BA (a category isn't what staff confirmed reading) |
+| BR-NB-55 | **Who manages the list:** anyone whose access roles include "Post staff notices", and admins (as BR-NB-29). The server refuses changes from anyone else. Everyone who can see a notice sees its category's name, icon and colour; the list itself (with how many notices use each) is shown only to those who manage it. | User 2026-12-01 (coordinator's brief); BR-NB-2 |
+| BR-NB-56 | **The category filter.** The staff Notices board has a filter: a **dropdown** with **All categories** (the starting choice) and then every category in list order, each with its icon, New students included. **One category at a time.** Every staff member has it. | User 2026-12-01 (Q18: "a category filter on the board"); dropdown: house rule (lists that grow); one at a time: BA |
+| BR-NB-57 | **What the filter does.** With a category chosen, the board shows only what's in it, still in the groups To confirm, Pinned and Latest, in the usual order (BR-NB-12); a group with nothing left isn't shown. New students shows only school news; any other category shows no school news. The **unread number on the Notices tab doesn't change**: it counts everything unread, whatever the filter. Unread marks on the rows shown don't change. | User 2026-12-01 (Q18); count unaffected: coordinator's suggestion, BA agrees |
+| BR-NB-58 | **A filter never hides a confirmation silently.** With a category chosen, when notices waiting for this person's confirmation are in other categories, the board says how many ("2 notices waiting for your confirmation in other categories"), with a way to show all categories. | BA (a policy or safety confirmation mustn't be missed behind a filter) |
+| BR-NB-59 | **Hidden school news isn't seen.** A school news post the filter hides isn't shown, so it isn't marked seen (BR-NB-39) and still counts as unread, until it's shown in the list. | BA, from BR-NB-39 |
+| BR-NB-60 | **The filter isn't remembered.** Each time the Notices tab is entered (the tab bar, Home, a bell notification), it starts on All categories. Opening a notice from the filtered board and going back keeps the choice. It isn't kept between visits, devices or sign-ins. | BA (a filter kept from yesterday could hide today's safety notice) |
+| BR-NB-61 | **Empty filter.** With nothing in the chosen category, the board says so ("No notices in Events."; for New students, "No new students in the last 14 days."), with a way to show all categories. Wording: the designer's. | User 2026-12-01 (coordinator's brief: "No notices in Events."); BA |
+
+### 14.6 Acceptance criteria
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-NB-42 | Given the release starts, then the category list shows General (marked default), Policy & procedure, Health & safety, Holidays & closures, Events, Meetings & training, Reminders & deadlines and New students (marked built in), in that order, with their icons and colours, and every existing notice is in General. When the app restarts after someone deleted Events, then Events doesn't come back. | 43, 53 |
+| AC-NB-43 | Given General is first, when someone who may post starts a new notice, then its category is already General. When General is moved to the bottom of the list, then a new notice still starts on General. When General is renamed "Announcements", then a new notice starts on Announcements. | 44 |
+| AC-NB-44 | Given the form, then the category is never empty and New students isn't offered. A notice sent straight to the server without a category, with one not in the list, or with New students, is refused. | 43, 50 |
+| AC-NB-45 | Given someone who may post adds "Inspection & compliance", then the form shows a colour no other notice category has (whatever subjects or task categories use), with Change colour and no colour grid; they pick an icon from the set; once saved it's at the end of the list, of the form's dropdown and of the board's filter. Adding " general " or "new students" is refused as a duplicate with Save off and the reason. A name of 31 characters keeps what was typed, shows the reason and keeps Save off. | 45, 46, 47 |
+| AC-NB-46 | Given Events uses the star icon, when another category is given the star, then the form says Events has this icon too, and Save works. The children icon isn't offered. An icon not in the set, or the children icon, sent straight to the server is refused. | 45, 47, 50 |
+| AC-NB-47 | Given 4 notices in Events (one draft, two posted, one past), 3 of 12 confirmed on one, when Events is renamed "School events" and its colour changed, then all 4 show the new name and colour at once on the board, past notices and the desktop list; none shows "Edited", the 3 confirmations stay, and nobody gets a notification. | 48 |
+| AC-NB-48 | Given 4 notices in Events, when someone deletes Events, then the dialog says 4 notices use it and asks where to move them, without offering New students. When they pick General and confirm, then the 4 are in General, none shows "Edited", none has a new line in its history, their Seen and Confirmed records are unchanged, nobody is told, and Events is gone. On Cancel nothing changes. A delete sent straight to the server without a category to move to, or moving to New students, is refused. General and New students show no Delete, and a delete of either sent straight to the server is refused. | 49 |
+| AC-NB-49 | Given the board on a phone, then every notice row shows its category's icon in its colour and the category name; a school news post shows the children icon, "New students" and when, with no poster's name. Home's school news card looks as before. Given notices in different categories, the order is still: waiting for confirmation, pinned, then the rest by date. | 50, 52, 12 |
+| AC-NB-50 | Given Policy & procedure with "New notices ask staff to confirm" and "New notices have no end date" on, and General with both off, when a poster starts a notice and picks Policy & procedure, then "Ask staff to confirm" is on and Show until is cleared; picking General turns confirm off and fills Show until from the default. When the poster sets either by hand and then picks another category, then what they set stays. When Policy & procedure's settings are turned off, then no existing notice or draft changes. No notice is ever pinned by its category. | 51 |
+| AC-NB-51 | Given a posted notice asking for confirmation, 5 of 12 confirmed, when someone who may post changes only its category and saves, then it shows "Edited", the 5 confirmations stay, nobody is told, and the history shows who changed it, when, and the earlier category. | 54, 20 |
+| AC-NB-52 | Given a staff member without "Post staff notices" who isn't an admin, then they see categories on notices and in the filter but not the category list, and adding, changing, reordering or deleting a category sent straight to the server is refused. | 55 |
+| AC-NB-53 | Given New students, when someone who may post renames it "New friends" and presses Change colour, then every school news post on the board shows "New friends" in the new colour, and the filter offers "New friends". Its edit form offers no icon and no starting values. | 50, 48 |
+| AC-NB-54 | Given a board with 2 Health & safety notices, 3 Events notices and 4 school news posts, and an unread count of 5, when the staff member picks Health & safety, then only the 2 show, in their groups, with no school news, and the count is still 5. When they pick New students, then only the 4 school news posts show. | 56, 57 |
+| AC-NB-55 | Given a notice in Policy & procedure waiting for the staff member's confirmation, when they pick Events, then the board says 1 notice is waiting for their confirmation in another category, with a way to show all. | 58 |
+| AC-NB-56 | Given an unread school news post, when the staff member opens the tab and picks Events before it was drawn (or the board opens on a filter that hides it), then it isn't marked seen and still counts as unread. When it's shown in their list, then it's marked seen. | 59, 39 |
+| AC-NB-57 | Given the board filtered to Events, when the staff member opens an Events notice and goes back, then the board is still on Events. When they go to Home and tap Notices again, or a bell notification opens the board or a notice, then the board is on All categories. | 60 |
+| AC-NB-58 | Given no notice in Events, when the staff member picks Events, then the board says "No notices in Events." with a way to show all categories. Given no school news in the last 14 days, picking New students says so. | 61 |
+
+### 14.7 Data, privacy and audit
+- No personal data. A category is a name, an icon, a colour, a place in the list and two settings.
+- A notice's category changes are in its history (BR-NB-54). Changes to the list itself aren't logged, as for task
+  categories (say if you want them to be).
+- The filter choice isn't stored (BR-NB-60).
+- Posters still mustn't use a category to point at a person: a category named after a child or a staff matter breaks
+  BR-NB-26 as a title would.
+
+### 14.8 Edge cases
+- **"Emergency" as a category name.** Not in the starting list: the board has no phone push, so a category called
+  "Emergency" suggests a speed it can't give. A real emergency still goes by phone or WhatsApp first, with the notice as the
+  record that follows (§11).
+- **A lasting policy with the default end** (§11): new Policy & procedure notices start with no end date (BR-NB-51), so
+  joiners after the default length are still asked to confirm, unless the poster sets a date.
+- **A poster puts everything in General.** The feature then adds little; the three-month check in §14.1 shows it.
+- **Too many categories.** No limit is set; past about 8 to 10, icons stop helping staff scan. The dropdowns still work.
+- **A category deleted while a poster has the form open on it:** the form asks them to pick again; Post stays off until
+  they do. The server refuses the unknown category.
+- **A category deleted while a staff member has the board filtered on it:** the board goes back to All categories.
+- **Holidays differ by state:** a Holidays & closures notice still needs its branch audience (§11).
+- **January intake:** dozens of New students posts. Picking another category hides them; they stay unread (BR-NB-59)
+  until shown, or until their 14 days end (BR-NB-40). That's intended: enrolments are meant to be noticed (§1).
+- **School news switched off** (Settings → Students → School news): New students stays in the list and in the filter, with
+  nothing new in it (BR-NB-50, 61).
+- **A past or withdrawn notice** keeps its category; deleting that category moves it too (BR-NB-49).
+- **Unread mark next to the icon:** the designer keeps the unread dot and the category tile distinct (e.g. the dot stays
+  outside the tile).
+
+### 14.9 Questions answered (2026-12-01)
+| # | Question | BA recommendation | Answer (user, 2026-12-01) |
+|---|---|---|---|
+| 12 | Must every notice have a category? | Required, pre-filled | **As recommended** → BR-NB-43 |
+| 13 | Which category does a new notice start on? | The first in the list | **"start on general"** → BR-NB-44: General is the default, can't be deleted, may be renamed |
+| 14 | The starting list | The seven in §14.10 | **The seven**, plus **New students** for school news (the user: "maybe e.g. when student enrol? that one should be what kind of category") → BR-NB-50, 53 |
+| 15 | Should Health & safety (or any category) behave differently? | Starting values for confirm and end date; nothing tied to a name; no auto-pin | **As recommended** → BR-NB-51 |
+| 16 | Deleting a category notices use | Move, then delete, in one step | **As recommended** → BR-NB-49 |
+| 17 | Colours | Set by the system, own colour group, Change colour; starting colours by meaning | **As recommended** → BR-NB-46; `item-colours.md` BR-COLOUR-2 group C |
+| 18 | A filter on the board? | Not now | **Yes, a category filter on the board** (against the recommendation) → BR-NB-56 to 61 |
+
+**Decided by the BA, working defaults the user may change:** New students can be renamed and recoloured (BR-NB-50); the
+filter picks one category at a time, isn't remembered, isn't on Past notices, and says when it hides a confirmation
+(BR-NB-56 to 60). No open questions.
+
+### 14.10 The starting list and implementation notes (for the designer and developers)
+**Starting list** (BR-NB-53). Colours are palette colours chosen by meaning and kept at least 30 degrees apart
+(BR-COLOUR-12); the designer may change them before release.
+
+| Order | Name | Icon | Colour | New notices ask to confirm | New notices have no end |
+|---|---|---|---|---|---|
+| 1 | General (default) | `faBullhorn` | teal `#14b8a6` | off | off |
+| 2 | Policy & procedure | `faFileLines` | blue `#3b82f6` | **on** | **on** |
+| 3 | Health & safety | `faShieldHalved` | red `#ef4444` | **on** | off |
+| 4 | Holidays & closures | `faCalendarXmark` | green `#22c55e` | off | off |
+| 5 | Events | `faStar` | pink `#ec4899` | off | off |
+| 6 | Meetings & training | `faUsers` | purple `#a855f7` | off | off |
+| 7 | Reminders & deadlines | `faClock` | amber `#f59e0b` | off | off |
+| 8 | New students (built in) | `faChildren` (fixed) | lime `#84cc16` (the free hue farthest from the seven) | none | none |
+
+**Icon set** (BR-NB-47, examples; the designer finalises, about 30, Font Awesome free solid, all checked to exist):
+`faBullhorn`, `faFileLines`, `faClipboardCheck`, `faScaleBalanced`, `faShieldHalved`, `faTriangleExclamation`,
+`faKitMedical`, `faFireExtinguisher`, `faCloudShowersHeavy`, `faSmog`, `faCalendarXmark`, `faCalendarDays`,
+`faUmbrellaBeach`, `faDoorClosed`, `faStar`, `faMusic`, `faGraduationCap`, `faTrophy`, `faCakeCandles`, `faUsers`,
+`faChalkboardUser`, `faClock`, `faListCheck`, `faBell`, `faCircleInfo`, `faLightbulb`, `faHandshake`, `faUserPlus`,
+`faBus`, `faUtensils`, `faBroom`, `faScrewdriverWrench`. Not in the set: `faChildren` (New students only) and
+`faThumbtack`. Precedents: `ALLOWED_ICONS` in `controllers/mission-categories.controller.ts` and `sop-templates.controller.ts`;
+`pages/planner/taskIcons.ts`. One copy of the set, shared by the server's check and the picker (the architect's call).
+
+**Where it touches the build** (uncommitted, 2026-12-01):
+- `StaffNotice` (`db/schema.ts`) has no category; it needs one (required) and a category table like `PlannerTaskCategory`,
+  with a way to know General (the default) and New students (built in) that doesn't depend on their names, since both can
+  be renamed (the architect's design). School news posts (`SchoolNews`) need no column: they're always New students.
+- Rows: `pages/staffNotices/NoticeParts.tsx` `NoticeRow` (today: unread dot, title, preview, "poster · when") and
+  `SchoolNewsRow` (children icon in a 36 px tinted tile, "School news · when"; becomes New students in its colour and
+  name). Desktop list `StaffNoticesAdminPage.tsx`; form `NoticeFormPage.tsx`; history `NoticeHistory.tsx`.
+- Board: `TeacherNoticesPage.tsx` marks school news seen once it's drawn (BR-NB-39); with the filter, only posts actually
+  shown may be marked (BR-NB-59). The tab's unread count is unaffected by the filter (BR-NB-57).
+- Settings: `settingsNav.ts` group `employee-relations` (one page today, `staff-notices`, access
+  `only('HR', 'HR_NOTICES_POST')`); page `StaffNoticesSettingsPage.tsx`. Search keywords should include "category".
+- Colour: `utils/freeColor.ts` (`freeColor`, `ITEM_COLORS`) with a new, separate colour group (BR-NB-46).
+- The starting list is made once at start-up (ADR 0009), as BR-TCAT-15.
+- Edit flow: a category-only change must not offer or force "ask everyone again" (BR-NB-54).
+
 ## Change log
 | Date | Change |
 |---|---|
@@ -409,3 +655,7 @@ No reports beyond the read list. Later, if asked: confirmation rate by notice or
 | 2026-12-01 | Q9 and Q10 answered by the user; no open questions. Q9 (a): school news stays as today, no branch, to every staff member (BR-NB-38). Q10 (b), against the recommendation: school news counts as unread until opened, because enrolments feed staff profit sharing ("it's for motivaiton"); reason recorded in §1 and `DOMAIN.md` §8. BR-NB-12, 36, 38 changed; BR-NB-39 (seen record, unread until opened on the board) and BR-NB-40 (leaves the count when its 14 days end or it's hidden) added; AC-NB-32, 36 changed; AC-NB-37 to 39 added; UC-NB-2, UC-NB-5, §8, §11 updated. |
 | 2026-12-01 | The user's answers on the architect's plan: "Post staff notices" sits under the HR module, so a role with it also opens HR (BR-NB-2, AC-NB-2); school news is seen when shown in the Notices list, not on Home (BR-NB-39, AC-NB-37, 39); "ask everyone again" also clears Seen (BR-NB-20, AC-NB-19); switching on "Ask staff to confirm" for a posted notice counts as asking everyone (BR-NB-41, AC-NB-40). Switching it off: BR-NB-42 and AC-NB-41, a working default (new Q11). UC-NB-2, 4, 5 and §11 updated. |
 | 2026-12-01 | Q11 answered by the user: "Stops asking, quietly" (the working default). BR-NB-42 confirmed; no open questions. |
+| 2026-12-01 | **Notice categories proposed (Draft, §14).** The user, on the built board: "do you think the notice can be categorized, then can have their own icon". New §14: context, scope, UC-NB-6 to 9, BR-NB-43 to 55 (proposed), AC-NB-42 to 52 (proposed), starting list and icon set, open questions 12 to 18. Status line updated: the board is built, not yet committed. Nothing in §1 to §13 changed. |
+| 2026-12-01 | **Notice categories agreed (§14).** The user's answers: Q12 required and pre-filled; Q13 "start on general" (General is the default, can't be deleted, may be renamed and stays the default); Q14 the seven recommended plus **New students**, a built-in category (children icon) that school news shows as on the board, can't be deleted or picked for a notice, icon reserved; Q15 starting values only, no auto-pin; Q16 move then delete; Q17 system-set colours in their own group; Q18 **a category filter on the board**, against the recommendation. §14 rewritten: BR-NB-43 to 55 final (44, 49, 50, 53 changed), BR-NB-56 to 61 added (filter); AC-NB-42 to 58. BA working defaults: New students may be renamed and recoloured; the filter is one category at a time, not remembered, not on Past notices, and says when it hides a confirmation. BR-NB-33 and AC-NB-31: school news shows as New students instead of "School news". UC-NB-5, §11 (lasting policy) touched. `item-colours.md` BR-COLOUR-2 gets group C. |
+| 2026-12-01 | User, on the notice page: "no need to show who publish". Staff no longer see who posted a notice (notice page: posted time and "Edited" only; board and Past rows: date only); posters still see it in HRMS → Staff notices and Drafts. BR-NB-9, AC-NB-10, UC-NB-2, UC-NB-9, §11 updated. |
+| 2026-12-01 | User: notices moved by deleting a category get no history line and aren't marked Edited (BR-NB-49, AC-NB-48); categories ship in the same release as the board (§14 intro, BR-NB-53). |
