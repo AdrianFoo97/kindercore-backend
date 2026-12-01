@@ -1,6 +1,6 @@
 # 0018. Staff noticeboard: the audience is worked out live on the server; one seen table for notices and school news; hard delete leaves a deletion record; edits carry a version
 
-- **Status:** Accepted 2026-12-01 (FB-19, `requirements/staff-noticeboard.md`; built 2026-12-01, not yet committed; the user approved the plan's choices
+- **Status:** Accepted 2026-12-01 (FB-19, `requirements/staff-noticeboard.md`; built v1.221.0, committed locally on `dev`, not yet on test; the user approved the plan's choices
   the same day). Who may post is decision 0019.
 - **Recorded:** 2026-12-01; detailed the same day, before building (the 409 says who changed the notice and when; Remind doesn't
   raise the version; the board reads school news seen state without writing it)

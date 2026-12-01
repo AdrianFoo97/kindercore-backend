@@ -45,7 +45,7 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
  └──────┬──────────────────────┬───────────────────────┬─────────────────┘
         │                      │                       │
    MySQL 8 (kindercore)   Uploads on disk          External APIs
-   90 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
+   91 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
                                                      Google Calendar, ElevenLabs (TTS),
                                                      email
 ```
@@ -81,6 +81,7 @@ appraisals) and timetable publisher (publishes scheduled timetables). See ADR 00
 | **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint |
 | **Uploads** | `services/privateUploads.service.ts`, `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints |
 | **Live updates** | `src/sse.ts` | Server-sent events (e.g. a new lead) |
+| **Deadlock retry** | `db/deadlockRetry.ts` `retryOnDeadlock` | Wraps every "lock the whole list, then insert"; stays at REPEATABLE READ (ADR 0021) |
 | **Test-only tools** | `middlewares/testEnv.middleware.ts` | `TEST_RUNNER_ENABLED=true` — never on production |
 
 ## 4. One copy of each shared rule
@@ -97,6 +98,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
 | Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
+| A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 
 ## 5. Frontend
 
@@ -105,7 +107,8 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
   nav + top bar, shown on phone width). The same URL prefix serves both — authorisation keeps them apart
   (known debt in `CLAUDE.md`).
 - **Data**: React Query; keys are shared across pages so one change refreshes every screen (table in §8).
-  API calls go through `src/api/client.ts` (`apiFetch`, cookies + CSRF header).
+  API calls go through `src/api/client.ts` (`apiFetch`, cookies + CSRF header). A 400 / 404 / 409 on a list screen's write
+  means what it showed was out of date (`isStaleRefusal`): refresh the list, don't offer a plain retry.
 - **Structure**: `src/api/` (one module per area) · `src/pages/<area>/` (page + its own components + pure
   `.ts` helpers) · `src/components/common/` (stable shared primitives only) · `src/tests/unit/` (pure logic).
 - **Design**: `.claude/skills/design-guidelines` — Stripe look, Apple behaviour; Font Awesome only.
@@ -150,7 +153,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
-| `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`). One prefix: any notice write calls `invalidateStaffNotices`, which refreshes them all |
+| `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -224,16 +227,20 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 
-### Staff noticeboard (FB-19) — built 2026-12-01, not yet committed; decisions 0018, 0019
+### Staff noticeboard (FB-19) — built v1.221.0–v1.224.0, released together (not yet on test); decisions 0018–0021
 Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (`/teachers/:id/notices`, in Career's place)
 and HRMS → Staff notices for posters (`/hr/staff-notices`). Tables `StaffNotice`, `StaffNoticeSeen` (notices **and** school
 news), `StaffNoticeEvent` (history), `StaffNoticeDeletion`. The audience is a rule worked out live by `inAudience`
 (`services/staffNotices.logic.ts`). Reading is in `staffNotices.service.ts`, writing in `staffNoticesWrite.service.ts`. Staff
 reads are open to every signed-in user and filtered by the server. Posting is `requireView('HR_NOTICES_POST')`. Attachments are
 private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploads.service.ts`).
-- **Notice categories (§14) — planned, not built, ships with the board; decision 0020:** a list like task categories. General and New
-  students are found by a unique `builtIn` marker, there's one icon set on the server, and the lock order is category list →
-  notice → seen rows. Until it lands, none of it is in the code.
+- **Notice categories (§14) — decision 0020:** Settings → Notice categories, a list like task categories (`StaffNoticeCategory`;
+  `/api/staff-notice-categories`; pure `services/staffNoticeCategories.logic.ts`). `StaffNotice.categoryId` is required; start-up
+  seeds the list once and repairs bad values to the default. General and New students are found by a unique `builtIn` marker
+  (`DEFAULT` / `SCHOOL_NEWS`), never by name. Every notice payload carries its category's look, read live. Lock order: category
+  list → notice → seen rows. **Icons:** the server owns the allowed set (`NOTICE_CATEGORY_ICONS`); the frontend's
+  `pages/staffNotices/noticeIcons.ts` owns the drawings and the picker's grid order. The board's filter is client-side, kept in
+  the address (`?category=`).
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

@@ -83,7 +83,7 @@
 | Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |
 | Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), practice observations, career missions |
 | Pay & reward | Payroll, allowances, level incentives, **profit-sharing pool** (published monthly) and annual bonus; **points** (manual grant) and **rewards** |
-| Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news (new enrolments, staff-wide, no child's name); staff noticeboard (built 2026-12-01, not yet committed: `staff-noticeboard.md`; notice categories and a category filter agreed, not built, §14) |
+| Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news (new enrolments, staff-wide, no child's name); staff noticeboard (built 2026-12-01, v1.221.0, with notice categories and a category filter, §14: `staff-noticeboard.md`; not yet on test); school events for staff (agreed 2026-12-01, not built: `school-events.md`) |
 | Finance & analysis | Operating costs (P&L import with AI), revenue, staff cost, profit sharing reports |
 
 ## 7. Questions a good ECE business analyst always asks

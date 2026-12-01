@@ -12,8 +12,9 @@ export type BuiltIn = 'DEFAULT' | 'SCHOOL_NEWS';
 export const SCHOOL_NEWS_ICON = 'faChildren';
 
 /**
- * The icons a category may have (Font Awesome free solid, by name) — the one copy: the server checks against it and
- * sends it to the picker (the designer's set, in grid order). Not here: the children icon (New students) and the pin.
+ * The icons a category may have (Font Awesome free solid, by name) — the one copy of the allowed set: the server checks
+ * against it and sends it to the picker. Order doesn't matter: the picker's grid order is the frontend's ICON_GROUPS
+ * (noticeIcons.ts; ADR 0020). Not here: the children icon (New students) and the pin.
  */
 export const NOTICE_CATEGORY_ICONS = [
   'faBullhorn', 'faFileLines', 'faClipboardCheck', 'faScaleBalanced', 'faListCheck', 'faLightbulb',

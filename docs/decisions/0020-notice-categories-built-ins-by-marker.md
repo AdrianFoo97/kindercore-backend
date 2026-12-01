@@ -1,6 +1,7 @@
 # 0020. Notice categories follow task categories (0017); General and New students are marked by a built-in role, never by name; the icon set lives on the server
 
-- **Status:** Accepted 2026-12-01 (`requirements/staff-noticeboard.md` §14, BR-NB-43 to 61; not built). The user approved the
+- **Status:** Accepted 2026-12-01 (`requirements/staff-noticeboard.md` §14, BR-NB-43 to 61). **Built** 2026-12-01: server
+  v1.222.0, Settings page v1.223.0, staff screens v1.224.0; committed locally on `dev`, not yet on test. See "As built". The user approved the
   plan's two choices: the categories ship **together with the board** (v1.221.0, the board, is committed locally first and not
   pushed; the categories are built on top; both go to test in one push); and a delete's move leaves **no history line** on the
   moved notices (BR-NB-49). Reuses decision 0017's pattern; extends decision 0018's lock order; access as decision 0019.
@@ -66,6 +67,17 @@ delete in one transaction, the display worked out on the server. Three things ar
 - An icon added to the server's set without a drawing in the frontend isn't offered. It's never drawn wrong.
 - The board's filter is client-side only. The board marks as seen only the school news actually drawn (BR-NB-59), and the
   unread count stays unfiltered (BR-NB-57).
+
+## As built (2026-12-01)
+- **Icons, who owns what:** the server owns the **allowed set** (`NOTICE_CATEGORY_ICONS`; it refuses anything else). The
+  frontend's `pages/staffNotices/noticeIcons.ts` owns the **drawings** (name → icon, fallback `faTag`) and the picker's
+  **grid order** (`ICON_GROUPS`). The picker shows the server's set filtered to what it can draw; an allowed icon in no group
+  goes in a last row. Order is presentation, so the server's list order means nothing.
+- **List parts shared with task categories:** server `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser
+  `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`). Adding a category locks the whole list and
+  then inserts. It runs in `retryOnDeadlock` (decision 0021).
+- **Board:** the filter lives in the address (`?category=`, history replaced, so Back from a notice keeps it). An unknown id
+  falls back to All. School news is marked seen after it's drawn, only for the items shown.
 
 ## Alternatives rejected
 - **Find General and New students by name, or by fixed ids** (`'GENERAL'`). Names can be renamed. Fixed ids break decision 0017's

@@ -82,8 +82,9 @@ Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivat
 Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
 route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
 (the editor and `taskForm` are tested on their own).
-Notice categories (server and Settings page tested): the notice form pre-filling General and following a category’s starting
-values (AC-NB-43, 50), and the board’s category filter and what it marks seen (AC-NB-54 to 58), come with the next screens.
+Notice categories (server, Settings page, form and board filter tested): the filter not being kept between visits (AC-NB-57 — Home,
+the tab bar and the bell link to the bare board address) isn’t driven across pages in a test; the board’s unread count staying
+unfiltered is by design (the summary request has no filter) but isn’t asserted on a screen.
 The Settings page’s drag-to-reorder (mouse) isn’t driven in a test; the keyboard / arrow reorder is the shared `useListReorder`, tested on
 Task categories.
 The server’s icon set isn’t checked against Font Awesome by a test (the backend has no Font Awesome; checked by hand, 2026-12-01).

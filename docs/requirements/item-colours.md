@@ -2,7 +2,9 @@
 
 - **Status:** Agreed; **partly built (v1.218.0)**, on the test site, not yet in production: the **task category** form
   (Settings → Task categories) gets its colour from the system, with Change colour and no grid, kept apart from subjects'
-  and other categories' colours (BR-COLOUR-12), with a quiet note when a colour is shared. **Not built:** the subject, staff
+  and other categories' colours (BR-COLOUR-12), with a quiet note when a colour is shared. **Also built (v1.223.0, on
+  `dev`, not yet on test):** the **notice category** form (Settings → HRMS → Employee Relations → Notice categories),
+  group C, the same way; the starting list's colours set by meaning (`staff-noticeboard.md` §14.10). **Not built:** the subject, staff
   record and placeholder teacher forms (they still pick colours as before). The user answered questions 1 to 5 on
   2026-11-30. Question 6 (editing) wasn't asked separately: the recommendation is the working default, and the user may
   still change it.
@@ -196,3 +198,4 @@ None open. Question 6 is a working default (below).
 | 2026-12-01 | From the designer's review of the built Task categories page (a new category given amber beside Duty's orange): **BR-COLOUR-12** added (a new item gets the free colour farthest from those in use; Change colour picks at random among free colours at least 30 degrees from any in use), with AC-COLOUR-14, 15; UC-COLOUR-1, 2 and BR-COLOUR-6 point to it. A working default, not asked of the user. |
 | 2026-12-01 | Notice categories added (user, 2026-12-01, `staff-noticeboard.md` Q17): a third colour group, **(C) notice categories**, set by the system with Change colour; the starting list's colours set once by meaning. BR-COLOUR-1, 2, 5, 9 and scope updated. Agreed, not built. |
 | 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): the task category part is built (BR-COLOUR-1, 2, 5, 10, 12 on the task category form). Subjects, teachers and placeholders not built. Status updated; no rule changed. |
+| 2026-12-01 | As built (v1.223.0, on `dev`, not yet on test): the notice category part (group C; BR-COLOUR-1, 2, 5, 10, 12 on the notice category form; starting colours by meaning, BR-COLOUR-9). Status updated; no rule changed. |

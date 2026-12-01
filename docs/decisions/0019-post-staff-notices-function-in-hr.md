@@ -1,6 +1,6 @@
 # 0019. "Post staff notices" is a function of the HR module (the user's choice, with its risk accepted)
 
-- **Status:** Accepted 2026-12-01 (FB-19; built 2026-12-01, not yet committed). The user chose HR over the architect's recommendation (Operation) after
+- **Status:** Accepted 2026-12-01 (FB-19; built v1.221.0, committed locally on `dev`, not yet on test). The user chose HR over the architect's recommendation (Operation) after
   being told the risk below. Extends decision 0002.
 - **Recorded:** 2026-12-01
 
