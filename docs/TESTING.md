@@ -82,8 +82,10 @@ Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivat
 Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
 route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
 (the editor and `taskForm` are tested on their own).
-Notice categories (piece 1, the server): the form pre-filling General and following a category’s starting values
-(AC-NB-43, 50), the board’s category filter and what it marks seen (AC-NB-54 to 58), and the Settings page come with the screens.
+Notice categories (server and Settings page tested): the notice form pre-filling General and following a category’s starting
+values (AC-NB-43, 50), and the board’s category filter and what it marks seen (AC-NB-54 to 58), come with the next screens.
+The Settings page’s drag-to-reorder (mouse) isn’t driven in a test; the keyboard / arrow reorder is the shared `useListReorder`, tested on
+Task categories.
 The server’s icon set isn’t checked against Font Awesome by a test (the backend has no Font Awesome; checked by hand, 2026-12-01).
 Planner editor wiring inside `PlannerPage` — only the task-delete flow renders the whole page (`plannerTaskDelete.test.tsx`,
 with `usePlannerData`, `useAutoSave` and the API faked — the pattern for more): naming a new timetable → `data.save` as a draft (AC-PLAN-15 — the name box itself is
