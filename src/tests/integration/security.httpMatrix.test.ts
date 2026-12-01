@@ -4,8 +4,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen, staffNotices, systemSettings,
-  teachers, users,
+  authRoleModules, authRoles, authRoleViews, positions, schoolEventHistory, schoolEvents, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen,
+  staffNotices, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
@@ -28,6 +28,8 @@ const OWNER = OWNER_TEACHER_ID;
 const NOTICE = 'matrix-notice';
 const NOTICE_FILE = 'matrix-notice-file';
 const NOTICE_BRANCH = 'br-matrix';
+/** A school event still being planned — only those who manage events (here, the admin) may see it or the list. */
+const EVENT = 'matrix-event';
 
 /** Each sensitive read, and exactly who may open it. Everyone else must be refused. */
 const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
@@ -60,6 +62,11 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'A staff notice’s history (earlier words, who read it)', path: `/api/staff-notices/${NOTICE}/history`, allowed: ['hr', 'admin'] },
   // Its attachment: only its audience (Tina's branch), posters and admins — not staff outside it, nor office logins with no staff record.
   { what: 'A staff notice’s attachment', path: `/api/staff-notices/${NOTICE}/attachments/${NOTICE_FILE}`, allowed: ['teacher', 'hr', 'admin'] },
+  // School events (ADR 0022): planning is private to those with “Manage school events” — no persona here holds it, so only the admin.
+  { what: 'Every school event, planned ones included, with its audience', path: '/api/school-events', allowed: ['admin'] },
+  { what: 'A school event’s history (who changed what)', path: `/api/school-events/${EVENT}/history`, allowed: ['admin'] },
+  { what: 'The staff list for an event’s person in charge', path: '/api/school-events/staff', allowed: ['admin'] },
+  { what: 'How many staff an event would reach, and its clashes', path: '/api/school-events/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true', allowed: ['admin'] },
 ];
 
 let server: LiveServer;
@@ -67,7 +74,7 @@ const callers = {} as Record<Who, Caller>;
 
 beforeAll(async () => {
   resetAccessDedupe();
-  await resetTables(sensitiveAccessLogs, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
+  await resetTables(sensitiveAccessLogs, schoolEventHistory, schoolEvents, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   const rows = await personaRows();
   await db.insert(authRoles).values(rows.authRoles);
@@ -85,6 +92,10 @@ beforeAll(async () => {
     id: NOTICE, categoryId: NOTICE_CATEGORY.general, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
     attachments: [{ id: `${NOTICE_FILE}.pdf`, kind: 'pdf', mime: 'application/pdf', size: 15, name: 'map.pdf' }],
     createdByUserId: PERSONAS.hr.id, createdAt: new Date(), postedAt: new Date(), postedByName: 'HR', updatedAt: new Date(),
+  });
+  await db.insert(schoolEvents).values({
+    id: EVENT, status: 'PLANNING', title: 'Staff retreat', firstDay: '2099-01-10', lastDay: '2099-01-10', audienceEveryone: true,
+    createdByUserId: PERSONAS.admin.id, createdAt: new Date(), updatedAt: new Date(),
   });
   await db.insert(systemSettings).values({ id: 'set-secret-probe', key: 'secret.matrix_probe', value: JSON.stringify('do-not-leak'), updatedAt: new Date() });
   server = await startLiveServer();

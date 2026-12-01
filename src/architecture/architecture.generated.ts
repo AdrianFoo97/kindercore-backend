@@ -3401,6 +3401,139 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEvents.routes",
+      "mount": "/api/school-events",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/school-events/coming-up",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getComingUp",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/check",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getEventCheck",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/staff",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getInChargeOptions",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getEvents",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/:id",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/:id/seen",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "postEventSeen",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/school-events/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "patchEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/school-events/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "removeEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/:id/confirm",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postConfirmEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/:id/postpone",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postPostponeEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/:id/cancel",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postCancelEvent",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/:id/history",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getEventHistory",
+          "controller": "schoolEvents.controller"
+        }
+      ]
+    },
+    {
       "id": "schoolNews.routes",
       "mount": "/api",
       "endpoints": [
@@ -5208,6 +5341,19 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEvents.controller",
+      "services": [
+        "schoolEvents.logic",
+        "schoolEvents.service",
+        "schoolEventsWrite.service",
+        "staffAudience.service",
+        "staffNoticesWrite.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "schoolNews.controller",
       "services": [
         "schoolNews.service"
@@ -5869,6 +6015,27 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "schoolEvents.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SchoolEvent",
+        "SchoolEventHistory",
+        "StaffNoticeSeen",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "schoolEventsWrite.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SchoolEvent",
+        "SchoolEventHistory",
+        "StaffNoticeSeen"
+      ]
     },
     {
       "id": "schoolNews.logic",

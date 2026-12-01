@@ -168,6 +168,18 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/staff-notice-categories/reorder', { orderedIds: ['any'] }],
     ['PATCH', '/api/staff-notice-categories/any', { name: 'x' }],
     ['DELETE', '/api/staff-notice-categories/any'],
+    // School events — listing, checking, the staff picker, adding, changing, confirming, postponing, cancelling, deleting and
+    // the history need "Manage school events" (ADR 0022).
+    ['GET', '/api/school-events'],
+    ['GET', '/api/school-events/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true'],
+    ['GET', '/api/school-events/staff'],
+    ['POST', '/api/school-events', { title: 'x', body: null, place: null, firstDay: '2099-01-01', lastDay: '2099-01-01', startMinute: null, endMinute: null, audience: { everyone: true, branchIds: [], departmentIds: [] }, inChargeTeacherId: null }],
+    ['PATCH', '/api/school-events/any', { title: 'x', body: null, place: null, firstDay: '2099-01-01', lastDay: '2099-01-01', startMinute: null, endMinute: null, audience: { everyone: true, branchIds: [], departmentIds: [] }, inChargeTeacherId: null, version: 1 }],
+    ['DELETE', '/api/school-events/any'],
+    ['POST', '/api/school-events/any/confirm', { version: 1 }],
+    ['POST', '/api/school-events/any/postpone', { reason: null }],
+    ['POST', '/api/school-events/any/cancel', { reason: 'x' }],
+    ['GET', '/api/school-events/any/history'],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

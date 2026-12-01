@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolNewsMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -60,11 +60,11 @@ describe('Notifications — what each one says and where it opens', () => {
   });
 
   it('offers the “about you” notifications to every staff member, whatever their roles — and to no one without a staff record', () => {
-    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
+    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
     const teacher = notificationSettings([{ name: 'Teacher', modules: ['OPERATION'], functions: [] }], false, [], true);
     expect(teacher.map(e => e.kind)).toEqual(personal);
-    // School news, staff notices and a new timetable come from being on the staff; the rest are about your own work.
-    const staffWide = ['SCHOOL_NEWS', 'STAFF_NOTICE', 'TIMETABLE_PUBLISHED'];
+    // School news, staff notices, school events and a new timetable come from being on the staff; the rest are about your own work.
+    const staffWide = ['SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED'];
     expect(teacher.every(e => e.from[0] === (staffWide.includes(e.kind) ? 'Being on the staff' : 'Your own work'))).toBe(true);
     expect(notificationSettings([], true, [], false).some(e => personal.includes(e.kind))).toBe(false);
     expect(mayReceive('MY_POINTS', [], false, true)).toBe(true);
@@ -97,6 +97,22 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'Pick-up', why: 'REMIND' }).title).toBe('Please confirm you’ve read: Pick-up');
     expect(staffNoticeMessage({ teacherId: 't1', noticeId: 'n1', title: 'x'.repeat(400), why: 'NEW' }).title.length).toBeLessThanOrEqual(191);
     expect(NOTIFICATION_EVENTS.find(e => e.kind === 'STAFF_NOTICE')).toMatchObject({ label: 'Staff notices', category: 'School' });
+  });
+
+  it('words a school event bell for what happened — confirmed, changed, postponed, back on, cancelled, 7 days and 1 day before — and opens the event (BR-EV-29)', () => {
+    const say = (why: Parameters<typeof schoolEventMessage>[0]['why']) => schoolEventMessage({ teacherId: 't1', eventId: 'e1', title: 'Sports day', when: 'Sat 12 Dec, 9:00 AM', why });
+    expect(say('CONFIRMED')).toEqual({ kind: 'SCHOOL_EVENT', title: 'School event: Sports day, Sat 12 Dec, 9:00 AM', body: null, link: '/teachers/t1/notices/events/e1' });
+    expect(say('CHANGED').title).toBe('Changed: Sports day, now Sat 12 Dec, 9:00 AM');
+    expect(say('POSTPONED').title).toBe('Postponed: Sports day');
+    expect(say('BACK_ON').title).toBe('Back on: Sports day, Sat 12 Dec, 9:00 AM');
+    expect(say('CANCELLED').title).toBe('Cancelled: Sports day');
+    expect(say('REMIND_WEEK').title).toBe('Sports day is in 7 days');
+    expect(say('REMIND_DAY').title).toBe('Sports day is tomorrow');
+    expect(schoolEventMessage({ teacherId: 't 1', eventId: 'e/1', title: 'x'.repeat(400), when: 'Sat 12 Dec', why: 'CONFIRMED' })).toMatchObject({
+      link: '/teachers/t%201/notices/events/e%2F1',
+    });
+    expect(schoolEventMessage({ teacherId: 't1', eventId: 'e1', title: 'x'.repeat(400), when: 'Sat 12 Dec', why: 'CONFIRMED' }).title.length).toBeLessThanOrEqual(191);
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'SCHOOL_EVENT')).toMatchObject({ label: 'School events', category: 'School', source: 'Being on the staff' });
   });
 
   it('opens a school news post on the Notices board, never the child it came from', () => {

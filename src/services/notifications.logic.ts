@@ -7,7 +7,7 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE';
+  | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
 
 export interface NotificationMessage { kind: NotificationKind; title: string; body: string | null; link: string }
 
@@ -79,6 +79,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_POINTS', category: 'About you', label: 'Points you receive', description: 'You’re granted points.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
+  { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed, postponed, back on or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
   { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered or approved.', audience: PERSONAL },
@@ -334,6 +335,25 @@ export function staffNoticeMessage(n: { teacherId: string; noticeId: string; tit
     title: clip(`${NOTICE_TITLES[n.why]}: ${n.title}`, 191),
     body: null,
     link: `/teachers/${encodeURIComponent(n.teacherId)}/notices/${encodeURIComponent(n.noticeId)}`,
+  };
+}
+
+export type SchoolEventWhy = 'CONFIRMED' | 'CHANGED' | 'POSTPONED' | 'BACK_ON' | 'CANCELLED' | 'REMIND_WEEK' | 'REMIND_DAY';
+
+/** A school event, to one staff member (BR-EV-29) — `when` is its date label (eventWhenLabel); opens the event. */
+export function schoolEventMessage(n: { teacherId: string; eventId: string; title: string; when: string; why: SchoolEventWhy }): NotificationMessage {
+  const title = {
+    CONFIRMED: `School event: ${n.title}, ${n.when}`,
+    CHANGED: `Changed: ${n.title}, now ${n.when}`,
+    POSTPONED: `Postponed: ${n.title}`,
+    BACK_ON: `Back on: ${n.title}, ${n.when}`,
+    CANCELLED: `Cancelled: ${n.title}`,
+    REMIND_WEEK: `${n.title} is in 7 days`,
+    REMIND_DAY: `${n.title} is tomorrow`,
+  }[n.why];
+  return {
+    kind: 'SCHOOL_EVENT', title: clip(title, 191), body: null,
+    link: `/teachers/${encodeURIComponent(n.teacherId)}/notices/events/${encodeURIComponent(n.eventId)}`,
   };
 }
 

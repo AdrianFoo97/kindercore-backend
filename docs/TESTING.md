@@ -51,7 +51,13 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   server runs in the test's own process).
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
 - **Never build fixtures from the root `test data/` folder** — real personal data; fixtures are committed to GitHub.
-- **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other.
+- **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other. That includes a run of one
+  unit file: every run's global setup drops and rebuilds `kindercore_test`, so a second run started mid-way pulls the database
+  from under the first ("Unknown database 'kindercore_test'"). Frontend runs don't use it and may run alongside.
+- **Faking the clock over HTTP** (`vi.useFakeTimers({ toFake: ['Date'] })` + `setSystemTime`, as hr.points and
+  operation.schoolEvents): sessions last 8 hours and are checked against the faked `Date`, so sign in *under* the faked clock and
+  sign in again after moving it forward. With the clock frozen, rows written in one test share a time — move it on a little
+  between writes when the order by time matters (histories are newest first).
 - **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
