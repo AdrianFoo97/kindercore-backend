@@ -1,7 +1,7 @@
 # 0022. School events: their own table and statuses; staff see only what they were told; Events is the third built-in category; the seen table gains an event kind
 
 - **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-1 to 32, AC-EV-1 to 26;
-  `staff-noticeboard.md` BR-NB-62). **Building**, not released. Taken by the main session on the user's standing instruction
+  `staff-noticeboard.md` BR-NB-62). **Built** 2026-12-01, not released (see "As built"). Taken by the main session on the user's standing instruction
   ("do anything, no need to ask"), with every recommendation in the architect's plan. **Extends 0018** (seen table, unread
   again, version / 409) and **0020** (a third built-in marker). Access follows 0002. Reminders are decision 0023.
 - **Recorded:** 2026-12-01
@@ -128,6 +128,15 @@ marker (0020).
 - A third marker means three rows with rules. Another built-in, or making a built-in deletable, is a new decision.
 - The function appears in Settings → Access roles as soon as the server part lands. Nothing goes to test until the screens
   and the reminders are ready too.
+
+## As built (2026-12-01)
+- **One read, two views:** `GET /api/school-events/:id` gives managers the manager view and staff the staff view.
+  `?view=staff` gives a manager the staff view (their own staff app, with their seen state).
+- **The person-in-charge picker** is `GET /api/school-events/staff`: current staff only, managers only.
+- **The form's live check** is `GET /api/school-events/check`. Without dates it returns only the audience's staff count; with
+  dates it returns the clashes too.
+- **Board items** come from `boardEventsFor` / `pastEventsFor` (`schoolEvents.service.ts`), whose SQL is bounded by status
+  and day. The noticeboard's board, summary and past reads merge them in.
 
 ## Alternatives rejected
 - **An event as a kind of notice.** Notices have attachments, pins, confirmation, Show until and their own edit rules.

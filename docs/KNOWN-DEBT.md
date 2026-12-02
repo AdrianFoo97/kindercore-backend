@@ -94,5 +94,11 @@ inline (regex + `Date.parse` + ISO round-trip). **Fix direction:** when notices 
 (`MALAYSIA_OFFSET_MS` / `malaysiaDate` in `services/staffAccess.service.ts`). **Fix direction:** when `staffAccess.service.ts`
 is next touched, move `malaysiaHour` there, built on `MALAYSIA_OFFSET_MS`.
 
+### School events borrow the notices' `Actor` type
+`services/schoolEventsWrite.service.ts` imports `Actor` (who is acting: account, name, staff record) from
+`services/staffNoticesWrite.service.ts`, so events depend on the notices' write service for a type. **Fix direction:** when
+notices are next touched, move `Actor` next to `StaffMember` in `services/staffAudience.service.ts` and import it from there
+in both.
+
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

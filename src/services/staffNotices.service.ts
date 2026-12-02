@@ -8,6 +8,7 @@ import { malaysiaDate } from './staffAccess.service.js';
 import { NEWS_SHOW_DAYS, recentVisibleNews } from './schoolNews.logic.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { categoryLookup } from './staffNoticeCategories.service.js';
+import { boardEventsFor, pastEventsFor } from './schoolEvents.service.js';
 import {
   SHOW_DAYS_SETTING, boardOrder, canConfirm, effectivePinned, inAudience, isCurrent, readList, remindable, showDays, unreadCount,
   type NoticeAudience,
@@ -128,6 +129,8 @@ export async function boardFor(me: StaffMember | null, poster: boolean, now = ne
       type: 'SCHOOL_NEWS' as const, id: p.id, title: p.title, body: p.body, at: p.postedAt, category: categories.schoolNews(),
       pinned: false, waiting: false, seen: seenNews.has(p.id),
     })),
+    // School events as themselves, in the built-in Events category (BR-EV-22; ADR 0022).
+    ...(await boardEventsFor(me, now)),
   ];
   return boardOrder(items);
 }
@@ -155,12 +158,16 @@ export async function pastFor(me: StaffMember | null, now = new Date()) {
   if (!me) return [];
   const [all, categories] = await Promise.all([pastPosted(now), categoryLookup()]);
   const past = all.filter(n => inAudience(me, audienceOf(n))).slice(0, PAST_LIMIT);
-  const seen = new Map((await seenRows('NOTICE', past.map(n => n.id), me.id)).map(r => [r.itemId, r]));
-  return past.map(n => ({
+  const [seenNotices, events] = await Promise.all([seenRows('NOTICE', past.map(n => n.id), me.id), pastEventsFor(me, now)]);
+  const seen = new Map(seenNotices.map(r => [r.itemId, r]));
+  const notices = past.map(n => ({
     type: 'NOTICE' as const, id: n.id, title: n.title, preview: n.preview, category: categories.of(n.categoryId), at: n.postedAt!,
     showUntil: n.showUntil, asksConfirm: n.asksConfirm,
     seen: seen.has(n.id), confirmed: !!seen.get(n.id)?.confirmedAt, attachmentCount: (n.attachments ?? []).length,
   }));
+  // Past and cancelled events join them, by the day each ended (newest first — BR-EV-19, 21).
+  const endedOf = (i: (typeof notices)[number] | (typeof events)[number]) => (i.type === 'EVENT' ? i.endedOn : i.showUntil ?? '');
+  return [...notices, ...events].sort((a, b) => endedOf(b).localeCompare(endedOf(a))).slice(0, PAST_LIMIT);
 }
 
 /** May this caller read this notice? Posters: any. Staff: a posted notice whose audience includes them now. */

@@ -1,0 +1,208 @@
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { db } from '../../db/client.js';
+import { schoolEvents, staffNotices, teachers } from '../../db/schema.js';
+import { PAST_LIMIT } from '../../services/staffNotices.service.js';
+import { BRANCH, NB } from '../fixtures/staffNotices.js';
+import { NOTICE_CATEGORY as CAT } from '../fixtures/staffNoticeCategories.js';
+import {
+  API, EVERYONE, NOW, add, bells, branch, call, cancel, confirmedEvent, edit, fresh, ok, postpone, see, setUp, tearDown, to, type Who,
+} from './schoolEventsHttp.js';
+
+// School events on the staff Notices board and in Past notices (school-events.md BR-EV-19, 21, 22, 23; AC-EV-7, 8, 9, 11,
+// 14, 16, 17), over real HTTP with the clock faked: which events a staff member's board holds, what each item carries, the
+// tab's unread count, unread again after a change that tells staff, past events merged with past notices by the day each
+// ended, and a manager opening an event as staff.
+
+const EVENTS_TAG = { id: CAT.events, name: 'Events', icon: 'faStar', color: '#ec4899' };
+const boardOf = async (who: Who) => (await call(who, 'GET', '/api/staff-notices')).body as any[];
+const eventsOn = async (who: Who) => (await boardOf(who)).filter(i => i.type === 'EVENT');
+const pastOf = async (who: Who) => (await call(who, 'GET', '/api/staff-notices/past')).body as any[];
+const unread = async (who: Who) => (await call(who, 'GET', '/api/staff-notices/summary')).body.unread as number;
+const itemOf = async (who: Who, id: string) => (await eventsOn(who)).find(i => i.id === id);
+
+beforeAll(setUp, 120_000);
+beforeEach(fresh);
+afterEach(() => { vi.useRealTimers(); });
+afterAll(tearDown);
+
+describe('School events — on the staff Notices board', () => {
+  it('holds Confirmed events not yet ended, Postponed ones and Cancelled ones until their day — never Planning, ended, past their day or another audience’s (BR-EV-22)', async () => {
+    to('2026-11-20T02:00:00Z');
+    await confirmedEvent({ title: 'Ended', firstDay: '2026-11-25', lastDay: '2026-11-25' });
+    const cancelledLongAgo = await confirmedEvent({ title: 'Cancelled long ago', firstDay: '2026-11-28', lastDay: '2026-11-28' });
+    ok(await postpone(cancelledLongAgo));
+    ok(await cancel(cancelledLongAgo, 'No hall'));
+    to(NOW);
+    await add({ title: 'Planning' });
+    const confirmed = await confirmedEvent({ title: 'Confirmed' });
+    await confirmedEvent({ title: 'Branch B only', audience: branch(BRANCH.B) });
+    const postponed = await confirmedEvent({ title: 'Postponed' });
+    ok(await postpone(postponed, 'Haze'));
+    const cancelled = await confirmedEvent({ title: 'Cancelled', firstDay: '2026-12-10', lastDay: '2026-12-12' });
+    ok(await cancel(cancelled, 'Rain'));
+    const titles = async (who: Who) => (await eventsOn(who)).map(i => i.title).sort();
+    expect(await titles('anna')).toEqual(['Cancelled', 'Confirmed', 'Postponed']);
+    expect(await titles('ben')).toEqual(['Branch B only', 'Cancelled', 'Confirmed', 'Postponed']);
+    // Never pinned, never waiting for a confirmation: always in Latest.
+    for (const i of await eventsOn('ben')) expect([i.pinned, i.waiting], i.title).toEqual([false, false]);
+  });
+
+  it('sends a board event with only what staff were told — no text, audience or who changed it (AC-EV-17)', async () => {
+    const id = await confirmedEvent();
+    const item = await itemOf('anna', id);
+    expect(Object.keys(item).sort()).toEqual([
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'firstDay', 'id', 'lastDay', 'phase', 'pinned', 'place', 'reason', 'seen', 'startMinute',
+      'status', 'title', 'type', 'waiting',
+    ]);
+    expect(item).toMatchObject({
+      type: 'EVENT', title: 'Sports day', status: 'CONFIRMED', phase: 'UPCOMING', firstDay: '2026-12-20', startMinute: 540, place: 'Hall',
+      category: EVENTS_TAG, seen: false, changed: false, changedFrom: null, reason: null,
+    });
+    // A Postponed event's new dates stay off the board until it's confirmed again.
+    ok(await postpone(id, 'Haze'));
+    ok(await edit(id, { firstDay: '2026-12-27', lastDay: '2026-12-27' }));
+    expect(await itemOf('anna', id)).toMatchObject({ status: 'POSTPONED', firstDay: '2026-12-20', reason: 'Haze' });
+  });
+
+  it('counts each unread event once in the tab’s number — and not for the manager who confirmed it (BR-EV-23)', async () => {
+    const one = await confirmedEvent({ title: 'Concert' });
+    const two = await confirmedEvent({ title: 'Fair' });
+    expect(await unread('anna')).toBe(2);
+    expect(await unread('pat')).toBe(0);
+    await see(one, 'anna');
+    expect(await unread('anna')).toBe(1);
+    expect((await itemOf('anna', one)).seen).toBe(true);
+    await see(two, 'anna');
+    await see(two, 'anna');
+    expect(await unread('anna')).toBe(0);
+  });
+
+  it('makes an event unread again after a change of date or place, but not after a wording fix (AC-EV-8, AC-EV-9)', async () => {
+    const id = await confirmedEvent();
+    await see(id, 'anna');
+    ok(await edit(id, { title: 'Sports Day' }));
+    expect(await unread('anna')).toBe(0);
+    expect(await itemOf('anna', id)).toMatchObject({ title: 'Sports Day', seen: true, changed: false });
+    ok(await edit(id, { place: 'Field' }));
+    expect(await unread('anna')).toBe(1);
+    expect(await itemOf('anna', id)).toMatchObject({ place: 'Field', seen: false, changed: true, changedFrom: { place: 'Hall', firstDay: '2026-12-20' } });
+  });
+
+  it('shows the event, unread and with no bell, to someone who joins its branch — and takes it off the board of someone who moves away (AC-EV-7)', async () => {
+    const id = await confirmedEvent({ audience: branch(BRANCH.A) });
+    expect(await itemOf('ben', id)).toBeUndefined();
+    await db.update(teachers).set({ branchIds: [BRANCH.A, BRANCH.B] }).where(eq(teachers.id, NB.ben.teacherId));
+    expect(await itemOf('ben', id)).toMatchObject({ seen: false });
+    expect(await unread('ben')).toBe(1);
+    await db.update(teachers).set({ branchIds: [BRANCH.B] }).where(eq(teachers.id, NB.anna.teacherId));
+    expect(await itemOf('anna', id)).toBeUndefined();
+    expect(await unread('anna')).toBe(0);
+    expect(await bells()).toEqual([]);
+  });
+
+  it('shows a postponed event as Postponed with its reason, unread again and newest in Latest (AC-EV-11)', async () => {
+    const id = await confirmedEvent({ title: 'Sports day' });
+    await confirmedEvent({ title: 'Concert' });
+    await see(id, 'anna');
+    ok(await postpone(id, 'Haze'));
+    const board = await eventsOn('anna');
+    expect(board.map(i => i.title)).toEqual(['Sports day', 'Concert']);
+    expect(board[0]).toMatchObject({ status: 'POSTPONED', phase: 'POSTPONED', reason: 'Haze', seen: false });
+  });
+
+  it('keeps a cancelled event on the board to the end of the day it was due, a cancelled Postponed one to the end of the cancel day — then in Past notices (AC-EV-14)', async () => {
+    const due = await confirmedEvent({ title: 'Book fair', firstDay: '2026-12-10', lastDay: '2026-12-12' });
+    ok(await cancel(due, 'Rain'));
+    const postponed = await confirmedEvent({ title: 'Concert' });
+    ok(await postpone(postponed));
+    ok(await cancel(postponed, 'No hall'));
+    expect((await eventsOn('anna')).map(i => i.title).sort()).toEqual(['Book fair', 'Concert']);
+    to('2026-12-02T02:00:00Z');
+    expect((await eventsOn('anna')).map(i => i.title)).toEqual(['Book fair']);
+    expect((await pastOf('anna')).find(i => i.id === postponed)).toMatchObject({ status: 'CANCELLED', phase: 'PAST', endedOn: '2026-12-01', reason: 'No hall' });
+    to('2026-12-12T15:59:00Z'); // 11:59 PM on 12 December
+    expect((await eventsOn('anna')).map(i => i.title)).toEqual(['Book fair']);
+    to('2026-12-12T16:00:00Z'); // midnight — 13 December
+    expect(await eventsOn('anna')).toEqual([]);
+    expect((await pastOf('anna')).find(i => i.id === due)).toMatchObject({ status: 'CANCELLED', endedOn: '2026-12-12' });
+  });
+
+  it('moves a one-day event to Past notices the day after — on the board through its day (AC-EV-16)', async () => {
+    const id = await confirmedEvent({ firstDay: '2026-12-12', lastDay: '2026-12-12' });
+    to('2026-12-12T04:00:00Z');
+    expect(await itemOf('anna', id)).toMatchObject({ phase: 'ON' });
+    expect((await pastOf('anna')).some(i => i.id === id)).toBe(false);
+    to('2026-12-13T02:00:00Z');
+    expect(await itemOf('anna', id)).toBeUndefined();
+    expect((await pastOf('anna')).find(i => i.id === id)).toMatchObject({ type: 'EVENT', status: 'CONFIRMED', phase: 'PAST', endedOn: '2026-12-12' });
+  });
+});
+
+describe('School events — in Past notices', () => {
+  /** A notice that ended on `showUntil`, posted for everyone. */
+  const pastNotice = (id: string, showUntil: string) => ({
+    id, categoryId: CAT.general, status: 'POSTED' as const, title: id, body: 'Text.', audienceEveryone: true, showUntil,
+    createdByUserId: NB.pat.userId, createdAt: new Date('2026-10-01T00:00:00Z'), postedAt: new Date('2026-10-01T00:00:00Z'), postedByName: 'Pat Principal',
+    updatedAt: new Date('2026-10-01T00:00:00Z'),
+  });
+  /** A Confirmed event that ended on `day`, for `audience`. */
+  const pastEvent = (id: string, day: string, audience = EVERYONE) => ({
+    id, status: 'CONFIRMED' as const, title: id, firstDay: day, lastDay: day, audienceEveryone: audience.everyone,
+    audienceBranchIds: audience.everyone ? null : audience.branchIds, audienceDepartmentIds: audience.everyone ? null : audience.departmentIds,
+    announced: { firstDay: day, lastDay: day, startMinute: null, endMinute: null, place: null }, lastToldAt: new Date('2026-10-01T00:00:00Z'),
+    createdByUserId: NB.pat.userId, createdAt: new Date('2026-10-01T00:00:00Z'), updatedAt: new Date('2026-10-01T00:00:00Z'),
+  });
+
+  it('lists past events among past notices by the day each ended, newest first — only those for the caller (BR-EV-21)', async () => {
+    await db.insert(staffNotices).values([pastNotice('notice 28 Nov', '2026-11-28'), pastNotice('notice 26 Nov', '2026-11-26')]);
+    await db.insert(schoolEvents).values([pastEvent('event 29 Nov', '2026-11-29'), pastEvent('event 27 Nov', '2026-11-27'), pastEvent('B event 30 Nov', '2026-11-30', branch(BRANCH.B))]);
+    expect((await pastOf('anna')).map(i => i.title)).toEqual(['event 29 Nov', 'notice 28 Nov', 'event 27 Nov', 'notice 26 Nov']);
+    expect((await pastOf('ben')).map(i => i.title)[0]).toBe('B event 30 Nov');
+  });
+
+  it('keeps Past notices to the 100 most recently ended, events and notices together', async () => {
+    expect(PAST_LIMIT).toBe(100);
+    const day = (n: number) => new Date(Date.parse('2026-11-30T00:00:00Z') - n * 86_400_000).toISOString().slice(0, 10);
+    await db.insert(staffNotices).values(Array.from({ length: 60 }, (_, i) => pastNotice(`n${String(i * 2).padStart(3, '0')}`, day(i * 2))));
+    await db.insert(schoolEvents).values(Array.from({ length: 60 }, (_, i) => pastEvent(`e${String(i * 2 + 1).padStart(3, '0')}`, day(i * 2 + 1))));
+    const past = await pastOf('anna');
+    expect(past).toHaveLength(PAST_LIMIT);
+    // Ended 0 to 99 days before 30 November, alternating notice and event; the 20 oldest are left out.
+    expect(past.map(i => i.title)).toEqual(Array.from({ length: PAST_LIMIT }, (_, n) => `${n % 2 ? 'e' : 'n'}${String(n).padStart(3, '0')}`));
+  });
+
+  it('sends a past event with only what staff were told and the day it ended — no text, audience or who changed it', async () => {
+    await db.insert(schoolEvents).values(pastEvent('event 29 Nov', '2026-11-29'));
+    const [item] = await pastOf('anna');
+    expect(Object.keys(item).sort()).toEqual([
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'endedOn', 'firstDay', 'id', 'lastDay', 'phase', 'pinned', 'place', 'reason', 'seen',
+      'startMinute', 'status', 'title', 'type', 'waiting',
+    ]);
+    expect(item).toMatchObject({ type: 'EVENT', status: 'CONFIRMED', phase: 'PAST', endedOn: '2026-11-29', category: EVENTS_TAG, seen: false });
+  });
+});
+
+describe('School events — a manager opening one in their own staff app', () => {
+  it('gives a manager in the audience the staff view with their seen state when asked — and 404 for an event they aren’t in', async () => {
+    const forEveryone = await confirmedEvent();
+    const bOnly = await confirmedEvent({ title: 'Branch B only', audience: branch(BRANCH.B) });
+    const asStaff = await call('oli', 'GET', `${API}/${forEveryone}?view=staff`);
+    expect(asStaff.status).toBe(200);
+    expect(asStaff.body).toMatchObject({ id: forEveryone, seen: false, status: 'CONFIRMED' });
+    expect(asStaff.body.audience).toBeUndefined();
+    await see(forEveryone, 'oli');
+    expect((await call('oli', 'GET', `${API}/${forEveryone}?view=staff`)).body.seen).toBe(true);
+    expect((await call('pat', 'GET', `${API}/${forEveryone}?view=staff`)).body.seen).toBe(true); // Pat confirmed it
+    expect((await call('oli', 'GET', `${API}/${bOnly}?view=staff`)).status).toBe(404);
+    expect((await call('oli', 'GET', `${API}/${bOnly}`)).body).toMatchObject({ id: bOnly, audience: branch(BRANCH.B) });
+  });
+
+  it('never gives the staff view of a Planning event — not even to the manager who added it, though their manager view still opens it (BR-EV-4)', async () => {
+    const planning = await add();
+    expect((await call('pat', 'GET', `${API}/${planning}?view=staff`)).status).toBe(404);
+    expect((await call('oli', 'GET', `${API}/${planning}?view=staff`)).status).toBe(404);
+    expect((await call('anna', 'GET', `${API}/${planning}?view=staff`)).status).toBe(404);
+    expect((await call('pat', 'GET', `${API}/${planning}`)).body).toMatchObject({ id: planning, status: 'PLANNING' });
+  });
+});

@@ -6011,6 +6011,15 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEventReminders.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SchoolEvent",
+        "SchoolEventHistory"
+      ]
+    },
+    {
       "id": "schoolEvents.logic",
       "services": [],
       "controllers": [],

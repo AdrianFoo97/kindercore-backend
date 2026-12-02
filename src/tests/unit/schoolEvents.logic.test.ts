@@ -363,6 +363,12 @@ describe('School events — reminders 7 days and 1 day before', () => {
     expect(sentOver(moved, '2026-12-14')).toEqual(['WEEK 2026-12-20', 'DAY 2026-12-26']);
   });
 
+  it('sends nothing on the first day itself or after it, and nothing two days before — only the 7-day and 1-day days count', () => {
+    for (const day of ['2026-12-20', '2026-12-21', '2026-12-18', '2026-12-12', '2026-12-14']) {
+      expect(reminderDue(confirmed('2026-12-20'), at7(day)), day).toBeNull();
+    }
+  });
+
   it('sends no reminder for a Planning, Postponed or Cancelled event (AC-EV-20)', () => {
     for (const status of ['PLANNING', 'POSTPONED', 'CANCELLED'] as const) expect(sentOver(confirmed('2026-12-20', { status })), status).toEqual([]);
   });

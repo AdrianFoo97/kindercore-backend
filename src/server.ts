@@ -22,6 +22,7 @@ import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/mig
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { nameKey } from './services/branches.logic.js';
+import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -3055,6 +3056,15 @@ function startTimetablePublisher() {
   setInterval(tick, TIMETABLE_PUBLISH_EVERY_MS).unref();
 }
 
+/** School events' reminders (ADR 0023): look now, then every few minutes — each reminder is claimed, so sent once. */
+function startEventReminders() {
+  const tick = () => runEventReminders()
+    .then(n => { if (n) console.log(`[school-events] Sent reminders for ${n} event(s)`); })
+    .catch(e => console.warn('[school-events] Reminder run failed:', e?.message ?? e));
+  void tick();
+  setInterval(tick, EVENT_REMINDERS_EVERY_MS).unref();
+}
+
 /** How often the appraisal schedule checks for appraisals whose day has come. */
 const APPRAISAL_SCHEDULER_EVERY_MS = 60 * 60 * 1000;
 
@@ -3121,6 +3131,7 @@ runMigrations()
         .catch(e => console.warn('[migrate] Badge copy skipped:', e.message));
       startAppraisalScheduler();
       startTimetablePublisher();
+      startEventReminders();
     });
   })
   .catch(err => {

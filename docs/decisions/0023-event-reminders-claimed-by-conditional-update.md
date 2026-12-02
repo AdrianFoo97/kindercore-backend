@@ -1,7 +1,7 @@
 # 0023. Event reminders: a job every few minutes sends each one at 07:00 Malaysia time, claimed by a conditional update on the event, together with its bells
 
-- **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-28, AC-EV-20; non-functional §10). **Building**,
-  not released. Taken by the main session on the user's standing instruction, with the architect's recommendations (07:00;
+- **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-28, AC-EV-20; non-functional §10). **Built**
+  2026-12-01, not released (see "As built"). Taken by the main session on the user's standing instruction, with the architect's recommendations (07:00;
   a bell on a reminder's own day counts as that reminder). Builds on 0022 (events) and 0009 (jobs started by `server.ts`).
 - **Recorded:** 2026-12-01
 
@@ -50,6 +50,15 @@ be worked out on read: something has to write them.
 - `notifyEachPerson` gains a transactional mode. Elsewhere it keeps its fire-and-forget behaviour (send after commit, log
   failures).
 - A reminder can arrive late in the day after a long outage. It's still that day's reminder.
+
+## As built (2026-12-01)
+- `server.ts` `startEventReminders()` runs `runEventReminders` at start and every `EVENT_REMINDERS_EVERY_MS` (5 minutes),
+  in `services/schoolEventReminders.service.ts`.
+- **Candidates** are read with SQL bounded by day: `firstDay` is today + 7 or today + 1, and `lastDay` is today or later.
+- **Each candidate in its own transaction:** the event row is locked `FOR UPDATE`, and `reminderDue` decides on the locked
+  row. The conditional claim then re-checks the status, the first day and the claim column. The audience and the date words
+  come from that locked row.
+- **Bells:** `notifyEachPerson(…, { tx })` writes the bell rows in the claim's transaction, and rethrows there.
 
 ## Alternatives rejected
 - **An hourly job**, like the other two. A reminder could then arrive at 07:59; the requirement says 07:00.

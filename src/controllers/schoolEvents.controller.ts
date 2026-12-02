@@ -76,10 +76,13 @@ export async function getComingUp(req: Request, res: Response): Promise<void> {
   res.json(await comingUpFor(await staffMemberFor(req.user!.id)));
 }
 
-/** GET /school-events/:id — a manager's full view, or a staff member's (only if it's for them; never a Planning one). */
+/**
+ * GET /school-events/:id — a manager's full view, or a staff member's (only if it's for them; never a Planning one).
+ * `?view=staff`: the staff view even for a manager — their own staff app shows what staff see, with their seen state.
+ */
 export async function getEvent(req: Request, res: Response): Promise<void> {
   const e = await loadEvent(String(req.params.id));
-  if (e && await mayManageEvents(req.user!)) { res.json(await eventForManager(e)); return; }
+  if (e && req.query.view !== 'staff' && await mayManageEvents(req.user!)) { res.json(await eventForManager(e)); return; }
   const me = await staffMemberFor(req.user!.id);
   if (!e || !me || !staffMayRead(e, me)) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
   res.json(await eventForStaff(e, me));

@@ -41,11 +41,11 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
  │   app.ts  : helmet · CORS · body limits · rate limits · no-store ·    │
  │             CSRF header check · /api router · error handler          │
  │   routes → controllers → services → *.logic.ts (pure)                 │
- │   server.ts: migrations at start-up · hourly jobs                      │
+ │   server.ts: migrations at start-up · timed jobs                       │
  └──────┬──────────────────────┬───────────────────────┬─────────────────┘
         │                      │                       │
    MySQL 8 (kindercore)   Uploads on disk          External APIs
-   91 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
+   93 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
                                                      Google Calendar, ElevenLabs (TTS),
                                                      email
 ```
@@ -64,9 +64,9 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 | **Logic** | `src/services/*.logic.ts` (+ a few pure services) | Pure rules and maths — no DB, no Express — unit-tested | I/O |
 
 Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old
-notifications, access log), then listen and start the **hourly jobs**: appraisal scheduler (creates due
-appraisals) and timetable publisher (publishes scheduled timetables). See ADR 0009. *Building (FB-20):* a third job,
-school event reminders, run at start-up and every 5 minutes so they go out at 07:00 Malaysia time (ADR 0023).
+notifications, access log), then listen and start the **jobs** (each runs once at start, then on its interval): appraisal
+scheduler (hourly; creates due appraisals), timetable publisher (hourly; publishes scheduled timetables) and school event
+reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malaysia time; ADR 0023). See ADR 0009.
 
 ## 3. Cross-cutting concerns — where each lives
 
@@ -100,7 +100,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
-| Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news; school events (building, ADR 0022) |
+| Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news, school events (ADR 0022) |
 
 ## 5. Frontend
 
@@ -123,7 +123,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Students — records, enrolment, onboarding, attendance (RFID) | `students`, `attendance` | `StudentsPage`, `OnboardingPage` |
 | HRMS — staff records, recruitment, appraisals, training, points, payroll | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary` | `pages/appraisals`, `TeachersPage`, `CandidatesPage` |
 | Finance / Analysis — operating cost, P&L import, revenue, profit sharing | `finance`, `operating-cost`, `profit-sharing` | `pages/analysis` |
-| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner; school events (building) | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`; `school-events` (building) | `pages/operations`, `pages/planner`, `pages/facilities`; `pages/schoolEvents` (building) |
+| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner, school events | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`, `school-events` | `pages/operations`, `pages/planner`, `pages/facilities`, `pages/schoolEvents` |
 | Staff app — home, career, pay, rewards, timetable | (the above, scoped to self / team) | `Teacher*Page`, `pages/timetable` |
 
 ## 7. Testing
@@ -156,7 +156,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 | `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
-| `['school-events', …]` *(building)* | School events: managers' list, each event, history, the form's check, Home "Coming up" (`api/schoolEvents.ts`). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
+| `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -243,21 +243,29 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   (`DEFAULT` / `SCHOOL_NEWS`), never by name. Every notice payload carries its category's look, read live. Lock order: category
   list → notice → seen rows. **Icons:** the server owns the allowed set (`NOTICE_CATEGORY_ICONS`); the frontend's
   `pages/staffNotices/noticeIcons.ts` owns the drawings and the picker's grid order. The board's filter is client-side, kept in
-  the address (`?category=`). *Building (ADR 0022):* a third marker, `EVENTS` (the Events category school events show as).
+  the address (`?category=`). A third marker, `EVENTS`, is the Events category school events show as (ADR 0022).
 
-### School events (FB-20) — Accepted 2026-12-01, building, not released; decisions 0022, 0023
+### School events (FB-20) — built 2026-12-01, not released; decisions 0022, 0023
 Requirement `requirements/school-events.md`. Managers (function `OPERATION_EVENTS_MANAGE`, Operation; Principal and Operations
 Manager by default) use `/operations/school-events` (+ `/new`, `/:eventId`, `/:eventId/edit`); staff open an event at
-`/teachers/:id/notices/events/:eventId` (bells link there; Home adds `?from=home`). The plan, as decided:
+`/teachers/:id/notices/events/:eventId` (bells link there; Home adds `?from=home`). API under `/api/school-events`
+(`routes/schoolEvents.routes.ts`); reads in `schoolEvents.service.ts`, writes in `schoolEventsWrite.service.ts`, rules in pure
+`schoolEvents.logic.ts`.
 - **Data:** `SchoolEvent` (statuses Planning → Confirmed → Postponed / Cancelled; past worked out on read; optional person in
   charge `inChargeTeacherId`; `version`) and `SchoolEventHistory` (append-only). Staff see only what they were told
   (`announced`, with `changedFrom` as the "Was …" note).
+- **Endpoints worth knowing:** `GET /:id` answers managers with the manager view and staff with the staff view;
+  `?view=staff` gives a manager the staff view too (their own staff app). `GET /staff` is the person-in-charge picker
+  (current staff, managers only). `GET /check` without dates returns only the staff count; with dates, the clashes too.
+  `GET /coming-up` is Home's one light request (the caller's nearest 3).
 - **Shared with the noticeboard:** the live audience (`inAudience`, §4); the seen table, with `itemKind` `EVENT` (a change that
-  tells staff clears the event's seen rows); the board, unread badge and Past notices, where an event is a third item type
-  (`EVENT`) in Latest, ordered by when staff were last told; the built-in Events category for its look.
-- **Rules:** pure `services/schoolEvents.logic.ts`. Lock order: event row → its seen rows. Bells: one kind, `SCHOOL_EVENT`.
-- **Reminders:** the job in §2, claimed by a conditional update on the event in the same transaction as the bells (ADR 0023).
-- **Home:** a "Coming up" card from one light endpoint (the caller's nearest 3).
+  tells staff clears the event's seen rows); the board, unread badge and Past notices, which take their event items from
+  `boardEventsFor` / `pastEventsFor` (`schoolEvents.service.ts`, SQL bounded by status and day). An event is a third item type
+  (`EVENT`) in Latest, ordered by when staff were last told, with the built-in Events category's look.
+- **Locks and bells:** event row → its seen rows. One bell kind, `SCHOOL_EVENT`, sent after commit, never to the actor.
+- **Reminders:** the job in §2 (`schoolEventReminders.service.ts` `runEventReminders`). It locks each candidate event, decides
+  on the locked row, claims with a conditional update, and writes the history line and bells in the same transaction
+  (`notifyEachPerson(…, { tx })`, which rethrows inside a transaction). ADR 0023.
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

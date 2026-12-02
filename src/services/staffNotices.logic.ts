@@ -83,9 +83,9 @@ export function noticeTextProblem(n: { title: string; body: string }, forPosting
   return null;
 }
 
-/** A board item: a notice, or a school-news post (never pinned, never confirmable). */
+/** A board item: a notice, a school-news post or a school event (the last two never pinned, never confirmable). */
 export interface BoardItem {
-  type: 'NOTICE' | 'SCHOOL_NEWS';
+  type: 'NOTICE' | 'SCHOOL_NEWS' | 'EVENT';
   at: Date;
   pinned: boolean;
   /** Asks this person to confirm and they haven't yet. */

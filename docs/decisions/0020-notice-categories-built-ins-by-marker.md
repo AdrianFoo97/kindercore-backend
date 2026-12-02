@@ -5,7 +5,7 @@
   plan's two choices: the categories ship **together with the board** (v1.221.0, the board, is committed locally first and not
   pushed; the categories are built on top; both go to test in one push); and a delete's move leaves **no history line** on the
   moved notices (BR-NB-49). Reuses decision 0017's pattern; extends decision 0018's lock order; access as decision 0019.
-  **Extended by 0022** (school events, building): a third marker, `EVENTS`, for the Events category (can't be deleted, events
+  **Extended by 0022** (school events, built 2026-12-01): a third marker, `EVENTS`, for the Events category (can't be deleted, events
   show as it, still pickable for notices, icon not reserved; marked by name or made at start-up); "the two built-ins" below
   now reads three, and the start-up repair treats only `SCHOOL_NEWS` as unusable.
 - **Recorded:** 2026-12-01
