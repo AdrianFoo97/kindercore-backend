@@ -17,6 +17,9 @@
 | **Module** | A big area of the app, one per menu (Marketing, Students, HR, Finance, Operation, Analysis, Tools). |
 | **Function** | A finer permission inside a module (e.g. "Publish profit sharing"). |
 | **Reporting line / team** | Who reports to whom (set by HR). Someone's *team* is everyone below them, directly or further down. |
+| **Department head** | The one position set as a department's head: the department's link upwards. The other positions report within the department; the head reports to another department. A department may have no head (`org-structure.md`). |
+| **Management department** | A department marked as Management. Once any is marked, department heads, and positions in a department with no head, report across only into a Management department; only Management staff may report to nobody (`org-structure.md`). |
+| **Needs changing (reporting line)** | A position's saved "Reports to" that breaks the current rules (e.g. a head was set since). Shown on Settings → Positions; never changed by itself. |
 | **Branch** | One school location, with a name, an address and (optionally) opening hours. Timetables belong to a branch; staff may work at several. Today classes and subjects belong to one branch; once `school-lists.md` is built they're school-wide and **assigned** to branches. |
 | **Class** | A group of children (e.g. N1, K2), usually named by level. Today it belongs to one branch, with its own days and hours. Once `school-lists.md` is built: one school-wide name, and **each branch it's assigned to runs its own copy** (own timetable row, teachers, children, capacity, and its own days and hours if the branch sets them). |
 | **Subject** | What a class is taught, with a set lesson length, a daily limit and lessons a week per class. Once `school-lists.md` is built: school-wide, with only lessons a week per class settable per branch. |

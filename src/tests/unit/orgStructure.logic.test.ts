@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { careerLadder, entryTiers, nextOnLadder, reportingProblem, type DepartmentHeads } from '../../services/orgStructure.logic.js';
+import { careerLadder, entryTiers, inHeadlessDepartment, nextOnLadder, personReportsToProblem, reportingProblem, type DepartmentHeads } from '../../services/orgStructure.logic.js';
 
 // Organisational structure: who each position may report to.
 // Management: Principal (head, 6) ← Shadow Principal (5). Academic: Supervisor (head, 4) ← Senior EI (3), Junior EI (2).
@@ -25,7 +25,7 @@ describe('Organisational structure — reporting lines', () => {
     expect(reportingProblem(all, heads, self('STAFF'), null)).toBeNull();
   });
 
-  it('keeps everyone but the head inside the department, and only reporting upwards', () => {
+  it('keeps everyone but the head inside a department with a head, and only reporting upwards', () => {
     expect(reportingProblem(all, heads, self('SEI'), 'EP')).toBe('It reports within its own department — only the department’s head reports outside it.');
     expect(reportingProblem(all, heads, self('SEI'), 'EI')).toBe('It can only report to a higher-ranked position.');
     expect(reportingProblem(all, heads, self('EI'), null)).toBe('It isn’t its department’s head, so it reports to a position in its own department.');
@@ -41,6 +41,127 @@ describe('Organisational structure — reporting lines', () => {
     expect(reportingProblem(all, heads, self('SP'), 'GONE')).toBe('That position no longer exists — pick again.');
     // Management's head reporting to Academic's head, which reports up to Management: a loop.
     expect(reportingProblem(all, heads, self('EP'), 'SV')).toBe('That would make a loop — the position it reports to already reports to it.');
+  });
+});
+
+describe('Organisational structure — a department with no head (org-structure.md BR-ORG-6 to 10)', () => {
+  // The requirement's example: Management (marked; head Principal 6); Academic (head Supervisor 4, Junior EI 2);
+  // Support Team (no head; Admin 0, Helper 0, Clerk 1).
+  const org = (reportsTo: Record<string, string> = {}) => [
+    pos('EP', 'MGMT', 6, reportsTo.EP ?? null),
+    pos('SV', 'ACAD', 4, reportsTo.SV ?? 'EP'), pos('JEI', 'ACAD', 2, reportsTo.JEI ?? 'SV'),
+    pos('ADM', 'SUP', 0, reportsTo.ADM ?? null), pos('HLP', 'SUP', 0, reportsTo.HLP ?? null), pos('CLK', 'SUP', 1, reportsTo.CLK ?? null),
+  ];
+  const noHead: DepartmentHeads = new Map([['MGMT', 'EP'], ['ACAD', 'SV'], ['SUP', null]]);
+  const clerkHeads: DepartmentHeads = new Map([['MGMT', 'EP'], ['ACAD', 'SV'], ['SUP', 'CLK']]);
+  const MGMT = new Set(['MGMT']);
+  const NONE = new Set<string>();
+  const of = (list: { positionId: string; departmentId: string | null; titleWeight: number; reportsToPositionId: string | null }[], id: string) => list.find(p => p.positionId === id)!;
+  const HEADLESS = 'A department without a head reports within itself or to a position in a Management department.';
+  const WITHIN = 'It reports within its own department — only the department’s head reports outside it.';
+  const RANK = 'It can only report to a higher-ranked position.';
+  const LOOP = 'That would make a loop — the position it reports to already reports to it.';
+
+  it('tells a department with no head apart from one with a head, and from a position with no department', () => {
+    expect(inHeadlessDepartment(noHead, { departmentId: 'SUP' })).toBe(true);
+    expect(inHeadlessDepartment(noHead, { departmentId: 'NEW-DEPT' })).toBe(true); // not in the list at all: no head set
+    expect(inHeadlessDepartment(noHead, { departmentId: 'ACAD' })).toBe(false);
+    expect(inHeadlessDepartment(noHead, { departmentId: null })).toBe(false);
+  });
+
+  it('lets a position in a department with no head report to the Principal in Management, or to nobody (AC-ORG-1)', () => {
+    const all = org();
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'EP', MGMT)).toBeNull();
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), null, MGMT)).toBeNull();
+  });
+
+  it('refuses a position in a department with no head reporting into a department that isn’t Management, naming Management (AC-ORG-2)', () => {
+    const all = org();
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'SV', MGMT)).toBe(HEADLESS);
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'JEI', MGMT)).toBe(HEADLESS);
+  });
+
+  it('lets a position in a department with no head report into any other department while none is marked Management (AC-ORG-3)', () => {
+    const all = org();
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'SV', NONE)).toBeNull();
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'EP', NONE)).toBeNull();
+    // No rank check across: a Junior EI elsewhere is fine too.
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'JEI', NONE)).toBeNull();
+  });
+
+  it('checks no rank across departments — the Clerk may report to a Management position ranked the same or lower (AC-ORG-4)', () => {
+    const all = [...org(), pos('OFF', 'MGMT', 1), pos('ASST', 'MGMT', 0.5)];
+    expect(reportingProblem(all, noHead, of(all, 'CLK'), 'OFF', MGMT)).toBeNull();
+    expect(reportingProblem(all, noHead, of(all, 'CLK'), 'ASST', MGMT)).toBeNull();
+  });
+
+  it('lets each position in a department with no head choose its own way, with the rank rule inside the department (AC-ORG-5)', () => {
+    const all = org({ CLK: 'EP' });
+    expect(reportingProblem(all, noHead, of(all, 'HLP'), 'CLK', MGMT)).toBeNull(); // higher rank, same department
+    expect(reportingProblem(all, noHead, of(all, 'CLK'), 'EP', MGMT)).toBeNull(); // straight into Management
+    expect(reportingProblem(all, noHead, of(all, 'HLP'), 'ADM', MGMT)).toBe(RANK); // same rank: refused
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'HLP', MGMT)).toBe(RANK);
+  });
+
+  it('flags a line into Management as needing change once the department gets a head — but not the head’s own line (AC-ORG-6)', () => {
+    const all = org({ ADM: 'EP', CLK: 'EP' });
+    // Before: valid. After the Clerk is made head: Admin's saved line is refused — and never rewritten here.
+    expect(reportingProblem(all, noHead, of(all, 'ADM'), 'EP', MGMT)).toBeNull();
+    expect(reportingProblem(all, clerkHeads, of(all, 'ADM'), 'EP', MGMT)).toBe(WITHIN);
+    expect(of(all, 'ADM').reportsToPositionId).toBe('EP');
+    expect(reportingProblem(all, clerkHeads, of(all, 'CLK'), 'EP', MGMT)).toBeNull();
+    // Pointing Admin to the new head clears it; Admin can no longer report to nobody.
+    expect(reportingProblem(all, clerkHeads, of(all, 'ADM'), 'CLK', MGMT)).toBeNull();
+    expect(reportingProblem(all, clerkHeads, of(all, 'ADM'), null, MGMT)).toBe('It isn’t its department’s head, so it reports to a position in its own department.');
+  });
+
+  it('makes a line into Management valid again when the department’s head is cleared', () => {
+    const all = org({ ADM: 'EP' });
+    expect(reportingProblem(all, clerkHeads, of(all, 'ADM'), 'EP', MGMT)).toBe(WITHIN);
+    const cleared: DepartmentHeads = new Map([...clerkHeads, ['SUP', null]]);
+    expect(reportingProblem(all, cleared, of(all, 'ADM'), 'EP', MGMT)).toBeNull();
+  });
+
+  it('refuses the Principal reporting to the Admin who reports to it — a loop (AC-ORG-7)', () => {
+    const all = org({ ADM: 'EP' });
+    // With nothing marked Management, the only thing stopping it is the loop.
+    expect(reportingProblem(all, noHead, of(all, 'EP'), 'ADM', NONE)).toBe(LOOP);
+    // With Management marked it's refused even sooner: a head reports only into Management.
+    expect(reportingProblem(all, noHead, of(all, 'EP'), 'ADM', MGMT)).toBe('A department’s head reports to a position in a management department.');
+  });
+
+  it('still keeps a Junior EI inside Academic, which has a head (AC-ORG-10)', () => {
+    const all = org();
+    expect(reportingProblem(all, noHead, of(all, 'JEI'), 'EP', MGMT)).toBe(WITHIN);
+    expect(reportingProblem(all, noHead, of(all, 'JEI'), 'EP', NONE)).toBe(WITHIN);
+  });
+
+  it('lets a position in a Management department with no head report to another Management department, but not to a lower rank in its own', () => {
+    const all = [...org(), pos('DIR', 'BOARD', 8), pos('SEC', 'BOARD', 3)];
+    const heads: DepartmentHeads = new Map([...noHead, ['BOARD', null]]);
+    const both = new Set(['MGMT', 'BOARD']);
+    expect(reportingProblem(all, heads, of(all, 'SEC'), 'EP', both)).toBeNull();
+    expect(reportingProblem(all, heads, of(all, 'SEC'), 'DIR', both)).toBeNull();
+    expect(reportingProblem(all, heads, of(all, 'DIR'), 'SEC', both)).toBe(RANK);
+  });
+
+  it('still refuses a position with no department reporting into another department', () => {
+    const all = [...org(), { positionId: 'LOOSE', departmentId: null, titleWeight: 0, reportsToPositionId: null }];
+    const loose = of(all, 'LOOSE');
+    expect(reportingProblem(all, noHead, loose, 'EP', MGMT)).toBe(WITHIN);
+    expect(reportingProblem(all, noHead, loose, 'EP', NONE)).toBe(WITHIN);
+    expect(reportingProblem(all, noHead, loose, null, MGMT)).toBeNull();
+  });
+
+  it('lets a staff member in a position reporting into Management report only to someone holding that position, never nobody (AC-ORG-9)', () => {
+    const line = [
+      { positionId: 'EP', name: 'Principal', departmentId: 'MGMT', titleWeight: 6, reportsToPositionId: null },
+      { positionId: 'ADM', name: 'Admin', departmentId: 'SUP', titleWeight: 0, reportsToPositionId: 'EP' },
+      { positionId: 'CLK', name: 'Clerk', departmentId: 'SUP', titleWeight: 1, reportsToPositionId: null },
+    ];
+    expect(personReportsToProblem('ADM', 'EP', true, line, MGMT)).toBeNull();
+    expect(personReportsToProblem('ADM', 'CLK', true, line, MGMT)).toBe('They report to someone in a position above theirs: Principal.');
+    expect(personReportsToProblem('ADM', null, false, line, MGMT)).toBe('Pick who they report to — only Management staff can report to nobody.');
   });
 });
 
@@ -69,9 +190,15 @@ describe('Organisational structure — career path', () => {
     // Entry tiers per department (for the leaderboard): the first steps of each.
     expect([...entryTiers(all, 2)].sort()).toEqual(['AEI', 'CLERK', 'EI', 'EP', 'LEAD', 'SP']);
   });
+
+  it('continues a department with no head into Management when its top position reports there', () => {
+    // Support Team, no head: Admin 0 → Clerk 1, and the Clerk reports to the Principal.
+    const sup = [...all.filter(p => p.departmentId !== 'SUP'), cp('ADM', 'SUP', 0, null), cp('CLK', 'SUP', 1, 'EP')];
+    const noSupHead: DepartmentHeads = new Map([['ACAD', 'SV'], ['MGMT', 'EP'], ['SUP', null]]);
+    expect(ids(careerLadder(sup, noSupHead, 'ADM'))).toEqual(['ADM', 'CLK', 'EP']);
+  });
 });
 
-import { personReportsToProblem } from '../../services/orgStructure.logic.js';
 
 describe('Staff record — who someone can report to', () => {
   const positions = [

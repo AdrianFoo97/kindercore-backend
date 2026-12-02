@@ -5,7 +5,9 @@
 //  - Its department's head reports to a position in another department — a
 //    management department, once any is marked (e.g.
 //    Academic's Supervisor → Management's Principal) — or nobody, at the top.
-//  - A department with no head yet: its positions may report to nobody.
+//  - A department with no head yet: its positions may report to nobody, or
+//    into a management department (any other department while none is
+//    marked) — no rank check across (org-structure.md BR-ORG-6..9).
 //  - Never in a loop.
 
 export interface OrgPosition { positionId: string; reportsToPositionId: string | null; departmentId: string | null; titleWeight: number }
@@ -14,6 +16,9 @@ export type DepartmentHeads = Map<string, string | null>;
 
 export const isDepartmentHead = (heads: DepartmentHeads, p: Pick<OrgPosition, 'positionId' | 'departmentId'>) =>
   !!p.departmentId && heads.get(p.departmentId) === p.positionId;
+/** In a department with no head set (not "no department") — its positions may report into Management (BR-ORG-6). */
+export const inHeadlessDepartment = (heads: DepartmentHeads, p: Pick<OrgPosition, 'departmentId'>) =>
+  !!p.departmentId && !heads.get(p.departmentId);
 
 /**
  * Why \`self\` can't report to \`parentId\` — or null if it can. \`self\` carries
@@ -35,8 +40,12 @@ export function reportingProblem(
   if (head && parent.departmentId === self.departmentId) return 'A department’s head reports to a position in another department.';
   // Once departments are marked as management, heads report only into them.
   if (head && management.size > 0 && !management.has(parent.departmentId ?? '')) return 'A department’s head reports to a position in a management department.';
-  if (!head && parent.departmentId !== self.departmentId) return 'It reports within its own department — only the department’s head reports outside it.';
-  if (!head && parent.titleWeight <= self.titleWeight) return 'It can only report to a higher-ranked position.';
+  const crossDept = parent.departmentId !== self.departmentId;
+  // A department with no head: within itself by rank, or into Management (any other department while none is marked) — no rank check across.
+  const headless = inHeadlessDepartment(heads, self);
+  if (!head && crossDept && !headless) return 'It reports within its own department — only the department’s head reports outside it.';
+  if (!head && crossDept && management.size > 0 && !management.has(parent.departmentId ?? '')) return 'A department without a head reports within itself or to a position in a Management department.';
+  if (!head && !crossDept && parent.titleWeight <= self.titleWeight) return 'It can only report to a higher-ranked position.';
   // Walk up from the new parent: reaching this position means it would report to its own report.
   const byId = new Map(all.map(p => [p.positionId, p.reportsToPositionId]));
   const seen = new Set<string>();
