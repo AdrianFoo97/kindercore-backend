@@ -3401,6 +3401,62 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEventStages.routes",
+      "mount": "/api/school-event-stages",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/school-event-stages",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "listEventStages",
+          "controller": "schoolEventStages.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-event-stages",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "createEventStage",
+          "controller": "schoolEventStages.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-event-stages/reorder",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "reorderEventStages",
+          "controller": "schoolEventStages.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/school-event-stages/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "renameEventStage",
+          "controller": "schoolEventStages.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/school-event-stages/:id",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "deleteEventStage",
+          "controller": "schoolEventStages.controller"
+        }
+      ]
+    },
+    {
       "id": "schoolEvents.routes",
       "mount": "/api/school-events",
       "endpoints": [
@@ -3431,6 +3487,46 @@ export const ARCHITECTURE: Architecture = {
             "requireView('OPERATION_EVENTS_MANAGE')"
           ],
           "handler": "getInChargeOptions",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/share-check",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getShareCheck",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/share",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postShareEvents",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/school-events/copy-plan",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "getCopyPlan",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/copy-plan",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "postCopyPlan",
           "controller": "schoolEvents.controller"
         },
         {
@@ -3469,6 +3565,15 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "postEventSeen",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/school-events/:id/stage",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "postEventStage",
           "controller": "schoolEvents.controller"
         },
         {
@@ -3529,6 +3634,16 @@ export const ARCHITECTURE: Architecture = {
             "requireView('OPERATION_EVENTS_MANAGE')"
           ],
           "handler": "getEventHistory",
+          "controller": "schoolEvents.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/school-events/:id/notes",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_EVENTS_MANAGE')"
+          ],
+          "handler": "putEventNotes",
           "controller": "schoolEvents.controller"
         }
       ]
@@ -5341,11 +5456,28 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEventStages.controller",
+      "services": [
+        "listOrder.logic",
+        "schoolEventStages.logic",
+        "schoolEvents.service",
+        "staffAccess.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "SchoolEvent",
+        "SchoolEventHistory",
+        "SchoolEventStage"
+      ]
+    },
+    {
       "id": "schoolEvents.controller",
       "services": [
         "schoolEvents.logic",
         "schoolEvents.service",
         "schoolEventsWrite.service",
+        "staffAccess.service",
         "staffAudience.service",
         "staffNoticesWrite.service",
         "userNames.service"
@@ -5368,6 +5500,7 @@ export const ARCHITECTURE: Architecture = {
         "branches.service",
         "checklist.logic",
         "messageTemplates.logic",
+        "schoolEventStages.logic",
         "staffNotices.logic"
       ],
       "controllers": [],
@@ -6020,6 +6153,12 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolEventStages.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "schoolEvents.logic",
       "services": [],
       "controllers": [],
@@ -6032,7 +6171,9 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "SchoolEvent",
         "SchoolEventHistory",
+        "SchoolEventStage",
         "StaffNoticeSeen",
+        "SystemSetting",
         "Teacher"
       ]
     },
@@ -6043,6 +6184,7 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "SchoolEvent",
         "SchoolEventHistory",
+        "SchoolEventStage",
         "StaffNoticeSeen"
       ]
     },
@@ -6272,6 +6414,7 @@ export const ARCHITECTURE: Architecture = {
     "ScheduleBlock",
     "SchoolEvent",
     "SchoolEventHistory",
+    "SchoolEventStage",
     "SchoolNews",
     "SensitiveAccessLog",
     "SopCategory",

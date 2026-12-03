@@ -99,4 +99,5 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/school-events/coming-up': 'The caller\'s own nearest 3 Confirmed events (Home) — only events whose audience includes them now.',
   'GET /api/school-events/:id': 'One event — managers get the full event (unless they ask ?view=staff); anyone else gets 404 unless it isn\'t Planning and they are in its audience, and then only what staff were told (no audience, history or who changed it).',
   'POST /api/school-events/:id/seen': 'Marks an event seen for the caller only — 404 unless it isn\'t Planning and they are in its audience.',
+  'POST /api/school-events/:id/stage': 'Moves an event\'s stage — managers, or the event\'s person in charge while the Settings switch is on and the event is visible to them; 404 if they can\'t read it, 403 otherwise (BR-EV-41).',
 };

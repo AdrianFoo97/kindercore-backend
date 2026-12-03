@@ -11,6 +11,7 @@ import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, 
 import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
+import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -77,6 +78,8 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
     if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
     val = Number(val);
   }
+  // School events' "The person in charge may move the stage": on or off, nothing else (BR-EV-41).
+  if (key === IN_CHARGE_MOVES_STAGE_SETTING && typeof val !== 'boolean') { res.status(400).json({ message: 'Choose on or off.' }); return; }
   // Branches: each keeps a lasting id (classes and subjects point at it) — and
   // one that still has classes or subjects can't be removed.
   if (key === BRANCHES_SETTING) {

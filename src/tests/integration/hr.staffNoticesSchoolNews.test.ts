@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeCategories,
+  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolEvents, schoolNews, staffNoticeCategories,
   staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { purgeOldNewsSeen } from '../../services/staffNoticesWrite.service.js';
@@ -47,7 +47,7 @@ async function postNotice(over: Partial<typeof BASE> = {}): Promise<string> {
 }
 
 beforeAll(async () => {
-  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes,
+  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents,
     userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, staffNoticeCategories);
   await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   const rows = await nbRows();
@@ -64,7 +64,8 @@ beforeAll(async () => {
   [anna, ben, hana, desk] = await Promise.all([NB.anna.email, NB.ben.email, NB.hana.email, 'desk@kindertech.test'].map(e => signIn(server.base, e, NB_PASSWORD)));
 }, 120_000);
 beforeEach(async () => {
-  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes);
+  // School events count in the same unread number — none here, whatever another file left behind.
+  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents);
   await db.delete(teachers).where(eq(teachers.id, 't-new'));
   await db.delete(users).where(eq(users.id, 'u-new'));
 });

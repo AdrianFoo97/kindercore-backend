@@ -51,9 +51,10 @@ describe('School events — on the staff Notices board', () => {
   it('sends a board event with only what staff were told — no text, audience or who changed it (AC-EV-17)', async () => {
     const id = await confirmedEvent();
     const item = await itemOf('anna', id);
+    // Since §15: the month (null for a dated event) and the order key for events shared together (BR-EV-34, 36).
     expect(Object.keys(item).sort()).toEqual([
-      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'firstDay', 'id', 'lastDay', 'phase', 'pinned', 'place', 'reason', 'seen', 'startMinute',
-      'status', 'title', 'type', 'waiting',
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'firstDay', 'id', 'lastDay', 'month', 'phase', 'pinned', 'place', 'reason', 'seen', 'sortKey',
+      'startMinute', 'status', 'title', 'type', 'waiting',
     ]);
     expect(item).toMatchObject({
       type: 'EVENT', title: 'Sports day', status: 'CONFIRMED', phase: 'UPCOMING', firstDay: '2026-12-20', startMinute: 540, place: 'Hall',
@@ -176,8 +177,8 @@ describe('School events — in Past notices', () => {
     await db.insert(schoolEvents).values(pastEvent('event 29 Nov', '2026-11-29'));
     const [item] = await pastOf('anna');
     expect(Object.keys(item).sort()).toEqual([
-      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'endedOn', 'firstDay', 'id', 'lastDay', 'phase', 'pinned', 'place', 'reason', 'seen',
-      'startMinute', 'status', 'title', 'type', 'waiting',
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'endedOn', 'firstDay', 'id', 'lastDay', 'month', 'phase', 'pinned', 'place', 'reason', 'seen',
+      'sortKey', 'startMinute', 'status', 'title', 'type', 'waiting',
     ]);
     expect(item).toMatchObject({ type: 'EVENT', status: 'CONFIRMED', phase: 'PAST', endedOn: '2026-11-29', category: EVENTS_TAG, seen: false });
   });

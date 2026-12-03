@@ -21,6 +21,8 @@ import { ensureBranchIds } from './services/branches.service.js';
 import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
+import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
+import { malaysiaDate } from './services/staffAccess.service.js';
 import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 
@@ -1212,7 +1214,7 @@ async function runMigrations() {
     // School events (ADR 0022, 0023): planned privately, confirmed to staff; an append-only history.
     `CREATE TABLE IF NOT EXISTS \`SchoolEvent\` (
       \`id\` VARCHAR(36) NOT NULL,
-      \`status\` ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED') NOT NULL,
+      \`status\` ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') NOT NULL,
       \`title\` VARCHAR(120) NOT NULL,
       \`body\` TEXT NULL,
       \`place\` VARCHAR(120) NULL,
@@ -1239,8 +1241,24 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       \`updatedByUserId\` VARCHAR(36) NULL,
       \`updatedByName\` VARCHAR(191) NULL,
+      \`monthOnly\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`stageId\` VARCHAR(36) NULL,
+      \`notes\` TEXT NULL,
+      \`notesUpdatedAt\` DATETIME(3) NULL,
+      \`notesUpdatedByName\` VARCHAR(191) NULL,
+      \`copiedFromId\` VARCHAR(36) NULL,
       PRIMARY KEY (\`id\`),
-      INDEX \`SchoolEvent_status_lastDay_idx\` (\`status\`, \`lastDay\`)
+      INDEX \`SchoolEvent_status_lastDay_idx\` (\`status\`, \`lastDay\`),
+      INDEX \`SchoolEvent_stageId_idx\` (\`stageId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // The school's preparation stages for events (BR-EV-39; ADR 0024) — an ordered list kept in Settings.
+    `CREATE TABLE IF NOT EXISTS \`SchoolEventStage\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`name\` VARCHAR(60) NOT NULL,
+      \`sortOrder\` INT NOT NULL DEFAULT 0,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     `CREATE TABLE IF NOT EXISTS \`SchoolEventHistory\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -1541,6 +1559,15 @@ async function runMigrations() {
     // /teachers/:teacherId/points/seen.
     `ALTER TABLE \`Teacher\` ADD COLUMN \`pointsLastSeenAt\` DATETIME(3) NULL`,
     `ALTER TABLE \`BugReport\` ADD COLUMN \`photoUrls\` JSON NULL`,
+    // Year planning (school-events.md §15; ADR 0024): a month-only event, its stage, managers' notes, what it was copied from.
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`monthOnly\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`stageId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`notes\` TEXT NULL`,
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`notesUpdatedAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`notesUpdatedByName\` VARCHAR(191) NULL`,
+    `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`copiedFromId\` VARCHAR(36) NULL`,
+    // A stage's events, locked by stage (delete-and-move) — without it that write locks every event (ADR 0024).
+    `ALTER TABLE \`SchoolEvent\` ADD INDEX \`SchoolEvent_stageId_idx\` (\`stageId\`)`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -1668,6 +1695,8 @@ async function runMigrations() {
     for (const [table, column, value, type] of [
       ['StaffNoticeCategory', 'builtIn', 'EVENTS', "ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL"],
       ['StaffNoticeSeen', 'itemKind', 'EVENT', "ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL"],
+      // Tentative (BR-EV-33; ADR 0024) — appended last, so the change stays metadata-only.
+      ['SchoolEvent', 'status', 'TENTATIVE', "ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') NOT NULL"],
     ] as const) {
       const [rows] = await conn.execute<any[]>(
         'SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, column]);
@@ -1747,6 +1776,35 @@ async function runMigrations() {
       if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} notice(s) had no usable category — given the default`);
       const [noticeCols] = await conn.execute<any[]>("SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'StaffNotice' AND COLUMN_NAME = 'categoryId'");
       if (noticeCols[0]?.nullable === 'YES') await conn.execute('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
+    }
+
+    // Event stages (BR-EV-39, 40; ADR 0024). Once — when the list is empty — the starting list is made, in one
+    // transaction (the app never lets the last stage go, so a restart never brings back stages the school deleted). Then,
+    // on every start, a live event (Planning, Tentative, Postponed, or Confirmed and not ended — Malaysia today; the SQL
+    // twin of onAStageSql in schoolEvents.service) with no stage or an unknown one goes on the first stage (STAGE_ORDER). Past and cancelled ones are left as they are (they show Completed
+    // or no stage).
+    {
+      const [[stageCount]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `SchoolEventStage`');
+      if (!stageCount.n) {
+        await conn.beginTransaction();
+        try {
+          const now = new Date();
+          for (const [i, name] of STARTING_STAGES.entries()) {
+            await conn.execute('INSERT INTO `SchoolEventStage` (`id`, `name`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?)', [randomUUID(), name, i, now, now]);
+          }
+          await conn.commit();
+          console.log(`[migrate] Event stages created: ${STARTING_STAGES.join(', ')}`);
+        } catch (e) {
+          await conn.rollback();
+          throw e;
+        }
+      }
+      const malaysiaToday = malaysiaDate(new Date());
+      const [repaired] = await conn.execute<any>(
+        "UPDATE `SchoolEvent` SET `stageId` = (SELECT `id` FROM (SELECT `id` FROM `SchoolEventStage` ORDER BY `sortOrder`, `createdAt` LIMIT 1) AS first) WHERE (`status` IN ('PLANNING','TENTATIVE','POSTPONED') OR (`status` = 'CONFIRMED' AND `lastDay` >= ?)) AND (`stageId` IS NULL OR `stageId` NOT IN (SELECT `id` FROM `SchoolEventStage`))",
+        [malaysiaToday],
+      );
+      if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} event(s) had no stage — given the first one`);
     }
 
     // Phase 2a: seed the Academic department and backfill every existing

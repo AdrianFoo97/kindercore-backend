@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
-  actionProblem, addDays, announces, boardUntilOnCancel, cancelReasonProblem, claimsOnTell, clashesOf, comingUp, daysBetween,
-  eventInputProblem, eventWhenLabel, isRealDay, onBoard, phaseOf, postponeReasonProblem, reminderDue, timeLabel,
+  actionProblem, addDays, announces, boardUntilOnCancel, cancelReasonProblem, claimsOnTell, clashesOf, comingUp, copyPlanTicked, daysBetween,
+  eventInputProblem, eventWhenLabel, isMonth, isRealDay, monthBounds, monthLabel, monthNextYear, monthOf, moveStageRefusal, notConfirmedInTime, onAStage,
+  onBoard, phaseOf, postponeReasonProblem, reminderDue, stageShown, timeLabel, wireWhen,
   type ClashCandidate, type ComingUpCandidate, type EventAction, type EventInput, type EventState, type ReminderState,
 } from '../../services/schoolEvents.logic.js';
 
@@ -20,7 +21,9 @@ const ok: EventInput = {
   place: 'Hall', audience: EVERYONE, inChargeTeacherId: null,
 };
 const problem = (over: Partial<EventInput>, existing?: EventState, today = TODAY) => eventInputProblem({ ...ok, ...over }, today, existing);
-const state = (status: EventState['status'], firstDay: string, lastDay = firstDay, boardUntil: string | null = null): EventState => ({ status, firstDay, lastDay, boardUntil });
+/** An event as stored. It has a place (the Hall) unless `place` says otherwise — Confirm needs one (BR-EV-11, from 2026-12-03). */
+const state = (status: EventState['status'], firstDay: string, lastDay = firstDay, boardUntil: string | null = null, place: string | null = 'Hall'): EventState =>
+  ({ status, firstDay, lastDay, boardUntil, place });
 
 describe('School events — why the form can’t be saved yet', () => {
   it('says nothing when the event is complete — and an event with a start but no end time, or no times at all, is complete', () => {
@@ -393,10 +396,10 @@ describe('School events — days and times in words', () => {
   });
 
   it('says when an event is in a bell — one day, days in a month, days across months — with its start time when it has one', () => {
-    expect(eventWhenLabel({ firstDay: '2026-12-13', lastDay: '2026-12-13', startMinute: null })).toBe('Sun 13 Dec');
-    expect(eventWhenLabel({ firstDay: '2026-12-13', lastDay: '2026-12-13', startMinute: 540 })).toBe('Sun 13 Dec, 9:00 AM');
-    expect(eventWhenLabel({ firstDay: '2026-12-11', lastDay: '2026-12-13', startMinute: null })).toBe('Fri 11 – Sun 13 Dec');
-    expect(eventWhenLabel({ firstDay: '2026-11-30', lastDay: '2026-12-02', startMinute: 840 })).toBe('Mon 30 Nov – Wed 2 Dec, 2:00 PM');
+    expect(eventWhenLabel({ firstDay: '2026-12-13', lastDay: '2026-12-13', startMinute: null }, TODAY)).toBe('Sun 13 Dec');
+    expect(eventWhenLabel({ firstDay: '2026-12-13', lastDay: '2026-12-13', startMinute: 540 }, TODAY)).toBe('Sun 13 Dec, 9:00 AM');
+    expect(eventWhenLabel({ firstDay: '2026-12-11', lastDay: '2026-12-13', startMinute: null }, TODAY)).toBe('Fri 11 – Sun 13 Dec');
+    expect(eventWhenLabel({ firstDay: '2026-11-30', lastDay: '2026-12-02', startMinute: 840 }, TODAY)).toBe('Mon 30 Nov – Wed 2 Dec, 2:00 PM');
   });
 
   it('counts days across months, years and a leap day, forwards and back', () => {
@@ -415,5 +418,313 @@ describe('School events — days and times in words', () => {
     expect(isRealDay('2028-02-29')).toBe(true);
     expect(isRealDay('2026-12-01')).toBe(true);
     for (const d of ['2027-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '2026-12-1', '', null, 20261201]) expect(isRealDay(d), String(d)).toBe(false);
+  });
+});
+
+// ── Yearly event planning (school-events.md §15: BR-EV-33 to 44 and the 2026-12-03 changes; ADR 0024) ─────────────────
+// A Tentative status staff can see, a month-only placeholder (stored as the month's first and last day + monthOnly),
+// "Not confirmed in time", Confirm needing exact dates and a place, stages shown with the status, and Copy plan's ticks.
+
+/** A month-only event as stored (ADR 0024): the month's first and last day, monthOnly set, no times. */
+const monthState = (status: EventState['status'], month: string, place: string | null = null): EventState =>
+  ({ status, ...monthBounds(month), boardUntil: null, monthOnly: true, place });
+/** The form holding a month (BR-EV-34): the month's bounds, no times. */
+const monthForm = (month: string, over: Partial<EventInput> = {}): Partial<EventInput> =>
+  ({ ...monthBounds(month), startMinute: null, endMinute: null, monthOnly: true, ...over });
+
+describe('School events — a month instead of dates', () => {
+  it('knows a month written as YYYY-MM — month 1 to 12, four-digit year, nothing else', () => {
+    for (const m of ['2027-11', '2026-01', '2026-12']) expect(isMonth(m), m).toBe(true);
+    for (const m of ['2027-13', '2027-00', '2027-1', '27-11', '2027-11-01', '2027/11', ' 2027-11', '', null, undefined, 202711]) expect(isMonth(m), String(m)).toBe(false);
+    expect(monthOf('2027-11-14')).toBe('2027-11');
+  });
+
+  it('stores a month as its first and last day — 29 February only in a leap year (2000 and 2028, not 2027 or 2100)', () => {
+    expect(monthBounds('2028-02')).toEqual({ firstDay: '2028-02-01', lastDay: '2028-02-29' });
+    expect(monthBounds('2000-02')).toEqual({ firstDay: '2000-02-01', lastDay: '2000-02-29' });
+    expect(monthBounds('2027-02')).toEqual({ firstDay: '2027-02-01', lastDay: '2027-02-28' });
+    expect(monthBounds('2100-02')).toEqual({ firstDay: '2100-02-01', lastDay: '2100-02-28' });
+    expect(monthBounds('2026-12')).toEqual({ firstDay: '2026-12-01', lastDay: '2026-12-31' });
+    expect(monthBounds('2027-04')).toEqual({ firstDay: '2027-04-01', lastDay: '2027-04-30' });
+    expect(monthBounds('2027-01')).toEqual({ firstDay: '2027-01-01', lastDay: '2027-01-31' });
+  });
+
+  it('saves an event held as this month or a later one, and refuses a month before this one in Malaysia (BR-EV-7, 34)', () => {
+    expect(problem(monthForm('2026-12'))).toBeNull();
+    expect(problem(monthForm('2027-11'))).toBeNull();
+    expect(problem(monthForm('2026-11'))).toBe('The month can’t be before this month.');
+    // Across the new year: on 31 December January is fine; on 1 January December is gone.
+    expect(problem(monthForm('2027-01'), undefined, '2026-12-31')).toBeNull();
+    expect(problem(monthForm('2026-12'), undefined, '2026-12-31')).toBeNull();
+    expect(problem(monthForm('2026-12'), undefined, '2027-01-01')).toBe('The month can’t be before this month.');
+  });
+
+  it('refuses times on a month, and a month that isn’t a whole month — 29 February 2027 isn’t one (BR-EV-34)', () => {
+    expect(problem(monthForm('2027-11', { startMinute: 540 }))).toBe('A month has no times — choose dates to add them.');
+    expect(problem(monthForm('2027-11', { startMinute: 540, endMinute: 600 }))).toBe('A month has no times — choose dates to add them.');
+    expect(problem(monthForm('2027-11', { endMinute: 600 }))).toBe('A month has no times — choose dates to add them.');
+    expect(problem(monthForm('2027-11', { lastDay: '2027-11-29' }))).toBe('Choose the month.');
+    expect(problem(monthForm('2027-11', { firstDay: '2027-11-02' }))).toBe('Choose the month.');
+    expect(problem(monthForm('2027-11', { firstDay: '' }))).toBe('Choose the month.');
+    expect(problem(monthForm('2028-02'))).toBeNull();
+    expect(problem(monthForm('2027-02', { lastDay: '2027-02-29' }))).toBe('Choose the month.');
+    // The name still comes first.
+    expect(problem(monthForm('2027-11', { title: ' ', startMinute: 540 }))).toBe('Add a name.');
+  });
+
+  it('lets a Planning or Tentative event hold a month, never a Confirmed or Postponed one (BR-EV-34)', () => {
+    for (const status of ['PLANNING', 'TENTATIVE'] as const) expect(problem(monthForm('2027-11'), state(status, '2026-12-12')), status).toBeNull();
+    for (const status of ['CONFIRMED', 'POSTPONED'] as const) {
+      expect(problem(monthForm('2027-11'), state(status, '2026-12-12')), status).toBe('A confirmed event needs its exact dates.');
+    }
+  });
+
+  it('lets an event held as a month that has passed be renamed with its month kept, but not moved to another past month (BR-EV-7, 38)', () => {
+    const stale = monthState('TENTATIVE', '2026-11');
+    expect(problem(monthForm('2026-11', { title: 'Concert (hall)' }), stale)).toBeNull();
+    expect(problem(monthForm('2026-10'), stale)).toBe('The month can’t be before this month.');
+    expect(problem(monthForm('2027-01'), stale)).toBeNull();
+  });
+
+  it('counts a switch between a month and the same days as a change of date — December’s 1st to 31st can’t be picked on the 3rd (BR-EV-7, 37)', () => {
+    const december = monthState('TENTATIVE', '2026-12');
+    expect(problem({ firstDay: '2026-12-01', lastDay: '2026-12-31', startMinute: null, endMinute: null }, december, '2026-12-03')).toBe('The date can’t be before today.');
+    expect(problem({ firstDay: '2026-12-03', lastDay: '2026-12-31', startMinute: null, endMinute: null }, december, '2026-12-03')).toBeNull();
+    // And back: dates in a past-looking range become a month — it's this month, so fine.
+    expect(problem(monthForm('2026-12'), state('TENTATIVE', '2026-12-01', '2026-12-31'), '2026-12-03')).toBeNull();
+  });
+
+  it('lets a Confirmed or Postponed event’s place change but not be cleared — a Planning or Tentative one may have none (BR-EV-11, AC-EV-31)', () => {
+    const KEEP = 'A confirmed event keeps a place — change it rather than clear it.';
+    for (const status of ['CONFIRMED', 'POSTPONED'] as const) {
+      const e = state(status, '2026-12-12');
+      expect(problem({ place: null }, e), `${status} null`).toBe(KEEP);
+      expect(problem({ place: '   ' }, e), `${status} blank`).toBe(KEEP);
+      expect(problem({ place: 'Field' }, e), `${status} changed`).toBeNull();
+    }
+    for (const status of ['PLANNING', 'TENTATIVE'] as const) expect(problem({ place: null }, state(status, '2026-12-12')), status).toBeNull();
+    // Confirmed before a place was needed (v1.228.0) and never given one: nothing to clear.
+    expect(problem({ place: null }, state('CONFIRMED', '2026-12-12', '2026-12-12', null, null))).toBeNull();
+  });
+});
+
+describe('School events — Tentative and “Not confirmed in time”', () => {
+  it('shows a Tentative event on the board until its tentative last day, then makes it overdue — off the board, not past (BR-EV-38, AC-EV-33)', () => {
+    const dated = state('TENTATIVE', '2026-11-20', '2026-11-21');
+    expect([phaseOf(dated, '2026-11-21'), onBoard(dated, '2026-11-21')]).toEqual(['TENTATIVE', true]);
+    expect([phaseOf(dated, '2026-11-22'), onBoard(dated, '2026-11-22')]).toEqual(['OVERDUE', false]);
+    const november = monthState('TENTATIVE', '2026-11');
+    expect([phaseOf(november, '2026-11-30'), onBoard(november, '2026-11-30')]).toEqual(['TENTATIVE', true]);
+    expect([phaseOf(november, '2026-12-01'), onBoard(november, '2026-12-01')]).toEqual(['OVERDUE', false]);
+    // Across the new year, and long before its month: Tentative, never "upcoming".
+    const december = monthState('TENTATIVE', '2026-12');
+    expect([phaseOf(december, '2026-12-31'), phaseOf(december, '2027-01-01')]).toEqual(['TENTATIVE', 'OVERDUE']);
+    expect(phaseOf(monthState('TENTATIVE', '2027-11'), TODAY)).toBe('TENTATIVE');
+  });
+
+  it('flags a Planning or Tentative event whose month or last day has passed as not confirmed in time — never a Confirmed, Postponed or Cancelled one (BR-EV-38)', () => {
+    expect(notConfirmedInTime(monthState('TENTATIVE', '2026-11'), TODAY)).toBe(true);
+    expect(notConfirmedInTime(state('PLANNING', '2026-11-25'), TODAY)).toBe(true);
+    expect(notConfirmedInTime(state('TENTATIVE', '2026-11-30'), TODAY)).toBe(true);
+    expect(notConfirmedInTime(state('TENTATIVE', TODAY), TODAY)).toBe(false);
+    expect(notConfirmedInTime(monthState('PLANNING', '2026-12'), TODAY)).toBe(false);
+    for (const status of ['CONFIRMED', 'POSTPONED', 'CANCELLED'] as const) expect(notConfirmedInTime(state(status, '2026-11-25'), TODAY), status).toBe(false);
+  });
+
+  it('keeps a cancelled Tentative event on the board only to the end of the day it’s cancelled (BR-EV-19, AC-EV-32)', () => {
+    expect(boardUntilOnCancel(state('TENTATIVE', '2026-12-12', '2026-12-14'), TODAY)).toBe(TODAY);
+    expect(boardUntilOnCancel(monthState('TENTATIVE', '2027-11'), TODAY)).toBe(TODAY);
+    expect(boardUntilOnCancel(monthState('TENTATIVE', '2026-11'), TODAY)).toBe(TODAY);
+  });
+
+  it('never puts a Tentative event on Home’s Coming up card, nor reminds anyone of it (BR-EV-28, 33, AC-EV-28)', () => {
+    const me = { branchIds: ['A'], departmentId: 'ACADEMIC' };
+    const tentative: ComingUpCandidate = { id: 'concert', title: 'Concert', status: 'TENTATIVE', firstDay: '2026-12-03', lastDay: '2026-12-03', boardUntil: null, startMinute: null, audience: EVERYONE };
+    expect(comingUp([tentative], me, TODAY)).toEqual([]);
+    const at7 = (day: string) => new Date(`${addDays(day, -1)}T23:00:00Z`);
+    const e: ReminderState = { status: 'TENTATIVE', firstDay: '2026-12-20', remindedWeekFor: null, remindedDayFor: null };
+    expect([reminderDue(e, at7('2026-12-13')), reminderDue(e, at7('2026-12-19'))]).toEqual([null, null]);
+  });
+});
+
+describe('School events — what may be done, with Share and Tentative', () => {
+  const ACTIONS: EventAction[] = ['edit', 'share', 'confirm', 'postpone', 'cancel', 'delete'];
+  const ONLY_CONFIRMED = 'Only a confirmed event can be postponed.';
+  const DELETE_PLANNED = 'A planned event isn’t cancelled — delete it instead.';
+  const PASSED = 'The date has passed. Change it to confirm.';
+  const EXACT = 'Choose the exact dates to confirm.';
+  const PLACE = 'Add the place to confirm.';
+  const SHARED = 'This event is already shared.';
+  const ONLY_PLANNED = 'Only a planned event can be shared.';
+  const NOT_FIXED = 'Its date isn’t fixed yet — move it instead.';
+  const CANCEL_IT = 'Cancel it instead.';
+  const grid: [string, EventState, (string | null)[]][] = [
+    ['Planning, dated, with a place', state('PLANNING', '2026-12-12'), [null, null, null, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Planning, dated today', state('PLANNING', TODAY), [null, null, null, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Planning, no place', state('PLANNING', '2026-12-12', '2026-12-12', null, null), [null, null, PLACE, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Planning, this month only', monthState('PLANNING', '2026-12', 'Hall'), [null, null, EXACT, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Planning, a past month', monthState('PLANNING', '2026-11', 'Hall'), [null, 'The month has passed. Change it to share.', EXACT, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Planning, its day passed', state('PLANNING', '2026-11-30'), [null, 'The date has passed. Change it to share.', PASSED, ONLY_CONFIRMED, DELETE_PLANNED, null]],
+    ['Tentative, a month only', monthState('TENTATIVE', '2027-11'), [null, SHARED, EXACT, NOT_FIXED, null, CANCEL_IT]],
+    ['Tentative, dated, no place', state('TENTATIVE', '2026-12-12', '2026-12-12', null, null), [null, SHARED, PLACE, NOT_FIXED, null, CANCEL_IT]],
+    ['Tentative, dated, blank place', state('TENTATIVE', '2026-12-12', '2026-12-12', null, '   '), [null, SHARED, PLACE, NOT_FIXED, null, CANCEL_IT]],
+    ['Tentative, dated, with a place', state('TENTATIVE', '2026-12-12'), [null, SHARED, null, NOT_FIXED, null, CANCEL_IT]],
+    ['Tentative, its month passed', monthState('TENTATIVE', '2026-11', 'Hall'), [null, SHARED, EXACT, NOT_FIXED, null, CANCEL_IT]],
+    ['Tentative, its dates passed', state('TENTATIVE', '2026-11-20', '2026-11-21'), [null, SHARED, PASSED, NOT_FIXED, null, CANCEL_IT]],
+    ['Confirmed, upcoming', state('CONFIRMED', '2026-12-12'), [null, ONLY_PLANNED, 'This event is already confirmed.', null, null, CANCEL_IT]],
+    ['Postponed', state('POSTPONED', '2026-12-12'), [null, ONLY_PLANNED, null, ONLY_CONFIRMED, null, CANCEL_IT]],
+    ['Postponed, no place', state('POSTPONED', '2026-12-12', '2026-12-12', null, null), [null, ONLY_PLANNED, PLACE, ONLY_CONFIRMED, null, CANCEL_IT]],
+    ['Confirmed, past', state('CONFIRMED', '2026-11-28', '2026-11-30'), Array(6).fill('This event has ended.')],
+    ['Cancelled', state('CANCELLED', '2026-12-10', '2026-12-12', '2026-12-12'), Array(6).fill('This event was cancelled.')],
+  ];
+
+  it('shares only a Planning event whose month or date isn’t past; confirms only with exact dates and a place; never postpones or deletes a Tentative one — each with its reason (BR-EV-9, 11, 20, 33, 36)', () => {
+    for (const [label, e, expected] of grid) expect(ACTIONS.map(a => actionProblem(e, a, TODAY)), label).toEqual(expected);
+  });
+
+  it('refuses to share an event held as October 2026 on 3 December 2026 (AC-EV-29)', () => {
+    expect(actionProblem(monthState('PLANNING', '2026-10'), 'share', '2026-12-03')).toBe('The month has passed. Change it to share.');
+    expect(actionProblem(monthState('PLANNING', '2026-12'), 'share', '2026-12-03')).toBeNull();
+  });
+
+  it('asks a month-only event for exact dates before it asks for the place (AC-EV-31)', () => {
+    expect(actionProblem(monthState('TENTATIVE', '2027-11', null), 'confirm', TODAY)).toBe(EXACT);
+    expect(actionProblem(state('TENTATIVE', '2027-11-14', '2027-11-14', null, null), 'confirm', TODAY)).toBe(PLACE);
+    expect(actionProblem(state('TENTATIVE', '2027-11-14', '2027-11-14', null, 'Hall'), 'confirm', TODAY)).toBeNull();
+  });
+
+  it('still lets a Tentative event whose month has passed be moved or cancelled (BR-EV-18, 38)', () => {
+    const stale = monthState('TENTATIVE', '2026-11');
+    expect([actionProblem(stale, 'edit', TODAY), actionProblem(stale, 'cancel', TODAY)]).toEqual([null, null]);
+  });
+});
+
+describe('School events — moving between a month and dates is a change', () => {
+  const asMonth = (m: string) => ({ ...monthBounds(m), startMinute: null, endMinute: null, place: null, monthOnly: true });
+  const asDays = (firstDay: string, lastDay = firstDay) => ({ firstDay, lastDay, startMinute: null, endMinute: null, place: null });
+
+  it('marks a move from November to October, and between December and its own 1st to 31st, as a change — the same month isn’t (BR-EV-37, AC-EV-30)', () => {
+    expect(announces(asMonth('2027-11'), asMonth('2027-10'))).toBe(true);
+    expect(announces(asMonth('2026-12'), asDays('2026-12-01', '2026-12-31'))).toBe(true);
+    expect(announces(asDays('2026-12-01', '2026-12-31'), asMonth('2026-12'))).toBe(true);
+    expect(announces(asMonth('2027-11'), asMonth('2027-11'))).toBe(false);
+    expect(announces(asDays('2026-12-12'), { ...asDays('2026-12-12'), monthOnly: false })).toBe(false);
+  });
+});
+
+describe('School events — clashes with Tentative and month-only events', () => {
+  const anna = { branchIds: ['A'], departmentId: 'ACADEMIC' };
+  const cand = (id: string, e: EventState, audience = EVERYONE): ClashCandidate => ({ id, ...e, audience });
+  const ids = (list: ClashCandidate[]) => list.map(e => e.id);
+
+  it('names a Tentative event on 14 December for Everyone and a Planning one that day for Branch A as clashing, both ways (AC-EV-34)', () => {
+    const tentative = cand('tentative', state('TENTATIVE', '2026-12-14'));
+    const planning = cand('planning', state('PLANNING', '2026-12-14'), branch('A'));
+    expect(ids(clashesOf(tentative, [planning], [anna], TODAY))).toEqual(['planning']);
+    expect(ids(clashesOf(planning, [tentative], [anna], TODAY))).toEqual(['tentative']);
+  });
+
+  it('never clashes an event held as a month only — it has no days — either way (BR-EV-12, AC-EV-34)', () => {
+    const december = cand('december', monthState('TENTATIVE', '2026-12'));
+    const planning = cand('planning', state('PLANNING', '2026-12-14'));
+    expect(clashesOf(december, [planning], [anna], TODAY)).toEqual([]);
+    expect(clashesOf(planning, [december], [anna], TODAY)).toEqual([]);
+  });
+
+  it('never clashes a Tentative event whose dates passed unconfirmed (AC-EV-34)', () => {
+    const overdue = cand('overdue', state('TENTATIVE', '2026-11-20', '2026-11-21'));
+    const fair = cand('fair', state('CONFIRMED', '2026-11-20', '2026-12-05'));
+    expect(clashesOf(fair, [overdue], [anna], TODAY)).toEqual([]);
+    expect(clashesOf(overdue, [fair], [anna], TODAY)).toEqual([]);
+  });
+});
+
+describe('School events — the stage shown and who may move it', () => {
+  it('shows the event’s stage while it’s Planning, Tentative (overdue too), Confirmed or Postponed; “Completed” once past; none when cancelled (BR-EV-40, AC-EV-36)', () => {
+    for (const e of [state('PLANNING', '2026-12-12'), state('TENTATIVE', '2026-12-12'), monthState('TENTATIVE', '2026-11'), state('CONFIRMED', '2026-12-12'),
+      state('CONFIRMED', '2026-11-30', '2026-12-02'), state('POSTPONED', '2026-11-12')]) {
+      expect(stageShown(e, 'Venue preparation', TODAY), `${e.status} ${e.firstDay}`).toBe('Venue preparation');
+    }
+    expect(stageShown(state('CONFIRMED', '2026-11-28', '2026-11-30'), 'Venue preparation', TODAY)).toBe('Completed');
+    expect(stageShown(state('CONFIRMED', '2026-11-28', '2026-11-30'), null, TODAY)).toBe('Completed');
+    expect(stageShown(state('CANCELLED', '2026-12-10', '2026-12-12', '2026-12-12'), 'Venue preparation', TODAY)).toBeNull();
+    expect(stageShown(state('CANCELLED', '2026-11-10', '2026-11-12', '2026-11-12'), 'Venue preparation', TODAY)).toBeNull();
+  });
+
+  it('counts Planning, Tentative (overdue too), Postponed and not-yet-ended Confirmed events as on a stage — never past or cancelled ones (BR-EV-40)', () => {
+    for (const e of [state('PLANNING', '2026-11-12'), monthState('TENTATIVE', '2026-11'), state('TENTATIVE', '2026-12-12'), state('POSTPONED', '2026-11-12'),
+      state('CONFIRMED', '2026-12-12'), state('CONFIRMED', '2026-11-30', TODAY)]) {
+      expect(onAStage(e, TODAY), `${e.status} ${e.firstDay}`).toBe(true);
+    }
+    for (const e of [state('CONFIRMED', '2026-11-28', '2026-11-30'), state('CANCELLED', '2026-12-10', '2026-12-12', '2026-12-12'), state('CANCELLED', '2026-11-10', '2026-11-12', '2026-11-12')]) {
+      expect(onAStage(e, TODAY), `${e.status} ${e.firstDay}`).toBe(false);
+    }
+  });
+
+  const inCharge = { isManager: false, switchOn: true, isInCharge: true, mayRead: true, status: 'CONFIRMED' as const, phase: 'UPCOMING' as const };
+  const NOT_AVAILABLE = { status: 404, message: 'This event isn’t available.' };
+
+  it('lets the person in charge move the stage while the school’s switch is on — refused when it’s off, and refused to anyone else on the staff (BR-EV-41, AC-EV-37)', () => {
+    expect(moveStageRefusal(inCharge)).toBeNull();
+    expect(moveStageRefusal({ ...inCharge, status: 'TENTATIVE', phase: 'TENTATIVE' })).toBeNull();
+    expect(moveStageRefusal({ ...inCharge, status: 'POSTPONED', phase: 'POSTPONED' })).toBeNull();
+    expect(moveStageRefusal({ ...inCharge, switchOn: false })).toEqual({ status: 403, message: 'Only managers can move the stage — the school has turned this off for the person in charge.' });
+    expect(moveStageRefusal({ ...inCharge, isInCharge: false })).toEqual({ status: 403, message: 'Only managers or the event’s person in charge can move its stage.' });
+  });
+
+  it('answers “not available” to someone on the staff who can’t see the event — a Planning or overdue one, or one not for them — even when it’s cancelled (BR-EV-41, AC-EV-37)', () => {
+    expect(moveStageRefusal({ ...inCharge, mayRead: false, status: 'PLANNING', phase: 'PLANNING' })).toEqual(NOT_AVAILABLE);
+    expect(moveStageRefusal({ ...inCharge, mayRead: false, status: 'TENTATIVE', phase: 'OVERDUE' })).toEqual(NOT_AVAILABLE);
+    expect(moveStageRefusal({ ...inCharge, mayRead: false, status: 'CANCELLED', phase: 'CANCELLED' })).toEqual(NOT_AVAILABLE);
+  });
+
+  it('lets a manager move any live event’s stage, but nobody a past or cancelled one’s (BR-EV-40, 41, AC-EV-36)', () => {
+    const manager = { ...inCharge, isManager: true, isInCharge: false, mayRead: false, switchOn: false };
+    for (const [status, phase] of [['PLANNING', 'PLANNING'], ['TENTATIVE', 'TENTATIVE'], ['TENTATIVE', 'OVERDUE'], ['CONFIRMED', 'ON'], ['POSTPONED', 'POSTPONED']] as const) {
+      expect(moveStageRefusal({ ...manager, status, phase }), `${status} ${phase}`).toBeNull();
+    }
+    for (const who of [manager, inCharge]) {
+      expect(moveStageRefusal({ ...who, status: 'CANCELLED', phase: 'CANCELLED' })).toEqual({ status: 400, message: 'This event was cancelled.' });
+      expect(moveStageRefusal({ ...who, status: 'CANCELLED', phase: 'PAST' })).toEqual({ status: 400, message: 'This event was cancelled.' });
+      expect(moveStageRefusal({ ...who, status: 'CONFIRMED', phase: 'PAST' })).toEqual({ status: 400, message: 'This event has ended.' });
+    }
+  });
+});
+
+describe('School events — the year plan: copying and months in words', () => {
+  it('ticks Confirmed (past included) and Tentative events to copy — not Planning, Postponed, Cancelled or one already copied (BR-EV-45, AC-EV-39)', () => {
+    const copied = new Set(['already']);
+    const ticks = (['CONFIRMED', 'TENTATIVE', 'PLANNING', 'POSTPONED', 'CANCELLED'] as const).map(status => copyPlanTicked({ id: status, status }, copied));
+    expect(ticks).toEqual([true, true, false, false, false]);
+    expect(copyPlanTicked({ id: 'already', status: 'CONFIRMED' }, copied)).toBe(false);
+  });
+
+  it('copies an event into the same month a year on — 31 December into December, 29 February into February (BR-EV-45)', () => {
+    expect(monthNextYear('2026-11-12')).toBe('2027-11');
+    expect(monthNextYear('2026-12-31')).toBe('2027-12');
+    expect(monthNextYear('2026-01-01')).toBe('2027-01');
+    expect(monthNextYear('2028-02-29')).toBe('2029-02');
+  });
+
+  it('names a month alone in this year and with its year otherwise — across the new year too', () => {
+    expect(monthLabel('2026-11', TODAY)).toBe('November');
+    expect(monthLabel('2026-12', TODAY)).toBe('December');
+    expect(monthLabel('2027-11', TODAY)).toBe('November 2027');
+    expect(monthLabel('2027-01', '2026-12-31')).toBe('January 2027');
+    expect(monthLabel('2027-01', '2027-01-01')).toBe('January');
+  });
+
+  it('says a month-only event in a bell as its month — never as its 1st to its last day (BR-EV-29, AC-EV-28)', () => {
+    expect(eventWhenLabel({ ...monthBounds('2026-12'), startMinute: null, monthOnly: true }, TODAY)).toBe('December');
+    expect(eventWhenLabel({ ...monthBounds('2027-11'), startMinute: null, monthOnly: true }, TODAY)).toBe('November 2027');
+    expect(eventWhenLabel({ ...monthBounds('2027-01'), startMinute: null, monthOnly: true }, '2026-12-31')).toBe('January 2027');
+    expect(eventWhenLabel({ ...monthBounds('2026-12'), startMinute: null, monthOnly: false }, TODAY)).toBe('Tue 1 – Thu 31 Dec');
+  });
+
+  it('sends screens a month-only event as its month with no days or times, and a dated one as its days and times with no month (ADR 0024)', () => {
+    expect(wireWhen({ ...monthBounds('2027-11'), startMinute: 540, endMinute: 600, place: 'Hall', monthOnly: true }))
+      .toEqual({ month: '2027-11', firstDay: null, lastDay: null, startMinute: null, endMinute: null });
+    expect(wireWhen({ firstDay: '2026-12-12', lastDay: '2026-12-13', startMinute: 540, endMinute: null, place: 'Hall' }))
+      .toEqual({ month: null, firstDay: '2026-12-12', lastDay: '2026-12-13', startMinute: 540, endMinute: null });
   });
 });

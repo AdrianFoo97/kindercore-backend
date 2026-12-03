@@ -43,6 +43,8 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   ...byKey(['planner_lunch_minutes'], [{ module: MODULES.TOOLS }]),
   // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29).
   ...byKey(['staff_notice_show_days'], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
+  // Operation → School events — whoever may manage events (BR-EV-41).
+  ...byKey(['school_events_in_charge_moves_stage'], [{ module: MODULES.OPERATION, fn: 'OPERATION_EVENTS_MANAGE' }]),
 };
 
 /** Statutory contributions (Payroll → Allowances): EPF / SOCSO / EIS rates, ceilings and switches. */

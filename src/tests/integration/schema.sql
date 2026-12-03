@@ -1020,7 +1020,7 @@ CREATE TABLE `ScheduleBlock` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `SchoolEvent` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') COLLATE utf8mb4_unicode_ci NOT NULL,
   `title` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
   `body` text COLLATE utf8mb4_unicode_ci,
   `place` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -1047,8 +1047,15 @@ CREATE TABLE `SchoolEvent` (
   `updatedAt` datetime(3) NOT NULL,
   `updatedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `updatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `monthOnly` tinyint(1) NOT NULL DEFAULT '0',
+  `stageId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `notes` text COLLATE utf8mb4_unicode_ci,
+  `notesUpdatedAt` datetime(3) DEFAULT NULL,
+  `notesUpdatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `copiedFromId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `SchoolEvent_status_lastDay_idx` (`status`,`lastDay`)
+  KEY `SchoolEvent_status_lastDay_idx` (`status`,`lastDay`),
+  KEY `SchoolEvent_stageId_idx` (`stageId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1063,6 +1070,17 @@ CREATE TABLE `SchoolEventHistory` (
   `detail` json DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `SchoolEventHistory_event_at_idx` (`eventId`,`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `SchoolEventStage` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `name` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `sortOrder` int NOT NULL DEFAULT '0',
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

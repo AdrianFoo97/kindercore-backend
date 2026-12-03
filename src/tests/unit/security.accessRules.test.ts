@@ -31,13 +31,13 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(Object.keys(APPROVED_ANY_SIGNED_IN).filter(k => !actual.has(k))).toEqual([]);
   });
 
-  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), or your own profile photo and display name', () => {
+  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), moving the stage of an event you’re in charge of (the server checks who), or your own profile photo and display name', () => {
     const writes = signedInOnly.filter(e => e.method !== 'GET').map(key).sort();
     expect(writes).toEqual([
       'DELETE /api/auth/me/photo', 'DELETE /api/purchase-requests/:id', 'PATCH /api/purchase-requests/:id',
       'POST /api/bug-reports', 'POST /api/facility-issues', 'POST /api/feature-requests', 'POST /api/incidents',
       'POST /api/notifications/:id/read', 'POST /api/notifications/read-all', 'POST /api/purchase-requests',
-      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-events/:id/seen', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-steps/images',
+      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-events/:id/seen', 'POST /api/school-events/:id/stage', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-steps/images',
       'POST /api/staff-notices/:id/confirm', 'POST /api/staff-notices/:id/seen', 'POST /api/upload/bug-report-photos',
       'PUT /api/auth/me/display-name', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
     ]);

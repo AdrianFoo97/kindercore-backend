@@ -4,7 +4,7 @@
 // shows as — the children icon, never picked for a notice) and Events (what school events show as — still pickable for a
 // notice, any icon). Pure, unit-tested.
 
-import { nameKey } from './branches.logic.js';
+import { listNameProblem } from './listOrder.logic.js';
 
 export const NOTICE_CATEGORY_NAME_MAX = 30;
 export type BuiltIn = 'DEFAULT' | 'SCHOOL_NEWS' | 'EVENTS';
@@ -62,13 +62,8 @@ export const STARTING_NOTICE_CATEGORIES: { name: string; icon: string; color: st
 export const nameProblemStatus = (name: string): 400 | 409 => (!name.trim() || name.trim().length > NOTICE_CATEGORY_NAME_MAX ? 400 : 409);
 
 /** Why this name can't be used (blank, over 30, or another category has it — case and spaces don't count), or null. */
-export function noticeCategoryNameProblem(name: string, others: Pick<NoticeCategoryRow, 'id' | 'name'>[], selfId?: string): string | null {
-  const trimmed = name.trim();
-  if (!trimmed) return 'Give the category a name.';
-  if (trimmed.length > NOTICE_CATEGORY_NAME_MAX) return `Keep the name to ${NOTICE_CATEGORY_NAME_MAX} characters (now ${trimmed.length}).`;
-  if (others.some(o => o.id !== selfId && nameKey(o.name) === nameKey(name))) return `There's already a category called “${trimmed}”.`;
-  return null;
-}
+export const noticeCategoryNameProblem = (name: string, others: Pick<NoticeCategoryRow, 'id' | 'name'>[], selfId?: string): string | null =>
+  listNameProblem(name, others, selfId, { max: NOTICE_CATEGORY_NAME_MAX, noun: 'category' });
 
 /** Why this icon can't be a category's, or null — only the fixed set (never the children icon or the pin). */
 export const noticeCategoryIconProblem = (icon: string): string | null =>

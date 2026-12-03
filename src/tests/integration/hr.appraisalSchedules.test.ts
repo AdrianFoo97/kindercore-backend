@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
@@ -66,11 +66,15 @@ afterAll(async () => { await pool.end(); });
 describe('Appraisal schedule — setting it up', () => {
   it('puts several staff on a form at once, says when each next one is made, and won\'t double a repeating schedule', async () => {
     expect((await schedule()).body).toEqual({ created: 2 });
-    const list = (await call(getAppraisalSchedules)).body;
+    // "Next on" is worked out from today: on 20 November (after it starts on the 15th) the next is 1 December. The clock is
+    // fixed here — on the real clock, once 1 December has passed unmade, the next would be "today" instead.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-20T02:00:00Z'));
+    const list = await call(getAppraisalSchedules).then(r => r.body).finally(() => vi.useRealTimers());
     expect(list.map((s: any) => [s.teacherName, s.formName, s.repeat, s.status])).toEqual([
       ['Ben', 'Monthly EI appraisal', 'MONTHLY', 'ONGOING'], ['Tina', 'Monthly EI appraisal', 'MONTHLY', 'ONGOING'],
     ]);
-    expect(list[0].nextOn).toMatch(/^\d{4}-\d{2}-01$/);
+    expect(list.map((s: any) => s.nextOn)).toEqual(['2026-12-01', '2026-12-01']);
     const again = await schedule({ teacherIds: ['t-tina'] });
     expect(again.statusCode).toBe(409);
     expect(again.body.message).toBe('Already on a repeating schedule for this form: Tina.');

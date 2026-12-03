@@ -67,6 +67,10 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'A school event’s history (who changed what)', path: `/api/school-events/${EVENT}/history`, allowed: ['admin'] },
   { what: 'The staff list for an event’s person in charge', path: '/api/school-events/staff', allowed: ['admin'] },
   { what: 'How many staff an event would reach, and its clashes', path: '/api/school-events/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true', allowed: ['admin'] },
+  { what: 'Share plan’s preview — which planned events can be shared, how many staff, their clashes', path: `/api/school-events/share-check?ids=${EVENT}`, allowed: ['admin'] },
+  { what: 'The year view — every event of a year, planned ones included', path: '/api/school-events?view=year&year=2099', allowed: ['admin'] },
+  { what: 'Copy plan’s list — a year’s events and who was in charge', path: '/api/school-events/copy-plan?year=2099', allowed: ['admin'] },
+  { what: 'The event stage list, with how many events are on each', path: '/api/school-event-stages', allowed: ['admin'] },
 ];
 
 let server: LiveServer;

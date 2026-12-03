@@ -174,7 +174,7 @@ describe('School events — who may manage them', () => {
       expect((await call(who, 'GET', `${API}/${mine}/history`)).body.events.map((e: any) => e.kind)).toEqual(['CANCELLED', 'POSTPONED', 'CONFIRMED', 'EDITED', 'ADDED']);
       ok(await remove(await add({ title: `Dropped by ${who}` }, who), who));
     }
-  });
+  }, 60_000); // ~50 requests over HTTP — more than the 5-second default on a busy machine
 
   it('offers as person in charge only current staff, by name and position, in name order — and refuses anyone who can’t manage events', async () => {
     const r = await call('oli', 'GET', `${API}/staff`);
@@ -556,9 +556,10 @@ describe('School events — what staff are sent', () => {
   it('sends a staff member only what they were told — no audience, history or who changed it — and a manager the whole event', async () => {
     const id = await confirmedEvent({ inChargeTeacherId: 't-sam' });
     const asStaff = (await staffView('anna', id)).body;
+    // Since §15: the month (null for a dated event), the stage, "Stage n of m" and whether they may move it (BR-EV-34, 42, 41).
     expect(Object.keys(asStaff).sort()).toEqual([
-      'body', 'category', 'changedFrom', 'endMinute', 'firstDay', 'id', 'inChargeName', 'lastDay', 'phase', 'place', 'reason', 'seen', 'startMinute',
-      'status', 'title', 'version',
+      'body', 'canMoveStage', 'category', 'changedFrom', 'endMinute', 'firstDay', 'id', 'inChargeName', 'lastDay', 'month', 'phase', 'place', 'reason', 'seen',
+      'stage', 'stagePosition', 'startMinute', 'status', 'title', 'version',
     ]);
     expect(asStaff).toMatchObject({ inChargeName: 'Sam Support', body: 'Bring hats.', place: 'Hall', reason: null });
     for (const who of ['pat', 'admin'] as const) {

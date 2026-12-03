@@ -46,7 +46,7 @@ export async function runEventReminders(now = new Date()): Promise<number> {
       await tx.insert(schoolEventHistory).values({
         id: randomUUID(), eventId: e.id, kind: 'REMINDED', byUserId: null, byName: null, at: now, detail: { reminder: kind, told: people.length },
       });
-      const when = eventWhenLabel(e);
+      const when = eventWhenLabel(e, malaysiaDate(now));
       await notifyEachPerson('SCHOOL_EVENT', teacherId => schoolEventMessage({
         teacherId, eventId: e.id, title: e.title, when, why: kind === 'WEEK' ? 'REMIND_WEEK' : 'REMIND_DAY',
       }), people.map(p => p.userId), { tx });

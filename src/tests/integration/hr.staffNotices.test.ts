@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolNews, staffNoticeCategories,
+  authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolEvents, schoolNews, staffNoticeCategories,
   staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, systemSettings, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
@@ -64,7 +64,8 @@ beforeAll(async () => {
   for (const who of Object.keys(NB).filter(w => w !== 'gone') as Exclude<NbWho, 'gone'>[]) as[who] = await signIn(server.base, NB[who].email, NB_PASSWORD);
 }, 120_000);
 beforeEach(async () => {
-  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes);
+  // School events are board items too (and count as unread) — none here, whatever another file left behind.
+  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents);
   await db.delete(systemSettings).where(eq(systemSettings.key, SHOW_DAYS_SETTING));
   await resetPeople();
 });

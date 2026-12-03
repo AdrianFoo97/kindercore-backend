@@ -4,12 +4,13 @@ import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
   authRoleModules, authRoles, authRoleViews, departments, notificationMutes, notifications, positions, schoolEventHistory, schoolEvents,
-  schoolNews, staffNoticeCategories, staffNoticeEvents, staffNoticeSeen, staffNotices, teachers, userAuthRoles, users,
+  schoolEventStages, schoolNews, staffNoticeCategories, staffNoticeEvents, staffNoticeSeen, staffNotices, teachers, userAuthRoles, users,
 } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer, type Reply } from './liveServer.js';
 import { BRANCH, NB, NB_PASSWORD, nbRows, nbTeacherRow } from '../fixtures/staffNotices.js';
 import { noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
+import { stageRows } from '../fixtures/schoolEventStages.js';
 
 // Shared by the school-events test files that need the staff, a live server and a faked clock (operation.schoolEvents*.test.ts
 // besides the first): the noticeboard's people plus an Operations Manager, sign-in under the faked clock (sessions last 8
@@ -27,7 +28,9 @@ export const EVERYONE = { everyone: true, branchIds: [] as string[], departmentI
 export const branch = (...branchIds: string[]) => ({ everyone: false, branchIds, departmentIds: [] as string[] });
 
 export interface Form {
-  title: string; body: string | null; place: string | null; firstDay: string; lastDay: string; startMinute: number | null; endMinute: number | null;
+  title: string; body: string | null; place: string | null; firstDay: string | null; lastDay: string | null; startMinute: number | null; endMinute: number | null;
+  /** 'YYYY-MM' for an event held as a month only (BR-EV-34) — then firstDay / lastDay are null. */
+  month?: string | null;
   audience: { everyone: boolean; branchIds: string[]; departmentIds: string[] }; inChargeTeacherId: string | null;
 }
 /** Sports day on Sunday 20 December, 9 AM to noon, in the Hall, for everyone. */
@@ -42,12 +45,12 @@ const signedIn = new Map<Who, Caller>();
 const shortOfUser = new Map(Object.entries(PEOPLE).map(([k, p]) => [p.userId, k]));
 const shortOfTeacher = new Map(Object.entries(PEOPLE).filter(([, p]) => p.teacherId).map(([k, p]) => [p.teacherId!, k]));
 
-/** beforeAll: the people, the notice categories and a live server. */
+/** beforeAll: the people, the notice categories, the event stages and a live server. */
 export async function setUp() {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(NOW));
   await resetTables(schoolEvents, schoolEventHistory, staffNotices, staffNoticeEvents, staffNoticeSeen, staffNoticeCategories, schoolNews,
-    notifications, notificationMutes, userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
+    notifications, notificationMutes, userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, schoolEventStages);
   const rows = await nbRows();
   teacherRows = [...rows.teachers, nbTeacherRow({ ...OLI, teacherId: OLI.teacherId })];
   await db.insert(departments).values(rows.departments);
@@ -62,6 +65,7 @@ export async function setUp() {
   await db.insert(authRoleModules).values(rows.authRoleModules);
   await db.insert(authRoleViews).values(rows.authRoleViews);
   await db.insert(staffNoticeCategories).values(noticeCategoryRows);
+  await db.insert(schoolEventStages).values(stageRows);
   server = await startLiveServer();
 }
 /** beforeEach: no events, notices, seen rows, bells or mutes; the staff as they started; the clock at NOW. */
@@ -96,15 +100,39 @@ export async function add(over: Partial<Form> = {}, who: Who = 'pat'): Promise<s
   expect(r.status, JSON.stringify(r.body)).toBe(201);
   return r.body.id as string;
 }
+/** The event as the edit form would send it back — a month-only one as its month (ADR 0024). */
 async function formOf(id: string): Promise<Form> {
   const e = await row(id);
+  const when = e.monthOnly ? { month: e.firstDay.slice(0, 7), firstDay: null, lastDay: null } : { firstDay: e.firstDay, lastDay: e.lastDay };
   return {
-    title: e.title, body: e.body, place: e.place, firstDay: e.firstDay, lastDay: e.lastDay, startMinute: e.startMinute, endMinute: e.endMinute,
+    title: e.title, body: e.body, place: e.place, ...when, startMinute: e.startMinute, endMinute: e.endMinute,
     audience: { everyone: e.audienceEveryone, branchIds: e.audienceBranchIds ?? [], departmentIds: e.audienceDepartmentIds ?? [] }, inChargeTeacherId: e.inChargeTeacherId,
   };
 }
-export const edit = async (id: string, over: Partial<Form> = {}, who: Who = 'pat') =>
-  call(who, 'PATCH', `${API}/${id}`, { ...(await formOf(id)), ...over, version: (await row(id)).version });
+/** The form sent back with `over` — giving dates replaces a month, giving a month replaces the dates. */
+export async function edit(id: string, over: Partial<Form> = {}, who: Who = 'pat', version?: number) {
+  const form: Form = { ...(await formOf(id)), ...over };
+  if (('firstDay' in over || 'lastDay' in over) && !('month' in over)) form.month = null;
+  if ('month' in over && over.month && !('firstDay' in over)) Object.assign(form, { firstDay: null, lastDay: null, startMinute: null, endMinute: null });
+  return call(who, 'PATCH', `${API}/${id}`, { ...form, version: version ?? (await row(id)).version });
+}
+/** A new event held as `month` only ('YYYY-MM'), no times. */
+export const addMonth = (month: string, over: Partial<Form> = {}, who: Who = 'pat') =>
+  add({ month, firstDay: null, lastDay: null, startMinute: null, endMinute: null, ...over }, who);
+/** Share (BR-EV-36): the events at their current versions, in one go. */
+export async function share(ids: string[], who: Who = 'pat'): Promise<Reply> {
+  const items = [];
+  for (const id of ids) items.push({ id, version: (await row(id)).version });
+  return call(who, 'POST', `${API}/share`, { items });
+}
+/** Added by Pat and shared on its own (Tentative); the bells it sent are cleared. */
+export async function sharedEvent(over: Partial<Form> = {}): Promise<string> {
+  const id = await add(over);
+  const r = await share([id]);
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  await db.delete(notifications);
+  return id;
+}
 export const confirm = async (id: string, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/confirm`, { version: (await row(id)).version });
 export const postpone = (id: string, reason: string | null = null, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/postpone`, { reason });
 export const cancel = (id: string, reason: string, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/cancel`, { reason });

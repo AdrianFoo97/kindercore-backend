@@ -1,13 +1,15 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { malaysiaDate } from '../services/staffAccess.service.js';
 import { staffMemberFor } from '../services/staffAudience.service.js';
 import {
-  checkEvent, comingUpFor, eventForManager, eventForStaff, eventHistory, inChargeOptions, loadEvent, managersList, mayManageEvents, staffMayRead,
+  checkEvent, comingUpFor, copyPlanList, eventForManager, eventForStaff, eventHistory, inChargeOptions, loadEvent, managersList, mayManageEvents, shareCheck, staffMayRead,
 } from '../services/schoolEvents.service.js';
 import {
-  cancelEvent, confirmEvent, createEvent, deleteEvent, editEvent, markEventSeen, postponeEvent, type EventWriteResult,
+  SHARE_MAX, cancelEvent, confirmEvent, copyPlan, createEvent, deleteEvent, editEvent, markEventSeen, moveEventStage, postponeEvent, setEventNotes, shareEvents,
+  type EventWriteResult,
 } from '../services/schoolEventsWrite.service.js';
-import type { EventInput } from '../services/schoolEvents.logic.js';
+import { isMonth, monthBounds, type EventInput } from '../services/schoolEvents.logic.js';
 import { nameOf } from '../services/userNames.service.js';
 import type { Actor } from '../services/staffNoticesWrite.service.js';
 import { parseList } from '../utils/jsonList.js';
@@ -18,6 +20,9 @@ import { parseList } from '../utils/jsonList.js';
 // checked again in schoolEventsWrite.service; this file only reads the request and shapes the answer.
 
 export const EVENT_NOT_AVAILABLE = 'This event isn’t available.';
+/** The years a plan can be asked for — only to stop absurd requests. */
+const YEAR_MIN = 2000;
+const YEAR_MAX = 2100;
 
 const audienceSchema = z.object({
   everyone: z.boolean(),
@@ -27,28 +32,44 @@ const audienceSchema = z.object({
 const day = z.string().max(10);
 const minute = z.number().int().nullable();
 // Lengths and dates are checked with the form's own words (eventInputProblem); these caps only stop absurd requests.
-// Every field is required: the edit is a full replace, so a field left out is refused, never quietly cleared.
+// Every field is required: the edit is a full replace, so a field left out is refused, never quietly cleared. When:
+// either `month` ('YYYY-MM', a Planning or Tentative event — BR-EV-34) or the two days, never both.
 const eventFields = {
   title: z.string().max(2000),
   body: z.string().max(50000).nullable(),
   place: z.string().max(2000).nullable(),
-  firstDay: day,
-  lastDay: day,
+  month: z.string().max(7).nullable().optional(),
+  firstDay: day.nullable(),
+  lastDay: day.nullable(),
   startMinute: minute,
   endMinute: minute,
   audience: audienceSchema,
   inChargeTeacherId: z.string().max(36).nullable(),
 };
-const createSchema = z.object(eventFields);
-const editSchema = z.object({ ...eventFields, version: z.number().int().min(1) });
+// Strict: notes aren't part of the form — they have their own save (BR-EV-46); a stray field is refused, never dropped.
+const createSchema = z.object(eventFields).strict();
+// Strict: a stray field (a `status`, say) is refused, not quietly ignored.
+const editSchema = z.object({ ...eventFields, version: z.number().int().min(1) }).strict();
 const versionSchema = z.object({ version: z.number().int().min(1) });
+const shareSchema = z.object({
+  items: z.array(z.object({ id: z.string().min(1).max(36), version: z.number().int().min(1) })).min(1, 'Choose at least one event.').max(SHARE_MAX)
+    .refine(items => new Set(items.map(i => i.id)).size === items.length, 'Each event can be chosen once.'),
+});
 const reasonSchema = z.object({ reason: z.string().max(5000).nullable().optional() });
 
-/** The form's fields as the service takes them — a field sent as null stays null. */
-const inputOf = (d: z.infer<typeof createSchema>): EventInput => ({
-  title: d.title, body: d.body ?? null, place: d.place ?? null, firstDay: d.firstDay, lastDay: d.lastDay,
-  startMinute: d.startMinute ?? null, endMinute: d.endMinute ?? null, audience: d.audience, inChargeTeacherId: d.inChargeTeacherId ?? null,
-});
+/**
+ * The form's fields as the service takes them — a field sent as null stays null. A month is stored as its first and last
+ * day with `monthOnly` (ADR 0024); a month that isn't one, or a month with dates, is the reason it's refused.
+ */
+function inputOf(d: z.infer<typeof createSchema>): EventInput | string {
+  if (d.month != null && (d.firstDay || d.lastDay)) return 'Choose a month or dates, not both.';
+  if (d.month != null && !isMonth(d.month)) return 'Choose the month.';
+  const when = d.month != null ? { ...monthBounds(d.month), monthOnly: true } : { firstDay: d.firstDay ?? '', lastDay: d.lastDay ?? '' };
+  return {
+    title: d.title, body: d.body ?? null, place: d.place ?? null, ...when,
+    startMinute: d.startMinute ?? null, endMinute: d.endMinute ?? null, audience: d.audience, inChargeTeacherId: d.inChargeTeacherId ?? null,
+  };
+}
 
 const badRequest = (res: Response, error: z.ZodError | null) =>
   res.status(400).json({ message: error?.issues[0]?.message ?? 'Couldn’t read the event.' });
@@ -84,7 +105,7 @@ export async function getEvent(req: Request, res: Response): Promise<void> {
   const e = await loadEvent(String(req.params.id));
   if (e && req.query.view !== 'staff' && await mayManageEvents(req.user!)) { res.json(await eventForManager(e)); return; }
   const me = await staffMemberFor(req.user!.id);
-  if (!e || !me || !staffMayRead(e, me)) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
+  if (!e || !me || !staffMayRead(e, me, malaysiaDate(new Date()))) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
   res.json(await eventForStaff(e, me));
 }
 
@@ -102,21 +123,97 @@ export async function postEventSeen(req: Request, res: Response): Promise<void> 
 
 // ── Managers ──
 
-/** GET /school-events?view=upcoming|past */
+/** GET /school-events?view=upcoming|past|year&year=YYYY — the managers' list (BR-EV-31, 43). */
 export async function getEvents(req: Request, res: Response): Promise<void> {
-  res.json(await managersList(req.query.view === 'past' ? 'past' : 'upcoming'));
+  if (req.query.view === 'year') {
+    const year = yearOf(req.query.year);
+    if (year === null) { res.status(400).json({ message: 'Choose the year.' }); return; }
+    res.json(await managersList({ view: 'year', year }));
+    return;
+  }
+  res.json(await managersList({ view: req.query.view === 'past' ? 'past' : 'upcoming' }));
 }
 
-/** GET /school-events/check?firstDay&lastDay&everyone&branchIds&departmentIds&excludeId — the form's staff count and clashes. */
+/**
+ * GET /school-events/check?firstDay&lastDay|month&everyone&branchIds&departmentIds&excludeId — the form's staff count and
+ * clashes (a month clashes with nothing — BR-EV-12).
+ */
 export async function getEventCheck(req: Request, res: Response): Promise<void> {
   const q = req.query;
-  const firstDay = String(q.firstDay ?? '');
-  const lastDay = String(q.lastDay ?? firstDay);
+  if (q.month && (q.firstDay || q.lastDay)) { res.status(400).json({ message: 'Choose a month or dates, not both.' }); return; }
+  if (q.month && !isMonth(String(q.month))) { res.status(400).json({ message: 'Choose the month.' }); return; }
+  const monthDays = q.month ? { ...monthBounds(String(q.month)), monthOnly: true } : null;
+  const firstDay = monthDays?.firstDay ?? String(q.firstDay ?? '');
+  const lastDay = monthDays?.lastDay ?? String(q.lastDay ?? firstDay);
   const audience = { everyone: q.everyone === 'true', branchIds: parseList(String(q.branchIds ?? '').split(',').filter(Boolean)), departmentIds: parseList(String(q.departmentIds ?? '').split(',').filter(Boolean)) };
   const day = /^\d{4}-\d{2}-\d{2}$/;
   // No date yet: the staff count only (the form shows it straight away); clashes need dates.
   if (firstDay && (!day.test(firstDay) || !day.test(lastDay))) { res.status(400).json({ message: 'Choose the date.' }); return; }
-  res.json(await checkEvent({ dates: firstDay ? { firstDay, lastDay } : null, audience, excludeId: q.excludeId ? String(q.excludeId) : undefined }));
+  res.json(await checkEvent({ dates: firstDay ? { firstDay, lastDay, monthOnly: !!monthDays } : null, audience, excludeId: q.excludeId ? String(q.excludeId) : undefined }));
+}
+
+/** GET /school-events/share-check?ids=a,b — Share plan's preview: what can be shared, what can't and why, staff told, clashes. */
+export async function getShareCheck(req: Request, res: Response): Promise<void> {
+  const ids = [...new Set(String(req.query.ids ?? '').split(',').filter(Boolean))];
+  if (ids.length > SHARE_MAX || ids.some(id => id.length > 36)) { res.status(400).json({ message: 'Choose fewer events.' }); return; }
+  res.json(await shareCheck(ids));
+}
+
+/** POST /school-events/share { items: [{ id, version }] } — Planning → Tentative, all or nothing, one bell per person. */
+export async function postShareEvents(req: Request, res: Response): Promise<void> {
+  const parsed = shareSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const r = await shareEvents(parsed.data.items, await actorOf(req));
+  if (r.status === 'ok') { res.json({ shared: r.shared }); return; }
+  res.status(r.status).json({ message: r.message });
+}
+
+const stageSchema = z.object({ stageId: z.string().min(1).max(36) }).strict();
+const yearOf = (v: unknown) => { const y = Number(v); return Number.isInteger(y) && y >= YEAR_MIN && y <= YEAR_MAX ? y : null; };
+const copyPlanSchema = z.object({
+  year: z.number().int().min(YEAR_MIN).max(YEAR_MAX),
+  ids: z.array(z.string().min(1).max(36)).min(1, 'Choose at least one event.').max(SHARE_MAX)
+    .refine(ids => new Set(ids).size === ids.length, 'Each event can be chosen once.'),
+}).strict();
+// The length is checked with the rule's own words (setEventNotes); this cap only stops absurd requests.
+const notesSchema = z.object({ notes: z.string().max(50000), notesUpdatedAt: z.string().max(40).nullable() }).strict();
+
+/** GET /school-events/copy-plan?year=YYYY — Copy plan's list for that year (BR-EV-45). */
+export async function getCopyPlan(req: Request, res: Response): Promise<void> {
+  const year = yearOf(req.query.year);
+  if (year === null) { res.status(400).json({ message: 'Choose the year.' }); return; }
+  res.json(await copyPlanList(year));
+}
+
+/** POST /school-events/copy-plan { year, ids } — each into a new Planning event next year, month only; nobody told. */
+export async function postCopyPlan(req: Request, res: Response): Promise<void> {
+  const parsed = copyPlanSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const r = await copyPlan(parsed.data.year, parsed.data.ids, await actorOf(req));
+  if (r.status === 'ok') { res.status(201).json({ copied: r.copied }); return; }
+  res.status(r.status).json({ message: r.message });
+}
+
+/** PUT /school-events/:id/notes { notes, notesUpdatedAt } — managers' notes, any status (BR-EV-46); 409 with the notes now. */
+export async function putEventNotes(req: Request, res: Response): Promise<void> {
+  const parsed = notesSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const r = await setEventNotes(String(req.params.id), parsed.data.notes, parsed.data.notesUpdatedAt, await actorOf(req));
+  const { status, ...body } = r;
+  res.status(status === 'ok' ? 200 : status).json(body);
+}
+
+/**
+ * POST /school-events/:id/stage { stageId } — any signed-in account; the service decides (managers, or the person in
+ * charge while the Settings switch is on): 404 when they can't read the event, 403 otherwise (BR-EV-41).
+ */
+export async function postEventStage(req: Request, res: Response): Promise<void> {
+  const parsed = stageSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const [actor, isManager] = await Promise.all([actorOf(req), mayManageEvents(req.user!)]);
+  const r = await moveEventStage(String(req.params.id), parsed.data.stageId, { ...actor, isManager });
+  if (r.status === 'ok') { res.status(204).end(); return; }
+  res.status(r.status).json({ message: r.message });
 }
 
 /** GET /school-events/staff — current staff for the "Person in charge" picker (name and position only). */
@@ -128,7 +225,9 @@ export async function getInChargeOptions(_req: Request, res: Response): Promise<
 export async function postEvent(req: Request, res: Response): Promise<void> {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const r = await createEvent(inputOf(parsed.data), await actorOf(req));
+  const input = inputOf(parsed.data);
+  if (typeof input === 'string') { res.status(400).json({ message: input }); return; }
+  const r = await createEvent(input, await actorOf(req));
   await answer(res, r, () => res.status(201).json({ id: (r as { id: string }).id }));
 }
 
@@ -136,8 +235,10 @@ export async function postEvent(req: Request, res: Response): Promise<void> {
 export async function patchEvent(req: Request, res: Response): Promise<void> {
   const parsed = editSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const { version, ...input } = parsed.data;
-  await answer(res, await editEvent(String(req.params.id), inputOf(input), version, await actorOf(req)), () => res.status(204).end());
+  const { version, ...fields } = parsed.data;
+  const input = inputOf(fields);
+  if (typeof input === 'string') { res.status(400).json({ message: input }); return; }
+  await answer(res, await editEvent(String(req.params.id), input, version, await actorOf(req)), () => res.status(204).end());
 }
 
 /** POST /school-events/:id/confirm { version } — publish (or put back on) to its audience. */

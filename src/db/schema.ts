@@ -848,12 +848,12 @@ export const staffNoticeSeen = mysqlTable('StaffNoticeSeen', {
 }));
 
 /** What staff were told about an event's when and where (ADR 0022) — days 'YYYY-MM-DD', minutes after midnight (Malaysia). */
-export type EventTold = { firstDay: string; lastDay: string; startMinute: number | null; endMinute: number | null; place: string | null };
+export type EventTold = { firstDay: string; lastDay: string; startMinute: number | null; endMinute: number | null; place: string | null; monthOnly?: boolean };
 
 /** School events (school-events.md; ADR 0022, 0023): planned privately, confirmed to an audience of staff. Past is worked out on read. */
 export const schoolEvents = mysqlTable('SchoolEvent', {
   id: varchar('id', { length: 36 }).primaryKey(),
-  status: mysqlEnum('status', ['PLANNING', 'CONFIRMED', 'POSTPONED', 'CANCELLED']).notNull(),
+  status: mysqlEnum('status', ['PLANNING', 'CONFIRMED', 'POSTPONED', 'CANCELLED', 'TENTATIVE']).notNull(),
   title: varchar('title', { length: 120 }).notNull(),
   body: text('body'),
   place: varchar('place', { length: 120 }),
@@ -888,7 +888,26 @@ export const schoolEvents = mysqlTable('SchoolEvent', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedByUserId: varchar('updatedByUserId', { length: 36 }),
   updatedByName: varchar('updatedByName', { length: 191 }),
-}, t => ({ byStatus: index('SchoolEvent_status_lastDay_idx').on(t.status, t.lastDay) }));
+  /** A month-only event (BR-EV-34; ADR 0024): stored as its month's first and last day, no times; sent as the month. */
+  monthOnly: boolean('monthOnly').notNull().default(false),
+  /** Its current preparation stage (SchoolEventStage.id; BR-EV-40) — a past one shows Completed, a cancelled one none. */
+  stageId: varchar('stageId', { length: 36 }),
+  /** Managers' notes (BR-EV-46) — never in a staff payload. */
+  notes: text('notes'),
+  notesUpdatedAt: datetime('notesUpdatedAt', { mode: 'date', fsp: 3 }),
+  notesUpdatedByName: varchar('notesUpdatedByName', { length: 191 }),
+  /** The event this was copied from by Copy plan (BR-EV-45). */
+  copiedFromId: varchar('copiedFromId', { length: 36 }),
+}, t => ({ byStatus: index('SchoolEvent_status_lastDay_idx').on(t.status, t.lastDay), byStage: index('SchoolEvent_stageId_idx').on(t.stageId) }));
+
+/** The school's preparation stages for events (BR-EV-39; ADR 0024) — an ordered list kept in Settings. "Completed" isn't a row. */
+export const schoolEventStages = mysqlTable('SchoolEventStage', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  name: varchar('name', { length: 60 }).notNull(),
+  sortOrder: int('sortOrder').notNull().default(0),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+});
 
 /** An event's history — append-only; who is null for the system (reminders). Deleting a Planning event deletes it too. */
 export const schoolEventHistory = mysqlTable('SchoolEventHistory', {

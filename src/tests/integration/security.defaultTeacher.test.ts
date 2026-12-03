@@ -180,6 +180,20 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/school-events/any/postpone', { reason: null }],
     ['POST', '/api/school-events/any/cancel', { reason: 'x' }],
     ['GET', '/api/school-events/any/history'],
+    // …and sharing them with staff as "Date to be confirmed", with its preview (BR-EV-36; ADR 0024).
+    ['POST', '/api/school-events/share', { items: [{ id: 'any', version: 1 }] }],
+    ['GET', '/api/school-events/share-check?ids=any'],
+    // …the year view, copying a year's plan, managers' notes (BR-EV-43, 45, 46)…
+    ['GET', '/api/school-events?view=year&year=2026'],
+    ['GET', '/api/school-events/copy-plan?year=2026'],
+    ['POST', '/api/school-events/copy-plan', { year: 2026, ids: ['any'] }],
+    ['PUT', '/api/school-events/any/notes', { notes: 'x', notesUpdatedAt: null }],
+    // …and Settings → Event stages (BR-EV-39).
+    ['GET', '/api/school-event-stages'],
+    ['POST', '/api/school-event-stages', { name: 'x' }],
+    ['PUT', '/api/school-event-stages/any', { name: 'x' }],
+    ['POST', '/api/school-event-stages/reorder', { orderedIds: ['any'] }],
+    ['DELETE', '/api/school-event-stages/any?moveTo=other'],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

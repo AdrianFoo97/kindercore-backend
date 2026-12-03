@@ -338,11 +338,12 @@ export function staffNoticeMessage(n: { teacherId: string; noticeId: string; tit
   };
 }
 
-export type SchoolEventWhy = 'CONFIRMED' | 'CHANGED' | 'POSTPONED' | 'BACK_ON' | 'CANCELLED' | 'REMIND_WEEK' | 'REMIND_DAY';
+export type SchoolEventWhy = 'SHARED' | 'CONFIRMED' | 'CHANGED' | 'POSTPONED' | 'BACK_ON' | 'CANCELLED' | 'REMIND_WEEK' | 'REMIND_DAY';
 
 /** A school event, to one staff member (BR-EV-29) — `when` is its date label (eventWhenLabel); opens the event. */
 export function schoolEventMessage(n: { teacherId: string; eventId: string; title: string; when: string; why: SchoolEventWhy }): NotificationMessage {
   const title = {
+    SHARED: `Date to be confirmed: ${n.title}, ${n.when}`,
     CONFIRMED: `School event: ${n.title}, ${n.when}`,
     CHANGED: `Changed: ${n.title}, now ${n.when}`,
     POSTPONED: `Postponed: ${n.title}`,
@@ -354,6 +355,18 @@ export function schoolEventMessage(n: { teacherId: string; eventId: string; titl
   return {
     kind: 'SCHOOL_EVENT', title: clip(title, 191), body: null,
     link: `/teachers/${encodeURIComponent(n.teacherId)}/notices/events/${encodeURIComponent(n.eventId)}`,
+  };
+}
+
+/**
+ * Several school events shared at once, to one staff member (BR-EV-29, 36): one bell counting the events meant for them;
+ * opens the board on Events (or the whole board when there's no Events category to filter by).
+ */
+export function schoolPlanMessage(n: { teacherId: string; count: number; eventsCategoryId: string | null }): NotificationMessage {
+  const board = `/teachers/${encodeURIComponent(n.teacherId)}/notices`;
+  return {
+    kind: 'SCHOOL_EVENT', title: clip(`School plan: ${n.count} events, dates to be confirmed`, 191), body: null,
+    link: n.eventsCategoryId ? `${board}?category=${encodeURIComponent(n.eventsCategoryId)}` : board,
   };
 }
 
