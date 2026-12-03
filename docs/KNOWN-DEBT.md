@@ -100,5 +100,12 @@ is next touched, move `malaysiaHour` there, built on `MALAYSIA_OFFSET_MS`.
 notices are next touched, move `Actor` next to `StaffMember` in `services/staffAudience.service.ts` and import it from there
 in both.
 
+### The Notices board is only loosely bounded
+The board is one load, shown 15 rows at a time in the browser (v1.228.0). School news (14 days) and events (by status and day)
+are bounded in SQL, but every current notice with no Show until is sent and stays until someone ends it
+(`services/staffNotices.service.ts`, `showUntil IS NULL OR >= today`). A school that never sets an end date grows the
+payload for good. **Fix direction:** if it bites, page Latest on the server (cursor on the board order) or nudge posters
+to end old notices; the frontend's `visibleBoard` would then show what the server sent.
+
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

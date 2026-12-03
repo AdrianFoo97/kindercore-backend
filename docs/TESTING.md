@@ -62,6 +62,11 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
 - AI is never called for real in tests — `useAiForTests(...)` fakes.
+- **Frontend: what jsdom doesn't do is played by hand.** No IntersectionObserver (a list's load-more sentinel) and no real
+  scroll position: fake them in the file (`noticeBoardLength.test.tsx` — `reachEnd()` fires the sentinel, `scrollTop` kept per
+  element) and restore what you replaced in `afterAll`. Address changes made with `setSearchParams` / `navigate` are router
+  transitions that can land a moment after other state: wait for the address with `waitFor` rather than asserting it right after
+  waiting for something else (a "flaky" `?news=` check was exactly this).
 - CI: GitHub Actions on every push to `test` (`.github/workflows/test.yml`: type-check + tests).
 
 ## The Test Catalog (`kindercore-frontend/src/pages/testCatalog.ts` → Admin → Test Catalog)
@@ -113,11 +118,13 @@ Deleting a task: two people deleting / planning at the same moment (the row lock
 at confirm is tested, the race itself isn't. `PlannerPage` handing `tasksLoaded` to the week (the hook and the week are each
 tested; the page's test fakes the data without it).
 
-Staff noticeboard (backend: `hr.staffNotices`, `hr.staffNoticesSchoolNews`, `staffNotices.logic`; frontend: `noticeDisplay`, `noticeText`,
+Staff noticeboard (backend: `hr.staffNotices`, `hr.staffNoticesSchoolNews`, `staffNotices.logic`; frontend: `noticeDisplay`, `noticeText`, `noticeBoardLength`,
 `noticeFlows`, `teacherTabBar`, the nav tests). Screens not rendered in a test: HRMS → Staff notices (list, detail, history,
-put back), Past notices and Drafts pages, Settings → Staff notices (its rule `showDaysProblem` is tested, the page isn't), the
+put back), the Drafts page, Settings → Staff notices (its rule `showDaysProblem` is tested, the page isn't), the
 Navbar's HRMS "Staff Notices" entry, hiding school news from the board, opening a PDF, the form's "ask everyone again" choice
-and its "Save and ask everyone" banner, and the bell opening the board at a post (`?news=`). A role editor that lets "Post staff notices"
+and its "Save and ask everyone" banner. Board length (§15, `noticeBoardLength`): the board and Past notices are rendered,
+but the browser parts are played by hand — the sentinel's 200 px look-ahead (a tall screen may draw rows 16–30 at once, and
+"drawn = seen") and the layout resetting the scroll on a new page aren't exercised; the AC-NB-62 unread number is the server's. A role editor that lets "Post staff notices"
 be picked without HR (AC-NB-2) — the server checks only the function, as for every function; the race between "I've read this" and an
 "ask everyone again" edit (the row lock in `confirmNotice`) — the stale-version 409 is tested, the race isn't; files discarded when a
 create / edit throws (only a refused one is tested); `purgeOldNewsSeen` running at start-up (the function is tested, not its call in

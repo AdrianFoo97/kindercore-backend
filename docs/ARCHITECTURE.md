@@ -101,6 +101,8 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 | Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news, school events (ADR 0022) |
+| An event row's look (date tile, countdown and its detail) | frontend `pages/schoolEvents/EventDateTile.tsx` + `countdownLabel` / `countdownDetail` / `monthAbbr` / `dayOfMonth` (`pages/schoolEvents/eventDisplay.ts`) | Home's Coming up, the Notices board, Past notices |
+| Show more rows on scroll; the box that scrolls | frontend `components/common/LoadMoreSentinel.tsx`; `utils/scrollParent.ts` | How-to guides, Notices board, Past notices; `hooks/useScrolledPast.ts`, the board's kept place |
 
 ## 5. Frontend
 
@@ -244,6 +246,10 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   list → notice → seen rows. **Icons:** the server owns the allowed set (`NOTICE_CATEGORY_ICONS`); the frontend's
   `pages/staffNotices/noticeIcons.ts` owns the drawings and the picker's grid order. The board's filter is client-side, kept in
   the address (`?category=`). A third marker, `EVENTS`, is the Events category school events show as (ADR 0022).
+- **Board length (§15, v1.228.0, frontend only):** one load, shown 15 Latest rows at a time (`visibleBoard` /
+  `countToReach` / `countKeeping` in `pages/staffNotices/noticeDisplay.ts`). The count shown is in the address (`?shown=`)
+  and the scroll place in history state (`pages/staffNotices/useShownRows.ts`, which Past notices uses too), so Back restores
+  both; a fresh entry starts at 15. School news is marked seen only when its row is drawn.
 
 ### School events (FB-20) — built 2026-12-01, not released; decisions 0022, 0023
 Requirement `requirements/school-events.md`. Managers (function `OPERATION_EVENTS_MANAGE`, Operation; Principal and Operations
