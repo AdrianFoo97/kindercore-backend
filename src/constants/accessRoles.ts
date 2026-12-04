@@ -23,7 +23,7 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'See everything staff asked to be bought and tick items Bought (with cost and receipt) or Not buying.' },
   // School events (school-events.md BR-EV-2, 48–50; ADR 0022, 0026). Planning includes tracking (FUNCTION_INCLUDES).
   { key: 'OPERATION_EVENTS_MANAGE', module: MODULES.OPERATION, label: 'Plan school events',
-    description: 'Plan the year’s school events: add them by month or date, confirm them to staff, change, cancel or delete them, copy a year’s plan, and keep the stage list. Includes Track upcoming school events.' },
+    description: 'Plan the year’s school events: add them by month or date, confirm them to staff, change, cancel or delete them, copy a year’s plan, and keep the stage list.' },
   { key: 'OPERATION_EVENTS_TRACK', module: MODULES.OPERATION, label: 'Track upcoming school events',
     description: 'See the confirmed school events, coming up and past, move their stage as preparation goes, and read their history and managers’ notes. Never sees events still in planning.' },
   { key: 'HR_SEE_ALL_STAFF', module: MODULES.HR, label: 'Whole-school HR — every staff member',

@@ -50,8 +50,11 @@ describe('Access roles — planning and tracking school events (ADR 0026)', () =
     }
   });
 
-  it('labels the two functions as the school sees them (BR-EV-48)', () => {
-    expect(ACCESS_FUNCTIONS.find(f => f.key === 'OPERATION_EVENTS_MANAGE')).toMatchObject({ label: 'Plan school events', module: 'OPERATION' });
+  it('labels the two functions as the school sees them — Plan’s description leaving “includes Track” to the editor’s Included mark (BR-EV-48)', () => {
+    const plan = ACCESS_FUNCTIONS.find(f => f.key === 'OPERATION_EVENTS_MANAGE')!;
+    expect(plan).toMatchObject({ label: 'Plan school events', module: 'OPERATION' });
+    expect(plan.description).toMatch(/keep the stage list.$/);
+    expect(plan.description).not.toMatch(/Includes Track/i);
     expect(ACCESS_FUNCTIONS.find(f => f.key === 'OPERATION_EVENTS_TRACK')).toMatchObject({ label: 'Track upcoming school events', module: 'OPERATION' });
   });
 

@@ -45,6 +45,9 @@
   position's role (`Position.authRoleId`). `User.authRoleId` is retired.
 - A function goes in `ACCESS_FUNCTIONS` only once a `requireView(...)` / `hasView(...)` check for it exists; a built-in
   role only when what makes it different is really checked (`accessRoles.test.ts` fails if two grant the same).
+- **A function may include another** (`FUNCTION_INCLUDES`: Plan school events → Track; ADR 0026), expanded only in
+  `rolesHeldBy` — so gate the lesser action with a plain `requireView(lesser)`, never a "this or that" check of your own.
+  One level, same module (unit-tested).
 
 ## What leaves the server
 - **Send only what the screen shows.** No raw finance / pay data for the browser to compute from — work it out on the

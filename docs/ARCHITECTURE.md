@@ -100,6 +100,8 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
+| A function that includes another (Plan school events → Track) | `FUNCTION_INCLUDES` / `withIncluded` (`constants/accessRoles.ts`), applied once in `rolesHeldBy` (`services/accessRoles.service.ts`) — ADR 0026 | `resolveGrants` / `requireView`, settings key access, notifications, `GET /me/permissions` |
+| Which school events a caller may see (planners all; trackers never a Planning one) | `eventsAccessOf` (`services/schoolEvents.service.ts`) + pure `visibleTo` (`services/schoolEvents.logic.ts`) — ADR 0026 | Managers' list, event view, history, notes, stage move, stage list counts |
 | Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news, school events (ADR 0022) |
 | An event row's look (date tile, countdown and its detail) | frontend `pages/schoolEvents/EventDateTile.tsx` + `countdownLabel` / `countdownDetail` / `monthAbbr` / `dayOfMonth` (`pages/schoolEvents/eventDisplay.ts`) | Home's Coming up, the Notices board, Past notices |
 | Show more rows on scroll; the box that scrolls | frontend `components/common/LoadMoreSentinel.tsx`; `utils/scrollParent.ts` | How-to guides, Notices board, Past notices; `hooks/useScrolledPast.ts`, the board's kept place |
@@ -251,10 +253,13 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   and the scroll place in history state (`pages/staffNotices/useShownRows.ts`, which Past notices uses too), so Back restores
   both; a fresh entry starts at 15. School news is marked seen only when its row is drawn.
 
-### School events (FB-20) — built 2026-12-01 to 2026-12-03, not released; decisions 0022–0025 (0026 proposed)
-Requirement `requirements/school-events.md`. Managers (function `OPERATION_EVENTS_MANAGE`, Operation; Principal and Operations
-Manager by default — to be split into Plan / Track, ADR 0026) use `/operations/school-events` (+ `/new`, `/:eventId`,
-`/:eventId/edit`); staff open an event at
+### School events (FB-20) — built v1.225.0–v1.230.0, not released; decisions 0022–0026
+Requirement `requirements/school-events.md`. Two Operation functions (ADR 0026): **Plan** (`OPERATION_EVENTS_MANAGE`,
+"Plan school events"; Principal) and **Track** (`OPERATION_EVENTS_TRACK`; Supervisor, Operations Manager). Plan includes Track
+(§4). Pages: **Upcoming Events** `/operations/school-events` and the event page `/:eventId` (Track); **Event Planning**
+`/operations/school-events/planning`, `/new`, `/:eventId/edit` (Plan). Set date, Confirm and a Planning event's Edit are
+pop-ups (`pages/schoolEvents/EventPopups.tsx`); Confirm is one press — `POST /:id/confirm` with the fields saves and confirms
+in one transaction (ADR 0025). Staff open an event at
 `/teachers/:id/notices/events/:eventId` (bells link there; Home adds `?from=home`). API under `/api/school-events`
 (`routes/schoolEvents.routes.ts`) and `/api/school-event-stages`; reads in `schoolEvents.service.ts`, writes in
 `schoolEventsWrite.service.ts`, rules in pure `schoolEvents.logic.ts` and `schoolEventStages.logic.ts`.

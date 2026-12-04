@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { authRoles, authRoleModules, authRoleViews, positions, userAuthRoles, users } from '../db/schema.js';
 import { ALL_MODULE_KEYS } from '../constants/authModules.js';
-import { ACCESS_FUNCTIONS, ACCESS_FUNCTION_KEYS, BUILT_IN_ROLES, MODULE_INCLUDES, isBuiltInRoleId } from '../constants/accessRoles.js';
+import { ACCESS_FUNCTIONS, ACCESS_FUNCTION_KEYS, BUILT_IN_ROLES, FUNCTION_INCLUDES, MODULE_INCLUDES, isBuiltInRoleId } from '../constants/accessRoles.js';
 import { patchOf } from '../validators/patchOf.js';
 
 const BUILT_IN_LOCKED = 'Built-in roles can’t be changed — make a copy to build your own version.';
@@ -32,9 +32,9 @@ async function roleUsage(): Promise<{ people: Map<string, number>; positions: Ma
   return { people: count([...legacy, ...u]), positions: count(p) };
 }
 
-/** GET /auth-roles/catalog — the modules and functions a role can grant. */
+/** GET /auth-roles/catalog — the modules and functions a role can grant, and which functions include others (ADR 0026). */
 export async function getAuthRoleCatalog(_req: Request, res: Response): Promise<void> {
-  res.json({ modules: ALL_MODULE_KEYS, functions: ACCESS_FUNCTIONS, moduleIncludes: MODULE_INCLUDES });
+  res.json({ modules: ALL_MODULE_KEYS, functions: ACCESS_FUNCTIONS, moduleIncludes: MODULE_INCLUDES, functionIncludes: FUNCTION_INCLUDES });
 }
 
 export async function listAuthRoles(_req: Request, res: Response): Promise<void> {

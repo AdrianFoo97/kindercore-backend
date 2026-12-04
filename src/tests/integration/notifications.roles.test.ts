@@ -136,7 +136,7 @@ describe('Notifications — every access role', () => {
       expect((r.body.items as { kind: string }[]).map(n => n.kind).sort(), who).toEqual(broadcast(kinds).sort());
       expect(r.body.unread, who).toBe(broadcast(kinds).length);
     }
-  });
+  }, 60_000); // every event to every role over HTTP — ~2 s alone, past the 5-second default when the machine is busy
 
   it('lets every role open the page behind each notification it gets', async () => {
     for (const [who, kinds] of Object.entries(EXPECTED)) {

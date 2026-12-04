@@ -1,7 +1,8 @@
 # 0026. School events: two functions, Plan (`OPERATION_EVENTS_MANAGE`, kept) and Track (`OPERATION_EVENTS_TRACK`); a function may include another, expanded once in `rolesHeldBy`; a tracker's reads drop Planning events at the source
 
-- **Status:** Proposed 2026-12-03 (`requirements/school-events.md` §15.2, BR-EV-48 to 57, AC-EV-46 to 53; agreed by the user
-  2026-12-03). Not built. **Extends 0002** (a function may include another) and **0022 / 0024** (who manages events, the
+- **Status:** Accepted 2026-12-03 (`requirements/school-events.md` §15.2, BR-EV-48 to 57, AC-EV-46 to 53; agreed by the user
+  2026-12-03). **Built** in v1.230.0 (2026-12-04, on dev, not released), except the role editor's "included" display: the
+  catalog doesn't send `includes` yet (`KNOWN-DEBT.md`). **Extends 0002** (a function may include another) and **0022 / 0024** (who manages events, the
   stage-move gate, the switch). 0024's "one stage-move endpoint gated in the handler" stands, with a third kind of caller.
 - **Recorded:** 2026-12-03
 

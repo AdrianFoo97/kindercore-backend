@@ -65,6 +65,16 @@ describe('School events — who plans and who tracks', () => {
   });
 });
 
+describe('School events — the role editor’s catalog', () => {
+  it('tells the role editor that “Plan school events” includes “Track upcoming school events” — admins only (ADR 0026)', async () => {
+    const r = await call('admin', 'GET', '/api/auth-roles/catalog');
+    expect(r.status).toBe(200);
+    expect(r.body.functionIncludes).toEqual({ OPERATION_EVENTS_MANAGE: ['OPERATION_EVENTS_TRACK'] });
+    expect(r.body.functions.map((f: any) => f.key)).toEqual(expect.arrayContaining(['OPERATION_EVENTS_MANAGE', 'OPERATION_EVENTS_TRACK']));
+    expect((await call('pat', 'GET', '/api/auth-roles/catalog')).status).toBe(403);
+  });
+});
+
 describe('School events — Planning events stay with planners', () => {
   it('keeps a Planning “Concert” held as November 2027 from someone who only tracks — not in a list, and its address, history, notes and stage answer “not available” without its title (AC-EV-50, BR-EV-52)', async () => {
     const concert = await addMonth('2027-11', { title: 'Concert' });

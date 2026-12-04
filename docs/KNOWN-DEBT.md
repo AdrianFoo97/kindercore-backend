@@ -107,5 +107,18 @@ are bounded in SQL, but every current notice with no Show until is sent and stay
 payload for good. **Fix direction:** if it bites, page Latest on the server (cursor on the board order) or nudge posters
 to end old notices; the frontend's `visibleBoard` would then show what the server sent.
 
+### The school events managers' list reads every event, every time
+`managersList` (`services/schoolEvents.service.ts`) loads all events of all years for each view, then filters in code.
+Upcoming and Past aren't per year: Past is every past and cancelled event, newest first, and the browser shows 50 at a time
+(`PAST_PAGE`, `pages/schoolEvents/SchoolEventsPage.tsx`) from one full load. Fine for tens of events a year; it grows every
+year. **Fix direction:** bound each view in SQL (Upcoming by status and last day, Year by first day, Past by year with a
+server page), keeping the tracker's `status <> 'PLANNING'` filter at the source (ADR 0026).
+
+### The role editor doesn't show an included function
+ADR 0026 says the access-role editor shows Track ticked and fixed when Plan school events is ticked, from `includes` in
+`GET /auth-roles/catalog`. Not built: the catalog doesn't send it, so an admin sees Plan ticked and Track unticked although
+the role does track. Access itself is right (`withIncluded` in `rolesHeldBy`). **Fix direction:** add `includes` to the
+catalog's functions and show the included box ticked and disabled with "Included in Plan school events".
+
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).
