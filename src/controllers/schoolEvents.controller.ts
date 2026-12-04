@@ -3,20 +3,20 @@ import { z } from 'zod';
 import { malaysiaDate } from '../services/staffAccess.service.js';
 import { staffMemberFor } from '../services/staffAudience.service.js';
 import {
-  checkEvent, comingUpFor, copyPlanList, eventForManager, eventForStaff, eventHistory, inChargeOptions, loadEvent, managersList, mayManageEvents, shareCheck, staffMayRead,
+  checkEvent, comingUpFor, copyPlanList, eventForManager, eventForStaff, eventHistory, eventsAccessOf, inChargeOptions, loadEvent, managersList, staffMayRead,
 } from '../services/schoolEvents.service.js';
 import {
-  SHARE_MAX, cancelEvent, confirmEvent, copyPlan, createEvent, deleteEvent, editEvent, markEventSeen, moveEventStage, postponeEvent, setEventNotes, shareEvents,
+  cancelEvent, confirmEvent, copyPlan, createEvent, deleteEvent, editEvent, markEventSeen, moveEventStage, setEventNotes,
   type EventWriteResult,
 } from '../services/schoolEventsWrite.service.js';
-import { isMonth, monthBounds, type EventInput } from '../services/schoolEvents.logic.js';
+import { isMonth, monthBounds, visibleTo, type EventInput } from '../services/schoolEvents.logic.js';
 import { nameOf } from '../services/userNames.service.js';
 import type { Actor } from '../services/staffNoticesWrite.service.js';
 import { parseList } from '../utils/jsonList.js';
 
 // School events (school-events.md; ADR 0022). Staff: Home's Coming up, an event's page and "seen" — open to any signed-in
 // account and filtered to the caller on the server. Managers (OPERATION_EVENTS_MANAGE; admins always — the routes check
-// it): the list, the live form check, add / edit / confirm / postpone / cancel / delete and the history. Every rule is
+// it): the list, the live form check, add / edit / confirm / cancel / delete and the history. Every rule is
 // checked again in schoolEventsWrite.service; this file only reads the request and shapes the answer.
 
 export const EVENT_NOT_AVAILABLE = 'This event isn’t available.';
@@ -33,7 +33,7 @@ const day = z.string().max(10);
 const minute = z.number().int().nullable();
 // Lengths and dates are checked with the form's own words (eventInputProblem); these caps only stop absurd requests.
 // Every field is required: the edit is a full replace, so a field left out is refused, never quietly cleared. When:
-// either `month` ('YYYY-MM', a Planning or Tentative event — BR-EV-34) or the two days, never both.
+// either `month` ('YYYY-MM', a Planning event — BR-EV-34) or the two days, never both.
 const eventFields = {
   title: z.string().max(2000),
   body: z.string().max(50000).nullable(),
@@ -51,10 +51,8 @@ const createSchema = z.object(eventFields).strict();
 // Strict: a stray field (a `status`, say) is refused, not quietly ignored.
 const editSchema = z.object({ ...eventFields, version: z.number().int().min(1) }).strict();
 const versionSchema = z.object({ version: z.number().int().min(1) });
-const shareSchema = z.object({
-  items: z.array(z.object({ id: z.string().min(1).max(36), version: z.number().int().min(1) })).min(1, 'Choose at least one event.').max(SHARE_MAX)
-    .refine(items => new Set(items.map(i => i.id)).size === items.length, 'Each event can be chosen once.'),
-});
+/** Most events one Copy plan takes — a year's plan fits; anything bigger is a mistake. */
+const COPY_MAX = 100;
 const reasonSchema = z.object({ reason: z.string().max(5000).nullable().optional() });
 
 /**
@@ -86,7 +84,8 @@ async function answer(res: Response, r: EventWriteResult, ok: () => void): Promi
   if (r.status === 'problem') { res.status(400).json({ message: r.message }); return; }
   res.status(409).json({
     message: 'Someone else changed this event while you were editing.',
-    event: await eventForManager(r.event), updatedByName: r.event.updatedByName, updatedAt: r.event.updatedAt,
+    // Only planner routes answer a 409 (edit, confirm), so the copy sent back is the planner's.
+    event: await eventForManager(r.event, 'plan'), updatedByName: r.event.updatedByName, updatedAt: r.event.updatedAt,
   });
 }
 
@@ -103,9 +102,11 @@ export async function getComingUp(req: Request, res: Response): Promise<void> {
  */
 export async function getEvent(req: Request, res: Response): Promise<void> {
   const e = await loadEvent(String(req.params.id));
-  if (e && req.query.view !== 'staff' && await mayManageEvents(req.user!)) { res.json(await eventForManager(e)); return; }
+  // Planners: the full event; trackers: the full event unless it's Planning (then as staff — 404, no title; BR-EV-52).
+  const access = e && req.query.view !== 'staff' ? await eventsAccessOf(req.user!) : null;
+  if (e && access && visibleTo(access, e)) { res.json(await eventForManager(e, access)); return; }
   const me = await staffMemberFor(req.user!.id);
-  if (!e || !me || !staffMayRead(e, me, malaysiaDate(new Date()))) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
+  if (!e || !me || !staffMayRead(e, me)) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
   res.json(await eventForStaff(e, me));
 }
 
@@ -125,13 +126,23 @@ export async function postEventSeen(req: Request, res: Response): Promise<void> 
 
 /** GET /school-events?view=upcoming|past|year&year=YYYY — the managers' list (BR-EV-31, 43). */
 export async function getEvents(req: Request, res: Response): Promise<void> {
+  // The route lets trackers in; the year's plan (Event Planning) is planners' only (BR-EV-49).
+  const access = (await eventsAccessOf(req.user!)) ?? 'track';
   if (req.query.view === 'year') {
+    if (access !== 'plan') { res.status(403).json({ message: 'Only planners see the year’s plan.' }); return; }
     const year = yearOf(req.query.year);
     if (year === null) { res.status(400).json({ message: 'Choose the year.' }); return; }
-    res.json(await managersList({ view: 'year', year }));
+    res.json(await managersList({ view: 'year', year }, 'plan'));
     return;
   }
-  res.json(await managersList({ view: req.query.view === 'past' ? 'past' : 'upcoming' }));
+  res.json(await managersList({ view: req.query.view === 'past' ? 'past' : 'upcoming' }, access));
+}
+
+/** The event when this manager may see it (a tracker never a Planning one), else null — answered 404 by the caller. */
+async function visibleEvent(req: Request) {
+  const e = await loadEvent(String(req.params.id));
+  const access = e ? await eventsAccessOf(req.user!) : null;
+  return e && access && visibleTo(access, e) ? e : null;
 }
 
 /**
@@ -152,27 +163,11 @@ export async function getEventCheck(req: Request, res: Response): Promise<void> 
   res.json(await checkEvent({ dates: firstDay ? { firstDay, lastDay, monthOnly: !!monthDays } : null, audience, excludeId: q.excludeId ? String(q.excludeId) : undefined }));
 }
 
-/** GET /school-events/share-check?ids=a,b — Share plan's preview: what can be shared, what can't and why, staff told, clashes. */
-export async function getShareCheck(req: Request, res: Response): Promise<void> {
-  const ids = [...new Set(String(req.query.ids ?? '').split(',').filter(Boolean))];
-  if (ids.length > SHARE_MAX || ids.some(id => id.length > 36)) { res.status(400).json({ message: 'Choose fewer events.' }); return; }
-  res.json(await shareCheck(ids));
-}
-
-/** POST /school-events/share { items: [{ id, version }] } — Planning → Tentative, all or nothing, one bell per person. */
-export async function postShareEvents(req: Request, res: Response): Promise<void> {
-  const parsed = shareSchema.safeParse(req.body);
-  if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const r = await shareEvents(parsed.data.items, await actorOf(req));
-  if (r.status === 'ok') { res.json({ shared: r.shared }); return; }
-  res.status(r.status).json({ message: r.message });
-}
-
 const stageSchema = z.object({ stageId: z.string().min(1).max(36) }).strict();
 const yearOf = (v: unknown) => { const y = Number(v); return Number.isInteger(y) && y >= YEAR_MIN && y <= YEAR_MAX ? y : null; };
 const copyPlanSchema = z.object({
   year: z.number().int().min(YEAR_MIN).max(YEAR_MAX),
-  ids: z.array(z.string().min(1).max(36)).min(1, 'Choose at least one event.').max(SHARE_MAX)
+  ids: z.array(z.string().min(1).max(36)).min(1, 'Choose at least one event.').max(COPY_MAX)
     .refine(ids => new Set(ids).size === ids.length, 'Each event can be chosen once.'),
 }).strict();
 // The length is checked with the rule's own words (setEventNotes); this cap only stops absurd requests.
@@ -198,6 +193,8 @@ export async function postCopyPlan(req: Request, res: Response): Promise<void> {
 export async function putEventNotes(req: Request, res: Response): Promise<void> {
   const parsed = notesSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
+  // Checked before the notes' own 409, so a tracker never gets a Planning event's notes back (BR-EV-51).
+  if (!await visibleEvent(req)) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
   const r = await setEventNotes(String(req.params.id), parsed.data.notes, parsed.data.notesUpdatedAt, await actorOf(req));
   const { status, ...body } = r;
   res.status(status === 'ok' ? 200 : status).json(body);
@@ -210,8 +207,8 @@ export async function putEventNotes(req: Request, res: Response): Promise<void> 
 export async function postEventStage(req: Request, res: Response): Promise<void> {
   const parsed = stageSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const [actor, isManager] = await Promise.all([actorOf(req), mayManageEvents(req.user!)]);
-  const r = await moveEventStage(String(req.params.id), parsed.data.stageId, { ...actor, isManager });
+  const [actor, access] = await Promise.all([actorOf(req), eventsAccessOf(req.user!)]);
+  const r = await moveEventStage(String(req.params.id), parsed.data.stageId, { ...actor, access });
   if (r.status === 'ok') { res.status(204).end(); return; }
   res.status(r.status).json({ message: r.message });
 }
@@ -241,18 +238,25 @@ export async function patchEvent(req: Request, res: Response): Promise<void> {
   await answer(res, await editEvent(String(req.params.id), input, version, await actorOf(req)), () => res.status(204).end());
 }
 
-/** POST /school-events/:id/confirm { version } — publish (or put back on) to its audience. */
+/**
+ * POST /school-events/:id/confirm — Planning → Confirmed: tells its audience. `{ version }` confirms it as stored; the
+ * whole event plus its version (as PATCH, strict) saves and confirms it in one go (the Confirm pop-up, BR-EV-58).
+ */
 export async function postConfirmEvent(req: Request, res: Response): Promise<void> {
-  const parsed = versionSchema.safeParse(req.body);
+  const body: unknown = req.body ?? {};
+  const versionOnly = !!body && typeof body === 'object' && Object.keys(body).length === 1 && 'version' in body;
+  if (versionOnly) {
+    const parsed = versionSchema.safeParse(body);
+    if (!parsed.success) { badRequest(res, parsed.error); return; }
+    await answer(res, await confirmEvent(String(req.params.id), parsed.data.version, await actorOf(req)), () => res.status(204).end());
+    return;
+  }
+  const parsed = editSchema.safeParse(body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
-  await answer(res, await confirmEvent(String(req.params.id), parsed.data.version, await actorOf(req)), () => res.status(204).end());
-}
-
-/** POST /school-events/:id/postpone { reason? } */
-export async function postPostponeEvent(req: Request, res: Response): Promise<void> {
-  const parsed = reasonSchema.safeParse(req.body ?? {});
-  if (!parsed.success) { badRequest(res, parsed.error); return; }
-  await answer(res, await postponeEvent(String(req.params.id), parsed.data.reason ?? null, await actorOf(req)), () => res.status(204).end());
+  const { version, ...fields } = parsed.data;
+  const input = inputOf(fields);
+  if (typeof input === 'string') { res.status(400).json({ message: input }); return; }
+  await answer(res, await confirmEvent(String(req.params.id), version, await actorOf(req), input), () => res.status(204).end());
 }
 
 /** POST /school-events/:id/cancel { reason } */
@@ -271,7 +275,8 @@ export async function removeEvent(req: Request, res: Response): Promise<void> {
 
 /** GET /school-events/:id/history */
 export async function getEventHistory(req: Request, res: Response): Promise<void> {
-  const e = await loadEvent(String(req.params.id));
+  // The whole history once it's confirmed — a tracker never a Planning event's (BR-EV-51).
+  const e = await visibleEvent(req);
   if (!e) { res.status(404).json({ message: EVENT_NOT_AVAILABLE }); return; }
   res.json(await eventHistory(e.id));
 }

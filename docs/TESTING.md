@@ -47,10 +47,14 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **An event's stage needs the stage list** (`SchoolEvent.stageId`; a new event goes on the first stage): any file that reads an event's
   stage loads `fixtures/schoolEventStages.ts` (the four starting stages, fixed ids `STAGE.initial` …) — `schoolEventsHttp.ts`'s
   `setUp` does. A file that changes the list or the "person in charge may move the stage" switch (`operation.schoolEventStages`)
-  resets `SchoolEventStage` and `SystemSetting` before each test and puts the starting list back at the end. Share answers 200
-  `{ shared }`, not 204 — use `share()` / `sharedEvent()` from `schoolEventsHttp.ts`; an event held as a month is added with
-  `addMonth()`, and `edit()` swaps a month for dates (or back) when the override names the other.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`): it builds its own
+  resets `SchoolEventStage` and `SystemSetting` before each test and puts the starting list back at the end. An event held as a
+  month is added with `addMonth()`, and `edit()` swaps a month for dates (or back) when the override names the other. Events
+  have three statuses only — `PLANNING`, `CONFIRMED`, `CANCELLED` (ADR 0025): there is no Share, Postpone or Tentative, so a
+  test of "a date that can't go ahead" edits a Confirmed event's dates. Planning and tracking are two functions (ADR 0026): the
+  Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
+  role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
+  Track-only role. A test of something only planners may do never uses `oli`.
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -136,9 +140,11 @@ be picked without HR (AC-NB-2) — the server checks only the function, as for e
 create / edit throws (only a refused one is tested); `purgeOldNewsSeen` running at start-up (the function is tested, not its call in
 `server.ts`).
 
-School events — yearly planning (§15; backend: `schoolEvents.logic`, `schoolEventStages.logic`, `operation.schoolEventsTentative`,
-`…Share`, `…Stages`, `…YearPlan`, `startup.eventStages`). Not tested: two overlapping Shares at once (the rows are locked in id order so
-they can't deadlock — the lock order isn't raced in a test); the year view's countdown words (BR-EV-44: "In 3 months", "No date") — the
+School events — yearly planning and the simplified statuses (§15, §15.1; backend: `schoolEvents.logic`, `schoolEventStages.logic`,
+`migrationSql` (`postponedAsCancelled`), `operation.schoolEventsPlanning`, `…Stages`, `…YearPlan`, `startup.eventStages`,
+`startup.eventStatuses`). Not tested: the statuses move at start-up failing half-way and rolling back (ADR 0025: "a failed move rolls
+back and stops start-up" — no test makes a write inside that transaction fail); the managers' Upcoming / Planning tabs (AC-EV-38, 42,
+43, 44 — §15.2, not built: today's tests read the `upcoming` and `year` views); the year view's countdown words (BR-EV-44: "In 3 months", "No date") — the
 server sends the month and status, the words are the screen's, and the screens aren't built yet (AC-EV-38's countdown column is checked
 only once they are); a new event when the stage list is empty (only possible outside the app — it gets no stage until the next start-up
 repair); the `SchoolEvent_stageId_idx` index (not asserted by the start-up test). The managers' notes leak sweep reads every staff

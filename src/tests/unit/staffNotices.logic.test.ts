@@ -183,16 +183,6 @@ describe('Staff notices — the board, unread count, Remind and the read list', 
     expect(boardOrder(items).map(i => i.id)).toEqual(['confirm-new', 'confirm-old', 'pinned', 'plain-new', 'news', 'plain-old']);
   });
 
-  it('sorts events shared at the same moment by their month or first day, earliest first — the newest told still come first (school-events BR-EV-36)', () => {
-    const shared = at('2026-12-03');
-    const ev = (id: string, sortKey: string, when = shared) => ({ id, type: 'EVENT' as const, at: when, pinned: false, waiting: false, sortKey });
-    const items = [
-      ev('concert-nov', '2027-11'), ev('sports-14-mar', '2027-03-14'), ev('open-day-mar', '2027-03'), ev('graduation-dec', '2027-12'),
-      ev('told-later', '2026-12-20', at('2026-12-04')), { id: 'older-notice', type: 'NOTICE' as const, at: at('2026-12-01'), pinned: false, waiting: false },
-    ];
-    expect(boardOrder(items).map(i => i.id)).toEqual(['told-later', 'open-day-mar', 'sports-14-mar', 'concert-nov', 'graduation-dec', 'older-notice']);
-  });
-
   it('stops a pin counting once the notice’s Show until has passed (AC-NB-18)', () => {
     expect(effectivePinned({ pinned: true, showUntil: '2026-12-31' }, myt('2026-12-31 23:00'))).toBe(true);
     expect(effectivePinned({ pinned: true, showUntil: '2026-12-31' }, myt('2027-01-01 00:01'))).toBe(false);

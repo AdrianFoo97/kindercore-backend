@@ -168,8 +168,8 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/staff-notice-categories/reorder', { orderedIds: ['any'] }],
     ['PATCH', '/api/staff-notice-categories/any', { name: 'x' }],
     ['DELETE', '/api/staff-notice-categories/any'],
-    // School events — listing, checking, the staff picker, adding, changing, confirming, postponing, cancelling, deleting and
-    // the history need "Manage school events" (ADR 0022).
+    // School events — listing, checking, the staff picker, adding, changing, confirming, cancelling, deleting and the
+    // history need "Manage school events" (ADR 0022). Postpone and Share are gone (ADR 0025).
     ['GET', '/api/school-events'],
     ['GET', '/api/school-events/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true'],
     ['GET', '/api/school-events/staff'],
@@ -177,12 +177,8 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['PATCH', '/api/school-events/any', { title: 'x', body: null, place: null, firstDay: '2099-01-01', lastDay: '2099-01-01', startMinute: null, endMinute: null, audience: { everyone: true, branchIds: [], departmentIds: [] }, inChargeTeacherId: null, version: 1 }],
     ['DELETE', '/api/school-events/any'],
     ['POST', '/api/school-events/any/confirm', { version: 1 }],
-    ['POST', '/api/school-events/any/postpone', { reason: null }],
     ['POST', '/api/school-events/any/cancel', { reason: 'x' }],
     ['GET', '/api/school-events/any/history'],
-    // …and sharing them with staff as "Date to be confirmed", with its preview (BR-EV-36; ADR 0024).
-    ['POST', '/api/school-events/share', { items: [{ id: 'any', version: 1 }] }],
-    ['GET', '/api/school-events/share-check?ids=any'],
     // …the year view, copying a year's plan, managers' notes (BR-EV-43, 45, 46)…
     ['GET', '/api/school-events?view=year&year=2026'],
     ['GET', '/api/school-events/copy-plan?year=2026'],

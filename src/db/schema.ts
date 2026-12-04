@@ -853,7 +853,7 @@ export type EventTold = { firstDay: string; lastDay: string; startMinute: number
 /** School events (school-events.md; ADR 0022, 0023): planned privately, confirmed to an audience of staff. Past is worked out on read. */
 export const schoolEvents = mysqlTable('SchoolEvent', {
   id: varchar('id', { length: 36 }).primaryKey(),
-  status: mysqlEnum('status', ['PLANNING', 'CONFIRMED', 'POSTPONED', 'CANCELLED', 'TENTATIVE']).notNull(),
+  status: mysqlEnum('status', ['PLANNING', 'CONFIRMED', 'CANCELLED']).notNull(),
   title: varchar('title', { length: 120 }).notNull(),
   body: text('body'),
   place: varchar('place', { length: 120 }),
@@ -873,7 +873,7 @@ export const schoolEvents = mysqlTable('SchoolEvent', {
   changedFrom: jsonColumn('changedFrom').$type<EventTold>(),
   /** When staff were last told (the board's order). */
   lastToldAt: datetime('lastToldAt', { mode: 'date', fsp: 3 }),
-  /** The current postpone or cancel reason. */
+  /** The cancel reason (older rows: a postpone reason, kept when moved to Cancelled — ADR 0025). */
   reason: varchar('reason', { length: 500 }),
   confirmedAt: datetime('confirmedAt', { mode: 'date', fsp: 3 }),
   cancelledAt: datetime('cancelledAt', { mode: 'date', fsp: 3 }),

@@ -5,12 +5,12 @@ import { notifications, schoolEvents, teachers } from '../../db/schema.js';
 import { BRANCH, NB } from '../fixtures/staffNotices.js';
 import { STAGE } from '../fixtures/schoolEventStages.js';
 import {
-  API, FORM, add, addMonth, bells, branch, call, cancel, confirm, confirmedEvent, edit, fresh, history, ok, postpone, row, see, setUp, share,
+  API, FORM, add, addMonth, bells, branch, call, cancel, confirm, confirmedEvent, edit, fresh, history, ok, row, see, setUp,
   tearDown, to, type Who,
 } from './schoolEventsHttp.js';
 
 // The year plan (school-events.md BR-EV-43, 45, 46; AC-EV-38 to 40; ADR 0024), over real HTTP with the clock faked: the
-// managers' Year view (every status filed by month — Postponed under its old month, a month-only event under its month),
+// managers' Year view (every status filed by month — a moved event under its new month, a month-only event under its month),
 // Copy plan (which start ticked, the copies as Planning month-only events a year on, nobody told, copying again allowed),
 // managers' notes (any status, their own save guarded by the time they were last saved, history without the text) — and
 // a sweep proving the notes never reach anything a staff member's app is sent.
@@ -28,15 +28,13 @@ afterEach(() => { vi.useRealTimers(); });
 afterAll(tearDown);
 
 describe('School events — the year view', () => {
-  it('files 2027’s events by month — Confirmed 12 December, Tentative March, Planning 20 June, Postponed under its old May, Cancelled July — each with its status and stage (AC-EV-38)', async () => {
+  it('files 2027’s events by month — Confirmed 12 December, Planning March, Planning 20 June, Cancelled July, a Confirmed one moved from May under August — each with its status and stage (AC-EV-38)', async () => {
     to('2026-12-03T02:00:00Z');
     await confirmedEvent({ title: 'Concert', firstDay: '2027-12-12', lastDay: '2027-12-12' });
-    const march = await addMonth('2027-03', { title: 'Sports day', place: null });
-    expect((await share([march])).status).toBe(200);
+    await addMonth('2027-03', { title: 'Sports day', place: null });
     await add({ title: 'Open day', firstDay: '2027-06-20', lastDay: '2027-06-20' });
     const may = await confirmedEvent({ title: 'Fair', firstDay: '2027-05-15', lastDay: '2027-05-15' });
-    ok(await postpone(may, 'Haze'));
-    ok(await edit(may, { firstDay: '2027-08-01', lastDay: '2027-08-01' })); // new dates, not confirmed yet: still filed under May
+    ok(await edit(may, { firstDay: '2027-08-01', lastDay: '2027-08-01' })); // a new date: still Confirmed, filed under its new month
     ok(await cancel(await confirmedEvent({ title: 'Trip', firstDay: '2027-07-10', lastDay: '2027-07-10' }), 'Bus'));
     // Across the year end: it belongs to the year of its first day. Not in 2027: one in 2026, one in 2028.
     await add({ title: 'New year camp', firstDay: '2027-12-30', lastDay: '2028-01-02' });
@@ -45,16 +43,16 @@ describe('School events — the year view', () => {
     const r = await yearView(2027);
     expect(r.status).toBe(200);
     expect(r.body.events.map((e: any) => [e.filedMonth, e.title, e.status, e.stage])).toEqual([
-      ['2027-03', 'Sports day', 'TENTATIVE', 'Initial planning'],
-      ['2027-05', 'Fair', 'POSTPONED', 'Initial planning'],
+      ['2027-03', 'Sports day', 'PLANNING', 'Initial planning'],
       ['2027-06', 'Open day', 'PLANNING', 'Initial planning'],
       ['2027-07', 'Trip', 'CANCELLED', null],
+      ['2027-08', 'Fair', 'CONFIRMED', 'Initial planning'],
       ['2027-12', 'Concert', 'CONFIRMED', 'Initial planning'],
       ['2027-12', 'New year camp', 'PLANNING', 'Initial planning'],
     ]);
     const sports = r.body.events[0];
     expect(sports).toMatchObject({ month: '2027-03', firstDay: null, lastDay: null, overdue: false, stageId: STAGE.initial, stagePosition: { at: 1, of: 4 }, inCharge: null, clashes: [] });
-    expect(r.body.events[3]).toMatchObject({ month: null, stagePosition: null });
+    expect(r.body.events[2]).toMatchObject({ title: 'Trip', month: null, stagePosition: null });
     expect((await yearView(2026)).body.events.map((e: any) => e.title)).toEqual(['This year']);
   }, 60_000);
 
@@ -64,15 +62,14 @@ describe('School events — the year view', () => {
     expect((await yearView(2100)).status).toBe(200);
   });
 
-  it('flags a Tentative month not confirmed in time in its month, names the person in charge (and whether they’ve left), and never sends the text or notes in any list (BR-EV-31, 38, 43, 46)', async () => {
+  it('flags a Planning month not confirmed in time in its month, names the person in charge (and whether they’ve left), and never sends the text or notes in any list (BR-EV-31, 38, 43, 46)', async () => {
     to('2026-11-20T02:00:00Z');
     const november = await addMonth('2026-11', { title: 'Concert', inChargeTeacherId: 't-sam' });
-    expect((await share([november])).status).toBe(200);
     to('2026-12-03T02:00:00Z');
     expect((await saveNotes(november, 'Book the hall early.', null)).status).toBe(200);
     await db.update(teachers).set({ resignedAt: new Date('2026-12-01T00:00:00Z') }).where(eq(teachers.id, NB.sam.teacherId));
     const [row2026] = (await yearView(2026)).body.events;
-    expect(row2026).toMatchObject({ filedMonth: '2026-11', month: '2026-11', overdue: true, phase: 'OVERDUE', inCharge: { id: 't-sam', name: 'Sam Support', left: true } });
+    expect(row2026).toMatchObject({ status: 'PLANNING', filedMonth: '2026-11', month: '2026-11', overdue: true, phase: 'PLANNING', inCharge: { id: 't-sam', name: 'Sam Support', left: true } });
     for (const view of ['view=upcoming', 'view=past', 'view=year&year=2026']) {
       const rows = (await call('pat', 'GET', `${API}?${view}`)).body.events as any[];
       for (const e of rows) {
@@ -84,31 +81,36 @@ describe('School events — the year view', () => {
 });
 
 describe('School events — copying last year’s plan', () => {
-  /** 2026's plan, as on 3 December 2026: a past Concert 12–13 Nov with notes (Sam in charge), a Tentative March “Sports day”, a Cancelled “Open day”. */
+  /**
+   * 2026's plan, as on 3 December 2026 (AC-EV-39): a Completed Concert 12–13 Nov with notes (Sam in charge), a Confirmed
+   * “Sports day” on 20 December for Branch A, a Planning “Prize day” held as October, a Cancelled “Open day”.
+   */
   async function plan2026() {
     to('2026-02-10T02:00:00Z');
-    const sports = await addMonth('2026-03', { title: 'Sports day', place: null, audience: branch(BRANCH.A) });
-    expect((await share([sports])).status).toBe(200);
+    const prizeDay = await addMonth('2026-10', { title: 'Prize day', place: null });
     to('2026-11-01T02:00:00Z');
     const concert = await add({ title: 'Concert', firstDay: '2026-11-12', lastDay: '2026-11-13', place: 'Hall', inChargeTeacherId: 't-sam' });
     ok(await confirm(concert));
     const r = await saveNotes(concert, 'Next year: more chairs.', null);
     expect(r.status).toBe(200);
+    const sports = await confirmedEvent({ title: 'Sports day', firstDay: '2026-12-20', lastDay: '2026-12-20', place: 'Field', audience: branch(BRANCH.A) });
     const openDay = await confirmedEvent({ title: 'Open day', firstDay: '2026-11-20', lastDay: '2026-11-20' });
     ok(await cancel(openDay, 'Haze'));
     to('2026-12-03T02:00:00Z');
     await db.delete(notifications);
-    return { sports, concert, openDay };
+    return { sports, concert, openDay, prizeDay };
   }
 
-  it('ticks the past Concert and the Tentative Sports day but not the Cancelled Open day, and copies them into November and March 2027 as Planning months on the first stage — same audience, place and notes, nobody told (AC-EV-39)', async () => {
-    const { sports, concert, openDay } = await plan2026();
+  it('ticks the Completed Concert and the Confirmed Sports day but not the Planning Prize day or the Cancelled Open day, and copies them into November and December 2027 as Planning months on the first stage — same audience, place and notes, nobody told (AC-EV-39)', async () => {
+    const { sports, concert, openDay, prizeDay } = await plan2026();
     const list = await copyList(2026);
     expect(list).toMatchObject({ year: 2026, intoYear: 2027 });
     expect(list.events.map((e: any) => [e.title, e.filedMonth, e.intoMonth, e.ticked, e.copied])).toEqual([
-      ['Sports day', '2026-03', '2027-03', true, false], ['Concert', '2026-11', '2027-11', true, false], ['Open day', '2026-11', '2027-11', false, false],
+      ['Prize day', '2026-10', '2027-10', false, false], ['Concert', '2026-11', '2027-11', true, false], ['Open day', '2026-11', '2027-11', false, false],
+      ['Sports day', '2026-12', '2027-12', true, false],
     ]);
-    const before = [await row(concert), await row(sports), await row(openDay)];
+    expect(list.events.find((e: any) => e.id === concert)).toMatchObject({ status: 'CONFIRMED', phase: 'PAST' });
+    const before = [await row(concert), await row(sports), await row(openDay), await row(prizeDay)];
     expect(await copy(2026, [concert, sports])).toMatchObject({ status: 201, body: { copied: 2 } });
     const [concertCopy] = await copiesOf(concert);
     const [sportsCopy] = await copiesOf(sports);
@@ -116,15 +118,15 @@ describe('School events — copying last year’s plan', () => {
       status: 'PLANNING', title: 'Concert', monthOnly: true, firstDay: '2027-11-01', lastDay: '2027-11-30', startMinute: null, endMinute: null,
       place: 'Hall', audienceEveryone: true, notes: 'Next year: more chairs.', stageId: STAGE.initial, inChargeTeacherId: 't-sam', version: 1,
     });
-    expect(sportsCopy).toMatchObject({ status: 'PLANNING', monthOnly: true, firstDay: '2027-03-01', lastDay: '2027-03-31', audienceBranchIds: [BRANCH.A], place: null });
+    expect(sportsCopy).toMatchObject({ status: 'PLANNING', monthOnly: true, firstDay: '2027-12-01', lastDay: '2027-12-31', audienceBranchIds: [BRANCH.A], place: 'Field', stageId: STAGE.initial });
     expect((await history(concertCopy.id)).map(h => [h.kind, h.detail])).toEqual([['COPIED', { from: 'Concert', fromMonth: '2026-11' }]]);
     expect(await bells()).toEqual([]);
-    expect([await row(concert), await row(sports), await row(openDay)]).toEqual(before);
+    expect([await row(concert), await row(sports), await row(openDay), await row(prizeDay)]).toEqual(before);
     expect((await managerView(concertCopy.id))).toMatchObject({ month: '2027-11', status: 'PLANNING', notes: 'Next year: more chairs.' });
 
     // Opened again: both marked copied and unticked. Ticking one again makes a second copy (allowed).
     const again = await copyList(2026);
-    expect(again.events.map((e: any) => [e.title, e.ticked, e.copied])).toEqual([['Sports day', false, true], ['Concert', false, true], ['Open day', false, false]]);
+    expect(again.events.map((e: any) => [e.title, e.ticked, e.copied])).toEqual([['Prize day', false, false], ['Concert', false, true], ['Open day', false, false], ['Sports day', false, true]]);
     expect(await copy(2026, [concert])).toMatchObject({ status: 201, body: { copied: 1 } });
     expect(await copiesOf(concert)).toHaveLength(2);
   }, 60_000);
@@ -217,7 +219,7 @@ describe('School events — managers’ notes', () => {
 describe('School events — managers’ notes never reach staff', () => {
   const MARKER = 'NOTES-LEAK-MARKER-7f3a';
 
-  it('never sends the notes in the board, Past notices, the unread count, Coming up, an event page, a bell or a manager’s own staff view — the person in charge included, for every status and a copied event shared later (AC-EV-40)', async () => {
+  it('never sends the notes in the board, Past notices, the unread count, Coming up, an event page, a bell or a manager’s own staff view — the person in charge included, for every status and a copied event confirmed later (AC-EV-40)', async () => {
     const notes = async (id: string) => expect((await saveNotes(id, `${MARKER} for ${id}`, (await managerView(id)).notesUpdatedAt ?? null)).status).toBe(200);
     // A past Confirmed event, and a 2025 plan to copy from.
     to('2025-03-01T02:00:00Z');
@@ -230,42 +232,44 @@ describe('School events — managers’ notes never reach staff', () => {
     ok(await confirm(ended));
     to('2026-12-01T02:00:00Z');
     // Notes set before each step that tells staff, so a bell could carry them.
-    const tentativeMonth = await addMonth('2027-11', { title: 'Concert', inChargeTeacherId: 't-anna' });
-    const tentativeDated = await add({ title: 'Book week', firstDay: '2026-12-14', lastDay: '2026-12-15' });
+    const planningMonth = await addMonth('2027-11', { title: 'Concert', inChargeTeacherId: 't-anna' });
     const confirmed = await add({ title: 'Sports day', inChargeTeacherId: 't-anna' });
-    const postponed = await add({ title: 'Picnic', firstDay: '2026-12-05', lastDay: '2026-12-05' });
+    const moved = await add({ title: 'Picnic', firstDay: '2026-12-05', lastDay: '2026-12-05' });
     const cancelled = await add({ title: 'Trip', firstDay: '2026-12-06', lastDay: '2026-12-06' });
     const planning = await add({ title: 'Plan', inChargeTeacherId: 't-anna' });
-    for (const id of [tentativeMonth, tentativeDated, confirmed, postponed, cancelled, planning]) await notes(id);
-    expect((await share([tentativeMonth, tentativeDated])).status).toBe(200);
-    for (const id of [confirmed, postponed, cancelled]) ok(await confirm(id));
+    for (const id of [planningMonth, confirmed, moved, cancelled, planning]) await notes(id);
+    for (const id of [confirmed, moved, cancelled]) ok(await confirm(id));
     ok(await edit(confirmed, { place: 'Field' }));
-    ok(await edit(tentativeDated, { place: 'Library' }));
-    ok(await postpone(postponed, 'Rain'));
+    ok(await edit(moved, { firstDay: '2026-12-09', lastDay: '2026-12-09' })); // a new date: the Changed bell
     ok(await cancel(cancelled, 'Bus'));
-    // Copied from 2025 (notes come with it), then shared.
+    // Copied from 2025 (notes come with it), then given dates and confirmed.
     expect((await copy(2025, [old])).status).toBe(201);
     const [copied] = await copiesOf(old);
     expect(copied.notes).toContain(MARKER);
-    ok(await edit(copied.id, { month: '2026-12' }));
-    expect((await share([copied.id])).status).toBe(200);
+    ok(await edit(copied.id, { firstDay: '2026-12-21', lastDay: '2026-12-21' }));
+    ok(await confirm(copied.id));
     await see(confirmed, 'anna');
 
-    const events = [tentativeMonth, tentativeDated, confirmed, postponed, cancelled, ended, copied.id];
+    const events = [confirmed, moved, cancelled, ended, copied.id];
     const sent: string[] = [];
-    const get = async (who: Who, path: string) => { const r = await call(who, 'GET', path); expect(r.status, `${who} ${path}`).toBe(200); sent.push(JSON.stringify(r.body)); return r.body; };
+    const get = async (who: Who, path: string, status = 200) => { const r = await call(who, 'GET', path); expect(r.status, `${who} ${path}`).toBe(status); sent.push(JSON.stringify(r.body)); return r.body; };
     const board = (await get('anna', '/api/staff-notices') as any[]).filter(i => i.type === 'EVENT');
-    expect(board.map(i => i.id).sort()).toEqual([tentativeMonth, tentativeDated, confirmed, postponed, cancelled, copied.id].sort());
+    expect(board.map(i => i.id).sort()).toEqual([confirmed, moved, cancelled, copied.id].sort());
     expect((await get('anna', '/api/staff-notices/past') as any[]).some(i => i.id === ended)).toBe(true);
     await get('anna', '/api/staff-notices/summary');
-    expect((await get('anna', `${API}/coming-up`)).items.map((i: any) => i.id)).toEqual([confirmed]);
+    expect((await get('anna', `${API}/coming-up`)).items.map((i: any) => i.id)).toEqual([moved, confirmed, copied.id]);
     for (const id of events) {
       await get('anna', `${API}/${id}`);
       await get('pat', `${API}/${id}?view=staff`);
       await get('oli', `${API}/${id}?view=staff`);
     }
+    // Planning events are managers only: staff, and managers' own staff view, get “not available” — with no notes either.
+    for (const id of [planningMonth, planning]) {
+      await get('anna', `${API}/${id}`, 404);
+      await get('pat', `${API}/${id}?view=staff`, 404);
+    }
     await get('anna', '/api/notifications');
-    // …which holds the bells sent: shared, confirmed, changed, postponed, cancelled.
+    // …which holds the bells sent: confirmed, changed, cancelled.
     expect((await db.select().from(notifications).where(eq(notifications.userId, NB.anna.userId))).length).toBeGreaterThanOrEqual(5);
     // The person in charge's page offers the stage — still no notes.
     expect((await call('anna', 'GET', `${API}/${confirmed}`)).body.canMoveStage).toBe(true);

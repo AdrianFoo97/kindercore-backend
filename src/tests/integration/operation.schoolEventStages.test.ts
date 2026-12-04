@@ -7,7 +7,7 @@ import { resetTables } from './testDb.js';
 import { BRANCH } from '../fixtures/staffNotices.js';
 import { STAGE, stageRows } from '../fixtures/schoolEventStages.js';
 import {
-  API, STAFF, add, addMonth, bells, branch, call, cancel, confirmedEvent, fresh, history, ok, postpone, row, see, seenBy, setUp, sharedEvent,
+  API, STAFF, add, addMonth, bells, branch, call, cancel, confirmedEvent, fresh, history, ok, row, see, seenBy, setUp,
   tearDown, to, type Who,
 } from './schoolEventsHttp.js';
 
@@ -45,13 +45,12 @@ describe('Event stages — the list in Settings', () => {
     const ended = await confirmedEvent({ title: 'Ended', firstDay: '2026-11-28', lastDay: '2026-11-28' });
     to('2026-12-01T02:00:00Z');
     await add({ title: 'Planning' });
-    await sharedEvent({ title: 'Tentative' });
+    await addMonth('2027-03', { title: 'Planning month' });
     await confirmedEvent({ title: 'Confirmed' });
-    ok(await postpone(await confirmedEvent({ title: 'Postponed' })));
     ok(await cancel(await confirmedEvent({ title: 'Cancelled' }), 'Rain'));
     expect((await row(ended)).stageId).toBe(STAGE.initial);
     expect((await stages()).map(s => [s.name, s.eventCount])).toEqual([
-      ['Initial planning', 4], ['Program design', 0], ['Student preparation & material readiness', 0], ['Venue preparation', 0],
+      ['Initial planning', 3], ['Program design', 0], ['Student preparation & material readiness', 0], ['Venue preparation', 0],
     ]);
   }, 60_000);
 
@@ -59,7 +58,7 @@ describe('Event stages — the list in Settings', () => {
     expect((await call('pat', 'POST', STAGES, { name: ' Rehearsals ' })).status).toBe(201);
     expect((await names()).at(-1)).toBe('Rehearsals');
     const refused = async (name: string, status: number, message: string) =>
-      expect(await call('oli', 'POST', STAGES, { name }), name).toMatchObject({ status, body: { message } });
+      expect(await call('planner', 'POST', STAGES, { name }), name).toMatchObject({ status, body: { message } });
     await refused('   ', 400, 'Give the stage a name.');
     await refused('x'.repeat(61), 400, 'Keep the name to 60 characters (now 61).');
     await refused(' completed ', 400, '“Completed” is shown on its own once an event has ended — pick another name.');
@@ -93,7 +92,7 @@ describe('Event stages — the list in Settings', () => {
     to('2026-11-25T02:00:00Z');
     const ended = await confirmedEvent({ title: 'Ended', firstDay: '2026-11-28', lastDay: '2026-11-28' });
     to('2026-12-01T02:00:00Z');
-    const live = [await add({ title: 'One' }), await sharedEvent({ title: 'Two' }), await confirmedEvent({ title: 'Three' })];
+    const live = [await add({ title: 'One' }), await addMonth('2027-03', { title: 'Two' }), await confirmedEvent({ title: 'Three' })];
     const cancelled = await confirmedEvent({ title: 'Cancelled' });
     ok(await cancel(cancelled, 'Rain'));
     for (const id of [...live, cancelled, ended]) await onStage(id, STAGE.program);
@@ -119,14 +118,15 @@ describe('Event stages — the list in Settings', () => {
     expect(await names()).toEqual(['Venue preparation']);
   }, 60_000);
 
-  it('refuses every stage-list change and read to staff without “Manage school events” — a Teacher or a Supervisor — and to nobody signed in (AC-EV-35)', async () => {
-    const routes: [string, string, unknown?][] = [
-      ['GET', STAGES], ['POST', STAGES, { name: 'X' }], ['PUT', `${STAGES}/${STAGE.program}`, { name: 'X' }],
+  it('refuses every stage-list change to anyone who can’t plan — a Teacher, a Supervisor, an Operations Manager, a tracking-only role — and the list itself to a Teacher and to nobody signed in (AC-EV-35, AC-EV-52)', async () => {
+    const writes: [string, string, unknown?][] = [
+      ['POST', STAGES, { name: 'X' }], ['PUT', `${STAGES}/${STAGE.program}`, { name: 'X' }],
       ['POST', `${STAGES}/reorder`, { orderedIds: [STAGE.program] }], ['DELETE', `${STAGES}/${STAGE.program}?moveTo=${STAGE.venue}`],
     ];
     const notRefused: string[] = [];
-    for (const [m, p, b] of routes) {
-      for (const who of ['anna', 'sam'] as const) { const r = await call(who, m, p, b); if (r.status !== 403) notRefused.push(`${who} ${m} ${p} → ${r.status}`); }
+    for (const [m, p, b] of [['GET', STAGES] as [string, string], ...writes]) {
+      const who: Who[] = m === 'GET' ? ['anna'] : ['anna', 'sam', 'oli', 'tracker'];
+      for (const w of who) { const r = await call(w, m, p, b); if (r.status !== 403) notRefused.push(`${w} ${m} ${p} → ${r.status}`); }
       const r = await call('nobody', m, p, b);
       if (r.status !== 401) notRefused.push(`nobody ${m} ${p} → ${r.status}`);
     }
@@ -134,11 +134,24 @@ describe('Event stages — the list in Settings', () => {
     expect(await stages()).toHaveLength(4);
   }, 60_000);
 
+  it('lets those who only track read the stage names — to move a stage — but not how many events are on each, which counts plans (AC-EV-52, BR-EV-52)', async () => {
+    await add({ title: 'Plan' });
+    for (const who of ['sam', 'oli', 'tracker'] as const) {
+      const r = await call(who, 'GET', STAGES);
+      expect(r.status, who).toBe(200);
+      expect(r.body.stages.map((s: any) => s.name), who).toEqual(['Initial planning', 'Program design', 'Student preparation & material readiness', 'Venue preparation']);
+      for (const s of r.body.stages) expect(s, who).not.toHaveProperty('eventCount');
+    }
+    for (const who of ['pat', 'planner', 'admin'] as const) {
+      expect((await call(who, 'GET', STAGES)).body.stages[0], who).toMatchObject({ name: 'Initial planning', eventCount: 1 });
+    }
+  });
+
   it('adds a name only once when two managers add it at the same moment — the second is told it’s taken, never a server error', async () => {
     for (let round = 0; round < 4; round++) {
       await resetTables(schoolEventStages);
       await db.insert(schoolEventStages).values(stageRows);
-      const [a, b] = await Promise.all([call('pat', 'POST', STAGES, { name: 'Rehearsals' }), call('oli', 'POST', STAGES, { name: ' rehearsals ' })]);
+      const [a, b] = await Promise.all([call('pat', 'POST', STAGES, { name: 'Rehearsals' }), call('planner', 'POST', STAGES, { name: ' rehearsals ' })]);
       expect([a.status, b.status].sort(), `round ${round}: ${JSON.stringify([a.body, b.body])}`).toEqual([201, 409]);
       expect((await names()).filter(n => n.trim().toLowerCase() === 'rehearsals'), `round ${round}`).toHaveLength(1);
     }
@@ -150,7 +163,7 @@ describe('Event stages — the list in Settings', () => {
       await db.insert(schoolEventStages).values(stageRows);
       const id = await add();
       const [d, m] = await Promise.all([
-        call('pat', 'DELETE', `${STAGES}/${STAGE.program}?moveTo=${STAGE.venue}`), move(id, STAGE.program, 'oli'),
+        call('pat', 'DELETE', `${STAGES}/${STAGE.program}?moveTo=${STAGE.venue}`), move(id, STAGE.program, 'planner'),
       ]);
       expect(d.status, `round ${round}: ${JSON.stringify(d.body)}`).toBe(200);
       expect([204, 400], `round ${round}: ${JSON.stringify(m.body)}`).toContain(m.status);
@@ -162,8 +175,8 @@ describe('Event stages — the list in Settings', () => {
 });
 
 describe('Event stages — moving an event’s stage', () => {
-  it('lets a manager move a Tentative event from “Venue preparation” back to “Program design” — no bell, still read, same version, recorded in the history (AC-EV-36)', async () => {
-    const id = await sharedEvent();
+  it('lets a manager move a Confirmed event from “Venue preparation” back to “Program design” — no bell, still read, same version, recorded in the history (AC-EV-36)', async () => {
+    const id = await confirmedEvent();
     await onStage(id, STAGE.venue);
     await see(id, 'anna');
     const { version } = await row(id);
@@ -186,22 +199,23 @@ describe('Event stages — moving an event’s stage', () => {
     const mine = await staffView('anna', id);
     expect(mine).toMatchObject({ canMoveStage: true, stage: 'Initial planning', stagePosition: { at: 1, of: 4 } });
     expect(mine.stageOptions.map((s: any) => s.id)).toEqual([STAGE.initial, STAGE.program, STAGE.students, STAGE.venue]);
-    const theirs = await staffView('sam', id);
+    const theirs = await staffView('ben', id);
     expect(theirs.canMoveStage).toBe(false);
     expect(theirs).not.toHaveProperty('stageOptions');
     const { version } = await row(id);
     ok(await move(id, STAGE.venue, 'anna'));
-    expect(await staffView('sam', id)).toMatchObject({ stage: 'Venue preparation', seen: true, changedFrom: null, version });
+    expect(await staffView('ben', id)).toMatchObject({ stage: 'Venue preparation', seen: true, changedFrom: null, version });
     expect(await seenBy(id)).toEqual([...STAFF].sort());
     expect(await bells()).toEqual([]);
     expect((await history(id))[0]).toMatchObject({ kind: 'STAGE', byName: 'Anna Academic', detail: { from: 'Initial planning', to: 'Venue preparation' } });
   }, 60_000);
 
-  it('refuses the person in charge once the school turns the switch off — only managers may change it, and only to on or off (BR-EV-41, AC-EV-37)', async () => {
+  it('refuses the person in charge once the school turns the switch off — only planners may change it, and only to on or off (BR-EV-41, 56, AC-EV-37, 52)', async () => {
     const id = await confirmedEvent({ inChargeTeacherId: 't-anna' });
     expect((await setSwitch(false, 'anna')).status).toBe(403);
     expect(await setSwitch('false')).toMatchObject({ status: 400, body: { message: 'Choose on or off.' } });
-    expect((await setSwitch(false, 'oli')).status).toBe(200);
+    for (const who of ['oli', 'sam', 'tracker'] as const) expect((await setSwitch(false, who)).status, who).toBe(403);
+    expect((await setSwitch(false, 'planner')).status).toBe(200);
     expect(await staffView('anna', id)).toMatchObject({ canMoveStage: false, stage: 'Initial planning' });
     expect(await move(id, STAGE.venue, 'anna')).toMatchObject({ status: 403, body: { message: 'Only managers can move the stage — the school has turned this off for the person in charge.' } });
     ok(await move(id, STAGE.venue, 'pat')); // managers still may
@@ -211,19 +225,18 @@ describe('Event stages — moving an event’s stage', () => {
 
   it('refuses other staff: 403 to one who can see the event, 404 to one who can’t — and 404 to the person in charge of a Planning, overdue or not-for-them event (AC-EV-37)', async () => {
     const id = await confirmedEvent({ inChargeTeacherId: 't-anna' });
-    expect(await move(id, STAGE.venue, 'sam')).toMatchObject({ status: 403, body: { message: 'Only managers or the event’s person in charge can move its stage.' } });
+    expect(await move(id, STAGE.venue, 'ben')).toMatchObject({ status: 403, body: { message: 'Only managers or the event’s person in charge can move its stage.' } });
     const forB = await confirmedEvent({ title: 'Branch B', audience: branch(BRANCH.B), inChargeTeacherId: 't-anna' });
     const planning = await add({ title: 'Plan', inChargeTeacherId: 't-anna' });
     to('2026-11-20T02:00:00Z');
-    const november = await addMonth('2026-11', { title: 'November', inChargeTeacherId: 't-anna' });
-    await sharedEventOf(november);
+    const november = await addMonth('2026-11', { title: 'November', inChargeTeacherId: 't-anna' }); // Planning, not confirmed in time by 1 December
     to('2026-12-01T02:00:00Z');
     const NOT_AVAILABLE = { status: 404, body: { message: 'This event isn’t available.' } };
     for (const target of [forB, planning, november]) expect(await move(target, STAGE.venue, 'anna'), target).toMatchObject(NOT_AVAILABLE);
-    expect(await move(forB, STAGE.venue, 'sam')).toMatchObject(NOT_AVAILABLE);
+    expect(await move(forB, STAGE.venue, 'dir')).toMatchObject(NOT_AVAILABLE);
     expect(await move('no-such-event', STAGE.venue, 'anna')).toMatchObject(NOT_AVAILABLE);
     // The access check comes before the stage check: an outsider can't learn whether a stage exists.
-    expect(await move(forB, 'no-such-stage', 'sam')).toMatchObject(NOT_AVAILABLE);
+    expect(await move(forB, 'no-such-stage', 'dir')).toMatchObject(NOT_AVAILABLE);
     expect(await move(id, 'no-such-stage', 'pat')).toMatchObject({ status: 400, body: { message: 'Pick a stage from the list.' } });
     for (const e of [id, forB, planning, november]) expect((await row(e)).stageId).toBe(STAGE.initial);
   }, 60_000);
@@ -244,8 +257,3 @@ describe('Event stages — moving an event’s stage', () => {
   }, 60_000);
 });
 
-/** Shares an event added earlier (Tentative), at its current version. */
-async function sharedEventOf(id: string) {
-  const r = await call('pat', 'POST', `${API}/share`, { items: [{ id, version: (await row(id)).version }] });
-  expect(r.status, JSON.stringify(r.body)).toBe(200);
-}

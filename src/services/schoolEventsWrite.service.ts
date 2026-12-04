@@ -2,26 +2,25 @@ import { randomUUID } from 'crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { schoolEventHistory, schoolEventStages, schoolEvents, staffNoticeSeen, type EventTold } from '../db/schema.js';
-import { schoolEventMessage, schoolPlanMessage, type SchoolEventWhy } from './notifications.logic.js';
+import { schoolEventMessage, type SchoolEventWhy } from './notifications.logic.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { inAudience, newlyInAudience, type NoticeAudience } from './staffNotices.logic.js';
 import type { Actor } from './staffNoticesWrite.service.js';
-import { categoryLookup } from './staffNoticeCategories.service.js';
 import {
-  EVENT_TEXT_MAX, actionProblem, announces, boardUntilOnCancel, cancelReasonProblem, claimsOnTell, eventInputProblem, eventWhenLabel, monthBounds,
-  monthNextYear, monthOf, moveStageRefusal, phaseOf, postponeReasonProblem, whenOf,
-  type EventInput, type EventStatus, type EventWhen,
+  EVENT_TEXT_MAX, actionProblem, announces, cancelReasonProblem, claimsOnTell, eventInputProblem, eventWhenLabel, monthBounds,
+  monthNextYear, monthOf, moveStageRefusal, phaseOf, visibleTo, whenOf,
+  type EventsAccess,
+  type EventInput, type EventWhen,
 } from './schoolEvents.logic.js';
-import { STAGE_ORDER, filedDay, inChargeMayMoveStage, loadEvent, stageNameOf, staffMayRead, type EventRow } from './schoolEvents.service.js';
+import { STAGE_ORDER, inChargeMayMoveStage, loadEvent, stageNameOf, staffMayRead, type EventRow } from './schoolEvents.service.js';
 
 // School events — writing (school-events.md; ADR 0022). Every rule is checked here, not only on screen. Edit and Confirm
-// carry the version the manager started from (a stale one gets 409 with who changed it); Postpone, Cancel and Delete are
-// single intents checked by from-status inside the write. Lock order (ADR 0024): stage rows, then the event row, then its seen rows. Each change that
-// tells staff clears the event's seen rows (unread again), records the acting manager as seen, and sends bells after the
-// commit — never to the actor. A Planning event tells nobody; a Tentative one is shown but its moves send no bell
-// (BR-EV-37).
+// carry the version the manager started from (a stale one gets 409 with who changed it); Cancel and Delete are single
+// intents checked by from-status inside the write. Lock order (ADR 0024): stage rows, then the event row, then its seen
+// rows. Each change that tells staff clears the event's seen rows (unread again), records the acting manager as seen, and
+// sends bells after the commit — never to the actor. A Planning event tells nobody (ADR 0025).
 
 export type EventWriteResult<T = object> =
   | ({ status: 'ok' } & T)
@@ -127,10 +126,9 @@ export async function createEvent(input: EventInput, by: Actor, now = new Date()
 }
 
 /**
- * Edit (a full replace). Planning and Postponed: silent. Confirmed: a change of dates, times or place is announced
- * (Changed, unread again, a bell — BR-EV-13); staff newly in the audience get the confirmation (BR-EV-15); wording only
- * tells nobody (BR-EV-14). Tentative: a change of month, dates, times or place shows Changed and makes it unread again,
- * with no bell; staff newly in the audience see it unread, no bell (BR-EV-37).
+ * Edit (a full replace). Planning: silent. Confirmed: a change of dates, times or place is announced (Changed, unread
+ * again, a bell — BR-EV-13) — a new date is just this, there's no Postponed (ADR 0025); staff newly in the audience get the
+ * confirmation (BR-EV-15); wording only tells nobody (BR-EV-14).
  */
 export async function editEvent(id: string, input: EventInput, version: number, by: Actor, now = new Date()): Promise<EventWriteResult> {
   const before = await loadEvent(id);
@@ -140,22 +138,20 @@ export async function editEvent(id: string, input: EventInput, version: number, 
   const problem = actionProblem(before, 'edit', today) ?? eventInputProblem(input, today, before) ?? inChargeProblem(input, staff, before);
   if (problem) return { status: 'problem', message: problem };
   const confirmed = before.status === 'CONFIRMED';
-  const tentative = before.status === 'TENTATIVE';
-  const shown = confirmed || tentative;
   const told = whenOf({ ...input, place: input.place });
-  const changed = shown && announces(whenOf(before), told);
+  const changed = confirmed && announces(whenOf(before), told);
   const wasIn = audienceMembers(staff, audienceOf(before));
   const nowIn = audienceMembers(staff, input.audience);
-  // Staff new to a shown event's audience see it unread (BR-EV-15, 37) — told with a bell only when it's Confirmed.
-  const newcomers = shown ? newlyInAudience(wasIn, nowIn) : [];
+  // Staff new to a Confirmed event's audience are told it's on (BR-EV-15).
+  const newcomers = confirmed ? newlyInAudience(wasIn, nowIn) : [];
   const detail = changesOf(before, input);
   // Nothing changed: no write, no new version (it would only cause needless 409s and stale seen calls).
   if (!Object.keys(detail).length) return { status: 'ok' };
   const ok = await db.transaction(async tx => {
     const r = await tx.update(schoolEvents).set({
       ...columnsOf(input), version: sql`${schoolEvents.version} + 1`, ...stamp(by, now),
-      ...(changed ? { announced: told, changedFrom: before.announced ?? whenOf(before), lastToldAt: now, ...(confirmed ? claimsOnTell(told.firstDay, today) : {}) } : {}),
-      ...(shown && !changed ? { announced: told } : {}),
+      ...(changed ? { announced: told, changedFrom: before.announced ?? whenOf(before), lastToldAt: now, ...claimsOnTell(told.firstDay, today) } : {}),
+      ...(confirmed && !changed ? { announced: told } : {}),
     }).where(and(eq(schoolEvents.id, id), eq(schoolEvents.version, version), eq(schoolEvents.status, before.status)));
     if (!affected(r)) return false;
     if (changed) {
@@ -166,7 +162,7 @@ export async function editEvent(id: string, input: EventInput, version: number, 
     return true;
   });
   if (!ok) return conflictOrMissing(id);
-  if (!confirmed) return { status: 'ok' }; // a Tentative move rings no bell (BR-EV-37)
+  if (!confirmed) return { status: 'ok' };
   const e = { id, title: input.title.trim(), ...told };
   const isNew = new Set(newcomers.map(p => p.id));
   if (newcomers.length) await tell(newcomers, e, 'CONFIRMED', by, today);
@@ -175,95 +171,42 @@ export async function editEvent(id: string, input: EventInput, version: number, 
 }
 
 /**
- * Confirm (BR-EV-11) — Planning or Tentative → Confirmed, or Postponed → Confirmed ("back on", BR-EV-17). Announces the
- * current when and where; back on with new dates shows Changed with the postponed ones. From Tentative there's no
- * Changed mark — its month or tentative date was never firm.
+ * Confirm (BR-EV-11, 58; UC-EV-2) — Planning → Confirmed, telling its audience. With `input` (the Confirm pop-up), the
+ * fields are saved and the event confirmed in ONE write: the same checks as Edit, then "can this be confirmed as it
+ * will be?", one version step, one history line (CONFIRMED with what changed), one bell each — no Changed bell. Without
+ * it, the event is confirmed as stored.
  */
-export async function confirmEvent(id: string, version: number, by: Actor, now = new Date()): Promise<EventWriteResult> {
+export async function confirmEvent(id: string, version: number, by: Actor, input?: EventInput, now = new Date()): Promise<EventWriteResult> {
   const before = await loadEvent(id);
   if (!before) return { status: 'missing' };
   const today = malaysiaDate(now);
-  const problem = actionProblem(before, 'confirm', today);
+  const staff = await currentStaff(now);
+  if (input) {
+    const fieldProblem = eventInputProblem(input, today, before) ?? inChargeProblem(input, staff, before);
+    if (fieldProblem) return { status: 'problem', message: fieldProblem };
+  }
+  const after: EventRow = input ? { ...before, ...columnsOf(input) } : before;
+  const problem = actionProblem(after, 'confirm', today);
   if (problem) return { status: 'problem', message: problem };
-  const backOn = before.status === 'POSTPONED';
-  const told = whenOf(before);
-  const changedFrom = backOn && before.announced && announces(before.announced, told) ? before.announced : null;
-  const audience = audienceOf(before);
-  const people = audienceMembers(await currentStaff(now), audience);
+  const told = whenOf(after);
+  const audience = audienceOf(after);
+  const people = audienceMembers(staff, audience);
+  const changes = input ? changesOf(before, input) : {};
   const ok = await db.transaction(async tx => {
     const r = await tx.update(schoolEvents).set({
-      status: 'CONFIRMED', announced: told, changedFrom, reason: null, lastToldAt: now,
+      ...(input ? columnsOf(input) : {}),
+      status: 'CONFIRMED', announced: told, changedFrom: null, reason: null, lastToldAt: now,
       confirmedAt: before.confirmedAt ?? now, version: sql`${schoolEvents.version} + 1`, ...stamp(by, now), ...claimsOnTell(told.firstDay, today),
-    }).where(and(eq(schoolEvents.id, id), eq(schoolEvents.version, version), eq(schoolEvents.status, before.status)));
+    }).where(and(eq(schoolEvents.id, id), eq(schoolEvents.version, version), eq(schoolEvents.status, 'PLANNING')));
     if (!affected(r)) return false;
     await clearSeen(tx, id);
     await markOwnSeen(tx, id, audience, by, now);
-    await addHistory(tx, id, backOn ? 'BACK_ON' : 'CONFIRMED', by, now, { told: people.length });
+    await addHistory(tx, id, 'CONFIRMED', by, now, { told: people.length, ...changes });
     return true;
   });
   if (!ok) return conflictOrMissing(id);
-  await tell(people, { id, title: before.title, ...told }, backOn ? 'BACK_ON' : 'CONFIRMED', by, today);
+  await tell(people, { id, title: after.title, ...told }, 'CONFIRMED', by, today);
   return { status: 'ok' };
-}
-
-/** Most events one Share takes — a year's plan fits; anything bigger is a mistake. */
-export const SHARE_MAX = 100;
-
-/**
- * Share (BR-EV-36): Planning → Tentative, one event or a plan at once — all or nothing. Each event is locked in id order
- * (two overlapping shares can't deadlock), must still exist, be at the version the manager saw and still shareable; any
- * that isn't refuses the whole share, naming it (404 / 409 / 400), so the manager checks the plan again. Then, after the commit, each staff
- * member in at least one shared audience gets ONE bell for the whole share, counting only the events meant for them;
- * the manager isn't told and has seen them (BR-EV-23).
- */
-export async function shareEvents(items: { id: string; version: number }[], by: Actor, now = new Date()): Promise<{ status: 'ok'; shared: number } | { status: 400 | 404 | 409; message: string }> {
-  const today = malaysiaDate(now);
-  const wanted = new Map(items.map(i => [i.id, i.version]));
-  const ids = [...wanted.keys()].sort();
-  const staff = await currentStaff(now);
-  const result = await db.transaction(async (tx): Promise<{ status: 'ok'; rows: EventRow[] } | { status: 400 | 404 | 409; message: string }> => {
-    const rows = await tx.select().from(schoolEvents).where(inArray(schoolEvents.id, ids)).orderBy(asc(schoolEvents.id)).for('update');
-    if (rows.length !== ids.length) return { status: 404, message: 'One of the events was deleted meanwhile. Check the plan again.' };
-    for (const e of rows) {
-      if (e.version !== wanted.get(e.id)) return { status: 409, message: `${e.title} was changed meanwhile. Check the plan again.` };
-      const problem = actionProblem(e, 'share', today);
-      if (problem) return { status: 400, message: `${e.title}: ${problem}` };
-    }
-    for (const e of rows) {
-      const told = whenOf(e);
-      const audience = audienceOf(e);
-      await tx.update(schoolEvents).set({
-        status: 'TENTATIVE', announced: told, changedFrom: null, lastToldAt: now, version: sql`${schoolEvents.version} + 1`, ...stamp(by, now),
-      }).where(eq(schoolEvents.id, e.id));
-      // No seen rows to clear: staff never see a Planning event, and nothing goes back to Planning (BR-EV-9).
-      await markOwnSeen(tx, e.id, audience, by, now);
-      await addHistory(tx, e.id, 'SHARED', by, now, { told: audienceMembers(staff, audience).length, together: rows.length });
-    }
-    return { status: 'ok', rows };
-  });
-  if (result.status !== 'ok') return result;
-  await tellShared(result.rows, staff, by, today);
-  return { status: 'ok', shared: result.rows.length };
-}
-
-/** After a share: each staff member in at least one shared audience gets ONE bell, counting only the events meant for them. */
-async function tellShared(shared: EventRow[], staff: StaffMember[], by: Actor, today: string) {
-  const eventsFor = new Map<string, EventRow[]>();
-  for (const e of shared) {
-    for (const p of audienceMembers(staff, audienceOf(e))) {
-      const list = eventsFor.get(p.id);
-      if (list) list.push(e); else eventsFor.set(p.id, [e]);
-    }
-  }
-  const eventsCategoryId = (await categoryLookup()).events()?.id ?? null;
-  await notifyEachPerson('SCHOOL_EVENT', teacherId => {
-    const theirs = eventsFor.get(teacherId) ?? [];
-    if (theirs.length === 1) {
-      const e = theirs[0];
-      return schoolEventMessage({ teacherId, eventId: e.id, title: e.title, when: eventWhenLabel(whenOf(e), today), why: 'SHARED' });
-    }
-    return schoolPlanMessage({ teacherId, count: theirs.length, eventsCategoryId });
-  }, staff.filter(p => eventsFor.has(p.id)).map(p => p.userId), { actorUserId: by.userId });
 }
 
 /**
@@ -271,7 +214,7 @@ async function tellShared(shared: EventRow[], staff: StaffMember[], by: Actor, t
  * visible to them. Quiet: no bell, no Changed mark, not unread again, no new version (a manager's open edit isn't
  * refused for it — last move wins, both are in the history). Lock order: the stage FOR SHARE, then the event FOR UPDATE.
  */
-export async function moveEventStage(id: string, stageId: string, by: Actor & { isManager: boolean }, now = new Date()): Promise<{ status: 'ok' } | { status: 400 | 403 | 404; message: string }> {
+export async function moveEventStage(id: string, stageId: string, by: Actor & { access: EventsAccess | null }, now = new Date()): Promise<{ status: 'ok' } | { status: 400 | 403 | 404; message: string }> {
   const today = malaysiaDate(now);
   const switchOn = await inChargeMayMoveStage();
   return db.transaction(async tx => {
@@ -279,8 +222,9 @@ export async function moveEventStage(id: string, stageId: string, by: Actor & { 
     const [e] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('update');
     if (!e) return { status: 404, message: 'This event isn’t available.' };
     const refusal = moveStageRefusal({
-      isManager: by.isManager, switchOn, isInCharge: !!by.staff && e.inChargeTeacherId === by.staff.id,
-      mayRead: !!by.staff && staffMayRead(e, by.staff, today), status: e.status, phase: phaseOf(e, today),
+      // A planner, or a tracker on an event they may see (BR-EV-51) — a tracker on a Planning event gets 404, as staff do.
+      isManager: !!by.access && visibleTo(by.access, e), switchOn, isInCharge: !!by.staff && e.inChargeTeacherId === by.staff.id,
+      mayRead: !!by.staff && staffMayRead(e, by.staff), status: e.status, phase: phaseOf(e, today),
     });
     if (refusal) return refusal;
     if (!stage) return { status: 400, message: 'Pick a stage from the list.' };
@@ -296,7 +240,7 @@ export async function moveEventStage(id: string, stageId: string, by: Actor & { 
  * Copy plan (BR-EV-45): each chosen event of `year` becomes a new Planning event in the next year — the same title, text,
  * place, audience, person in charge (left out if they've left) and managers' notes; the month of its first day one year
  * on, no dates or times; the first stage. Nobody is told. One transaction: all copied or none. A copy may be made late
- * (its month's "not before this month" rule doesn't apply — the manager moves it before sharing).
+ * (its month's "not before this month" rule doesn't apply — the manager sets its date before confirming).
  */
 export async function copyPlan(year: number, ids: string[], by: Actor, now = new Date()): Promise<{ status: 'ok'; copied: number } | { status: 400 | 404; message: string }> {
   const staff = await currentStaff(now);
@@ -305,14 +249,14 @@ export async function copyPlan(year: number, ids: string[], by: Actor, now = new
     const stageId = await firstStage(tx);
     const rows = await tx.select().from(schoolEvents).where(inArray(schoolEvents.id, ids)).orderBy(asc(schoolEvents.id)).for('share');
     if (rows.length !== ids.length) return { status: 404, message: 'One of the events was deleted meanwhile. Check the plan again.' };
-    const outside = rows.find(e => !filedDay(e).startsWith(`${year}-`));
+    const outside = rows.find(e => !e.firstDay.startsWith(`${year}-`));
     if (outside) return { status: 400, message: `${outside.title} isn’t in the ${year} plan any more. Check the plan again.` };
     for (const e of rows) {
       const id = randomUUID();
-      const fromMonth = monthOf(filedDay(e));
+      const fromMonth = monthOf(e.firstDay);
       const inChargeTeacherId = e.inChargeTeacherId && current.has(e.inChargeTeacherId) ? e.inChargeTeacherId : null;
       await tx.insert(schoolEvents).values({
-        id, status: 'PLANNING', title: e.title, body: e.body, place: e.place, ...monthBounds(monthNextYear(filedDay(e))), monthOnly: true,
+        id, status: 'PLANNING', title: e.title, body: e.body, place: e.place, ...monthBounds(monthNextYear(e.firstDay)), monthOnly: true,
         startMinute: null, endMinute: null, audienceEveryone: e.audienceEveryone, audienceBranchIds: e.audienceBranchIds, audienceDepartmentIds: e.audienceDepartmentIds,
         inChargeTeacherId, notes: e.notes, notesUpdatedAt: e.notes ? now : null, notesUpdatedByName: e.notes ? by.name : null,
         stageId, copiedFromId: e.id, version: 1, createdByUserId: by.userId, createdAt: now, ...stamp(by, now),
@@ -345,39 +289,34 @@ export async function setEventNotes(id: string, rawNotes: string, startedFrom: s
   });
 }
 
-/** Postpone or cancel — single intents, checked by from-status in the write (BR-EV-16, 18, 19). */
-async function stopEvent(id: string, action: 'postpone' | 'cancel', rawReason: string | null, by: Actor, now: Date): Promise<EventWriteResult> {
+/** Cancel — a single intent, checked by from-status in the write (BR-EV-18, 19). Staff see it on the board until its last day. */
+export async function cancelEvent(id: string, rawReason: string | null, by: Actor, now = new Date()): Promise<EventWriteResult> {
   const reason = rawReason?.trim() || null;
-  const reasonProblem = action === 'cancel' ? cancelReasonProblem(reason) : postponeReasonProblem(reason);
+  const reasonProblem = cancelReasonProblem(reason);
   if (reasonProblem) return { status: 'problem', message: reasonProblem };
   const today = malaysiaDate(now);
-  const status: EventStatus = action === 'postpone' ? 'POSTPONED' : 'CANCELLED';
   // Read and checked under the row lock (event first, then seen rows), so an edit can't slip in between.
   const result = await db.transaction(async (tx): Promise<EventWriteResult<{ before: EventRow }>> => {
     const [before] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('update');
     if (!before) return { status: 'missing' };
-    const problem = actionProblem(before, action, today);
+    const problem = actionProblem(before, 'cancel', today);
     if (problem) return { status: 'problem', message: problem };
     await tx.update(schoolEvents).set({
-      status, reason, lastToldAt: now, version: sql`${schoolEvents.version} + 1`, ...stamp(by, now),
-      ...(action === 'cancel' ? { cancelledAt: now, boardUntil: boardUntilOnCancel(before, today) } : {}),
+      status: 'CANCELLED', reason, lastToldAt: now, version: sql`${schoolEvents.version} + 1`, ...stamp(by, now), cancelledAt: now, boardUntil: before.lastDay,
     }).where(eq(schoolEvents.id, id));
     await clearSeen(tx, id);
     await markOwnSeen(tx, id, audienceOf(before), by, now);
     // A cancelled event shows no stage (BR-EV-40) — its last one stays here.
-    const stage = action === 'cancel' ? await stageNameOf(before.stageId, tx) : null;
-    await addHistory(tx, id, status, by, now, reason || stage ? { ...(reason ? { reason } : {}), ...(stage ? { stage } : {}) } : null);
+    const stage = await stageNameOf(before.stageId, tx);
+    await addHistory(tx, id, 'CANCELLED', by, now, reason || stage ? { ...(reason ? { reason } : {}), ...(stage ? { stage } : {}) } : null);
     return { status: 'ok', before };
   });
   if (result.status !== 'ok') return result;
   const { before } = result;
   const told = before.announced ?? whenOf(before);
-  await tell(audienceMembers(await currentStaff(now), audienceOf(before)), { id, title: before.title, ...told }, status === 'POSTPONED' ? 'POSTPONED' : 'CANCELLED', by, today);
+  await tell(audienceMembers(await currentStaff(now), audienceOf(before)), { id, title: before.title, ...told }, 'CANCELLED', by, today);
   return { status: 'ok' };
 }
-
-export const postponeEvent = (id: string, reason: string | null, by: Actor, now = new Date()) => stopEvent(id, 'postpone', reason, by, now);
-export const cancelEvent = (id: string, reason: string | null, by: Actor, now = new Date()) => stopEvent(id, 'cancel', reason, by, now);
 
 /** Only a Planning event can be deleted — for good, with its history (BR-EV-20). */
 export async function deleteEvent(id: string): Promise<EventWriteResult> {
@@ -400,7 +339,7 @@ export async function deleteEvent(id: string): Promise<EventWriteResult> {
 export async function markEventSeen(id: string, version: number, me: StaffMember, now = new Date()): Promise<'ok' | 'stale' | 'missing'> {
   return db.transaction(async tx => {
     const [e] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('share');
-    if (!e || !staffMayRead(e, me, malaysiaDate(now))) return 'missing';
+    if (!e || !staffMayRead(e, me)) return 'missing';
     if (e.version !== version) return 'stale';
     await tx.insert(staffNoticeSeen).values({ id: randomUUID(), itemKind: 'EVENT', itemId: id, teacherId: me.id, seenAt: now })
       .onDuplicateKeyUpdate({ set: { seenAt: sql`${staffNoticeSeen.seenAt}` } });

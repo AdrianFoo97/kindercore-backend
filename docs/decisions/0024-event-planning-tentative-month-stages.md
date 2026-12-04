@@ -3,6 +3,9 @@
 - **Status:** Proposed 2026-12-03 (`requirements/school-events.md` §15: BR-EV-33 to 46, AC-EV-28 to 40, and the 2026-12-03
   changes to BR-EV-4 to 32). **Extends 0022** (a fifth status, more history kinds, a wider staff view) and follows **0017 /
   0021** for the stage list. Access follows 0002. Reminders (0023) are unchanged: only Confirmed events are reminded.
+  Built in v1.229.0. **Superseded in part by 0025** (no `TENTATIVE`, Share / Share plan or overdue Tentative; the rest —
+  month storage, stages, stage move, notes, Copy plan — stands) and, once built, **0026** (who may move a stage, keep the
+  stage list and the switch).
 - **Recorded:** 2026-12-03
 
 ## Context

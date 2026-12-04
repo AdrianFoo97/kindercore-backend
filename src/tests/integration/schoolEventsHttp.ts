@@ -20,7 +20,15 @@ export const API = '/api/school-events';
 export const NOW = '2026-12-01T02:00:00Z'; // 10 AM on Tuesday 1 December 2026 in Malaysia
 /** An Operations Manager at Branch A (Support) — the second built-in role that manages events. */
 export const OLI = { userId: 'u-oli', teacherId: 't-oli', email: 'oli@kindertech.test', name: 'Oli Operations', branches: [BRANCH.A], position: 'P-SUP', roles: ['builtin:OPERATIONS_MANAGER'] };
-export const PEOPLE = { ...NB, oli: OLI };
+/**
+ * Two school-made roles (ADR 0026): one with only "Plan school events", one with only "Track upcoming school events" — each
+ * held by a sign-in with no staff record, so they're in no event's audience and don't change who an event reaches.
+ */
+export const PLAN_ONLY_ROLE = 'role-events-plan';
+export const TRACK_ONLY_ROLE = 'role-events-track';
+const PLANNER = { userId: 'u-planner', teacherId: null, email: 'planner@kindertech.test', name: 'Paula Planner', role: PLAN_ONLY_ROLE, view: 'OPERATION_EVENTS_MANAGE' };
+const TRACKER = { userId: 'u-tracker', teacherId: null, email: 'tracker@kindertech.test', name: 'Theo Tracker', role: TRACK_ONLY_ROLE, view: 'OPERATION_EVENTS_TRACK' };
+export const PEOPLE = { ...NB, oli: OLI, planner: PLANNER, tracker: TRACKER };
 export type Who = keyof typeof PEOPLE;
 /** Everyone on the staff now (Gina has left; the admin has no staff record) — who an Everyone event reaches. */
 export const STAFF: Who[] = ['pat', 'hana', 'dir', 'anna', 'sam', 'ben', 'bo', 'lead', 'cus', 'oli'];
@@ -64,6 +72,15 @@ export async function setUp() {
   await db.insert(authRoles).values(rows.authRoles);
   await db.insert(authRoleModules).values(rows.authRoleModules);
   await db.insert(authRoleViews).values(rows.authRoleViews);
+  // The two school-made events roles and the sign-ins that hold them.
+  const at = new Date(NOW);
+  for (const p of [PLANNER, TRACKER]) {
+    await db.insert(users).values({ id: p.userId, email: p.email, name: p.name, passwordHash: await bcrypt.hash(NB_PASSWORD, 4), role: 'USER', activated: true, teacherId: null, createdAt: at, updatedAt: at });
+    await db.insert(authRoles).values({ id: p.role, name: p.name, createdAt: at, updatedAt: at });
+    await db.insert(authRoleModules).values({ id: `arm-${p.role}`, authRoleId: p.role, module: 'OPERATION', createdAt: at });
+    await db.insert(authRoleViews).values({ id: `arv-${p.role}`, authRoleId: p.role, view: p.view, createdAt: at });
+    await db.insert(userAuthRoles).values({ id: `uar-${p.userId}`, userId: p.userId, authRoleId: p.role, createdAt: at });
+  }
   await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   await db.insert(schoolEventStages).values(stageRows);
   server = await startLiveServer();
@@ -119,22 +136,7 @@ export async function edit(id: string, over: Partial<Form> = {}, who: Who = 'pat
 /** A new event held as `month` only ('YYYY-MM'), no times. */
 export const addMonth = (month: string, over: Partial<Form> = {}, who: Who = 'pat') =>
   add({ month, firstDay: null, lastDay: null, startMinute: null, endMinute: null, ...over }, who);
-/** Share (BR-EV-36): the events at their current versions, in one go. */
-export async function share(ids: string[], who: Who = 'pat'): Promise<Reply> {
-  const items = [];
-  for (const id of ids) items.push({ id, version: (await row(id)).version });
-  return call(who, 'POST', `${API}/share`, { items });
-}
-/** Added by Pat and shared on its own (Tentative); the bells it sent are cleared. */
-export async function sharedEvent(over: Partial<Form> = {}): Promise<string> {
-  const id = await add(over);
-  const r = await share([id]);
-  expect(r.status, JSON.stringify(r.body)).toBe(200);
-  await db.delete(notifications);
-  return id;
-}
 export const confirm = async (id: string, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/confirm`, { version: (await row(id)).version });
-export const postpone = (id: string, reason: string | null = null, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/postpone`, { reason });
 export const cancel = (id: string, reason: string, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/cancel`, { reason });
 /** Added by Pat and confirmed; the bells it sent are cleared, so a test sees only what comes after. */
 export async function confirmedEvent(over: Partial<Form> = {}): Promise<string> {

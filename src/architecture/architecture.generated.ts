@@ -3409,7 +3409,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/school-event-stages",
           "middleware": [
             "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
+            "requireView('OPERATION_EVENTS_TRACK')"
           ],
           "handler": "listEventStages",
           "controller": "schoolEventStages.controller"
@@ -3491,26 +3491,6 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
-          "path": "/api/school-events/share-check",
-          "middleware": [
-            "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
-          ],
-          "handler": "getShareCheck",
-          "controller": "schoolEvents.controller"
-        },
-        {
-          "method": "POST",
-          "path": "/api/school-events/share",
-          "middleware": [
-            "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
-          ],
-          "handler": "postShareEvents",
-          "controller": "schoolEvents.controller"
-        },
-        {
-          "method": "GET",
           "path": "/api/school-events/copy-plan",
           "middleware": [
             "authMiddleware",
@@ -3534,7 +3514,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/school-events",
           "middleware": [
             "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
+            "requireView('OPERATION_EVENTS_TRACK')"
           ],
           "handler": "getEvents",
           "controller": "schoolEvents.controller"
@@ -3608,16 +3588,6 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "POST",
-          "path": "/api/school-events/:id/postpone",
-          "middleware": [
-            "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
-          ],
-          "handler": "postPostponeEvent",
-          "controller": "schoolEvents.controller"
-        },
-        {
-          "method": "POST",
           "path": "/api/school-events/:id/cancel",
           "middleware": [
             "authMiddleware",
@@ -3631,7 +3601,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/school-events/:id/history",
           "middleware": [
             "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
+            "requireView('OPERATION_EVENTS_TRACK')"
           ],
           "handler": "getEventHistory",
           "controller": "schoolEvents.controller"
@@ -3641,7 +3611,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/school-events/:id/notes",
           "middleware": [
             "authMiddleware",
-            "requireView('OPERATION_EVENTS_MANAGE')"
+            "requireView('OPERATION_EVENTS_TRACK')"
           ],
           "handler": "putEventNotes",
           "controller": "schoolEvents.controller"

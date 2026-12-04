@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { isUnknownColumn, savedTimetableRepair, withoutPosition } from '../../db/migrationSql.logic.js';
+import { POSTPONED_REASON, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, withoutPosition } from '../../db/migrationSql.logic.js';
 
 // Start-up migrations → "ADD COLUMN … AFTER `x`" on an older database where `x` doesn't exist yet
 // (production 2026-11-30: "Unknown column 'photoImageId' in 'User'" — the server wouldn't start).
@@ -79,5 +79,51 @@ describe('Start-up migrations — a SavedTimetable table that keeps its blocks i
     expect(savedTimetableRepair([...production, 'blocks'])).toEqual(['ALTER TABLE `SavedTimetable` MODIFY `data` LONGTEXT NULL']);
     expect(savedTimetableRepair(['id', 'name', 'blocks', 'status', 'branchId'])).toEqual([]);
     expect(savedTimetableRepair([])).toEqual([]); // no table at all
+  });
+});
+
+describe('Start-up migrations — a Postponed school event moved to Cancelled (school-events.md §15.1; ADR 0025)', () => {
+  const TODAY = '2026-12-03';
+  /** What staff were told: Sports day on 12 December, 9 AM to noon, in the hall. */
+  const told = { firstDay: '2026-12-12', lastDay: '2026-12-12', startMinute: 540, endMinute: 720, place: 'Hall' };
+
+  it('keeps the stored dates when staff were never told any — on the board until its last day, or today when that has passed', () => {
+    expect(postponedAsCancelled({ reason: 'Haze', announced: null, lastDay: '2026-12-20' }, TODAY)).toEqual({ reason: 'Haze', boardUntil: '2026-12-20', told: null });
+    expect(postponedAsCancelled({ reason: 'Haze', announced: undefined, lastDay: '2026-11-20' }, TODAY)).toEqual({ reason: 'Haze', boardUntil: TODAY, told: null });
+  });
+
+  it('puts the dates, times and place back to what staff were told, read from the stored JSON text', () => {
+    expect(postponedAsCancelled({ reason: 'Haze', announced: JSON.stringify(told), lastDay: '2027-01-09' }, TODAY))
+      .toEqual({ reason: 'Haze', boardUntil: '2026-12-12', told: { ...told, monthOnly: false } });
+  });
+
+  it('reads the told dates from an object too — a month-only one kept as its month, missing times and place as none', () => {
+    const november = { firstDay: '2027-11-01', lastDay: '2027-11-30', monthOnly: true };
+    expect(postponedAsCancelled({ reason: 'Rain', announced: november, lastDay: '2027-12-31' }, TODAY))
+      .toEqual({ reason: 'Rain', boardUntil: '2027-11-30', told: { firstDay: '2027-11-01', lastDay: '2027-11-30', startMinute: null, endMinute: null, place: null, monthOnly: true } });
+  });
+
+  it('keeps the stored dates when the told dates can’t be read — never stopping the start-up', () => {
+    for (const announced of ['{not json', '"2026-12-12"', '42', 42, { firstDay: '2026-12-12' }, { lastDay: '2026-12-12' }, { firstDay: 20261212, lastDay: '2026-12-12' }, []]) {
+      expect(postponedAsCancelled({ reason: 'Haze', announced, lastDay: '2026-12-20' }, TODAY), JSON.stringify(announced)).toEqual({ reason: 'Haze', boardUntil: '2026-12-20', told: null });
+    }
+  });
+
+  it('gives a Postponed event with no reason, or only spaces, “Postponed — new date to come.” — and keeps a real one, trimmed', () => {
+    expect(POSTPONED_REASON).toBe('Postponed — new date to come.');
+    for (const reason of [null, '', '   ']) {
+      expect(postponedAsCancelled({ reason, announced: null, lastDay: '2026-12-20' }, TODAY).reason, String(reason)).toBe(POSTPONED_REASON);
+    }
+    expect(postponedAsCancelled({ reason: '  Haze  ', announced: null, lastDay: '2026-12-20' }, TODAY).reason).toBe('Haze');
+  });
+
+  it('keeps it on the board until the told last day when that’s still ahead, and only today when it has passed — judged by the told day, not the stored one', () => {
+    const at = (lastDay: string, stored = '2027-03-01') => postponedAsCancelled({ reason: 'Haze', announced: { ...told, firstDay: lastDay, lastDay }, lastDay: stored }, TODAY).boardUntil;
+    expect(at('2026-12-12')).toBe('2026-12-12'); // ahead
+    expect(at(TODAY)).toBe(TODAY); // today itself
+    expect(at('2026-12-02')).toBe(TODAY); // yesterday: on the board for the day of the move only
+    expect(at('2025-06-01')).toBe(TODAY);
+    // Across the new year
+    expect(postponedAsCancelled({ reason: 'Haze', announced: { ...told, firstDay: '2027-01-02', lastDay: '2027-01-02' }, lastDay: '2027-01-09' }, '2026-12-31').boardUntil).toBe('2027-01-02');
   });
 });

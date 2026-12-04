@@ -1,5 +1,5 @@
 // School event stages (school-events.md BR-EV-39..41; ADR 0024): the school's ordered list of preparation stages. Each
-// Planning, Tentative, Confirmed or Postponed event is on one; "Completed" is never a row — a past event shows it, worked
+// Planning or Confirmed (not ended) event is on one; "Completed" is never a row — a past event shows it, worked
 // out on read — so the name is reserved. Pure, unit-tested.
 
 import { nameKey } from './branches.logic.js';

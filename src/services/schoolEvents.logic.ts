@@ -14,13 +14,22 @@ export const REMINDER_HOUR = 7;
 /** Home's Coming up card shows this many (BR-EV-26). */
 export const COMING_UP_COUNT = 3;
 
-export type EventStatus = 'PLANNING' | 'TENTATIVE' | 'CONFIRMED' | 'POSTPONED' | 'CANCELLED';
 /**
- * Where an event stands on a given day. CANCELLED = cancelled and still on the board's current list (BR-EV-19).
- * OVERDUE = Tentative and its month or tentative last day has passed unconfirmed (BR-EV-38) — off staff's board.
+ * Planning (managers only, date may be a month) → Confirmed (staff told) → Completed (worked out once it ends), or
+ * Cancelled (school-events.md §15.1; ADR 0025). A changed date on a Confirmed event is just a change — no Postponed.
  */
-export type EventPhase = 'PLANNING' | 'TENTATIVE' | 'OVERDUE' | 'UPCOMING' | 'ON' | 'POSTPONED' | 'CANCELLED' | 'PAST';
-export type EventAction = 'edit' | 'share' | 'confirm' | 'postpone' | 'cancel' | 'delete';
+export type EventStatus = 'PLANNING' | 'CONFIRMED' | 'CANCELLED';
+/** Where an event stands on a given day. CANCELLED = cancelled and still on the board's current list (BR-EV-19). */
+export type EventPhase = 'PLANNING' | 'UPCOMING' | 'ON' | 'CANCELLED' | 'PAST';
+export type EventAction = 'edit' | 'confirm' | 'cancel' | 'delete';
+
+/**
+ * Who is asking, among managers (BR-EV-48..52; ADR 0026): a planner ("Plan school events") sees every event and does
+ * everything; a tracker ("Track upcoming school events") never sees a Planning event — on a list, in a count, as a clash
+ * or by its address — and changes nothing staff were told (only the stage and the managers' notes).
+ */
+export type EventsAccess = 'plan' | 'track';
+export const visibleTo = (access: EventsAccess, e: Pick<EventState, 'status'>) => access === 'plan' || e.status !== 'PLANNING';
 
 /**
  * When and where — what staff are told about (ADR 0022 `announced`). A month-only event (BR-EV-34; ADR 0024) is stored
@@ -79,25 +88,20 @@ export const isOn = (e: Pick<EventState, 'firstDay' | 'lastDay'>, today: string)
 export function phaseOf(e: EventState, today: string): EventPhase {
   switch (e.status) {
     case 'PLANNING': return 'PLANNING';
-    case 'TENTATIVE': return hasEnded(e, today) ? 'OVERDUE' : 'TENTATIVE';
-    case 'POSTPONED': return 'POSTPONED';
     case 'CANCELLED': return e.boardUntil && today <= e.boardUntil ? 'CANCELLED' : 'PAST';
     case 'CONFIRMED': return hasEnded(e, today) ? 'PAST' : today >= e.firstDay ? 'ON' : 'UPCOMING';
   }
 }
 
-/**
- * Is it on staff's board's current list (Tentative and not overdue, Confirmed and not ended, Postponed, or Cancelled
- * until boardUntil)?
- */
-export const onBoard = (e: EventState, today: string) => ['TENTATIVE', 'UPCOMING', 'ON', 'POSTPONED', 'CANCELLED'].includes(phaseOf(e, today));
+/** Is it on staff's board's current list (Confirmed and not ended, or Cancelled until boardUntil)? */
+export const onBoard = (e: EventState, today: string) => ['UPCOMING', 'ON', 'CANCELLED'].includes(phaseOf(e, today));
 
 /**
- * Flagged to managers "Not confirmed in time" (BR-EV-38): Planning or Tentative, and its month or (tentative) last day has
- * passed. Nothing changes by itself — a manager moves, confirms, cancels (or, for Planning, deletes) it.
+ * Flagged to managers "Not confirmed in time" (BR-EV-38): Planning, and its month or last day has passed. Nothing changes
+ * by itself — a manager sets a new date, confirms or deletes it.
  */
 export const notConfirmedInTime = (e: Pick<EventState, 'status' | 'lastDay'>, today: string) =>
-  (e.status === 'PLANNING' || e.status === 'TENTATIVE') && hasEnded(e, today);
+  e.status === 'PLANNING' && hasEnded(e, today);
 
 /**
  * Why this event can't be saved as typed, or null (BR-EV-5, 6, 7, 8). Nothing is changed for the user — the first problem
@@ -109,8 +113,8 @@ export function eventInputProblem(input: EventInput, today: string, existing?: E
   if (!title) return 'Add a name.';
   if (title.length > EVENT_TITLE_MAX) return `Keep the name to ${EVENT_TITLE_MAX} characters (now ${title.length}).`;
   if (input.monthOnly) {
-    // A month (BR-EV-34): only before it's firm — never on a Confirmed or Postponed event, and with no times.
-    if (existing && (existing.status === 'CONFIRMED' || existing.status === 'POSTPONED')) return 'A confirmed event needs its exact dates.';
+    // A month (BR-EV-34): only while Planning — never on a Confirmed event, and with no times.
+    if (existing && existing.status === 'CONFIRMED') return 'A confirmed event needs its exact dates.';
     const bounds = monthBounds(monthOf(input.firstDay));
     if (!isRealDay(input.firstDay) || input.firstDay !== bounds.firstDay || input.lastDay !== bounds.lastDay) return 'Choose the month.';
     if (input.startMinute !== null || input.endMinute !== null) return 'A month has no times — choose dates to add them.';
@@ -125,8 +129,8 @@ export function eventInputProblem(input: EventInput, today: string, existing?: E
   }
   const place = input.place?.trim() ?? '';
   if (place.length > EVENT_PLACE_MAX) return `Keep the place to ${EVENT_PLACE_MAX} characters (now ${place.length}).`;
-  // Once Confirmed (or Postponed after it), the place can change but not be cleared (BR-EV-11).
-  if (!place && existing?.place?.trim() && (existing.status === 'CONFIRMED' || existing.status === 'POSTPONED')) return 'A confirmed event keeps a place — change it rather than clear it.';
+  // Once Confirmed, the place can change but not be cleared (BR-EV-11).
+  if (!place && existing?.place?.trim() && existing.status === 'CONFIRMED') return 'A confirmed event keeps a place — change it rather than clear it.';
   const body = input.body ?? '';
   if (body.length > EVENT_TEXT_MAX) return `Keep the details to ${EVENT_TEXT_MAX.toLocaleString('en-US')} characters (now ${body.length.toLocaleString('en-US')}).`;
   const shape = audienceShapeProblem(input.audience);
@@ -147,44 +151,28 @@ function datesProblem(input: Pick<EventWhen, 'firstDay' | 'lastDay' | 'monthOnly
   return input.firstDay < today ? 'The date can’t be before today.' : null;
 }
 
-/** Why this action can't be done to the event on `today`, or null (BR-EV-7, 9, 11, 16–21, 33, 36). */
+/** Why this action can't be done to the event on `today`, or null (BR-EV-7, 9, 11, 18–21). */
 export function actionProblem(e: EventState, action: EventAction, today: string): string | null {
   if (e.status === 'CANCELLED') return 'This event was cancelled.';
   if (phaseOf(e, today) === 'PAST') return 'This event has ended.';
   switch (action) {
     case 'edit': return null;
-    case 'share':
-      if (e.status !== 'PLANNING') return e.status === 'TENTATIVE' ? 'This event is already shared.' : 'Only a planned event can be shared.';
-      // A month not before this month; dates not before today — as Confirm (BR-EV-7, 36): staff never see a stale date.
-      if (e.monthOnly) return hasEnded(e, today) ? 'The month has passed. Change it to share.' : null;
-      return e.firstDay < today ? 'The date has passed. Change it to share.' : null;
     case 'confirm':
       if (e.status === 'CONFIRMED') return 'This event is already confirmed.';
       // Exact dates and a place, the first day not before today (BR-EV-11).
       if (e.monthOnly) return 'Choose the exact dates to confirm.';
       if (e.firstDay < today) return 'The date has passed. Change it to confirm.';
       return e.place?.trim() ? null : 'Add the place to confirm.';
-    case 'postpone':
-      if (e.status === 'TENTATIVE') return 'Its date isn’t fixed yet — move it instead.';
-      return e.status === 'CONFIRMED' ? null : 'Only a confirmed event can be postponed.';
     case 'cancel': return e.status === 'PLANNING' ? 'A planned event isn’t cancelled — delete it instead.' : null;
     case 'delete': return e.status === 'PLANNING' ? null : 'Cancel it instead.';
   }
-}
-
-const reasonTooLong = (n: number) => `Keep the reason to ${EVENT_REASON_MAX} characters (now ${n}).`;
-
-/** A postpone reason (BR-EV-16): optional, up to 500 characters once trimmed. */
-export function postponeReasonProblem(reason: string | null | undefined): string | null {
-  const r = reason?.trim() ?? '';
-  return r.length > EVENT_REASON_MAX ? reasonTooLong(r.length) : null;
 }
 
 /** A cancel reason (BR-EV-18): required, up to 500 characters once trimmed — staff see it. */
 export function cancelReasonProblem(reason: string | null | undefined): string | null {
   const r = reason?.trim() ?? '';
   if (!r) return 'Add a reason.';
-  return r.length > EVENT_REASON_MAX ? reasonTooLong(r.length) : null;
+  return r.length > EVENT_REASON_MAX ? `Keep the reason to ${EVENT_REASON_MAX} characters (now ${r.length}).` : null;
 }
 
 /** The when and where of a stored event (a month-only one keeps `monthOnly: true`; dated ones leave it out). */
@@ -193,10 +181,7 @@ export const whenOf = (e: EventWhen): EventWhen => ({
   ...(e.monthOnly ? { monthOnly: true } : {}),
 });
 
-/**
- * Did the month, dates, times or place change — a change that tells staff on a Confirmed event (BR-EV-13) and marks a
- * Tentative one Changed (BR-EV-37)? Moving between a month and dates counts.
- */
+/** Did the month, dates, times or place change — a change that tells staff on a Confirmed event (BR-EV-13)? Moving between a month and dates counts. */
 export function announces(before: EventWhen, after: EventWhen): boolean {
   const a = whenOf(before);
   const b = whenOf(after);
@@ -210,15 +195,14 @@ const overlaps = (a: Pick<EventWhen, 'firstDay' | 'lastDay'>, b: Pick<EventWhen,
 export interface ClashCandidate extends EventState { id: string; audience: NoticeAudience }
 
 /**
- * The other events this one clashes with (BR-EV-12): Planning, Tentative or Confirmed (not ended), with days, sharing at
- * least one day and at least one current staff member. A Postponed or Cancelled event clashes with nothing, nor does a
- * month-only one (no days) or one whose last day passed unconfirmed. Warning only.
+ * The other events this one clashes with (BR-EV-12): Planning or Confirmed (not ended), with days, sharing at least one
+ * day and at least one current staff member. A Cancelled event clashes with nothing, nor does a month-only one (no days)
+ * or one whose last day passed unconfirmed. Warning only.
  */
 export function clashesOf<T extends ClashCandidate>(
   target: Pick<EventState, 'status' | 'firstDay' | 'lastDay' | 'monthOnly'> & { id?: string; audience: NoticeAudience }, others: T[], staff: AudiencePerson[], today: string,
 ): T[] {
-  const live = (e: Pick<EventState, 'status' | 'lastDay' | 'monthOnly'>) =>
-    (e.status === 'PLANNING' || e.status === 'TENTATIVE' || e.status === 'CONFIRMED') && !e.monthOnly && !hasEnded(e, today);
+  const live = (e: Pick<EventState, 'status' | 'lastDay' | 'monthOnly'>) => e.status !== 'CANCELLED' && !e.monthOnly && !hasEnded(e, today);
   if (!live(target)) return [];
   const mine = staff.filter(p => inAudience(p, target.audience));
   if (!mine.length) return [];
@@ -267,18 +251,10 @@ export function claimsOnTell(firstDay: string, today: string): Partial<Record<'r
 /** The hour of `now` in Malaysia (UTC+8, no daylight saving). */
 export const malaysiaHour = (now: Date) => (now.getUTCHours() + 8) % 24;
 
-/**
- * A cancelled event's last day on the board (BR-EV-19): its last day if it was Confirmed; the cancel day if it was
- * Postponed or Tentative (its dates were never firm).
- */
-export const boardUntilOnCancel = (e: Pick<EventState, 'status' | 'lastDay'>, today: string) =>
-  (e.status === 'POSTPONED' || e.status === 'TENTATIVE' ? today : e.lastDay);
-
 // ── Stages (BR-EV-39..42; ADR 0024) ───────────────────────────────────────────
 
 /**
- * Is the event "on a stage" (BR-EV-40) — not cancelled and not past: Planning, Tentative, Postponed, or Confirmed and not
- * ended. Its stage can be moved and shows as "Stage n of m". The SQL twin is onAStageSql (schoolEvents.service).
+ * Is the event "on a stage" (BR-EV-40) — not cancelled and not past: Planning, or Confirmed and not ended. Its stage can be moved and shows as "Stage n of m". The SQL twin is onAStageSql (schoolEvents.service).
  */
 export const onAStage = (e: EventState, today: string) => e.status !== 'CANCELLED' && phaseOf(e, today) !== 'PAST';
 
@@ -305,11 +281,11 @@ export function moveStageRefusal(o: { isManager: boolean; switchOn: boolean; isI
 // ── Year plan (BR-EV-43..45) ──────────────────────────────────────────────────
 
 /**
- * Copy plan's list (BR-EV-45): which of a year's events start ticked. Confirmed (past included) and Tentative ones; not
- * Planning, Postponed or Cancelled, nor any already copied into the next year.
+ * Copy plan's list (BR-EV-45): which of a year's events start ticked. Confirmed ones (past included); not Planning or
+ * Cancelled, nor any already copied into the next year.
  */
 export const copyPlanTicked = (e: { id: string; status: EventStatus }, copiedIds: Set<string>) =>
-  (e.status === 'CONFIRMED' || e.status === 'TENTATIVE') && !copiedIds.has(e.id);
+  e.status === 'CONFIRMED' && !copiedIds.has(e.id);
 
 /** The month a copy lands on: its first day's month, one year on. */
 export const monthNextYear = (firstDay: string) => `${Number(firstDay.slice(0, 4)) + 1}${firstDay.slice(4, 7)}`;

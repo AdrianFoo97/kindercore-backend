@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lt, ne, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { schoolEventHistory, schoolEventStages, schoolEvents, staffNoticeSeen, systemSettings, teachers } from '../db/schema.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING, inChargeMovesStage } from './schoolEventStages.logic.js';
@@ -9,21 +9,25 @@ import { categoryLookup } from './staffNoticeCategories.service.js';
 import { inAudience, type NoticeAudience } from './staffNotices.logic.js';
 import {
   actionProblem, clashesOf, comingUp, copyPlanTicked, hasEnded, isOn, monthNextYear, monthOf, moveStageRefusal, notConfirmedInTime, onAStage, onBoard, phaseOf,
-  stageShown, whenOf, wireWhen,
-  type EventAction, type EventWhen,
+  stageShown, visibleTo, whenOf, wireWhen,
+  type EventAction, type EventWhen, type EventsAccess,
 } from './schoolEvents.logic.js';
 
 // School events — reading (requirement school-events.md; ADR 0022). Managers (OPERATION_EVENTS_MANAGE; admins always) see
-// every event with its audience, clashes, allowed actions and history. Staff see only Tentative (not overdue) / Confirmed /
-// Postponed / Cancelled / past events whose audience includes them now, and only what they were told (`announced`, the "Was …" note) — never the
+// every event with its audience, clashes, allowed actions and history. Staff see only Confirmed / Cancelled / past
+// events (never a Planning one) whose audience includes them now, and only what they were told (`announced`, the "Was …" note) — never the
 // audience, the history or who changed it. Writes are in schoolEventsWrite.service.
 
 export const MANAGE_EVENTS = 'OPERATION_EVENTS_MANAGE';
 export type EventRow = typeof schoolEvents.$inferSelect;
 
-/** May this account manage school events? */
-export async function mayManageEvents(user: { id: string; role: string }): Promise<boolean> {
-  return isAdminRole(user.role) || (await resolveGrants(user.id)).views.has(MANAGE_EVENTS);
+export const TRACK_EVENTS = 'OPERATION_EVENTS_TRACK';
+
+/** Plan, track or neither (ADR 0026) — the one copy of "who is asking". Admins plan; planning includes tracking. */
+export async function eventsAccessOf(user: { id: string; role: string }): Promise<EventsAccess | null> {
+  if (isAdminRole(user.role)) return 'plan';
+  const { views } = await resolveGrants(user.id);
+  return views.has(MANAGE_EVENTS) ? 'plan' : views.has(TRACK_EVENTS) ? 'track' : null;
 }
 
 export async function loadEvent(id: string): Promise<EventRow | null> {
@@ -34,12 +38,9 @@ export async function loadEvent(id: string): Promise<EventRow | null> {
 const todayOf = (now: Date) => malaysiaDate(now);
 const toldOf = (e: Pick<EventRow, 'announced' | keyof EventWhen>): EventWhen => e.announced ?? whenOf(e);
 
-/**
- * May this staff member read the event (BR-EV-4, 38)? Never a Planning one, nor a Tentative one whose month or date passed
- * unconfirmed (it left the board); only while they're in its audience.
- */
-export const staffMayRead = (e: EventRow, me: StaffMember | null, today: string) =>
-  e.status !== 'PLANNING' && phaseOf(e, today) !== 'OVERDUE' && !!me && inAudience(me, audienceOf(e));
+/** May this staff member read the event (BR-EV-4)? Never a Planning one (managers only); only while they're in its audience. */
+export const staffMayRead = (e: EventRow, me: StaffMember | null) =>
+  e.status !== 'PLANNING' && !!me && inAudience(me, audienceOf(e));
 
 /** The told when as screens get it (ADR 0024): a month-only one as its month, never its stored days; with the place. */
 const wireTold = (w: EventWhen) => ({ ...wireWhen(w), place: w.place ?? null });
@@ -76,9 +77,9 @@ export const STAGE_ORDER = [asc(schoolEventStages.sortOrder), asc(schoolEventSta
 /** The stage list in order (id, name) — what a stage can be moved to. */
 export const stageList = () => db.select({ id: schoolEventStages.id, name: schoolEventStages.name }).from(schoolEventStages).orderBy(...STAGE_ORDER);
 
-/** SQL twin of onAStage (schoolEvents.logic): Planning, Tentative, Postponed, or Confirmed and not ended on `today`. */
+/** SQL twin of onAStage (schoolEvents.logic): Planning, or Confirmed and not ended on `today`. */
 export const onAStageSql = (today: string) => or(
-  inArray(schoolEvents.status, ['PLANNING', 'TENTATIVE', 'POSTPONED']),
+  eq(schoolEvents.status, 'PLANNING'),
   and(eq(schoolEvents.status, 'CONFIRMED'), gte(schoolEvents.lastDay, today)),
 );
 
@@ -90,13 +91,13 @@ export async function eventForStaff(e: EventRow, me: StaffMember, now = new Date
   const stageName = stages.find(s => s.id === e.stageId)?.name ?? null;
   // The person in charge may move it from here while the switch allows (BR-EV-41) — managers do it from their own view.
   const canMoveStage = !moveStageRefusal({
-    isManager: false, switchOn, isInCharge: e.inChargeTeacherId === me.id, mayRead: staffMayRead(e, me, today), status: e.status, phase: phaseOf(e, today),
+    isManager: false, switchOn, isInCharge: e.inChargeTeacherId === me.id, mayRead: staffMayRead(e, me), status: e.status, phase: phaseOf(e, today),
   });
   const at = stages.findIndex(s => s.id === e.stageId);
   // Listed field by field — a managers-only field (notes) must never reach staff (BR-EV-46).
   return {
     id: e.id, status: e.status, phase: phaseOf({ ...e, ...told }, today), title: e.title, body: e.body ?? '',
-    ...wireTold(told), changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null, reason: e.status === 'POSTPONED' || e.status === 'CANCELLED' ? e.reason : null,
+    ...wireTold(told), changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null, reason: e.status === 'CANCELLED' ? e.reason : null,
     inChargeName: inCharge?.name ?? null, category: categories.events(), seen: seen.has(e.id), version: e.version,
     stage: stageShown(e, stageName, today),
     // "Stage 2 of 4" while live (BR-EV-42); the options only for the person in charge allowed to move it.
@@ -105,25 +106,29 @@ export async function eventForStaff(e: EventRow, me: StaffMember, now = new Date
   };
 }
 
-/** The actions a manager may take now (the server checks each again). */
-function actionsOf(e: EventRow, today: string): Record<`can${Capitalize<EventAction>}`, boolean> {
-  const may = (a: EventAction) => actionProblem(e, a, today) === null;
-  return { canEdit: may('edit'), canShare: may('share'), canConfirm: may('confirm'), canPostpone: may('postpone'), canCancel: may('cancel'), canDelete: may('delete') };
+/** The actions a manager may take now (the server checks each again) — none for a tracker (BR-EV-51). */
+function actionsOf(e: EventRow, today: string, access: EventsAccess): Record<`can${Capitalize<EventAction>}`, boolean> {
+  const may = (a: EventAction) => access === 'plan' && actionProblem(e, a, today) === null;
+  return { canEdit: may('edit'), canConfirm: may('confirm'), canCancel: may('cancel'), canDelete: may('delete') };
 }
 
 const clashCandidate = <T extends Pick<EventRow, 'audienceEveryone' | 'audienceBranchIds' | 'audienceDepartmentIds'>>(e: T) => ({ ...e, audience: audienceOf(e) });
 
-/** Planning, Tentative and Confirmed events that haven't ended — what an event can clash with (BR-EV-12). */
+/** Planning and Confirmed events that haven't ended — what an event can clash with (BR-EV-12). */
 async function liveEvents(today: string): Promise<EventRow[]> {
-  return db.select().from(schoolEvents).where(and(inArray(schoolEvents.status, ['PLANNING', 'TENTATIVE', 'CONFIRMED']), gte(schoolEvents.lastDay, today)));
+  return db.select().from(schoolEvents).where(and(inArray(schoolEvents.status, ['PLANNING', 'CONFIRMED']), gte(schoolEvents.lastDay, today)));
 }
 
 const clashRow = (c: Pick<EventRow, 'id' | 'title' | 'status' | 'firstDay' | 'lastDay'>) => ({ id: c.id, title: c.title, status: c.status, firstDay: c.firstDay, lastDay: c.lastDay });
 
-/** A manager's view: everything, with the audience size, clashes, allowed actions and the person in charge. */
-export async function eventForManager(e: EventRow, now = new Date()) {
+/**
+ * A manager's view: everything, with the audience size, clashes, allowed actions and the person in charge. A tracker's
+ * clashes count only events they may see, and they get no actions (BR-EV-51, 52).
+ */
+export async function eventForManager(e: EventRow, access: EventsAccess, now = new Date()) {
   const today = todayOf(now);
-  const [staff, live, inCharge, categories, stageName] = await Promise.all([currentStaff(now), liveEvents(today), inChargeOf(e, now), categoryLookup(), stageNameOf(e.stageId)]);
+  const [staff, everyLive, inCharge, categories, stageName] = await Promise.all([currentStaff(now), liveEvents(today), inChargeOf(e, now), categoryLookup(), stageNameOf(e.stageId)]);
+  const live = everyLive.filter(c => visibleTo(access, c));
   const audience = audienceOf(e);
   const firstDayLocked = e.status === 'CONFIRMED' && isOn(e, today);
   return {
@@ -132,7 +137,7 @@ export async function eventForManager(e: EventRow, now = new Date()) {
     clashes: clashesOf(clashCandidate(e), live.map(clashCandidate), staff, today).map(clashRow),
     inCharge, reason: e.reason, changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null, announced: e.announced ? wireTold(e.announced) : null,
     confirmedAt: e.confirmedAt, cancelledAt: e.cancelledAt, updatedAt: e.updatedAt, updatedByName: e.updatedByName,
-    version: e.version, firstDayLocked, category: categories.events(), ...actionsOf(e, today),
+    version: e.version, firstDayLocked, category: categories.events(), ...actionsOf(e, today, access),
     // Managers' notes (BR-EV-46) — this manager view only, never a staff payload.
     notes: e.notes ?? '', notesUpdatedAt: e.notesUpdatedAt, notesUpdatedByName: e.notesUpdatedByName,
     stageId: e.stageId, stage: stageShown(e, stageName, today), overdue: notConfirmedInTime(e, today),
@@ -148,26 +153,27 @@ const LIST_COLUMNS = {
 };
 type ListRow = Pick<EventRow, keyof typeof LIST_COLUMNS>;
 
-/** The day a row is filed under in the year view (BR-EV-43): its first day — a Postponed one's old first day (what staff were told). */
-export const filedDay = (e: Pick<EventRow, 'status' | 'announced' | 'firstDay'>) => (e.status === 'POSTPONED' ? e.announced?.firstDay ?? e.firstDay : e.firstDay);
-
 export type ManagersView = { view: 'upcoming' } | { view: 'past' } | { view: 'year'; year: number };
 
 /**
- * Managers' list (BR-EV-31, 43): Upcoming (any not confirmed in time first, then Planning, Tentative and Confirmed not
- * ended by first day, Postponed last), Past (past and cancelled, latest first), or one calendar Year (every status, each
- * filed under the month of its first day — `month` — in order). Each row carries its stage and person in charge.
+ * Managers' list (BR-EV-31, 43): Upcoming (any not confirmed in time first, then Planning and Confirmed not ended, by first
+ * day), Past (past and cancelled, latest first), or one calendar Year (every status, each filed under the month of its
+ * first day — `filedMonth` — in order). Each row carries its stage and person in charge.
  */
-export async function managersList(v: ManagersView, now = new Date()) {
+export async function managersList(v: ManagersView, access: EventsAccess, now = new Date()) {
   const today = todayOf(now);
-  const [all, staff, stages] = await Promise.all([db.select(LIST_COLUMNS).from(schoolEvents).orderBy(asc(schoolEvents.firstDay)), currentStaff(now), stageList()]);
-  const live = all.filter(e => e.status === 'PLANNING' || e.status === 'TENTATIVE' || (e.status === 'CONFIRMED' && !hasEnded(e, today)));
-  const rank = (e: ListRow) => (notConfirmedInTime(e, today) ? -1 : e.status === 'POSTPONED' ? 1 : 0);
+  // A tracker's list starts without Planning events — so its rows, counts and clash pool never hold one (BR-EV-52).
+  const [all, staff, stages] = await Promise.all([
+    db.select(LIST_COLUMNS).from(schoolEvents).where(access === 'track' ? ne(schoolEvents.status, 'PLANNING') : undefined).orderBy(asc(schoolEvents.firstDay)),
+    currentStaff(now), stageList(),
+  ]);
+  const live = all.filter(e => e.status === 'PLANNING' || (e.status === 'CONFIRMED' && !hasEnded(e, today)));
+  const rank = (e: ListRow) => (notConfirmedInTime(e, today) ? -1 : 0);
   const rows = v.view === 'upcoming'
-    ? [...live, ...all.filter(e => e.status === 'POSTPONED')].sort((a, b) => rank(a) - rank(b) || a.firstDay.localeCompare(b.firstDay) || a.title.localeCompare(b.title))
+    ? [...live].sort((a, b) => rank(a) - rank(b) || a.firstDay.localeCompare(b.firstDay) || a.title.localeCompare(b.title))
     : v.view === 'past'
       ? all.filter(e => phaseOf(e, today) === 'PAST' || e.status === 'CANCELLED').sort((a, b) => b.lastDay.localeCompare(a.lastDay))
-      : all.filter(e => filedDay(e).startsWith(`${v.year}-`)).sort((a, b) => filedDay(a).localeCompare(filedDay(b)) || a.title.localeCompare(b.title));
+      : all.filter(e => e.firstDay.startsWith(`${v.year}-`)).sort((a, b) => a.firstDay.localeCompare(b.firstDay) || a.title.localeCompare(b.title));
   const inChargeIds = [...new Set(rows.map(e => e.inChargeTeacherId).filter((id): id is string => !!id))];
   const people = inChargeIds.length
     ? await db.select({ id: teachers.id, name: teachers.name, resignedAt: teachers.resignedAt }).from(teachers).where(inArray(teachers.id, inChargeIds)) : [];
@@ -181,7 +187,7 @@ export async function managersList(v: ManagersView, now = new Date()) {
         id: e.id, status: e.status, phase: phaseOf(e, today), title: e.title, ...wireTold(whenOf(e)), audience: audienceOf(e),
         audienceCount: audienceMembers(staff, audienceOf(e)).length, announced: e.announced ? wireTold(e.announced) : null,
         // `month` (from wireTold) marks a month-only event; `filedMonth` is the year view's group for every row.
-        overdue: notConfirmedInTime(e, today), filedMonth: monthOf(filedDay(e)),
+        overdue: notConfirmedInTime(e, today), filedMonth: monthOf(e.firstDay),
         stageId: e.stageId, stage: stageShown(e, stages[at]?.name ?? null, today), stagePosition: at >= 0 && onAStage(e, today) ? { at: at + 1, of: stages.length } : null,
         inCharge: person ? { id: person.id, name: person.name, left: hasLeft(person.resignedAt, now) } : null,
         clashes: clashes.map(clashRow),
@@ -202,38 +208,14 @@ export async function checkEvent(q: { dates: { firstDay: string; lastDay: string
 }
 
 /**
- * Share plan's preview (BR-EV-36): of the asked events, which can be shared now and which can't (with the reason), how
- * many staff would be told (each counted once), and the clashes of the ones that can. Managers only.
- */
-export async function shareCheck(ids: string[], now = new Date()) {
-  const today = todayOf(now);
-  const [rows, staff, live] = await Promise.all([
-    ids.length ? db.select().from(schoolEvents).where(inArray(schoolEvents.id, ids)) : Promise.resolve([] as EventRow[]),
-    currentStaff(now), liveEvents(today),
-  ]);
-  const shareable = rows.filter(e => !actionProblem(e, 'share', today));
-  const leftOut = rows.filter(e => actionProblem(e, 'share', today)).map(e => ({ id: e.id, title: e.title, reason: actionProblem(e, 'share', today)! }));
-  const told = new Set(shareable.flatMap(e => audienceMembers(staff, audienceOf(e)).map(p => p.id)));
-  const candidates = live.map(clashCandidate);
-  return {
-    shareable: shareable.map(e => ({ id: e.id, title: e.title, version: e.version })),
-    leftOut,
-    staffCount: told.size,
-    clashes: shareable
-      .map(e => ({ id: e.id, title: e.title, clashes: clashesOf(clashCandidate(e), candidates, staff, today).map(clashRow) }))
-      .filter(c => c.clashes.length),
-  };
-}
-
-/**
  * Copy plan's list (BR-EV-45): one year's events, filed by month — each with whether it starts ticked, whether it was
  * already copied, the month its copy lands on, and a person in charge who can't be one any more (not current staff — the
  * same rule the copy drops them by, BR-EV-5).
  */
 export async function copyPlanList(year: number, now = new Date()) {
   const today = todayOf(now);
-  const rows = (await db.select(LIST_COLUMNS).from(schoolEvents)).filter(e => filedDay(e).startsWith(`${year}-`))
-    .sort((a, b) => filedDay(a).localeCompare(filedDay(b)) || a.title.localeCompare(b.title));
+  const rows = (await db.select(LIST_COLUMNS).from(schoolEvents)).filter(e => e.firstDay.startsWith(`${year}-`))
+    .sort((a, b) => a.firstDay.localeCompare(b.firstDay) || a.title.localeCompare(b.title));
   const copied = rows.length ? new Set((await db.select({ from: schoolEvents.copiedFromId }).from(schoolEvents)
     .where(inArray(schoolEvents.copiedFromId, rows.map(e => e.id)))).map(r => r.from as string)) : new Set<string>();
   const ids = [...new Set(rows.map(e => e.inChargeTeacherId).filter((id): id is string => !!id))];
@@ -247,8 +229,8 @@ export async function copyPlanList(year: number, now = new Date()) {
     events: rows.map(e => {
       const gone = !!e.inChargeTeacherId && !current.has(e.inChargeTeacherId);
       return {
-        id: e.id, status: e.status, phase: phaseOf(e, today), title: e.title, ...wireTold(whenOf(e)), filedMonth: monthOf(filedDay(e)),
-        intoMonth: monthNextYear(filedDay(e)), ticked: copyPlanTicked(e, copied), copied: copied.has(e.id),
+        id: e.id, status: e.status, phase: phaseOf(e, today), title: e.title, ...wireTold(whenOf(e)), filedMonth: monthOf(e.firstDay),
+        intoMonth: monthNextYear(e.firstDay), ticked: copyPlanTicked(e, copied), copied: copied.has(e.id),
         inChargeLeft: gone ? people.find(p => p.id === e.inChargeTeacherId)?.name ?? 'Someone who has left' : null,
       };
     }),
@@ -273,11 +255,9 @@ function boardItemOf(e: BoardRow, seen: boolean, today: string, category: Return
   const told = toldOf(e);
   return {
     type: 'EVENT' as const, id: e.id, title: e.title, at: e.lastToldAt ?? e.updatedAt, category, pinned: false as const, waiting: false as const,
-    // Shared together, they sort by month or first day among themselves (BR-EV-36) — a month as 'YYYY-MM', never its days.
-    sortKey: told.monthOnly ? monthOf(told.firstDay) : told.firstDay,
     seen, status: e.status, phase: phaseOf({ ...e, ...told }, today), ...wireTold(told), changed: !!e.changedFrom,
     changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null,
-    reason: e.status === 'POSTPONED' || e.status === 'CANCELLED' ? e.reason : null,
+    reason: e.status === 'CANCELLED' ? e.reason : null,
   };
 }
 
@@ -297,16 +277,14 @@ const PAST_EVENTS_SCAN = 500;
 const endedOnSql = sql<string>`CASE WHEN ${schoolEvents.status} = 'CANCELLED' THEN COALESCE(${schoolEvents.boardUntil}, ${schoolEvents.lastDay}) ELSE ${schoolEvents.lastDay} END`;
 
 /**
- * The events on a staff member's board (BR-EV-22, 35): Tentative and not overdue, Confirmed and not ended, Postponed, and
- * Cancelled until its board day ends — each with their own seen state. Bounded in SQL to what can still show. They're never pinned or waiting, so they
+ * The events on a staff member's board (BR-EV-22): Confirmed and not ended, and Cancelled until its board day ends — each with their own seen state. Bounded in SQL to what can still show. They're never pinned or waiting, so they
  * sit in Latest by when staff were told.
  */
 export async function boardEventsFor(me: StaffMember, now = new Date()) {
   const today = todayOf(now);
   const [rows, categories] = await Promise.all([
     db.select(BOARD_COLUMNS).from(schoolEvents).where(or(
-      eq(schoolEvents.status, 'POSTPONED'),
-      and(inArray(schoolEvents.status, ['TENTATIVE', 'CONFIRMED']), gte(schoolEvents.lastDay, today)),
+      and(eq(schoolEvents.status, 'CONFIRMED'), gte(schoolEvents.lastDay, today)),
       and(eq(schoolEvents.status, 'CANCELLED'), gte(schoolEvents.boardUntil, today)),
     )),
     categoryLookup(),

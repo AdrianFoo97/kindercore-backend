@@ -5,13 +5,14 @@ import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 
-// Yearly event planning on the real server start-up (school-events.md BR-EV-33, 34, 39, 40; ADR 0024): `src/server.ts` run
-// as the app runs it, against a scratch database shaped like the release before (v1.228.0: the event status knows no
-// TENTATIVE, the event has no month flag, stage, notes or copied-from, and there's no stage list).
-//   • TENTATIVE is appended to the status, the new columns are added — once, a restart changes nothing;
+// Yearly event planning on the real server start-up (school-events.md BR-EV-34, 39, 40, §15.1; ADR 0024, 0025): `src/server.ts`
+// run as the app runs it, against a scratch database shaped like v1.228.0 (the event status still has POSTPONED, the event
+// has no month flag, stage, notes or copied-from, and there's no stage list).
+//   • the new columns are added and the status is narrowed to Planning / Confirmed / Cancelled (a Postponed event moved to
+//     Cancelled first — the move itself is startup.eventStatuses) — once, a restart changes nothing;
 //   • the starting stages are made once, only when the list is empty — never again after the school deletes down to one;
-//   • every live event (Planning, Tentative, Postponed, or Confirmed and not ended) with no stage or an unknown one goes on
-//     the first stage; past and cancelled ones are left alone.
+//   • every live event (Planning, or Confirmed and not ended) with no stage or an unknown one goes on the first stage; past
+//     and cancelled ones are left alone.
 // The server runs on the real clock: "past" events are in 2020 and "upcoming" ones in 2099. Its own database
 // (`…_startup_stages_test`), dropped at the end.
 
@@ -82,13 +83,13 @@ afterAll(async () => {
 });
 
 describe('Start-up — yearly event planning', () => {
-  it('from the release before, appends Tentative to the status, adds the new columns, makes the four starting stages and puts every live event on the first — past and cancelled ones left alone (BR-EV-39, 40)', async () => {
+  it('from v1.228.0, adds the new columns, narrows the status to three, makes the four starting stages and puts every live event on the first — past and cancelled ones (a Postponed one now Cancelled) left alone (BR-EV-39, 40)', async () => {
     await events([
       ['planning', 'PLANNING', '2099-01-10'], ['postponed', 'POSTPONED', '2020-01-10'], ['upcoming', 'CONFIRMED', '2099-01-10'],
       ['ended', 'CONFIRMED', '2020-01-10'], ['cancelled', 'CANCELLED', '2099-01-10'],
     ], false);
     const log = await startServer();
-    expect(await columnType('SchoolEvent', 'status')).toBe("enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE')");
+    expect(await columnType('SchoolEvent', 'status')).toBe("enum('PLANNING','CONFIRMED','CANCELLED')");
     for (const [column, type] of [['monthOnly', 'tinyint(1)'], ['stageId', 'varchar(36)'], ['notes', 'text'], ['notesUpdatedAt', 'datetime(3)'], ['notesUpdatedByName', 'varchar(191)'], ['copiedFromId', 'varchar(36)']]) {
       expect(await columnType('SchoolEvent', column), column).toBe(type);
     }
@@ -97,10 +98,13 @@ describe('Start-up — yearly event planning', () => {
       ['Initial planning', 0], ['Program design', 1], ['Student preparation & material readiness', 2], ['Venue preparation', 3],
     ]);
     const first = list[0].id;
-    expect(await stageOf()).toEqual({ planning: first, postponed: first, upcoming: first, ended: null, cancelled: null });
-    expect(log).toContain('[migrate] SchoolEvent.status gained TENTATIVE');
+    expect(await stageOf()).toEqual({ planning: first, postponed: null, upcoming: first, ended: null, cancelled: null });
+    expect((await rows<{ status: string }>("SELECT `status` FROM `SchoolEvent` WHERE `id` = 'postponed'"))[0].status).toBe('CANCELLED');
+    expect(log).not.toContain('gained TENTATIVE');
+    expect(log).toContain('[migrate] 1 Tentative / Postponed event(s) moved to Planning / Cancelled');
+    expect(log).toContain('[migrate] SchoolEvent.status is now Planning / Confirmed / Cancelled');
     expect(log).toContain('[migrate] Event stages created: Initial planning, Program design, Student preparation & material readiness, Venue preparation');
-    expect(log).toContain('[migrate] 3 event(s) had no stage — given the first one');
+    expect(log).toContain('[migrate] 2 event(s) had no stage — given the first one');
   }, STARTS);
 
   it('on a restart changes nothing — the status not altered again, no second list, no event moved', async () => {
@@ -108,8 +112,9 @@ describe('Start-up — yearly event planning', () => {
     const log = await startServer();
     expect(await stageOf()).toEqual(before);
     expect(await stageList()).toEqual(stagesBefore);
-    expect(await columnType('SchoolEvent', 'status')).toBe("enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE')");
-    expect(log).not.toContain('gained TENTATIVE');
+    expect(await columnType('SchoolEvent', 'status')).toBe("enum('PLANNING','CONFIRMED','CANCELLED')");
+    expect(log).not.toContain('moved to Planning / Cancelled');
+    expect(log).not.toContain('SchoolEvent.status is now');
     expect(log).not.toContain('Event stages created');
     expect(log).not.toContain('had no stage');
   }, STARTS);
@@ -118,14 +123,14 @@ describe('Start-up — yearly event planning', () => {
     const venue = (await stageList()).find(s => s.name === 'Venue preparation')!.id;
     await conn.query('DELETE FROM `SchoolEventStage` WHERE `id` <> ?', [venue]);
     await events([
-      ['tentative-none', 'TENTATIVE', '2099-03-01', null], ['planning-deleted', 'PLANNING', '2099-03-01', 'stage-deleted'],
+      ['planning-none', 'PLANNING', '2099-03-01', null], ['planning-deleted', 'PLANNING', '2099-03-01', 'stage-deleted'],
       ['upcoming-kept', 'CONFIRMED', '2099-03-01', venue], ['ended-deleted', 'CONFIRMED', '2020-03-01', 'stage-deleted'],
-      ['cancelled-none', 'CANCELLED', '2099-03-01', null], ['overdue-none', 'TENTATIVE', '2020-03-01', null],
+      ['cancelled-none', 'CANCELLED', '2099-03-01', null], ['overdue-none', 'PLANNING', '2020-03-01', null],
     ]);
     const log = await startServer();
     expect((await stageList()).map(s => s.name)).toEqual(['Venue preparation']);
     expect(await stageOf()).toEqual({
-      'tentative-none': venue, 'planning-deleted': venue, 'upcoming-kept': venue, 'overdue-none': venue,
+      'planning-none': venue, 'planning-deleted': venue, 'upcoming-kept': venue, 'overdue-none': venue,
       'ended-deleted': 'stage-deleted', 'cancelled-none': null,
     });
     expect(log).not.toContain('Event stages created');

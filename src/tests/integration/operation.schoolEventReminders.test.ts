@@ -5,7 +5,7 @@ import { notificationMutes, notifications, schoolEventHistory } from '../../db/s
 import { runEventReminders } from '../../services/schoolEventReminders.service.js';
 import { NB } from '../fixtures/staffNotices.js';
 import {
-  NOW, STAFF, add, bells, bellsTo, but, cancel, confirm, confirmedEvent, edit, fresh, history, ok, postpone, row, see, seenBy, setUp, tearDown, to,
+  NOW, STAFF, add, bells, bellsTo, but, cancel, confirm, confirmedEvent, edit, fresh, history, ok, row, see, seenBy, setUp, tearDown, to,
 } from './schoolEventsHttp.js';
 
 // School events' reminders (school-events.md BR-EV-28, AC-EV-20; ADR 0023): the job the server runs every 5 minutes, run
@@ -78,14 +78,13 @@ describe('School events — reminders 7 days and 1 day before', () => {
     expect(await dailyRuns('2026-12-01', '2026-12-06')).toEqual(['2026-12-04: Sports day is tomorrow']);
   });
 
-  it('sends no reminder for a postponed or cancelled event (AC-EV-20)', async () => {
-    const postponed = await confirmedEvent({ title: 'Concert' });
-    ok(await postpone(postponed, 'Haze'));
+  it('sends no reminder for a Planning or cancelled event (AC-EV-20)', async () => {
+    const planning = await add({ title: 'Concert' });
     const cancelled = await confirmedEvent({ title: 'Fair' });
     ok(await cancel(cancelled, 'No hall'));
     await db.delete(notifications);
     expect(await dailyRuns('2026-12-12', '2026-12-20')).toEqual([]);
-    expect([...(await reminded(postponed)), ...(await reminded(cancelled))]).toEqual([]);
+    expect([...(await reminded(planning)), ...(await reminded(cancelled))]).toEqual([]);
   });
 
   it('reminds again for new dates after the week reminder went — but not again when moved back to the dates already reminded (AC-EV-20)', async () => {
@@ -100,20 +99,20 @@ describe('School events — reminders 7 days and 1 day before', () => {
     expect(await dailyRuns('2026-12-14', '2026-12-31')).toEqual(['2026-12-20: Sports day is in 7 days', '2026-12-26: Sports day is tomorrow']);
   });
 
-  it('after a postponement, sends nothing while it’s on hold, then reminds for the new dates once it’s back on (AC-EV-12)', async () => {
+  it('reminds for a best-guess 9 January after the 20 December reminder went — and for 16 January once it moves again — never for the dates it left (AC-EV-41)', async () => {
     const id = await confirmedEvent(); // 20 December
     expect(await runEventReminders(at7('2026-12-13'))).toBe(1); // its week reminder went
-    to('2026-12-14T02:00:00Z');
-    ok(await postpone(id, 'Haze'));
-    ok(await edit(id, { firstDay: '2026-12-27', lastDay: '2026-12-27' })); // new dates, not yet confirmed
+    to('2026-12-14T02:00:00Z'); // haze: a best guess
+    ok(await edit(id, { firstDay: '2027-01-09', lastDay: '2027-01-09' }));
+    expect((await row(id)).status).toBe('CONFIRMED');
     await db.delete(notifications);
-    expect(await dailyRuns('2026-12-15', '2026-12-18')).toEqual([]); // still Postponed: nothing, not even for the 27th
-    to('2026-12-18T02:00:00Z');
-    ok(await confirm(id)); // back on for the 27th
+    expect(await dailyRuns('2026-12-15', '2027-01-02')).toEqual(['2027-01-02: Sports day is in 7 days']);
+    to('2027-01-03T02:00:00Z'); // the real date is known
+    ok(await edit(id, { firstDay: '2027-01-16', lastDay: '2027-01-16' }));
     await db.delete(notifications);
-    expect(await dailyRuns('2026-12-19', '2026-12-31')).toEqual(['2026-12-20: Sports day is in 7 days', '2026-12-26: Sports day is tomorrow']);
-    expect(await row(id)).toMatchObject({ remindedWeekFor: '2026-12-27', remindedDayFor: '2026-12-27' });
-  });
+    expect(await dailyRuns('2027-01-04', '2027-01-20')).toEqual(['2027-01-09: Sports day is in 7 days', '2027-01-15: Sports day is tomorrow']);
+    expect(await row(id)).toMatchObject({ remindedWeekFor: '2027-01-16', remindedDayFor: '2027-01-16' });
+  }, 60_000);
 
   it('sends no separate reminder on the day it’s confirmed or changed — the bell stands in — but a change after 07:00 still sends Changed (AC-EV-20)', async () => {
     to('2026-12-13T02:00:00Z'); // 10 AM on 13 December, a week before the 20th

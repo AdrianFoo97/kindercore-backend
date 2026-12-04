@@ -97,7 +97,7 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   // School events (ADR 0022): every staff member sees the events meant for them. The handlers filter to the caller — never a
   // Planning event, only events whose audience includes them now, only what they were told; managers see everything.
   'GET /api/school-events/coming-up': 'The caller\'s own nearest 3 Confirmed events (Home) — only events whose audience includes them now.',
-  'GET /api/school-events/:id': 'One event — managers get the full event (unless they ask ?view=staff); anyone else gets 404 unless it isn\'t Planning and they are in its audience, and then only what staff were told (no audience, history or who changed it).',
+  'GET /api/school-events/:id': 'One event — planners get the full event, and trackers do too unless it\'s Planning (unless they ask ?view=staff; ADR 0026); anyone else gets 404 unless it isn\'t Planning and they are in its audience, and then only what staff were told (no audience, history or who changed it).',
   'POST /api/school-events/:id/seen': 'Marks an event seen for the caller only — 404 unless it isn\'t Planning and they are in its audience.',
-  'POST /api/school-events/:id/stage': 'Moves an event\'s stage — managers, or the event\'s person in charge while the Settings switch is on and the event is visible to them; 404 if they can\'t read it, 403 otherwise (BR-EV-41).',
+  'POST /api/school-events/:id/stage': 'Moves an event\'s stage — planners, trackers (never a Planning event: 404; ADR 0026), or the event\'s person in charge while the Settings switch is on and the event is visible to them; 404 if they can\'t read it, 403 otherwise (BR-EV-41, 51).',
 };

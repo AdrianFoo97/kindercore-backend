@@ -158,7 +158,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 | `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
-| `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
+| `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'stages'` (the stage list), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -251,15 +251,18 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   and the scroll place in history state (`pages/staffNotices/useShownRows.ts`, which Past notices uses too), so Back restores
   both; a fresh entry starts at 15. School news is marked seen only when its row is drawn.
 
-### School events (FB-20) — built 2026-12-01, not released; decisions 0022, 0023
+### School events (FB-20) — built 2026-12-01 to 2026-12-03, not released; decisions 0022–0025 (0026 proposed)
 Requirement `requirements/school-events.md`. Managers (function `OPERATION_EVENTS_MANAGE`, Operation; Principal and Operations
-Manager by default) use `/operations/school-events` (+ `/new`, `/:eventId`, `/:eventId/edit`); staff open an event at
+Manager by default — to be split into Plan / Track, ADR 0026) use `/operations/school-events` (+ `/new`, `/:eventId`,
+`/:eventId/edit`); staff open an event at
 `/teachers/:id/notices/events/:eventId` (bells link there; Home adds `?from=home`). API under `/api/school-events`
-(`routes/schoolEvents.routes.ts`); reads in `schoolEvents.service.ts`, writes in `schoolEventsWrite.service.ts`, rules in pure
-`schoolEvents.logic.ts`.
-- **Data:** `SchoolEvent` (statuses Planning → Confirmed → Postponed / Cancelled; past worked out on read; optional person in
-  charge `inChargeTeacherId`; `version`) and `SchoolEventHistory` (append-only). Staff see only what they were told
-  (`announced`, with `changedFrom` as the "Was …" note).
+(`routes/schoolEvents.routes.ts`) and `/api/school-event-stages`; reads in `schoolEvents.service.ts`, writes in
+`schoolEventsWrite.service.ts`, rules in pure `schoolEvents.logic.ts` and `schoolEventStages.logic.ts`.
+- **Data:** `SchoolEvent` (statuses Planning → Confirmed, or Cancelled; Completed is past, worked out on read — ADR 0025; a
+  Planning event may hold a month, stored as its first / last day + `monthOnly` — ADR 0024; optional person in charge
+  `inChargeTeacherId`; managers' notes; `version`), `SchoolEventHistory` (append-only) and `SchoolEventStage` (the school's
+  stage list; "Completed" is never a row). Staff see only what they were told (`announced`, with `changedFrom` as the "Was …"
+  note); a Planning event never reaches them.
 - **Endpoints worth knowing:** `GET /:id` answers managers with the manager view and staff with the staff view;
   `?view=staff` gives a manager the staff view too (their own staff app). `GET /staff` is the person-in-charge picker
   (current staff, managers only). `GET /check` without dates returns only the staff count; with dates, the clashes too.

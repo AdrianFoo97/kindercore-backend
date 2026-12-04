@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, schoolPlanMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -99,12 +99,11 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(NOTIFICATION_EVENTS.find(e => e.kind === 'STAFF_NOTICE')).toMatchObject({ label: 'Staff notices', category: 'School' });
   });
 
-  it('words a school event bell for what happened — confirmed, changed, postponed, back on, cancelled, 7 days and 1 day before — and opens the event (BR-EV-29)', () => {
+  it('words a school event bell for what happened — confirmed, changed, cancelled, 7 days and 1 day before — and opens the event (BR-EV-29)', () => {
     const say = (why: Parameters<typeof schoolEventMessage>[0]['why']) => schoolEventMessage({ teacherId: 't1', eventId: 'e1', title: 'Sports day', when: 'Sat 12 Dec, 9:00 AM', why });
     expect(say('CONFIRMED')).toEqual({ kind: 'SCHOOL_EVENT', title: 'School event: Sports day, Sat 12 Dec, 9:00 AM', body: null, link: '/teachers/t1/notices/events/e1' });
     expect(say('CHANGED').title).toBe('Changed: Sports day, now Sat 12 Dec, 9:00 AM');
-    expect(say('POSTPONED').title).toBe('Postponed: Sports day');
-    expect(say('BACK_ON').title).toBe('Back on: Sports day, Sat 12 Dec, 9:00 AM');
+
     expect(say('CANCELLED').title).toBe('Cancelled: Sports day');
     expect(say('REMIND_WEEK').title).toBe('Sports day is in 7 days');
     expect(say('REMIND_DAY').title).toBe('Sports day is tomorrow');
@@ -112,17 +111,11 @@ describe('Notifications — what each one says and where it opens', () => {
       link: '/teachers/t%201/notices/events/e%2F1',
     });
     expect(schoolEventMessage({ teacherId: 't1', eventId: 'e1', title: 'x'.repeat(400), when: 'Sat 12 Dec', why: 'CONFIRMED' }).title.length).toBeLessThanOrEqual(191);
-    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'SCHOOL_EVENT')).toMatchObject({ label: 'School events', category: 'School', source: 'Being on the staff' });
-  });
-
-  it('words a shared event “Date to be confirmed: <title>, <month or date>” and a shared plan “School plan: N events, dates to be confirmed”, opening the board on Events (BR-EV-29, 36)', () => {
-    expect(schoolEventMessage({ teacherId: 't1', eventId: 'e1', title: 'Concert', when: 'November', why: 'SHARED' }))
-      .toEqual({ kind: 'SCHOOL_EVENT', title: 'Date to be confirmed: Concert, November', body: null, link: '/teachers/t1/notices/events/e1' });
-    expect(schoolPlanMessage({ teacherId: 't1', count: 4, eventsCategoryId: 'ncat-events' }))
-      .toEqual({ kind: 'SCHOOL_EVENT', title: 'School plan: 4 events, dates to be confirmed', body: null, link: '/teachers/t1/notices?category=ncat-events' });
-    // No Events category to filter by: the whole board. Odd ids are escaped.
-    expect(schoolPlanMessage({ teacherId: 't 1', count: 6, eventsCategoryId: null }).link).toBe('/teachers/t%201/notices');
-    expect(schoolPlanMessage({ teacherId: 't1', count: 2, eventsCategoryId: 'a&b' }).link).toBe('/teachers/t1/notices?category=a%26b');
+    // The bell settings say only what can happen now — no postponed or back on (school-events.md §15.1).
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'SCHOOL_EVENT')).toMatchObject({
+      label: 'School events', category: 'School', source: 'Being on the staff',
+      description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.',
+    });
   });
 
   it('opens a school news post on the Notices board, never the child it came from', () => {

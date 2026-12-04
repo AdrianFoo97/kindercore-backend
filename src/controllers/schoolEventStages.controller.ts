@@ -14,7 +14,7 @@ import { schoolEventHistory, schoolEventStages, schoolEvents } from '../db/schem
 import { nextSortOrder, reorderIssue } from '../services/listOrder.logic.js';
 import { STAGE_NAME_MAX, stageDeleteRefusal, stageNameRefusal } from '../services/schoolEventStages.logic.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
-import { STAGE_ORDER, onAStageSql } from '../services/schoolEvents.service.js';
+import { STAGE_ORDER, eventsAccessOf, onAStageSql } from '../services/schoolEvents.service.js';
 import { nameOf } from '../services/userNames.service.js';
 
 // The length is checked with the rule's own words (stageNameRefusal); this cap only stops absurd requests.
@@ -29,10 +29,14 @@ const badRequest = (res: Response, error: z.ZodError) => res.status(400).json({ 
 const lockedList = (tx: Tx) => tx.select().from(schoolEventStages).orderBy(...STAGE_ORDER).for('update');
 
 
-/** GET — the list in the school's order, each with how many live events are on it. */
-export async function listEventStages(_req: Request, res: Response): Promise<void> {
+/**
+ * GET — the list in the school's order, each with how many live events are on it. The counts go to planners only — they
+ * count Planning events, which a tracker never sees (BR-EV-52).
+ */
+export async function listEventStages(req: Request, res: Response): Promise<void> {
   const today = malaysiaDate(new Date());
   const rows = await db.select().from(schoolEventStages).orderBy(...STAGE_ORDER);
+  if ((await eventsAccessOf(req.user!)) !== 'plan') { res.json({ stages: rows.map(r => ({ id: r.id, name: r.name, sortOrder: r.sortOrder })) }); return; }
   const used = rows.length ? await db.select({ stageId: schoolEvents.stageId, n: count() }).from(schoolEvents)
     .where(and(inArray(schoolEvents.stageId, rows.map(r => r.id)), onAStageSql(today))).groupBy(schoolEvents.stageId) : [];
   const counts = new Map(used.map(u => [u.stageId, Number(u.n)]));

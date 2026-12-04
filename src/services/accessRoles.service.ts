@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { authRoleModules, authRoleViews, authRoles, positions, teachers, userAuthRoles, users } from '../db/schema.js';
-import { isBuiltInRoleId, builtInRole } from '../constants/accessRoles.js';
+import { isBuiltInRoleId, builtInRole, withIncluded } from '../constants/accessRoles.js';
 
 /** Why this access role can't be given — or null when it can (null/empty = no role). */
 export async function accessRoleProblem(id: string | null | undefined): Promise<string | null> {
@@ -75,12 +75,13 @@ export async function rolesHeldBy(userId: string): Promise<HeldRole[]> {
   const held: HeldRole[] = [];
   for (const id of ids) {
     const builtIn = builtInRole(id);
-    if (builtIn) { held.push({ id, name: builtIn.name, modules: [...builtIn.modules], functions: [...builtIn.functions] }); continue; }
+    // A function's included ones are added here — the one place roles are worked out (ADR 0026).
+    if (builtIn) { held.push({ id, name: builtIn.name, modules: [...builtIn.modules], functions: withIncluded(builtIn.functions) }); continue; }
     const [role] = await db.select({ name: authRoles.name }).from(authRoles).where(eq(authRoles.id, id));
     if (!role) continue;
     const mods = await db.select({ module: authRoleModules.module }).from(authRoleModules).where(eq(authRoleModules.authRoleId, id));
     const fns = await db.select({ view: authRoleViews.view }).from(authRoleViews).where(eq(authRoleViews.authRoleId, id));
-    held.push({ id, name: role.name, modules: mods.map(m => m.module), functions: fns.map(v => v.view) });
+    held.push({ id, name: role.name, modules: mods.map(m => m.module), functions: withIncluded(fns.map(v => v.view)) });
   }
   return held;
 }

@@ -4,6 +4,7 @@
   `staff-noticeboard.md` BR-NB-62). **Built** 2026-12-01, not released (see "As built"). Taken by the main session on the user's standing instruction
   ("do anything, no need to ask"), with every recommendation in the architect's plan. **Extends 0018** (seen table, unread
   again, version / 409) and **0020** (a third built-in marker). Access follows 0002. Reminders are decision 0023.
+  **Superseded in part by 0025** (no `POSTPONED`, Postpone or "back on") and, once built, **0026** (who manages events).
 - **Recorded:** 2026-12-01
 
 ## Context

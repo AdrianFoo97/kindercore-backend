@@ -34,3 +34,25 @@ export function savedTimetableRepair(columns: string[]): string[] {
 /** MySQL's "Unknown column" error (ER_BAD_FIELD_ERROR, 1054). */
 export const isUnknownColumn = (e: { code?: string; errno?: number } | null | undefined): boolean =>
   !!e && (e.code === 'ER_BAD_FIELD_ERROR' || e.errno === 1054);
+
+/** The default reason for a Postponed event moved to Cancelled that had none (ADR 0025). */
+export const POSTPONED_REASON = 'Postponed — new date to come.';
+
+/**
+ * A Postponed event, moved to Cancelled when the statuses were simplified (school-events.md §15.1; ADR 0025): its reason
+ * kept (the default when it had none), its when and where back to what staff were told (`announced`), on the board as
+ * any cancelled event — until its told last day (BR-EV-19), or today when that has already passed. A missing or
+ * unreadable `announced` keeps the stored dates rather than stopping the start-up.
+ */
+export function postponedAsCancelled(row: { reason: string | null; announced: unknown; lastDay: string }, today: string): {
+  reason: string; boardUntil: string;
+  told: { firstDay: string; lastDay: string; startMinute: number | null; endMinute: number | null; place: string | null; monthOnly: boolean } | null;
+} {
+  let a: any = row.announced;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { a = null; } }
+  const told = a && typeof a === 'object' && typeof a.firstDay === 'string' && typeof a.lastDay === 'string'
+    ? { firstDay: a.firstDay, lastDay: a.lastDay, startMinute: a.startMinute ?? null, endMinute: a.endMinute ?? null, place: a.place ?? null, monthOnly: !!a.monthOnly }
+    : null;
+  const lastDay = told?.lastDay ?? row.lastDay;
+  return { reason: String(row.reason ?? '').trim() || POSTPONED_REASON, boardUntil: lastDay > today ? lastDay : today, told };
+}

@@ -18,7 +18,7 @@ import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
-import { isUnknownColumn, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
+import { isUnknownColumn, postponedAsCancelled, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
@@ -1214,7 +1214,7 @@ async function runMigrations() {
     // School events (ADR 0022, 0023): planned privately, confirmed to staff; an append-only history.
     `CREATE TABLE IF NOT EXISTS \`SchoolEvent\` (
       \`id\` VARCHAR(36) NOT NULL,
-      \`status\` ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') NOT NULL,
+      \`status\` ENUM('PLANNING','CONFIRMED','CANCELLED') NOT NULL,
       \`title\` VARCHAR(120) NOT NULL,
       \`body\` TEXT NULL,
       \`place\` VARCHAR(120) NULL,
@@ -1695,8 +1695,6 @@ async function runMigrations() {
     for (const [table, column, value, type] of [
       ['StaffNoticeCategory', 'builtIn', 'EVENTS', "ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL"],
       ['StaffNoticeSeen', 'itemKind', 'EVENT', "ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL"],
-      // Tentative (BR-EV-33; ADR 0024) — appended last, so the change stays metadata-only.
-      ['SchoolEvent', 'status', 'TENTATIVE', "ENUM('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') NOT NULL"],
     ] as const) {
       const [rows] = await conn.execute<any[]>(
         'SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, column]);
@@ -1778,9 +1776,58 @@ async function runMigrations() {
       if (noticeCols[0]?.nullable === 'YES') await conn.execute('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
     }
 
+    // Event statuses simplified (school-events.md §15.1; ADR 0025): Planning → Confirmed → Completed, or Cancelled — no
+    // Tentative, no Postponed. While the column still has either value, each such event is moved, in one transaction:
+    // a Tentative one back to Planning (staff no longer see it: its told dates and seen rows go); a Postponed one to
+    // Cancelled, keeping its reason ("Postponed — new date to come." when it had none), its dates back to what staff were
+    // told, on the board until its told last day (or today, when that passed). Each gets a history line. Then, with no row left on them, the two values go.
+    {
+      const [typeRows] = await conn.execute<any[]>(
+        "SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'SchoolEvent' AND COLUMN_NAME = 'status'");
+      const statusType = String(typeRows[0]?.t ?? '');
+      if (statusType.includes("'TENTATIVE'") || statusType.includes("'POSTPONED'")) {
+        const now = new Date();
+        const today = malaysiaDate(now);
+        await conn.beginTransaction();
+        try {
+          const [old] = await conn.execute<any[]>(
+            "SELECT e.`id`, e.`status`, e.`reason`, e.`announced`, DATE_FORMAT(e.`lastDay`, '%Y-%m-%d') AS lastDay, s.`name` AS stageName FROM `SchoolEvent` e LEFT JOIN `SchoolEventStage` s ON s.`id` = e.`stageId` WHERE e.`status` IN ('TENTATIVE','POSTPONED') FOR UPDATE");
+          for (const e of old) {
+            let detail: Record<string, unknown>;
+            if (e.status === 'TENTATIVE') {
+              await conn.execute("UPDATE `SchoolEvent` SET `status` = 'PLANNING', `announced` = NULL, `changedFrom` = NULL, `lastToldAt` = NULL, `version` = `version` + 1 WHERE `id` = ?", [e.id]);
+              await conn.execute("DELETE FROM `StaffNoticeSeen` WHERE `itemKind` = 'EVENT' AND `itemId` = ?", [e.id]);
+              detail = { from: 'TENTATIVE', to: 'PLANNING' };
+            } else {
+              // The rewrite is postponedAsCancelled (db/migrationSql.logic, unit-tested); as any Cancel, the reason and last stage go in the history.
+              const m = postponedAsCancelled({ reason: e.reason, announced: e.announced, lastDay: e.lastDay }, today);
+              await conn.execute(
+                "UPDATE `SchoolEvent` SET `status` = 'CANCELLED', `reason` = ?, `cancelledAt` = ?, `boardUntil` = ?, `version` = `version` + 1"
+                + (m.told ? ', `firstDay` = ?, `lastDay` = ?, `startMinute` = ?, `endMinute` = ?, `place` = ?, `monthOnly` = ?' : '') + ' WHERE `id` = ?',
+                [m.reason, now, m.boardUntil, ...(m.told ? [m.told.firstDay, m.told.lastDay, m.told.startMinute, m.told.endMinute, m.told.place, m.told.monthOnly ? 1 : 0] : []), e.id],
+              );
+              detail = { from: 'POSTPONED', to: 'CANCELLED', reason: m.reason, ...(e.stageName ? { stage: e.stageName } : {}) };
+            }
+            await conn.execute('INSERT INTO `SchoolEventHistory` (`id`, `eventId`, `kind`, `byUserId`, `byName`, `at`, `detail`) VALUES (?, ?, ?, NULL, NULL, ?, ?)',
+              [randomUUID(), e.id, 'STATUS_SIMPLIFIED', now, JSON.stringify(detail)]);
+          }
+          await conn.commit();
+          if (old.length) console.log(`[migrate] ${old.length} Tentative / Postponed event(s) moved to Planning / Cancelled`);
+        } catch (e) {
+          await conn.rollback();
+          throw e;
+        }
+        const [[left]] = await conn.execute<any[]>("SELECT COUNT(*) AS n FROM `SchoolEvent` WHERE `status` IN ('TENTATIVE','POSTPONED')");
+        if (!Number(left?.n ?? 0)) {
+          await conn.execute("ALTER TABLE `SchoolEvent` MODIFY `status` ENUM('PLANNING','CONFIRMED','CANCELLED') NOT NULL");
+          console.log('[migrate] SchoolEvent.status is now Planning / Confirmed / Cancelled');
+        }
+      }
+    }
+
     // Event stages (BR-EV-39, 40; ADR 0024). Once — when the list is empty — the starting list is made, in one
     // transaction (the app never lets the last stage go, so a restart never brings back stages the school deleted). Then,
-    // on every start, a live event (Planning, Tentative, Postponed, or Confirmed and not ended — Malaysia today; the SQL
+    // on every start, a live event (Planning, or Confirmed and not ended — Malaysia today; the SQL
     // twin of onAStageSql in schoolEvents.service) with no stage or an unknown one goes on the first stage (STAGE_ORDER). Past and cancelled ones are left as they are (they show Completed
     // or no stage).
     {
@@ -1801,7 +1848,7 @@ async function runMigrations() {
       }
       const malaysiaToday = malaysiaDate(new Date());
       const [repaired] = await conn.execute<any>(
-        "UPDATE `SchoolEvent` SET `stageId` = (SELECT `id` FROM (SELECT `id` FROM `SchoolEventStage` ORDER BY `sortOrder`, `createdAt` LIMIT 1) AS first) WHERE (`status` IN ('PLANNING','TENTATIVE','POSTPONED') OR (`status` = 'CONFIRMED' AND `lastDay` >= ?)) AND (`stageId` IS NULL OR `stageId` NOT IN (SELECT `id` FROM `SchoolEventStage`))",
+        "UPDATE `SchoolEvent` SET `stageId` = (SELECT `id` FROM (SELECT `id` FROM `SchoolEventStage` ORDER BY `sortOrder`, `createdAt` LIMIT 1) AS first) WHERE (`status` = 'PLANNING' OR (`status` = 'CONFIRMED' AND `lastDay` >= ?)) AND (`stageId` IS NULL OR `stageId` NOT IN (SELECT `id` FROM `SchoolEventStage`))",
         [malaysiaToday],
       );
       if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} event(s) had no stage — given the first one`);

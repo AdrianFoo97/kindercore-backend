@@ -93,10 +93,9 @@ export interface BoardItem {
 }
 
 /** Board order (BR-NB-11): waiting for my confirmation, then pinned, then the rest — newest first within each. */
-export function boardOrder<T extends BoardItem & { sortKey?: string }>(items: T[]): T[] {
+export function boardOrder<T extends BoardItem>(items: T[]): T[] {
   const group = (i: T) => (i.waiting ? 0 : i.pinned ? 1 : 2);
-  // Told at the same moment (events shared together, BR-EV-36): by their own order — an event's month or first day.
-  return [...items].sort((a, b) => group(a) - group(b) || b.at.getTime() - a.at.getTime() || (a.sortKey ?? '').localeCompare(b.sortKey ?? ''));
+  return [...items].sort((a, b) => group(a) - group(b) || b.at.getTime() - a.at.getTime());
 }
 
 /** Pinned only while current — a pin on a notice whose Show until has passed does nothing. */

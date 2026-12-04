@@ -13,7 +13,7 @@ import { NOTICE_CATEGORY as CAT, noticeCategoryRows } from '../fixtures/staffNot
 
 // School events on the server (school-events.md AC-EV-1 to 26; ADR 0022, 0023), over real HTTP through the real login:
 // who may manage them, Planning (nobody told), confirming, changes that tell staff and those that don't, a change of
-// audience, postpone / back on / cancel, delete, two managers at once, "seen", what staff are sent, the person in charge,
+// audience, a new date (no Postpone — school-events.md §15.1), cancel, delete, two managers at once, "seen", what staff are sent, the person in charge,
 // the managers' list and its clash marks, Home's Coming up, reminder claims and the bells' words. The board itself comes later.
 // The clock is faked (Date only) and everyone signs in under it, so a day can move forward without ending their session.
 
@@ -21,10 +21,12 @@ const API = '/api/school-events';
 const NOW = '2026-12-01T02:00:00Z'; // 10 AM on Tuesday 1 December 2026 in Malaysia
 /** An Operations Manager at Branch A (Support) — the second built-in role that manages events. */
 const OLI = { userId: 'u-oli', teacherId: 't-oli', email: 'oli@kindertech.test', name: 'Oli Operations', branches: [BRANCH.A], position: 'P-SUP', roles: ['builtin:OPERATIONS_MANAGER'] };
-const PEOPLE = { ...NB, oli: OLI };
+/** A second Principal (no branch), so two planners with staff records can act at once (ADR 0026: the Operations Manager only tracks). */
+const PIA = { userId: 'u-pia', teacherId: 't-pia', email: 'pia@kindertech.test', name: 'Pia Principal', branches: [] as string[], position: 'P-MGMT', roles: ['builtin:PRINCIPAL'] };
+const PEOPLE = { ...NB, oli: OLI, pia: PIA };
 type Who = keyof typeof PEOPLE;
 /** Everyone on the staff now (Gina has left; the admin has no staff record) — who an Everyone event reaches. */
-const STAFF: Who[] = ['pat', 'hana', 'dir', 'anna', 'sam', 'ben', 'bo', 'lead', 'cus', 'oli'];
+const STAFF: Who[] = ['pat', 'hana', 'dir', 'anna', 'sam', 'ben', 'bo', 'lead', 'cus', 'oli', 'pia'];
 const AT_A: Who[] = ['pat', 'anna', 'sam', 'bo', 'oli'];
 const AT_B: Who[] = ['hana', 'ben', 'bo', 'lead', 'cus'];
 const EVERYONE = { everyone: true, branchIds: [] as string[], departmentIds: [] as string[] };
@@ -76,7 +78,6 @@ async function formOf(id: string): Promise<Form> {
 const edit = async (id: string, over: Partial<Form> = {}, who: Who = 'pat', version?: number) =>
   call(who, 'PATCH', `${API}/${id}`, { ...(await formOf(id)), ...over, version: version ?? (await row(id)).version });
 const confirm = async (id: string, who: Who = 'pat', version?: number) => call(who, 'POST', `${API}/${id}/confirm`, { version: version ?? (await row(id)).version });
-const postpone = (id: string, reason: string | null = null, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/postpone`, { reason });
 const cancel = (id: string, reason: string | null, who: Who = 'pat') => call(who, 'POST', `${API}/${id}/cancel`, { reason });
 const remove = (id: string, who: Who = 'pat') => call(who, 'DELETE', `${API}/${id}`);
 const managerView = async (id: string, who: Who = 'pat') => (await call(who, 'GET', `${API}/${id}`)).body;
@@ -114,15 +115,19 @@ beforeAll(async () => {
   await resetTables(schoolEvents, schoolEventHistory, staffNoticeSeen, staffNoticeCategories, notifications, notificationMutes,
     userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
   const rows = await nbRows();
-  teacherRows = [...rows.teachers, nbTeacherRow({ ...OLI, teacherId: OLI.teacherId })];
+  teacherRows = [...rows.teachers, nbTeacherRow({ ...OLI, teacherId: OLI.teacherId }), nbTeacherRow({ ...PIA, teacherId: PIA.teacherId })];
   await db.insert(departments).values(rows.departments);
   await db.insert(positions).values(rows.positions);
   await db.insert(teachers).values(teacherRows);
   await db.insert(users).values([...rows.users, {
     id: OLI.userId, email: OLI.email, name: OLI.name, passwordHash: await bcrypt.hash(NB_PASSWORD, 4), role: 'USER', activated: true,
     teacherId: OLI.teacherId, createdAt: new Date(NOW), updatedAt: new Date(NOW),
+  }, {
+    id: PIA.userId, email: PIA.email, name: PIA.name, passwordHash: await bcrypt.hash(NB_PASSWORD, 4), role: 'USER', activated: true,
+    teacherId: PIA.teacherId, createdAt: new Date(NOW), updatedAt: new Date(NOW),
   }]);
-  await db.insert(userAuthRoles).values([...rows.userAuthRoles, { id: 'uar-oli', userId: OLI.userId, authRoleId: 'builtin:OPERATIONS_MANAGER', createdAt: new Date(NOW) }]);
+  await db.insert(userAuthRoles).values([...rows.userAuthRoles, { id: 'uar-oli', userId: OLI.userId, authRoleId: 'builtin:OPERATIONS_MANAGER', createdAt: new Date(NOW) },
+    { id: 'uar-pia', userId: PIA.userId, authRoleId: 'builtin:PRINCIPAL', createdAt: new Date(NOW) }]);
   await db.insert(authRoles).values(rows.authRoles);
   await db.insert(authRoleModules).values(rows.authRoleModules);
   await db.insert(authRoleViews).values(rows.authRoleViews);
@@ -143,46 +148,55 @@ afterAll(async () => {
 });
 
 describe('School events — who may manage them', () => {
-  it('lets the Principal, the Operations Manager and an admin manage events, and refuses a Supervisor, a Teacher, an HR Manager and a Team Lead every manager route (AC-EV-1)', async () => {
+  it('lets the Principal and an admin plan events, the Operations Manager and a Supervisor only track them — and refuses a Teacher, an HR Manager and a Team Lead every manager route (AC-EV-1, AC-EV-46, AC-EV-48)', async () => {
     const id = await add();
-    const managerRoutes: [string, string, unknown?][] = [
-      ['GET', API], ['GET', `${API}/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true`], ['GET', `${API}/staff`],
+    const shown = await add({ title: 'Concert' });
+    ok(await confirm(shown));
+    const planRoutes: [string, string, unknown?][] = [
+      ['GET', `${API}/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true`], ['GET', `${API}/staff`], ['GET', `${API}?view=year&year=2026`],
+      ['GET', `${API}/copy-plan?year=2026`], ['POST', `${API}/copy-plan`, { year: 2026, ids: [shown] }],
       ['POST', API, FORM], ['PATCH', `${API}/${id}`, { ...FORM, version: 1 }], ['DELETE', `${API}/${id}`],
-      ['POST', `${API}/${id}/confirm`, { version: 1 }], ['POST', `${API}/${id}/postpone`, { reason: null }],
-      ['POST', `${API}/${id}/cancel`, { reason: 'x' }], ['GET', `${API}/${id}/history`],
+      ['POST', `${API}/${id}/confirm`, { version: 1 }], ['POST', `${API}/${shown}/cancel`, { reason: 'x' }],
     ];
-    const notRefused: string[] = [];
-    for (const who of ['sam', 'anna', 'hana', 'lead'] as const) {
-      for (const [m, p, b] of managerRoutes) { const r = await call(who, m, p, b); if (r.status !== 403) notRefused.push(`${who} ${m} ${p} → ${r.status}`); }
-    }
-    for (const [m, p, b] of [...managerRoutes, ['GET', `${API}/coming-up`], ['GET', `${API}/${id}`], ['POST', `${API}/${id}/seen`, { version: 1 }]] as [string, string, unknown?][]) {
-      const r = await call('nobody', m, p, b);
-      if (r.status !== 401) notRefused.push(`nobody ${m} ${p} → ${r.status}`);
-    }
-    expect(notRefused).toEqual([]);
+    const trackRoutes: [string, string, unknown?][] = [
+      ['GET', API], ['GET', `${API}?view=past`], ['GET', `${API}/${shown}/history`], ['PUT', `${API}/${shown}/notes`, { notes: 'x', notesUpdatedAt: null }],
+    ];
+    const wrong: string[] = [];
+    const expectStatus = async (who: Who | 'nobody', routes: [string, string, unknown?][], status: number) => {
+      for (const [m, p, b] of routes) { const r = await call(who, m, p, b); if (r.status !== status) wrong.push(`${who} ${m} ${p} → ${r.status}, not ${status}`); }
+    };
+    for (const who of ['anna', 'hana', 'lead'] as const) await expectStatus(who, [...planRoutes, ...trackRoutes], 403);
+    for (const who of ['sam', 'oli'] as const) await expectStatus(who, planRoutes, 403);
+    await expectStatus('nobody', [...planRoutes, ...trackRoutes, ['GET', `${API}/coming-up`], ['GET', `${API}/${id}`], ['POST', `${API}/${id}/seen`, { version: 1 }]], 401);
+    expect(wrong).toEqual([]);
     expect(await row(id)).toMatchObject({ status: 'PLANNING', version: 1 });
-    expect((await db.select().from(schoolEvents)).length).toBe(1);
+    expect(await row(shown)).toMatchObject({ status: 'CONFIRMED', notes: null });
+    expect((await db.select().from(schoolEvents)).length).toBe(2);
 
-    for (const who of ['pat', 'oli', 'admin'] as const) {
+    // Trackers: the list, the history and the notes of a Confirmed event (BR-EV-51).
+    for (const who of ['sam', 'oli'] as const) {
+      expect((await call(who, 'GET', API)).status, who).toBe(200);
+      expect((await call(who, 'GET', `${API}/${shown}/history`)).status, who).toBe(200);
+    }
+    for (const who of ['pat', 'pia', 'admin'] as const) {
       expect((await call(who, 'GET', API)).status, who).toBe(200);
       expect((await call(who, 'GET', `${API}/staff`)).status, who).toBe(200);
       const mine = await add({ title: `Planned by ${who}` }, who);
       ok(await edit(mine, { place: 'Field' }, who));
       ok(await confirm(mine, who));
-      ok(await postpone(mine, null, who));
       ok(await cancel(mine, 'Rained off', who));
-      expect((await call(who, 'GET', `${API}/${mine}/history`)).body.events.map((e: any) => e.kind)).toEqual(['CANCELLED', 'POSTPONED', 'CONFIRMED', 'EDITED', 'ADDED']);
+      expect((await call(who, 'GET', `${API}/${mine}/history`)).body.events.map((e: any) => e.kind)).toEqual(['CANCELLED', 'CONFIRMED', 'EDITED', 'ADDED']);
       ok(await remove(await add({ title: `Dropped by ${who}` }, who), who));
     }
   }, 60_000); // ~50 requests over HTTP — more than the 5-second default on a busy machine
 
   it('offers as person in charge only current staff, by name and position, in name order — and refuses anyone who can’t manage events', async () => {
-    const r = await call('oli', 'GET', `${API}/staff`);
+    const r = await call('pat', 'GET', `${API}/staff`);
     expect(Object.keys(r.body)).toEqual(['staff']);
     expect(r.body.staff.map((p: any) => p.name)).toEqual(STAFF.map(w => PEOPLE[w].name).sort((a, b) => a.localeCompare(b)));
     for (const p of r.body.staff) expect(Object.keys(p).sort()).toEqual(['id', 'name', 'positionName']);
     expect(r.body.staff.find((p: any) => p.id === 't-anna')).toEqual({ id: 't-anna', name: 'Anna Academic', positionName: 'Teacher' });
-    expect((await call('anna', 'GET', `${API}/staff`)).status).toBe(403);
+    for (const who of ['anna', 'sam', 'oli'] as const) expect((await call(who, 'GET', `${API}/staff`)).status, who).toBe(403);
   });
 });
 
@@ -232,7 +246,9 @@ describe('School events — confirming', () => {
     const r = await staffView('anna', id);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ status: 'CONFIRMED', phase: 'UPCOMING', seen: false, firstDay: '2026-12-12', category: { id: CAT.events, name: 'Events', icon: 'faStar', color: '#ec4899' } });
-    for (const who of ['ben', 'sam', 'hana', 'lead'] as const) expect((await staffView(who, id)).status, who).toBe(404);
+    for (const who of ['ben', 'cus', 'hana', 'lead'] as const) expect((await staffView(who, id)).status, who).toBe(404);
+    // A Supervisor outside the audience tracks events, so opens it as a manager — but not as staff.
+    expect((await call('sam', 'GET', `${API}/${id}?view=staff`)).status).toBe(404);
     expect((await comingUp('anna')).items.map((i: any) => i.id)).toEqual([id]);
     expect((await comingUp('ben')).items).toEqual([]);
     expect((await history(id))[0]).toMatchObject({ kind: 'CONFIRMED', byName: (await row(id)).updatedByName, detail: { told: 2 } });
@@ -249,16 +265,16 @@ describe('School events — confirming', () => {
   });
 
   it('marks it seen for the manager in its audience who confirms or moves it, with no bell for them — everyone else has it unread (AC-EV-26)', async () => {
-    const id = await add({}, 'oli');
-    ok(await confirm(id, 'oli'));
-    expect(await bells()).toEqual(bellsTo(but(STAFF, 'oli'), 'School event: Sports day, Sat 12 Dec, 9:00 AM'));
-    expect(await seenBy(id)).toEqual(['oli']);
+    const id = await add({}, 'pia');
+    ok(await confirm(id, 'pia'));
+    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pia'), 'School event: Sports day, Sat 12 Dec, 9:00 AM'));
+    expect(await seenBy(id)).toEqual(['pia']);
     expect((await staffView('anna', id)).body.seen).toBe(false);
     await seeAll(id, ['anna']);
     await db.delete(notifications);
-    ok(await edit(id, { firstDay: '2026-12-13', lastDay: '2026-12-13' }, 'oli'));
-    expect(await bells()).toEqual(bellsTo(but(STAFF, 'oli'), 'Changed: Sports day, now Sun 13 Dec, 9:00 AM'));
-    expect(await seenBy(id)).toEqual(['oli']);
+    ok(await edit(id, { firstDay: '2026-12-13', lastDay: '2026-12-13' }, 'pia'));
+    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pia'), 'Changed: Sports day, now Sun 13 Dec, 9:00 AM'));
+    expect(await seenBy(id)).toEqual(['pia']);
   });
 
   it('sends no bell to someone who switched School events off, but they can still open it, unread, and see it on Home (AC-EV-21)', async () => {
@@ -309,8 +325,9 @@ describe('School events — changing a confirmed event', () => {
     await db.delete(notifications);
     ok(await edit(id, { audience: branch(BRANCH.B) }));
     expect(await bells()).toEqual([]);
-    // Pat and Oli manage events, so they still open it as managers; Anna and Sam (Branch A only) can't.
-    for (const who of ['anna', 'sam'] as const) expect((await staffView(who, id)).status, who).toBe(404);
+    // Pat plans and Oli and Sam track events, so they still open it as managers; Anna (Branch A only) can't, nor Sam as staff.
+    expect((await staffView('anna', id)).status).toBe(404);
+    expect((await call('sam', 'GET', `${API}/${id}?view=staff`)).status).toBe(404);
     expect((await staffView('bo', id)).status).toBe(200);
   });
 
@@ -348,51 +365,57 @@ describe('School events — changing a confirmed event', () => {
   });
 });
 
-describe('School events — postpone, back on, cancel', () => {
-  it('postpones with the reason “Haze”: a Postponed bell, unread again, off Home and clashing with nothing — and works with no reason too (AC-EV-11)', async () => {
+describe('School events — a new date, and cancel', () => {
+  it('keeps a Confirmed event moved by haze to a best-guess 9 January Confirmed — a Changed bell, “Was 12 December”, unread again — and tells staff again the same way when it moves to 16 January (AC-EV-41)', async () => {
     const id = await confirmedEvent();
-    const fair = await add({ title: 'Book fair' });
-    expect((await managerView(fair)).clashes.map((c: any) => c.id)).toEqual([id]);
-    await seeAll(id, ['anna']);
-    ok(await postpone(id, 'Haze'));
-    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Postponed: Sports day'));
-    expect((await staffView('anna', id)).body).toMatchObject({ status: 'POSTPONED', phase: 'POSTPONED', reason: 'Haze', firstDay: '2026-12-12', seen: false });
-    expect((await comingUp('anna')).items).toEqual([]);
-    expect((await managerView(fair)).clashes).toEqual([]);
-    expect((await managerView(id)).clashes).toEqual([]);
-    expect((await history(id))[0]).toMatchObject({ kind: 'POSTPONED', detail: { reason: 'Haze' } });
-    const quiet = await confirmedEvent({ title: 'Concert' });
-    ok(await postpone(quiet));
-    expect((await staffView('anna', quiet)).body).toMatchObject({ status: 'POSTPONED', reason: null });
-  });
-
-  it('keeps a Postponed event’s new dates from staff until it’s back on — then a Back on bell, Changed with the old date, unread and on Home (AC-EV-25, AC-EV-12)', async () => {
-    const id = await confirmedEvent();
-    ok(await postpone(id, 'Haze'));
-    await seeAll(id, ['anna']);
-    await db.delete(notifications);
-    ok(await edit(id, { firstDay: '2026-12-20', lastDay: '2026-12-20' }));
-    expect(await bells()).toEqual([]);
-    expect((await staffView('anna', id)).body).toMatchObject({ status: 'POSTPONED', firstDay: '2026-12-12', changedFrom: null, seen: true });
-    ok(await confirm(id));
-    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Back on: Sports day, Sun 20 Dec, 9:00 AM'));
+    await seeAll(id, but(STAFF, 'pat'));
+    ok(await edit(id, { firstDay: '2027-01-09', lastDay: '2027-01-09' }));
+    expect(await row(id)).toMatchObject({ status: 'CONFIRMED', firstDay: '2027-01-09', reason: null });
+    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Changed: Sports day, now Sat 9 Jan, 9:00 AM'));
+    expect(await seenBy(id)).toEqual(['pat']);
     expect((await staffView('anna', id)).body).toMatchObject({
-      status: 'CONFIRMED', firstDay: '2026-12-20', reason: null, seen: false,
+      status: 'CONFIRMED', phase: 'UPCOMING', firstDay: '2027-01-09', seen: false, reason: null,
       changedFrom: { firstDay: '2026-12-12', lastDay: '2026-12-12', startMinute: 540, endMinute: 720, place: 'Hall' },
     });
-    expect((await comingUp('anna')).items).toEqual([expect.objectContaining({ id, firstDay: '2026-12-20', changed: true })]);
-    expect((await history(id)).map(h => h.kind)).toEqual(['BACK_ON', 'EDITED', 'POSTPONED', 'CONFIRMED', 'ADDED']);
-  });
+    expect((await comingUp('anna')).items).toEqual([expect.objectContaining({ id, firstDay: '2027-01-09', changed: true })]);
+    expect(await managerView(id)).toMatchObject({ status: 'CONFIRMED', canEdit: true, canCancel: true, canConfirm: false, canDelete: false });
+    expect((await history(id))[0]).toMatchObject({ kind: 'CHANGED' });
 
-  it('puts a Postponed event back on its same dates with no Changed mark', async () => {
+    await seeAll(id, but(STAFF, 'pat'));
+    await db.delete(notifications);
+    ok(await edit(id, { firstDay: '2027-01-16', lastDay: '2027-01-16' }));
+    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Changed: Sports day, now Sat 16 Jan, 9:00 AM'));
+    expect((await staffView('anna', id)).body).toMatchObject({ status: 'CONFIRMED', firstDay: '2027-01-16', seen: false, changedFrom: { firstDay: '2027-01-09' } });
+    expect((await history(id)).map(h => h.kind)).toEqual(['CHANGED', 'CHANGED', 'CONFIRMED', 'ADDED']);
+  }, 60_000);
+
+  it('cancels instead with “Haze: new date to come” — a Cancelled bell — and a new event for the new date starts in Planning, unseen by staff (AC-EV-41)', async () => {
     const id = await confirmedEvent();
-    ok(await postpone(id));
-    ok(await confirm(id));
-    expect(await bells()).toContain('anna: Back on: Sports day, Sat 12 Dec, 9:00 AM');
-    expect((await staffView('anna', id)).body).toMatchObject({ status: 'CONFIRMED', changedFrom: null });
+    ok(await cancel(id, 'Haze: new date to come'));
+    expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Cancelled: Sports day'));
+    expect((await staffView('anna', id)).body).toMatchObject({ status: 'CANCELLED', reason: 'Haze: new date to come' });
+    await db.delete(notifications);
+    const again = await add({ title: 'Sports day', firstDay: '2027-01-16', lastDay: '2027-01-16' });
+    expect(await row(again)).toMatchObject({ status: 'PLANNING' });
+    expect((await staffView('anna', again)).status).toBe(404);
+    expect(await bells()).toEqual([]);
   });
 
-  it('cancels only with a reason: a Cancelled bell, the reason shown, off Home — and then no change, confirm, postpone or delete is taken (AC-EV-13)', async () => {
+  it('answers 404 to a Postpone or a Share sent straight to the server — those are gone — and changes nothing (AC-EV-32)', async () => {
+    const id = await confirmedEvent();
+    const plan = await add({ title: 'Concert' });
+    const before = [await row(id), await row(plan)];
+    expect((await call('pat', 'POST', `${API}/${id}/postpone`, { reason: 'Haze' })).status).toBe(404);
+    expect((await call('pat', 'POST', `${API}/share`, { items: [{ id: plan, version: 1 }] })).status).toBe(404);
+    expect((await call('pat', 'GET', `${API}/share-check?ids=${plan}`)).status).toBe(404);
+    expect([await row(id), await row(plan)]).toEqual(before);
+    expect(await bells()).toEqual([]);
+    const view = await managerView(id);
+    expect(view).not.toHaveProperty('canPostpone');
+    expect(view).not.toHaveProperty('canShare');
+  });
+
+  it('cancels only with a reason: a Cancelled bell, the reason shown, off Home — and then no change, confirm or delete is taken (AC-EV-13)', async () => {
     const id = await confirmedEvent();
     for (const reason of [null, '   ']) expect(await cancel(id, reason), String(reason)).toMatchObject({ status: 400, body: { message: 'Add a reason.' } });
     expect((await row(id)).status).toBe('CONFIRMED');
@@ -401,18 +424,17 @@ describe('School events — postpone, back on, cancel', () => {
     expect(await bells()).toEqual(bellsTo(but(STAFF, 'pat'), 'Cancelled: Sports day'));
     expect((await staffView('anna', id)).body).toMatchObject({ status: 'CANCELLED', phase: 'CANCELLED', reason: 'Venue flooded', seen: false });
     expect((await comingUp('anna')).items).toEqual([]);
-    expect(await managerView(id)).toMatchObject({ canEdit: false, canConfirm: false, canPostpone: false, canCancel: false, canDelete: false });
+    expect(await managerView(id)).toMatchObject({ canEdit: false, canConfirm: false, canCancel: false, canDelete: false });
     const refused = { status: 400, body: { message: 'This event was cancelled.' } };
     expect(await edit(id, { place: 'Gym' })).toMatchObject(refused);
     expect(await confirm(id)).toMatchObject(refused);
-    expect(await postpone(id)).toMatchObject(refused);
     expect(await cancel(id, 'Again')).toMatchObject(refused);
     expect(await remove(id)).toMatchObject({ status: 409, body: { message: 'This event was cancelled.' } });
     expect(await row(id)).toMatchObject({ status: 'CANCELLED', place: 'Hall', reason: 'Venue flooded' });
     expect((await bells()).length).toBe(STAFF.length - 1);
   });
 
-  it('keeps an event cancelled on 1 December, due 10 to 12 December, current until the 12th ends; a Postponed one cancelled on the 1st is past on the 2nd (AC-EV-14)', async () => {
+  it('keeps an event cancelled on 1 December, due 10 to 12 December, current until the 12th ends, then past — and one cancelled while it’s on, until its last day (AC-EV-14)', async () => {
     const id = await confirmedEvent({ firstDay: '2026-12-10', lastDay: '2026-12-12' });
     ok(await cancel(id, 'Haze'));
     expect((await row(id)).boardUntil).toBe('2026-12-12');
@@ -422,22 +444,13 @@ describe('School events — postpone, back on, cancel', () => {
     expect((await staffView('anna', id)).body).toMatchObject({ status: 'CANCELLED', phase: 'PAST' });
 
     to(NOW);
-    const concert = await confirmedEvent({ title: 'Concert' });
-    ok(await postpone(concert));
-    ok(await cancel(concert, 'No hall'));
-    expect((await row(concert)).boardUntil).toBe('2026-12-01');
-    expect((await staffView('anna', concert)).body.phase).toBe('CANCELLED');
-    to('2026-12-02T02:00:00Z');
-    expect((await staffView('anna', concert)).body.phase).toBe('PAST');
-  });
-
-  it('still cancels a Postponed event after its old dates have passed (AC-EV-25)', async () => {
-    const id = await confirmedEvent({ firstDay: '2026-12-02', lastDay: '2026-12-02' });
-    ok(await postpone(id));
-    to('2026-12-05T02:00:00Z');
-    expect((await managerView(id)).canCancel).toBe(true);
-    ok(await cancel(id, 'Not rescheduled'));
-    expect(await row(id)).toMatchObject({ status: 'CANCELLED', boardUntil: '2026-12-05' });
+    const fair = await confirmedEvent({ title: 'Book fair', firstDay: '2026-12-01', lastDay: '2026-12-03' });
+    to('2026-12-02T02:00:00Z'); // on its second day
+    ok(await cancel(fair, 'No hall'));
+    expect((await row(fair)).boardUntil).toBe('2026-12-03');
+    expect((await staffView('anna', fair)).body.phase).toBe('CANCELLED');
+    to('2026-12-03T16:00:00Z'); // midnight — 4 December
+    expect((await staffView('anna', fair)).body.phase).toBe('PAST');
   });
 
   it('deletes only a Planning event, telling nobody — and refuses the rest with “Cancel it instead.”, “This event was cancelled.” or “This event has ended.” (AC-EV-15, AC-EV-16)', async () => {
@@ -449,9 +462,9 @@ describe('School events — postpone, back on, cancel', () => {
 
     const confirmed = await confirmedEvent({ title: 'Concert' });
     expect(await remove(confirmed)).toMatchObject({ status: 409, body: { message: 'Cancel it instead.' } });
-    const postponed = await confirmedEvent({ title: 'Fair' });
-    ok(await postpone(postponed));
-    expect(await remove(postponed)).toMatchObject({ status: 409, body: { message: 'Cancel it instead.' } });
+    const moved = await confirmedEvent({ title: 'Fair' });
+    ok(await edit(moved, { firstDay: '2027-01-09', lastDay: '2027-01-09' }));
+    expect(await remove(moved)).toMatchObject({ status: 409, body: { message: 'Cancel it instead.' } });
     const cancelled = await confirmedEvent({ title: 'Trip' });
     ok(await cancel(cancelled, 'Bus broke down'));
     expect(await remove(cancelled)).toMatchObject({ status: 409, body: { message: 'This event was cancelled.' } });
@@ -460,7 +473,7 @@ describe('School events — postpone, back on, cancel', () => {
     expect(await remove(past)).toMatchObject({ status: 409, body: { message: 'This event has ended.' } });
     expect(await edit(past, { place: 'Gym' })).toMatchObject({ status: 400, body: { message: 'This event has ended.' } });
     expect((await remove('no-such-event')).status).toBe(404);
-    for (const id of [confirmed, postponed, cancelled, past]) expect(await row(id), id).toBeDefined();
+    for (const id of [confirmed, moved, cancelled, past]) expect(await row(id), id).toBeDefined();
   });
 });
 
@@ -468,7 +481,7 @@ describe('School events — two managers at once', () => {
   it('refuses a save or a confirm from an older copy with 409 — the event as it is now and who changed it — and writes nothing', async () => {
     const id = await add();
     const { version } = await row(id);
-    ok(await edit(id, { title: 'Sports day (indoor)' }, 'oli'));
+    ok(await edit(id, { title: 'Sports day (indoor)' }, 'pia'));
     const now = await row(id);
     const r = await edit(id, { place: 'Gym' }, 'pat', version);
     expect(r.status).toBe(409);
@@ -485,11 +498,10 @@ describe('School events — two managers at once', () => {
 
   it('answers 404 to anything done to an event someone deleted', async () => {
     const id = await add();
-    ok(await remove(id, 'oli'));
+    ok(await remove(id, 'pia'));
     const gone = { status: 404, body: { message: 'This event isn’t available.' } };
     expect(await call('pat', 'PATCH', `${API}/${id}`, { ...FORM, version: 1 })).toMatchObject(gone);
     expect(await call('pat', 'POST', `${API}/${id}/confirm`, { version: 1 })).toMatchObject(gone);
-    expect(await postpone(id)).toMatchObject(gone);
     expect(await cancel(id, 'x')).toMatchObject(gone);
     expect(await remove(id)).toMatchObject(gone);
     expect(await call('pat', 'GET', `${API}/${id}/history`)).toMatchObject(gone);
@@ -500,7 +512,7 @@ describe('School events — two managers at once', () => {
     for (let round = 0; round < 4; round++) {
       await resetTables(schoolEvents, schoolEventHistory, staffNoticeSeen, notifications);
       const id = await add();
-      const [a, b] = await Promise.all([confirm(id, 'pat', 1), confirm(id, 'oli', 1)]);
+      const [a, b] = await Promise.all([confirm(id, 'pat', 1), confirm(id, 'pia', 1)]);
       expect([a.status, b.status].sort(), `round ${round}`).toEqual([204, 409]);
       expect((await history(id)).filter(h => h.kind === 'CONFIRMED')).toHaveLength(1);
       const sent = await bells();
@@ -509,19 +521,23 @@ describe('School events — two managers at once', () => {
     }
   }, 60_000);
 
-  it('ends Cancelled when one manager postpones and another cancels at the same moment — the postpone either lands first or is refused with the reason', async () => {
+  it('ends Cancelled when one manager moves the date and another cancels at the same moment — the move either lands first or is refused, never a server error', async () => {
     for (let round = 0; round < 5; round++) {
       await resetTables(schoolEvents, schoolEventHistory, staffNoticeSeen, notifications);
       const id = await confirmedEvent();
-      const [p, c] = await Promise.all([postpone(id, 'Rain', 'pat'), cancel(id, 'Hall booked', 'oli')]);
+      const body = { ...(await formOf(id)), firstDay: '2027-01-09', lastDay: '2027-01-09', version: (await row(id)).version };
+      const [m, c] = await Promise.all([call('pat', 'PATCH', `${API}/${id}`, body), cancel(id, 'Hall booked', 'admin')]);
       expect(c.status, `round ${round}: ${JSON.stringify(c.body)}`).toBe(204);
-      expect([204, 400], `round ${round}: ${JSON.stringify(p.body)}`).toContain(p.status);
-      if (p.status === 400) expect(p.body.message).toBe('This event was cancelled.');
+      expect([204, 400, 409], `round ${round}: ${JSON.stringify(m.body)}`).toContain(m.status);
+      if (m.status === 400) expect(m.body.message).toBe('This event was cancelled.');
       expect(await row(id)).toMatchObject({ status: 'CANCELLED', reason: 'Hall booked' });
       const kinds = (await history(id)).map(h => h.kind);
       // Sent at the same moment, the two lines may share a time — counted, not ordered.
       expect(kinds.filter(k => k === 'CANCELLED')).toHaveLength(1);
-      expect(kinds.filter(k => k === 'POSTPONED')).toHaveLength(p.status === 204 ? 1 : 0);
+      expect(kinds.filter(k => k === 'CHANGED')).toHaveLength(m.status === 204 ? 1 : 0);
+      // Nobody gets two Cancelled bells.
+      const cancelledBells = (await bells()).filter(b => b.endsWith('Cancelled: Sports day'));
+      expect(new Set(cancelledBells).size).toBe(cancelledBells.length);
     }
   }, 60_000);
 });
@@ -588,20 +604,20 @@ describe('School events — what staff are sent', () => {
 });
 
 describe('School events — the managers’ list', () => {
-  it('lists Upcoming soonest first with Postponed last, and Past (ended and cancelled) latest first (BR-EV-31)', async () => {
+  it('lists Upcoming soonest first — a moved event under its new date — and Past (ended and cancelled) latest first (BR-EV-31)', async () => {
     await add({ title: 'Planning 15th', firstDay: '2026-12-15', lastDay: '2026-12-15' });
     await confirmedEvent({ title: 'Concert 10th', firstDay: '2026-12-10', lastDay: '2026-12-10' });
     await add({ title: 'Art day 10th', firstDay: '2026-12-10', lastDay: '2026-12-10' });
-    ok(await postpone(await confirmedEvent({ title: 'Fair 5th', firstDay: '2026-12-05', lastDay: '2026-12-05' })));
+    ok(await edit(await confirmedEvent({ title: 'Fair moved to 18th', firstDay: '2026-12-05', lastDay: '2026-12-05' }), { firstDay: '2026-12-18', lastDay: '2026-12-18' }));
     await confirmedEvent({ title: 'Open day 1st', firstDay: '2026-12-01', lastDay: '2026-12-01' });
     ok(await cancel(await confirmedEvent({ title: 'Trip 20th', firstDay: '2026-12-20', lastDay: '2026-12-20' }), 'Bus broke down'));
     to('2026-12-02T02:00:00Z');
-    expect((await list()).map(e => e.title)).toEqual(['Art day 10th', 'Concert 10th', 'Planning 15th', 'Fair 5th']);
+    expect((await list()).map(e => e.title)).toEqual(['Art day 10th', 'Concert 10th', 'Planning 15th', 'Fair moved to 18th']);
     expect((await list('past')).map(e => [e.title, e.status, e.phase])).toEqual([['Trip 20th', 'CANCELLED', 'CANCELLED'], ['Open day 1st', 'CONFIRMED', 'PAST']]);
     expect((await list())[0]).toMatchObject({ audience: EVERYONE, audienceCount: STAFF.length, announced: null, clashes: expect.any(Array) });
   });
 
-  it('marks a Planning Branch A event and a Confirmed Everyone event that share a day as clashing, both ways — not once the other is postponed, nor a Branch B one nobody shares, nor stale plans (AC-EV-4)', async () => {
+  it('marks a Planning Branch A event and a Confirmed Everyone event that share a day as clashing, both ways — not once the other is cancelled, nor a Branch B one nobody shares, nor stale plans (AC-EV-4)', async () => {
     // Bo works at Branch B only in this test, so nobody works at both branches.
     await db.update(teachers).set({ branchIds: [BRANCH.B] }).where(eq(teachers.id, NB.bo.teacherId));
     to('2026-11-20T02:00:00Z');
@@ -615,13 +631,13 @@ describe('School events — the managers’ list', () => {
     expect(await marks()).toEqual({
       'Stale plan 1': [], 'Stale plan 2': [], 'Planning A': ['Fair'], 'Fair': ['Branch B only', 'Planning A'], 'Branch B only': ['Fair'],
     });
-    ok(await postpone(fair));
-    expect(await marks()).toEqual({ 'Stale plan 1': [], 'Stale plan 2': [], 'Planning A': [], 'Branch B only': [], 'Fair': [] });
+    ok(await cancel(fair, 'Rain'));
+    expect(await marks()).toEqual({ 'Stale plan 1': [], 'Stale plan 2': [], 'Planning A': [], 'Branch B only': [] });
   });
 
   it('counts the staff an audience reaches and names the clashes for the form, leaving out the event being edited — and gives the count alone before a date is picked', async () => {
     const fair = await confirmedEvent({ title: 'Fair' });
-    const check = async (q: string) => (await call('oli', 'GET', `${API}/check?${q}`));
+    const check = async (q: string) => (await call('pia', 'GET', `${API}/check?${q}`));
     expect((await check('firstDay=2026-12-12&lastDay=2026-12-12&everyone=false&branchIds=br-a&departmentIds=ACADEMIC')).body).toEqual({
       audienceCount: 2, clashes: [{ id: fair, title: 'Fair', status: 'CONFIRMED', firstDay: '2026-12-12', lastDay: '2026-12-12' }],
     });
@@ -636,13 +652,13 @@ describe('School events — the managers’ list', () => {
 });
 
 describe('School events — Home’s Coming up', () => {
-  it('shows a staff member their nearest 3 Confirmed events — not Planning or Postponed ones — and marks one that changed (AC-EV-19)', async () => {
+  it('shows a staff member their nearest 3 Confirmed events — not Planning or Cancelled ones — and marks one that changed (AC-EV-19)', async () => {
     const day = (d: number) => `2026-12-${String(d).padStart(2, '0')}`;
     for (const [title, d, startMinute] of [['3rd 9:00', 3, 540], ['3rd 14:00', 3, 840], ['9th', 9, null], ['20th', 20, null], ['30th', 30, null]] as const) {
       await confirmedEvent({ title, firstDay: day(d), lastDay: day(d), startMinute, endMinute: null });
     }
     await add({ title: 'Planning 2nd', firstDay: day(2), lastDay: day(2) });
-    ok(await postpone(await confirmedEvent({ title: 'Postponed 2nd', firstDay: day(2), lastDay: day(2) })));
+    ok(await cancel(await confirmedEvent({ title: 'Cancelled 2nd', firstDay: day(2), lastDay: day(2) }), 'Rain'));
     const card = await comingUp('anna');
     expect(card.eventsCategoryId).toBe(CAT.events);
     expect(card.items.map((i: any) => i.title)).toEqual(['3rd 9:00', '3rd 14:00', '9th']);
@@ -672,21 +688,19 @@ describe('School events — reminders and bells', () => {
     expect(await row(id)).toMatchObject({ remindedWeekFor: '2026-12-08', remindedDayFor: '2026-12-08' });
   });
 
-  it('words each bell for what happened and opens the event — School event, Changed, Postponed, Back on, Cancelled — never to the manager who did it (BR-EV-29)', async () => {
+  it('words each bell for what happened and opens the event — School event, Changed, Changed again, Cancelled — never to the manager who did it (BR-EV-29)', async () => {
     const id = await add();
     const steps: [string, () => Promise<Reply>][] = [
       ['2026-12-01T02:00:00Z', () => confirm(id)],
       ['2026-12-01T02:01:00Z', () => edit(id, { firstDay: '2026-12-13', lastDay: '2026-12-13' })],
-      ['2026-12-01T02:02:00Z', () => postpone(id, 'Haze')],
-      ['2026-12-01T02:03:00Z', () => edit(id, { firstDay: '2026-12-20', lastDay: '2026-12-20' })],
-      ['2026-12-01T02:04:00Z', () => confirm(id)],
-      ['2026-12-01T02:05:00Z', () => cancel(id, 'Rain all week')],
+      ['2026-12-01T02:02:00Z', () => edit(id, { firstDay: '2026-12-20', lastDay: '2026-12-20' })],
+      ['2026-12-01T02:03:00Z', () => cancel(id, 'Rain all week')],
     ];
     for (const [at, step] of steps) { to(at); ok(await step()); }
     const toAnna = await db.select().from(notifications).where(eq(notifications.userId, NB.anna.userId)).orderBy(asc(notifications.createdAt));
     expect(toAnna.map(n => n.title)).toEqual([
-      'School event: Sports day, Sat 12 Dec, 9:00 AM', 'Changed: Sports day, now Sun 13 Dec, 9:00 AM', 'Postponed: Sports day',
-      'Back on: Sports day, Sun 20 Dec, 9:00 AM', 'Cancelled: Sports day',
+      'School event: Sports day, Sat 12 Dec, 9:00 AM', 'Changed: Sports day, now Sun 13 Dec, 9:00 AM', 'Changed: Sports day, now Sun 20 Dec, 9:00 AM',
+      'Cancelled: Sports day',
     ]);
     expect(new Set(toAnna.map(n => `${n.kind} ${n.link} ${n.body}`))).toEqual(new Set([`SCHOOL_EVENT /teachers/t-anna/notices/events/${id} null`]));
     expect(await db.select().from(notifications).where(eq(notifications.userId, NB.pat.userId))).toEqual([]);

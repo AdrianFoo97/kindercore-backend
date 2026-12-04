@@ -1020,7 +1020,7 @@ CREATE TABLE `ScheduleBlock` (
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `SchoolEvent` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `status` enum('PLANNING','CONFIRMED','POSTPONED','CANCELLED','TENTATIVE') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('PLANNING','CONFIRMED','CANCELLED') COLLATE utf8mb4_unicode_ci NOT NULL,
   `title` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
   `body` text COLLATE utf8mb4_unicode_ci,
   `place` varchar(120) COLLATE utf8mb4_unicode_ci DEFAULT NULL,

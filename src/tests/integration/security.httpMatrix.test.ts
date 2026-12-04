@@ -1,10 +1,11 @@
 import fs from 'fs';
+import bcrypt from 'bcryptjs';
 import path from 'path';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, schoolEventHistory, schoolEvents, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen,
+  authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen,
   staffNotices, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
@@ -30,6 +31,9 @@ const NOTICE_FILE = 'matrix-notice-file';
 const NOTICE_BRANCH = 'br-matrix';
 /** A school event still being planned — only those who manage events (here, the admin) may see it or the list. */
 const EVENT = 'matrix-event';
+/** A sign-in that may only track school events — sees Confirmed events, never a Planning one (ADR 0026, BR-EV-52). */
+const TRACKER = { id: 'p-events-tracker', email: 'theo.tracker@kindertech.test' };
+const TRACK_ROLE = 'role-events-track';
 
 /** Each sensitive read, and exactly who may open it. Everyone else must be refused. */
 const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
@@ -67,7 +71,6 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'A school event’s history (who changed what)', path: `/api/school-events/${EVENT}/history`, allowed: ['admin'] },
   { what: 'The staff list for an event’s person in charge', path: '/api/school-events/staff', allowed: ['admin'] },
   { what: 'How many staff an event would reach, and its clashes', path: '/api/school-events/check?firstDay=2026-12-12&lastDay=2026-12-12&everyone=true', allowed: ['admin'] },
-  { what: 'Share plan’s preview — which planned events can be shared, how many staff, their clashes', path: `/api/school-events/share-check?ids=${EVENT}`, allowed: ['admin'] },
   { what: 'The year view — every event of a year, planned ones included', path: '/api/school-events?view=year&year=2099', allowed: ['admin'] },
   { what: 'Copy plan’s list — a year’s events and who was in charge', path: '/api/school-events/copy-plan?year=2099', allowed: ['admin'] },
   { what: 'The event stage list, with how many events are on each', path: '/api/school-event-stages', allowed: ['admin'] },
@@ -102,6 +105,13 @@ beforeAll(async () => {
     createdByUserId: PERSONAS.admin.id, createdAt: new Date(), updatedAt: new Date(),
   });
   await db.insert(systemSettings).values({ id: 'set-secret-probe', key: 'secret.matrix_probe', value: JSON.stringify('do-not-leak'), updatedAt: new Date() });
+  // Someone who only tracks school events (ADR 0026): a school-made role with “Track upcoming school events” alone.
+  await resetTables(userAuthRoles);
+  await db.insert(authRoles).values({ id: TRACK_ROLE, name: 'Events tracking only', createdAt: new Date(), updatedAt: new Date() });
+  await db.insert(authRoleModules).values({ id: 'arm-events-track', authRoleId: TRACK_ROLE, module: 'OPERATION', createdAt: new Date() });
+  await db.insert(authRoleViews).values({ id: 'arv-events-track', authRoleId: TRACK_ROLE, view: 'OPERATION_EVENTS_TRACK', createdAt: new Date() });
+  await db.insert(users).values({ id: TRACKER.id, email: TRACKER.email, name: 'Theo Tracker', passwordHash: await bcrypt.hash(PERSONA_PASSWORD, 4), role: 'USER', activated: true, createdAt: new Date(), updatedAt: new Date() });
+  await db.insert(userAuthRoles).values({ id: 'uar-matrix-tracker', userId: TRACKER.id, authRoleId: TRACK_ROLE, createdAt: new Date() });
   server = await startLiveServer();
   callers.nobody = anonymous(server.base);
   for (const p of Object.keys(PERSONAS) as Persona[]) callers[p] = await signIn(server.base, PERSONAS[p].email, PERSONA_PASSWORD);
@@ -180,5 +190,21 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     await new Promise(r => setTimeout(r, 200));
     const entries = await db.select().from(sensitiveAccessLogs);
     expect(entries.map(e => [e.userId, e.area, e.subjectTeacherId])).toEqual([[PERSONAS.hr.id, 'STAFF_PAY', OWNER]]);
+  });
+
+  it('lets someone who only tracks school events read the list, a Confirmed event and the stage names — never a Planning event, its history, the year’s plan, the form check, the staff picker, Copy plan or the stage counts (BR-EV-51, 52)', async () => {
+    const tracker = await signIn(server.base, TRACKER.email, PERSONA_PASSWORD);
+    const wrong: string[] = [];
+    const expect200 = ['/api/school-events', '/api/school-events?view=past', '/api/school-event-stages'];
+    const expect403 = ['/api/school-events?view=year&year=2099', '/api/school-events/staff', '/api/school-events/check?firstDay=2099-01-10&lastDay=2099-01-10&everyone=true', '/api/school-events/copy-plan?year=2099'];
+    const expect404 = [`/api/school-events/${EVENT}`, `/api/school-events/${EVENT}/history`];
+    for (const [paths, status] of [[expect200, 200], [expect403, 403], [expect404, 404]] as const) {
+      for (const p of paths) { const r = await tracker.call('GET', p); if (r.status !== status) wrong.push(`${p}: got ${r.status}, expected ${status}`); }
+    }
+    expect(wrong).toEqual([]);
+    const all = JSON.stringify([(await tracker.call('GET', '/api/school-events')).body, (await tracker.call('GET', `/api/school-events/${EVENT}`)).body]);
+    expect(all).not.toContain(EVENT);
+    expect(all).not.toContain('Staff retreat');
+    for (const s of (await tracker.call('GET', '/api/school-event-stages')).body.stages) expect(s).not.toHaveProperty('eventCount');
   });
 });
