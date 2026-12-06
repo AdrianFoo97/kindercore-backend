@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { careerRecords, positions, systemSettings, teacherAllowances, teachers } from '../../db/schema.js';
+import { careerRecords, departments, positions, systemSettings, teacherAllowances, teachers } from '../../db/schema.js';
 import {
   completeStaffOnboarding, getMyOnboarding, listStaffOnboarding, saveOwnOnboardingSteps, saveStaffOnboarding, startStaffOnboarding, tickMyOnboarding,
 } from '../../controllers/staff-onboarding.controller.js';
@@ -18,12 +18,15 @@ const TASKS = ['Collect IC copy', 'Sign contract', 'Register EPF'];
 const OWN_TASKS = ['Read the staff handbook', 'Read the How-To Guides'];
 const NEW_JOINER = {
   name: 'Aisyah Rahman', phone: '0123456789', positionId: 'P-CT', level: 0, employmentType: 'full-time' as const,
-  joinDate: '2026-02-01', salaryType: 'formula' as const, hasEpf: true, hasSocso: true, hasEis: true,
+  joinDate: '2026-02-01', salaryType: 'formula' as const, hasEpf: true, hasSocso: true, hasEis: true, reportsToTeacherId: null,
 };
 
 beforeEach(async () => {
-  await resetTables(teacherAllowances, careerRecords, teachers, positions, systemSettings);
+  await resetTables(teacherAllowances, careerRecords, teachers, positions, departments, systemSettings);
   await db.insert(positions).values(positionRows);
+  // Class Teacher in a Management department — so a new hire may report to nobody (Reports to is required on add).
+  await db.insert(departments).values({ departmentId: 'D-MGT', name: 'Management', isManagement: true, createdAt: NOW, updatedAt: NOW });
+  await db.update(positions).set({ departmentId: 'D-MGT' }).where(eq(positions.positionId, 'P-CT'));
   await db.insert(systemSettings).values([
     { id: 's-1', key: 'staff_onboarding_tasks', value: TASKS, updatedAt: NOW },
     { id: 's-2', key: 'staff_self_onboarding_tasks', value: OWN_TASKS, updatedAt: NOW },

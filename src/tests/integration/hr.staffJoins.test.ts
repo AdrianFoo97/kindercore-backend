@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  allowanceTypes, candidates, careerRecords, positions, staffJoinRequests, teacherAllowances, teachers, users,
+  allowanceTypes, candidates, careerRecords, departments, positions, staffJoinRequests, teacherAllowances, teachers, users,
 } from '../../db/schema.js';
 import { approveStaffJoin, rejectStaffJoin, submitStaffJoin } from '../../controllers/staff-joins.controller.js';
 import { hireCandidate } from '../../controllers/candidates.controller.js';
@@ -21,11 +21,15 @@ const HIRE_DETAILS = {
   phone: '0123456789', positionId: 'P-CT', level: 1, employmentType: 'full-time', joinDate: '2026-02-01',
   salaryType: 'fixed', fixedSalaryAmount: 2800, hasEpf: true, hasSocso: true, hasEis: true,
   allowances: [{ allowanceTypeId: 'al-kpi', amount: 150 }, { allowanceTypeId: 'al-gone', amount: 99 }],
+  reportsToTeacherId: null,
 };
 
 beforeEach(async () => {
-  await resetTables(staffJoinRequests, teacherAllowances, careerRecords, teachers, candidates, allowanceTypes, positions, users);
+  await resetTables(staffJoinRequests, teacherAllowances, careerRecords, teachers, candidates, allowanceTypes, positions, departments, users);
   await db.insert(positions).values(positionRows);
+  // Class Teacher in a Management department — so a new hire may report to nobody (Reports to is required on add).
+  await db.insert(departments).values({ departmentId: 'D-MGT', name: 'Management', isManagement: true, createdAt: NOW, updatedAt: NOW });
+  await db.update(positions).set({ departmentId: 'D-MGT' }).where(eq(positions.positionId, 'P-CT'));
   await db.insert(allowanceTypes).values({ id: 'al-kpi', name: 'KPI', createdAt: NOW });
   await db.insert(users).values({
     id: HR.id, email: HR.email, name: 'Hana HR', passwordHash: 'x', role: 'USER', activated: true, createdAt: NOW, updatedAt: NOW,

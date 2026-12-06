@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { allowanceTypes, careerRecords, positions, teacherAllowances, teachers } from '../db/schema.js';
 import { freshStaffChecklists } from './staffOnboarding.service.js';
+import { checkReportsTo } from './reportsTo.service.js';
 
 // The one way a person becomes staff: creates the Teacher row, seeds their
 // career history at the join date, and stores their allowances. Used by
@@ -29,6 +30,8 @@ export interface NewStaffDetails {
   workEndMinute?: number;
   workDays?: number[];
   allowances?: { allowanceTypeId: string; amount: number }[];
+  /** Who they report to: a staff id, null = Nobody (Management only), undefined = not answered (refused). */
+  reportsToTeacherId?: string | null;
 }
 
 export class StaffRecordError extends Error {}
@@ -40,6 +43,9 @@ const RANDOM_COLOR_ATTEMPTS = 50;
 export async function createStaffRecord(tx: Tx, details: NewStaffDetails): Promise<string> {
   const [position] = await tx.select().from(positions).where(eq(positions.positionId, details.positionId)).limit(1);
   if (!position) throw new StaffRecordError('Position not found');
+  // Who they report to is answered on every way of adding staff (BR-STAFF-4, 12) — checked before anything is written.
+  const reportsProblem = await checkReportsTo(tx, { id: null, positionId: details.positionId }, details.reportsToTeacherId);
+  if (reportsProblem) throw new StaffRecordError(reportsProblem);
 
   const allowanceEntries = await validAllowances(tx, details.allowances ?? []);
   const usedColors = (await tx.select({ color: teachers.color }).from(teachers)).map(t => t.color);
@@ -68,6 +74,7 @@ export async function createStaffRecord(tx: Tx, details: NewStaffDetails): Promi
     workStartMinute: details.workStartMinute ?? null,
     workEndMinute: details.workEndMinute ?? null,
     workDays: details.workDays ?? null,
+    reportsToTeacherId: details.reportsToTeacherId ?? null,
     // Every new staff member starts on HR → Onboarding.
     onboardingProgress: checklists.hr,
     selfOnboardingProgress: checklists.self,

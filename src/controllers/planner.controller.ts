@@ -1,3 +1,7 @@
+import { checkReportsTo, lineInputs } from '../services/reportsTo.service.js';
+import { managerIssue } from '../services/orgStructure.logic.js';
+import { malaysiaDate } from '../services/staffAccess.service.js';
+import { confirmationProblem, dayOf } from '../services/staffDates.logic.js';
 import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';
 import { z } from 'zod';
@@ -9,13 +13,11 @@ import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, sc
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
 import { deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
-import { managerChainOf } from '../services/appraisalScoring.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
 import { WeekClashError, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
 import { activateDueTimetables, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow } from '../services/planner/publishing.service.js';
 import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
-import { personReportsToProblem } from '../services/orgStructure.logic.js';
 import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
 
 // ══════════════════════════════════════════════════════════════════════════════
@@ -48,6 +50,8 @@ export const HR_ONLY_TEACHER_FIELDS = [
   'positionId', 'level', 'isFixedSalary', 'fixedSalaryAmount', 'salaryType', 'hourlyRate',
   'excludeFromProfitShare', 'excludeFromStaffCost', 'overrideProfitShareWeight', 'customProfitShareWeight',
   'hasEpf', 'hasSocso', 'hasEis', 'isActive', 'resignedAt', 'createdAt', 'phone', 'dob',
+  // The confirmation date — the same people as the join date (BR-STAFF-20).
+  'confirmedAt',
   // Who they report to decides who may appraise them — HR's call.
   'reportsToTeacherId',
   // Full- / part-time is their contract — and part-time weights profit share (payroll.service), so it changes pay.
@@ -117,9 +121,15 @@ export async function getTeachers(req: Request, res: Response): Promise<void> {
   // Colleagues someone can't see in full: name/colour only — never their
   // salary, rate, phone or date of birth. `outsideTeam` lets HRMS list just
   // the team (the teacher app ignores it).
+  const line = view.hr ? await lineInputs(db) : null;
+  const lineById = line ? new Map(line.staff.map(p => [p.id, p])) : null;
   res.json(rows.map(r => {
     if (!view.fullRow(r.id)) return { id: r.id, name: r.name, color: r.color, isActive: r.isActive, ...(view.hr ? { outsideTeam: true } : {}) };
-    return view.pay || r.id === own ? r : withoutPay(r);
+    const row = view.pay || r.id === own ? r : withoutPay(r);
+    // "Needs a manager" — worked out on read, for HR only (never stored).
+    const person = lineById?.get(r.id);
+    const issue = line && person ? managerIssue(person, lineById!, line.positions, line.management) : null;
+    return issue ? { ...row, managerIssue: issue } : row;
   }));
 }
 
@@ -151,6 +161,10 @@ const createTeacherSchema = z.object({
   // editing it later. Defaults to "now" (record creation time) when
   // omitted, same as before this field existed.
   createdAt: z.string().nullable().optional(),
+  // Who they report to (BR-STAFF-4): a staff id, or null = Nobody (Management only). Missing = not answered → refused.
+  reportsToTeacherId: z.string().max(36).nullable().optional(),
+  // The confirmation date (BR-STAFF-19), if they were confirmed already.
+  confirmedAt: z.string().regex(/^d{4}-d{2}-d{2}/, 'Choose a date.').nullable().optional(),
 });
 
 export async function createTeacher(req: Request, res: Response): Promise<void> {
@@ -161,6 +175,10 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
   }
   const now = new Date();
   const joinDate = parsed.data.createdAt ? new Date(parsed.data.createdAt) : now;
+  const confirmProblem = confirmationProblem(dayOf(parsed.data.confirmedAt ?? null), dayOf(joinDate), null, malaysiaDate(now));
+  if (confirmProblem) { res.status(400).json({ message: confirmProblem }); return; }
+  const reportsProblem = await checkReportsTo(db, { id: null, positionId: parsed.data.positionId ?? null }, parsed.data.reportsToTeacherId);
+  if (reportsProblem) { res.status(400).json({ message: reportsProblem }); return; }
   const id = randomUUID();
   // Added by hand on the Staff page — still a new joiner, so onboard them.
   const checklists = await freshStaffChecklists();
@@ -168,6 +186,8 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     id, name: parsed.data.name, color: parsed.data.color,
     phone: parsed.data.phone ?? null,
     dob: parsed.data.dob ? new Date(parsed.data.dob) : null,
+    confirmedAt: parsed.data.confirmedAt ? new Date(parsed.data.confirmedAt.slice(0, 10)) : null,
+    reportsToTeacherId: parsed.data.reportsToTeacherId ?? null,
     employmentType: parsed.data.employmentType ?? 'full-time',
     allowedSubjectIds: parsed.data.allowedSubjectIds || null,
     allowedClassroomIds: parsed.data.allowedClassroomIds || null,
@@ -239,24 +259,9 @@ const updateTeacherSchema = z.object({
   isActive: z.boolean().optional(),
   resignedAt: z.string().nullable().optional(),
   createdAt: z.string().nullable().optional(),
+  confirmedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'Choose a date.').nullable().optional(),
   reportsToTeacherId: z.string().max(36).nullable().optional(),
 });
-
-/**
- * Why `teacherId` can't report to `managerId` — not themselves, a real staff
- * member, and no loop (their manager can't, somewhere up the line, report to
- * them). null when it's fine.
- */
-async function reportsToProblem(teacherId: string, managerId: string): Promise<string | null> {
-  if (managerId === teacherId) return 'Someone can’t report to themselves';
-  const all = await db.select({ id: teachers.id, reportsTo: teachers.reportsToTeacherId }).from(teachers);
-  if (!all.some(t => t.id === managerId)) return 'That staff member doesn’t exist';
-  const reportsTo = new Map(all.map(t => [t.id, t.id === teacherId ? managerId : t.reportsTo]));
-  // With the change in place, walking up from the manager must never reach this person.
-  return managerChainOf(managerId, reportsTo).includes(teacherId)
-    ? 'That would make a loop — they already report (directly or further up) to this person'
-    : null;
-}
 
 export async function updateTeacher(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -285,26 +290,23 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
     return;
   }
 
-  if (parsed.data.reportsToTeacherId) {
-    const problem = await reportsToProblem(id, parsed.data.reportsToTeacherId);
-    if (problem) { res.status(400).json({ message: problem }); return; }
-  }
-  // Reports to: someone higher in their own department or anyone in Management — and filled in
-  // (only Management staff report to nobody). Checked whenever it's sent, against their position as saved.
+  // Reports to (staff-records.md Part B; ADR 0027) — the one rule, whenever it's sent, against their position as it will be.
   if ('reportsToTeacherId' in parsed.data) {
-    const managerId = parsed.data.reportsToTeacherId ?? null;
-    const [mgr] = managerId ? await db.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, managerId)) : [];
-    const [allPositions, depts] = await Promise.all([
-      db.select({ positionId: positions.positionId, name: positions.name, departmentId: positions.departmentId, titleWeight: positions.titleWeight, reportsToPositionId: positions.reportsToPositionId }).from(positions),
-      db.select({ id: departments.departmentId, m: departments.isManagement }).from(departments),
-    ]);
-    const management = new Set(depts.filter(d => d.m).map(d => d.id));
-    const problem = personReportsToProblem(parsed.data.positionId ?? existing.positionId ?? null, mgr?.positionId ?? null, !!managerId, allPositions, management);
+    const problem = await checkReportsTo(db, { id, positionId: parsed.data.positionId ?? existing.positionId ?? null }, parsed.data.reportsToTeacherId ?? null);
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
 
-  const { resignedAt, createdAt, dob, ...rest } = parsed.data;
+  // The confirmation date sits between the join date and the last working day, never in the future (BR-STAFF-21, 22) —
+  // checked whenever any of the three is sent, against the others as saved, so a join date moved past it is refused too.
+  if ('confirmedAt' in parsed.data || 'createdAt' in parsed.data || 'resignedAt' in parsed.data) {
+    const pick = (k: 'confirmedAt' | 'createdAt' | 'resignedAt') => (k in parsed.data ? dayOf(parsed.data[k] ?? null) : dayOf(existing[k]));
+    const problem = confirmationProblem(pick('confirmedAt'), pick('createdAt'), pick('resignedAt'), malaysiaDate(new Date()));
+    if (problem) { res.status(400).json({ message: problem }); return; }
+  }
+
+  const { resignedAt, createdAt, dob, confirmedAt, ...rest } = parsed.data;
   const setData: any = { ...rest, updatedAt: new Date() };
+  if (confirmedAt !== undefined) setData.confirmedAt = confirmedAt ? new Date(confirmedAt.slice(0, 10)) : null;
   if (resignedAt !== undefined) setData.resignedAt = resignedAt ? new Date(resignedAt) : null;
   if (createdAt !== undefined && createdAt) setData.createdAt = new Date(createdAt);
   if (dob !== undefined) setData.dob = dob ? new Date(dob) : null;

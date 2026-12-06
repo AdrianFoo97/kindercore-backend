@@ -1,3 +1,4 @@
+import { deleteSeniority, getSeniority, postSeniority, putSeniority } from '../controllers/seniority.controller.js';
 import { Router } from 'express';
 import {
   getDepartments, upsertDepartment, deleteDepartment,
@@ -9,7 +10,7 @@ import {
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { payrollAccess, selfOrTeamPay, hrWithPay } from '../middlewares/teamAccess.middleware.js';
+import { payrollAccess, selfOrTeamPay, hrWithPay, teamPay, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
 export const salaryRouter = Router();
 
@@ -30,4 +31,10 @@ salaryRouter.get('/payroll-by-month', authMiddleware, payrollAccess(), logSensit
 // Every staff member's profit-share weight, position, level and days worked —
 // HR / Finance / Analysis. Teachers get their own share via /teachers/:id/pay-pools.
 salaryRouter.get('/teacher-weights-by-month', authMiddleware, payrollAccess(), logSensitiveAccess('PAYROLL'), asyncHandler(getTeacherWeightsByMonth));
+// Seniority wages (staff-records.md §15): a person's increments + next due date (HR with pay for them); add (same); change /
+// delete (whole-school HR with pay); the monthly "Increments due" list (pay access).
+salaryRouter.get('/teachers/:teacherId/seniority', authMiddleware, teamPay(), asyncHandler(getSeniority));
+salaryRouter.post('/teachers/:teacherId/seniority', authMiddleware, teamPay(), asyncHandler(postSeniority));
+salaryRouter.put('/seniority/:id', authMiddleware, wholeSchoolHr(), payrollAccess(), asyncHandler(putSeniority));
+salaryRouter.delete('/seniority/:id', authMiddleware, wholeSchoolHr(), payrollAccess(), asyncHandler(deleteSeniority));
 salaryRouter.get('/employer-contributions', authMiddleware, payrollAccess(), logSensitiveAccess('PAYROLL'), asyncHandler(getEmployerContributions));

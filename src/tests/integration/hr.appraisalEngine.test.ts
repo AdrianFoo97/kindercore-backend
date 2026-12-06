@@ -100,7 +100,7 @@ describe('Staff record — reports to', () => {
   it('must be filled in — only Management staff report to nobody', async () => {
     const cleared = await setManager('t-tina', null);
     expect(cleared.statusCode).toBe(400);
-    expect(cleared.body.message).toMatch(/only Management staff can report to nobody/);
+    expect(cleared.body.message).toMatch(/Only staff in a Management department can report to nobody/);
     expect((await setManager('t-pat', null)).statusCode).toBe(200);
   });
 

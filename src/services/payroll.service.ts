@@ -1,3 +1,5 @@
+import { incrementsByTeacher } from './seniority.service.js';
+import { monthlyHoursOf, seniorityPay } from './seniority.logic.js';
 import { db } from '../db/client.js';
 import { positions, levelIncentives, teachers, teacherAllowances, careerRecords, systemSettings, departments } from '../db/schema.js';
 
@@ -52,6 +54,8 @@ export interface MonthlyPayrollResult {
 }
 
 export async function computeMonthlyPayroll(year: number): Promise<MonthlyPayrollResult> {
+  // Seniority wages (staff-records.md §15): the increments effective by each month — so past months never change.
+  const seniority = await incrementsByTeacher();
   const [allTeachers, allPositions, allIncentives, allAllowances, allCareerRecords, settingRows, allDepartments] = await Promise.all([
     db.select().from(teachers),
     db.select().from(positions),
@@ -109,16 +113,12 @@ export async function computeMonthlyPayroll(year: number): Promise<MonthlyPayrol
   };
 
   const computeTeacherSalary = (t: typeof allTeachers[0], asOf: Date): number => {
-    const totalAllowances = teacherAllowanceMap.get(t.id) ?? 0;
+    // Allowances include seniority wages as of this month (it counts for EPF / SOCSO / EIS like any allowance).
+    const totalAllowances = (teacherAllowanceMap.get(t.id) ?? 0) + seniorityPay(t, seniority.get(t.id) ?? [], asOf);
     const salaryType = t.salaryType ?? (t.isFixedSalary ? 'fixed' : 'formula');
 
     if (salaryType === 'hourly' && t.hourlyRate != null) {
-      const rawHoursPerDay = (t.workStartMinute != null && t.workEndMinute != null)
-        ? (t.workEndMinute - t.workStartMinute) / 60 : 0;
-      const hoursPerDay = rawHoursPerDay >= 6 ? rawHoursPerDay - 1 : rawHoursPerDay;
-      const daysPerWeek = t.workDays ? (t.workDays as number[]).length : 0;
-      const monthlyHours = hoursPerDay * daysPerWeek * 4.33;
-      return (t.hourlyRate * monthlyHours) + totalAllowances;
+      return (t.hourlyRate * monthlyHoursOf(t)) + totalAllowances;
     }
     if (salaryType === 'fixed' && t.fixedSalaryAmount != null) {
       return t.fixedSalaryAmount + totalAllowances;

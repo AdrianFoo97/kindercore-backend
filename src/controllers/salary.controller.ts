@@ -1,3 +1,5 @@
+import { incrementsByTeacher } from '../services/seniority.service.js';
+import { SENIORITY_LABEL, monthlyHoursOf, seniorityPay } from '../services/seniority.logic.js';
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
 import { eq, sql } from 'drizzle-orm';
@@ -296,6 +298,7 @@ export async function getEmployerContributions(_req: Request, res: Response): Pr
     }
   }
 
+  const seniority = await incrementsByTeacher();
   const [allPositions, allIncentives, allAllowances, allCareerRecords] = await Promise.all([
     db.select().from(positions),
     db.select().from(levelIncentives),
@@ -324,13 +327,11 @@ export async function getEmployerContributions(_req: Request, res: Response): Pr
 
   let totalEpf = 0, totalSocso = 0, totalEis = 0;
   for (const t of allTeachers) {
-    const totalAllowances = allowMap.get(t.id) ?? 0;
+    const totalAllowances = (allowMap.get(t.id) ?? 0) + seniorityPay(t as never, seniority.get(t.id) ?? [], now);
     const salaryType = t.salaryType ?? (t.isFixedSalary ? 'fixed' : 'formula');
     let salary = 0;
     if (salaryType === 'hourly' && t.hourlyRate != null) {
-      const rawHpd = t.workStartMinute != null && t.workEndMinute != null ? (t.workEndMinute - t.workStartMinute) / 60 : 0;
-      const hpd = rawHpd >= 6 ? rawHpd - 1 : rawHpd;
-      salary = t.hourlyRate * hpd * ((t.workDays as number[] | null)?.length ?? 0) * 4.33 + totalAllowances;
+      salary = t.hourlyRate * monthlyHoursOf(t as never) + totalAllowances;
     } else if (salaryType === 'fixed' && t.fixedSalaryAmount != null) {
       salary = t.fixedSalaryAmount + totalAllowances;
     } else {
@@ -362,6 +363,7 @@ export async function getTeacherWeightsByMonth(req: Request, res: Response): Pro
 
 /** Each staff member's pay as configured (basic, level incentive, allowances) — everyone, or just one. */
 async function teachersWithSalary(onlyTeacherId?: string) {
+  const seniority = await incrementsByTeacher();
   const [allTeachers, allPositions, allIncentives, allAllowances, allTypes, allCareerRecords] = await Promise.all([
     db.select().from(teachers),
     db.select().from(positions),
@@ -424,7 +426,12 @@ async function teachersWithSalary(onlyTeacherId?: string) {
     .filter(t => t.isActive || !!t.resignedAt)
     .filter(t => !onlyTeacherId || t.id === onlyTeacherId)
     .map(t => {
-      const allowances = teacherAllowanceMap.get(t.id) ?? [];
+      // Seniority wages this month (BR-STAFF-38..50): its own named line — for HR and for the person themselves.
+      const senior = seniorityPay(t, seniority.get(t.id) ?? [], new Date());
+      const allowances = [
+        ...(teacherAllowanceMap.get(t.id) ?? []),
+        ...(senior > 0 ? [{ typeId: 'seniority-wages', typeName: SENIORITY_LABEL, amount: senior, icon: 'medal', isGuaranteed: true, parentId: null }] : []),
+      ];
       const totalAllowances = allowances.reduce((s, a) => s + a.amount, 0);
 
       let calculatedSalary = 0;
@@ -439,12 +446,7 @@ async function teachersWithSalary(onlyTeacherId?: string) {
 
       if (salaryType === 'hourly' && t.hourlyRate != null) {
         // Calculate monthly hours from schedule (minus 1 hour lunch break if 6+ hour day)
-        const rawHoursPerDay = (t.workStartMinute != null && t.workEndMinute != null)
-          ? (t.workEndMinute - t.workStartMinute) / 60 : 0;
-        const hoursPerDay = rawHoursPerDay >= 6 ? rawHoursPerDay - 1 : rawHoursPerDay;
-        const daysPerWeek = t.workDays ? (t.workDays as number[]).length : 0;
-        const monthlyHours = hoursPerDay * daysPerWeek * 4.33;
-        const basic = t.hourlyRate * monthlyHours;
+        const basic = t.hourlyRate * monthlyHoursOf(t);
         calculatedSalary = basic + totalAllowances;
         breakdown = { basic, levelIncentive: 0, allowances, totalAllowances };
       } else if (salaryType === 'fixed' && t.fixedSalaryAmount != null) {

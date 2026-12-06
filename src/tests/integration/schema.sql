@@ -1100,6 +1100,20 @@ CREATE TABLE `SchoolNews` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `SeniorityIncrement` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` double NOT NULL,
+  `effectiveDate` datetime(3) NOT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `createdByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `SeniorityIncrement_teacher_idx` (`teacherId`,`effectiveDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `SensitiveAccessLog` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `userId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1538,6 +1552,7 @@ CREATE TABLE `Teacher` (
   `reportsToTeacherId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `branchIds` json DEFAULT NULL,
   `lunchBreakMinutes` int DEFAULT NULL,
+  `confirmedAt` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

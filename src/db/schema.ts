@@ -540,6 +540,10 @@ export const teachers = mysqlTable('Teacher', {
   dob: datetime('dob', { mode: 'date', fsp: 3 }),
   employmentType: varchar('employmentType', { length: 20 }).default('full-time'),
   resignedAt: datetime('resignedAt', { mode: 'date', fsp: 3 }),
+  // The day probation ended and they were confirmed (staff-records.md BR-STAFF-19) — optional; between join date and last
+  // working day, never in the future. Career History shows it as a "Confirmed" dot; the seniority wages increment may
+  // count from it (§14.6).
+  confirmedAt: datetime('confirmedAt', { mode: 'date', fsp: 3 }),
   // Who this staff member reports to (another Teacher row) — drives "their
   // own team" scopes, e.g. who may assess their appraisal.
   reportsToTeacherId: varchar('reportsToTeacherId', { length: 36 }),
@@ -586,6 +590,17 @@ export const teacherAllowances = mysqlTable('TeacherAllowance', {
   amount: float('amount').notNull().default(0),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
+
+/** A seniority wages increment (staff-records.md §15): RM a month (per hour for hourly staff) from `effectiveDate`. */
+export const seniorityIncrements = mysqlTable('SeniorityIncrement', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  amount: double('amount').notNull(),
+  effectiveDate: datetime('effectiveDate', { mode: 'date', fsp: 3 }).notNull(),
+  note: varchar('note', { length: 500 }),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  createdByName: varchar('createdByName', { length: 191 }),
+}, t => ({ byTeacher: index('SeniorityIncrement_teacher_idx').on(t.teacherId, t.effectiveDate) }));
 
 export const careerRecords = mysqlTable('CareerRecord', {
   id: varchar('id', { length: 36 }).primaryKey(),

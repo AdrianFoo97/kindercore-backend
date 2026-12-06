@@ -3389,6 +3389,48 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/salary/teachers/:teacherId/seniority",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "getSeniority",
+          "controller": "seniority.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/salary/teachers/:teacherId/seniority",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "postSeniority",
+          "controller": "seniority.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/salary/seniority/:id",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()",
+            "payrollAccess()"
+          ],
+          "handler": "putSeniority",
+          "controller": "seniority.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/salary/seniority/:id",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()",
+            "payrollAccess()"
+          ],
+          "handler": "deleteSeniority",
+          "controller": "seniority.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/salary/employer-contributions",
           "middleware": [
             "authMiddleware",
@@ -5315,14 +5357,16 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "planner.controller",
       "services": [
-        "appraisalScoring.service",
         "branches.service",
         "orgStructure.logic",
         "performanceScope.service",
         "plannedWhere.logic",
         "planner.service",
         "publishing.service",
+        "reportsTo.service",
         "rules.logic",
+        "staffAccess.service",
+        "staffDates.logic",
         "staffOnboarding.service",
         "taskCategories.service",
         "workingCopyMatch.logic"
@@ -5410,7 +5454,9 @@ export const ARCHITECTURE: Architecture = {
         "accessRoles.service",
         "orgStructure.logic",
         "payRange.logic",
-        "payroll.service"
+        "payroll.service",
+        "seniority.logic",
+        "seniority.service"
       ],
       "controllers": [],
       "tables": [
@@ -5462,6 +5508,21 @@ export const ARCHITECTURE: Architecture = {
       ],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "seniority.controller",
+      "services": [
+        "seniority.logic",
+        "seniority.service",
+        "staffAccess.service",
+        "staffDates.logic",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "SeniorityIncrement",
+        "Teacher"
+      ]
     },
     {
       "id": "settings.controller",
@@ -6092,6 +6153,16 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "reportsTo.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Department",
+        "Position",
+        "Teacher"
+      ]
+    },
+    {
       "id": "revenue.service",
       "services": [],
       "controllers": [],
@@ -6182,6 +6253,21 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "seniority.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "seniority.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SeniorityIncrement",
+        "SystemSetting"
+      ]
+    },
+    {
       "id": "session.service",
       "services": [],
       "controllers": [],
@@ -6225,6 +6311,12 @@ export const ARCHITECTURE: Architecture = {
         "Teacher",
         "User"
       ]
+    },
+    {
+      "id": "staffDates.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "staffNoticeAttachments.service",
@@ -6386,6 +6478,7 @@ export const ARCHITECTURE: Architecture = {
     "SchoolEventHistory",
     "SchoolEventStage",
     "SchoolNews",
+    "SeniorityIncrement",
     "SensitiveAccessLog",
     "SopCategory",
     "SopFavorite",

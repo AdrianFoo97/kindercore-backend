@@ -45,6 +45,8 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   ...byKey(['staff_notice_show_days'], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
   // Operation → School events — whoever may manage events (BR-EV-41).
   ...byKey(['school_events_in_charge_moves_stage'], [{ module: MODULES.OPERATION, fn: 'OPERATION_EVENTS_MANAGE' }]),
+  // Payroll → when the yearly seniority wages increment is due (staff-records.md §14.6) — whoever sets pay.
+  ...byKey(['seniority_increment_basis', 'seniority_increment_offset_months'], HR_PAY),
 };
 
 /** Statutory contributions (Payroll → Allowances): EPF / SOCSO / EIS rates, ceilings and switches. */

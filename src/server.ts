@@ -1297,6 +1297,19 @@ async function runMigrations() {
       \`asksConfirm\` TINYINT(1) NOT NULL,
       PRIMARY KEY (\`id\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // Seniority wages increments (staff-records.md §15): each a dated RM amount (per hour for hourly staff); a month's
+    // seniority wages = the increments effective by then. Basic pay never changes.
+    `CREATE TABLE IF NOT EXISTS \`SeniorityIncrement\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`amount\` DOUBLE NOT NULL,
+      \`effectiveDate\` DATETIME(3) NOT NULL,
+      \`note\` VARCHAR(500) NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`createdByName\` VARCHAR(191) NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`SeniorityIncrement_teacher_idx\` (\`teacherId\`, \`effectiveDate\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Feature requests — any staff member sends an idea from the ⋯ menu; admins review them.
     `CREATE TABLE IF NOT EXISTS \`FeatureRequest\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -1444,6 +1457,8 @@ async function runMigrations() {
     `ALTER TABLE \`Teacher\` ADD COLUMN \`dob\` DATETIME(3) NULL`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`employmentType\` VARCHAR(20) NULL DEFAULT 'full-time'`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`resignedAt\` DATETIME(3) NULL`,
+    // Confirmation date — the end of probation (staff-records.md BR-STAFF-19). Optional; nothing back-fills it.
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`confirmedAt\` DATETIME(3) NULL`,
     // OperatingCostCategoryGroup
     `ALTER TABLE \`OperatingCostCategoryGroup\` ADD COLUMN \`isProtected\` TINYINT(1) NOT NULL DEFAULT 0`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`hasEpf\` TINYINT(1) NOT NULL DEFAULT 1`,

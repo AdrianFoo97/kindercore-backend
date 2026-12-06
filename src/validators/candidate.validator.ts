@@ -137,6 +137,9 @@ export const hireCandidateSchema = z.object({
   hasEpf: z.boolean(),
   hasSocso: z.boolean(),
   hasEis: z.boolean(),
+  /** Who they report to (staff-records.md BR-STAFF-4): a staff id, or null = Nobody — top of the organisation. Required
+   *  — a missing answer is refused by createStaffRecord, in the rule's own words. */
+  reportsToTeacherId: z.string().max(36).nullable().optional(),
   /** Work schedule — same fields Teacher/EditTeacherPage's Operations tab
    *  uses. Optional: an admin can leave it for later, but it's what
    *  makes an Hourly salaryType's monthly total computable at all. */

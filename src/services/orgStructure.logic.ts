@@ -1,3 +1,4 @@
+import { managerChainOf } from './appraisalScoring.service.js';
 // Organisational structure — reporting lines between positions. Pure rules,
 // tested on their own (the page applies the same ones to its dropdowns).
 //
@@ -146,4 +147,53 @@ export function positionsAbove<P extends RankedPosition>(positionId: string | nu
     next = p.reportsToPositionId ?? null;
   }
   return out;
+}
+
+// ── Who a person reports to (staff-records.md Part B, BR-STAFF-4..17; ADR 0027) ─────────────────────────────────────
+
+/** A staff member as the reporting rule sees them; `left` = no longer current (hasLeft, or removed). */
+export interface LinePerson { id: string; name: string; positionId: string | null; reportsToTeacherId: string | null; left: boolean }
+
+/**
+ * Why this "Reports to" answer can't be saved, or null — the one copy of the rule (the browser has a twin with the same
+ * words, pages/settings/orgStructure.ts). `answer`: undefined = not answered (refused when adding staff), null = Nobody —
+ * top of the organisation, else a staff id. Nobody: only Management staff, and only once a Management department is
+ * marked. A person: must exist, be current (never someone who has left), not themselves, no loop, and fit their
+ * position's line — with no position, any current staff member (BR-STAFF-13).
+ */
+export function reportsToProblem(
+  self: { id: string | null; positionId: string | null }, answer: string | null | undefined,
+  staff: LinePerson[], positions: RankedPosition[], management: Set<string>,
+): string | null {
+  if (answer === undefined) return 'Choose who they report to.';
+  const selfPos = positions.find(p => p.positionId === self.positionId) ?? null;
+  const selfInManagement = !!selfPos?.departmentId && management.has(selfPos.departmentId);
+  if (answer === null) {
+    if (!management.size) return 'Mark your Management department in Settings → Departments first — only its staff can report to nobody.';
+    return selfInManagement ? null : 'Only staff in a Management department can report to nobody — choose who they report to.';
+  }
+  const mgr = staff.find(p => p.id === answer);
+  if (!mgr) return 'That staff member doesn’t exist — choose again.';
+  if (self.id && answer === self.id) return 'Someone can’t report to themselves';
+  if (self.id) {
+    const reportsTo = new Map(staff.map(p => [p.id, p.id === self.id ? answer : p.reportsToTeacherId]));
+    if (!reportsTo.has(self.id)) reportsTo.set(self.id, answer);
+    if (managerChainOf(answer, reportsTo).includes(self.id)) return 'That would make a loop — they already report (directly or further up) to this person';
+  }
+  if (mgr.left) return `Needs changing — ${mgr.name} has left.`;
+  if (!self.positionId) return null;
+  return personReportsToProblem(self.positionId, mgr.positionId, true, positions, management);
+}
+
+/** "Needs a manager" (BR-STAFF-15, 16): none chosen (and not Management), or the one chosen has left. Never for a leaver. */
+export function managerIssue(
+  person: LinePerson, staffById: Map<string, LinePerson>, positions: RankedPosition[], management: Set<string>,
+): null | { kind: 'NONE' } | { kind: 'LEFT'; managerId: string; managerName: string } {
+  if (person.left) return null;
+  if (!person.reportsToTeacherId) {
+    const pos = positions.find(p => p.positionId === person.positionId);
+    return pos?.departmentId && management.has(pos.departmentId) ? null : { kind: 'NONE' };
+  }
+  const mgr = staffById.get(person.reportsToTeacherId);
+  return !mgr || mgr.left ? { kind: 'LEFT', managerId: person.reportsToTeacherId, managerName: mgr?.name ?? 'Someone' } : null;
 }
