@@ -63,6 +63,12 @@
 - Retention is a real problem in ECE (low pay, burnout) — career paths, recognition (points / rewards), training and fair
   appraisal matter to the business, not just to HR.
 - **Training & development:** SOP / practice observations, CPD, mandatory courses (first aid, KAP) ⚠.
+- **Talent reviews (performance × values / 9-box):** common practice for sorting staff by what they achieve and how they behave.
+  In ECE, "values" usually means child-first care, safe habits, honesty, teamwork and how staff treat parents. High results with
+  low values is first a child-safety question, handled through incidents and safeguarding at once, not at the next review.
+  Labels are sensitive: a box label about a named person is likely personal data under PDPA ⚠; "dog" (*anjing*) is a strong
+  insult in Malaysia, especially to many Muslim staff. Dismissal needs just cause and a fair process (Employment Act 1955 s.14,
+  Industrial Relations Act 1967 s.20) ⚠, so a box is never itself a reason for action (`appraisal-analysis.md` Part B).
 
 ## 5. Data, privacy and records
 - **Personal Data Protection Act 2010 (PDPA)**, amended 2024 (breach notification, data protection officer, data portability) ⚠.
@@ -81,7 +87,7 @@
 | Children | **Students** (from a lead): package, start date, withdraw with reason, reactivate, RFID **attendance**, onboarding checklist |
 | Classes & teaching | **Branches** (address, optional opening hours), **classes** (days / hours), **subjects** (length, lessons per week per class), the **Operations Planner** and the published timetable |
 | Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |
-| Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), practice observations, career missions |
+| Performance | **Appraisals** (form-based, scored by section, signed off, confirmed), score bands (High Performer), **Appraisal analysis** (the Talent matrix only, built 2026-12-06; the earlier two-sections X–Y grid was removed at the user's request the same day, `appraisal-analysis.md`), practice observations, career missions |
 | Pay & reward | Payroll, allowances, level incentives, **profit-sharing pool** (published monthly) and annual bonus; **points** (manual grant) and **rewards** |
 | Operations | How-to guides (SOPs), incident reports, facility issues, shopping list, school news (new enrolments, staff-wide, no child's name); staff noticeboard (built 2026-12-01, v1.221.0, with notice categories and a category filter, §14: `staff-noticeboard.md`; not yet on test); school events for staff (built on dev 2026-12-01, not yet on test: `school-events.md`) |
 | Finance & analysis | Operating costs (P&L import with AI), revenue, staff cost, profit sharing reports |
@@ -108,4 +114,6 @@ Business knowledge the user has given, with the date. Start the next analysis fr
 | 2026-12-01 | **Enrolments motivate staff.** Every new child adds fee revenue, which feeds the monthly profit-sharing pool staff share in: more enrolments mean more to share. The user wants staff to notice each one, as motivation: school news counts as unread on the noticeboard until opened. | `staff-noticeboard.md` BR-NB-39 |
 | 2026-11-30 | **A removed branch's history is kept.** Its past timetables are the school's record. Who removed it and when is recorded. | `school-lists.md` BR-LIST-8, 24, 25 |
 | 2026-12-03 | **The year is planned on a sheet of events, by month first.** Events start as rough months ("Concert – November"), each with a stage of preparation (Initial planning, Program design, Student preparation & material readiness, Venue preparation) and someone leading it; staff should see the plan early, firm dates and places come later. Event audiences are sometimes a class or age group (N1, N2), not yet modelled. | `school-events.md` §15 |
+| 2026-12-06 | **Staff are analysed on Performance × Values, Alibaba style** (Star, Wild Dog, Bull, Rabbit, Dog), both taken from the appraisal. Values are scored in the **same appraisal form** as performance, not a separate review. The user names the nine boxes themselves, with **no default names** ("Don't set a default name"). No "where they were last time" arrow. The Talent matrix is the **only staff analysis** they want: the earlier two-sections X–Y grid was removed ("the talent matrix is the only analysis i want"). | `appraisal-analysis.md` Part B |
+| 2026-12-06 | **A place comes from one appraisal form, never a mix of forms.** The Talent matrix shows the forms ticked in a Form dropdown (several allowed, no "All forms", the first form to start). Someone on two ticked forms is shown twice, once per form. Only staff on the ticked forms are counted as "not appraised". A single month's appraisals can be looked at as well as the latest and the 12-month average. | `appraisal-analysis.md` BR-AA-50, 57 to 60 |
 | 2026-12-02 | **Small support teams often have no head and answer to Management.** E.g. a Support Team of an admin and a kindergarten helper at the same rank, managed directly by the Principal. A department with no head may report straight into Management. | `org-structure.md` BR-ORG-6 |

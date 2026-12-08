@@ -79,7 +79,7 @@ reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malay
 | **Security proof** | `src/tests/securityPolicy.ts`, `security.httpSweep` / `httpMatrix` / `defaultTeacher` tests | Every route is called as nobody and as a no-module teacher (ADR 0005) |
 | **Notifications** | `services/notifications.logic.ts` (events, wording, audience), `services/notifications.service.ts` (send, mutes) | One function per event; people can mute any event |
 | **AI** | `services/ai/` — `registry.ts` (features), `run.ts` (`runAiTask`), provider adapters | Every AI call goes through it; output checked in code (ADR 0008) |
-| **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint |
+| **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint. `talent_matrix` is kept off too (staff could work out their own box from it) and `PATCH /api/settings/talent_matrix` is 403: its own `GET /api/appraisal-analysis/matrix-setting` and two `PUT`s behind `wholeSchoolHr()` — `…/matrix-setting` (cut-offs + box names) and `…/matrix-setting/forms/:familyId` (one form's tags) — each merged into the one row under a row lock (`changeSetting`), stamped per part (`changedByName` / `changedAt`, `formChanges`) inside the value (ADR 0028, 0030) |
 | **Uploads** | `services/privateUploads.service.ts`, `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints |
 | **Live updates** | `src/sse.ts` | Server-sent events (e.g. a new lead) |
 | **Deadlock retry** | `db/deadlockRetry.ts` `retryOnDeadlock` | Wraps every "lock the whole list, then insert"; stays at REPEATABLE READ (ADR 0021) |
@@ -92,7 +92,9 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Rule | The one copy | Used by |
 |---|---|---|
 | Planner rules (teacher, class, branch hours, lunch, lessons, tasks) | `services/planner/rules.logic.ts` (`blockProblems`) — browser mirror in the frontend's `pages/planner/plannerRules.ts`, `taskRules.ts`, `dropCheck.ts` | Every planner write path + Auto-plan (`planner/autoPlan.logic.ts`) (ADR 0010) |
-| Appraisal scoring (criteria → sections → total) | `services/appraisalRun.logic.ts` `scoreRun` + `appraisalScoring.service.ts` | Appraisal runs, HR lists, appraisal analysis |
+| Appraisal scoring (criteria → sections → total) | `services/appraisalRun.logic.ts` `scoreRun` + `appraisalScoring.service.ts`; how section scores combine = `weightedSectionTotal` there | Appraisal runs, HR lists, the talent matrix's two axes |
+| Talent matrix: a period's months (the one copy of the window: 12 months ending this month, or one month), which appraisals count (latest / 12-month average / that month), their section scores, a form's section names across versions | `services/talentMatrix.logic.ts` `periodRange`, `countedRows`, `byTeacher`, `sectionNames`; `services/talentMatrix.service.ts` `scoredAppraisals` (through `scoreRun`), `formSections`, `peopleById` | The matrix grid (`periodRange` in its SQL, `matrixPoints`), Settings → Talent matrix (`formSections`) — ADR 0029 |
+| The talent matrix setting's checks and its one save path | `services/talentMatrix.logic.ts` `parseMatrixGrid` (cut-offs + box names) and `parseFormTags` (one form's tags, exactly its names, else stale → 409) — zod, refused with the reason, never clamped; merged by `changeSetting` (`talentMatrix.service.ts`: lock, `withGrid` / `withFormTags`, `prunedTo`) | `PUT /api/appraisal-analysis/matrix-setting`, `PUT …/matrix-setting/forms/:familyId` (ADR 0030) |
 | Rolling 12-month appraisal average | `services/appraisal.service.ts` | Staff record, HR → Appraisals, teacher Pay, promotion gate |
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
@@ -104,6 +106,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Which school events a caller may see (planners all; trackers never a Planning one) | `eventsAccessOf` (`services/schoolEvents.service.ts`) + pure `visibleTo` (`services/schoolEvents.logic.ts`) — ADR 0026 | Managers' list, event view, history, notes, stage move, stage list counts |
 | Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news, school events (ADR 0022) |
 | An event row's look (date tile, countdown and its detail) | frontend `pages/schoolEvents/EventDateTile.tsx` + `countdownLabel` / `countdownDetail` / `monthAbbr` / `dayOfMonth` (`pages/schoolEvents/eventDisplay.ts`) | Home's Coming up, the Notices board, Past notices |
+| One choice from a few in a form (raised white, bold) | frontend `components/common/Segmented.tsx` (moved from the Planner; `pages/planner/Segmented.tsx` re-exports it). Switching views is `SegmentedControl` | Planner pop-ups, Settings → Talent matrix |
 | Show more rows on scroll; the box that scrolls | frontend `components/common/LoadMoreSentinel.tsx`; `utils/scrollParent.ts` | How-to guides, Notices board, Past notices; `hooks/useScrolledPast.ts`, the board's kept place |
 
 ## 5. Frontend
@@ -161,6 +164,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 | `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
 | `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'stages'` (the stage list), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
+| `['talent-matrix', …]` | Talent matrix (`api/appraisalAnalysis.ts`): `'grid', forms, period` — forms = the ids joined, `'first'` when not chosen, `'none'` when none ticked (HRMS → Appraisal analysis, `talentMatrixKey(forms, period)`) and `'setting'` (Settings → Talent matrix, `MATRIX_SETTING_KEY`). Both settings pages (the main page and each form's tags page) share `'setting'`; a save puts the returned view into it and invalidates `TALENT_MATRIX_GRID_KEY` (`['talent-matrix', 'grid']`), so the grid follows; the setting is never in `['settings']` |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
@@ -280,6 +284,46 @@ in one transaction (ADR 0025). Staff open an event at
 - **Reminders:** the job in §2 (`schoolEventReminders.service.ts` `runEventReminders`). It locks each candidate event, decides
   on the locked row, claims with a conditional update, and writes the history line and bells in the same transaction
   (`notifyEachPerson(…, { tx })`, which rethrows inside a transaction). ADR 0023.
+
+### Talent matrix — built 2026-12-06, not released; decisions 0028, 0029
+Requirement `requirements/appraisal-analysis.md` Part B. The only view on HRMS → Appraisal analysis (`/hr/appraisal-analysis`;
+the "Two sections" X–Y view of v1.216.0 was removed 2026-12-06, and an old `?view=` in a link is ignored):
+current staff in the asker's scope (never the asker) on the ticked forms, on a 3 × 3 grid, Values across, Performance up, from
+completed appraisals for the period — latest appraisal or 12-month average (the 12 months ending this month), or one month;
+one place per person per ticked form, never averaged across forms. Set up in Settings → Performance Management → Talent matrix
+(`/settings/talent-matrix`, whole-school HR).
+- **Backend:** `services/talentMatrix.service.ts` + pure `talentMatrix.logic.ts`; routes in `appraisal-runs.routes.ts`
+  (`GET /api/appraisal-analysis/matrix?forms=<id>,<id>&period=latest|year|YYYY-MM`, `GET` / `PUT …/matrix-setting`). The setting
+  (§3) holds section tags by name per form family (`PERFORMANCE` / `VALUES` / `NOT_COUNTED`), cut-offs (whole numbers 0–100) and
+  nine box names (no defaults). An axis score is the weighted average, by section weight, of the sections tagged with it
+  (`weightedSectionTotal`; each appraisal by its own version's weights); `GET …/matrix-setting` sends each form's `weights`
+  (section name → % in the newest version that has it) for Settings to show. Scores are rounded to whole numbers
+  (`matrixPoints`) and the band is judged on that. `parseMatrixQuery` drops what it can't use (a malformed period = latest;
+  over-long or extra form ids dropped) — only a non-string value is a 400. `forms` absent = the first listed form; `forms=`
+  exactly empty = none ticked (an empty grid: no points, no not-placed); only unusable ids = as if absent (`resolveForms`).
+  The response lists `formList` and the ticked forms' `months` (`'YYYY-MM'`) and **echoes** the `forms` / `period` actually
+  shown (unknown forms dropped; an unlisted month = latest). The server
+  picks each box and sends who on the ticked forms couldn't be placed (`notPlacedReason`; a month before someone joined doesn't
+  count them — `countsForPeriod`) plus their id, name, position and branches; `selfExcluded` only when the viewer would
+  otherwise be on it (in their own scope and on the ticked forms).
+- **Frontend** (`pages/appraisals/analysis/`): the address holds `forms` (none ticked = `forms=none`, `FORMS_NONE`, sent to
+  the API as `forms=`), `period`, the filters and the picked `box`; `TalentMatrixView.tsx` writes the echoed `forms` / `period`
+  back to it (replace), so a stale link puts itself right. No box-group pills on the matrix (boxes with the same name are
+  grouped only on the settings page). The filter bar: Period and Branch / Position are `PillSelect`s with `prefix` (and
+  `clearValue` for a filter), the months sharing `PillOption.group` ("One month", an `<optgroup>`;
+  `components/common/FilterPill.tsx`); Forms and Staff are `components/common/FilterMultiPill.tsx` (Forms with `selectAll`,
+  Staff with `allLabel` "All staff"). The branch, position and
+  staff filters run in the browser on both lists (`filterPoints` in `talentMatrix.ts`; stale staff picks dropped by
+  `validStaffIds`, `analysisUi.tsx`), so the counts follow them and the staff dropdown holds placed and unplaced people alike;
+  there is no separate staff source, which would need the scope rule a second time. The grid query keeps the previous forms /
+  period's data while the next loads (`keepPreviousData`).
+- **Setting saved in parts (ADR 0030):** Settings → Talent matrix (`pages/settings/TalentMatrixPage.tsx`) holds the cut-offs,
+  the box names and the forms list, saved by `PUT …/matrix-setting` (nine names still required); each form opens
+  `/settings/talent-matrix/forms/:familyId` (`TalentMatrixFormPage.tsx`) with its own Save, `PUT …/matrix-setting/forms/:familyId`
+  (no box requirement; 404 for a form not listed, 409 if its sections changed since it was opened). The server merges each
+  part under a row lock (`changeSetting`). Not set up is `notSetUpReason(boxes, listedForms)`: `NO_NAMES`, `NO_FORM_BOTH_AXES`
+  or `NO_NAMES_OR_FORM`. "New, not counted yet" starts once any form's tags are saved (`anyTagsSaved`). Both pages warn
+  before the tab closes with unsaved changes (`hooks/useWarnOnUnload.ts`).
 
 ### AI — decision 0008
 All AI goes through `services/ai/` — **never a provider SDK from a feature**.

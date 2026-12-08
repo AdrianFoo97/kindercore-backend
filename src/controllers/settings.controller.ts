@@ -12,6 +12,7 @@ import { branchesInUse, ensureBranchIds, readBranches } from '../services/branch
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
+import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -38,6 +39,8 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
     // `secret.*` rows (e.g. the attendance reader key hash) are never sent
     // to the browser — this endpoint is readable by every signed-in user.
     if (row.key.startsWith('secret.')) continue;
+    // The talent matrix setting: whole-school HR only, through its own endpoint — staff could work out their own box from it (ADR 0028).
+    if (row.key === TALENT_MATRIX_SETTING) continue;
     const val = row.value;
     result[row.key] = typeof val === 'string' ? (() => { try { return JSON.parse(val); } catch { return val; } })() : val;
   }
@@ -56,7 +59,7 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   const { key } = req.params;
   // `secret.*` settings have their own endpoints (e.g. /api/admin/attendance-reader)
   // that hash what they store — never write them raw through this generic route.
-  if (key.startsWith('secret.')) {
+  if (key.startsWith('secret.') || key === TALENT_MATRIX_SETTING) {
     res.status(403).json({ message: 'This setting can only be changed from its own settings page.' });
     return;
   }

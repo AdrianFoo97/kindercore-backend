@@ -440,24 +440,43 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
-          "path": "/api/appraisal-analysis/forms",
+          "path": "/api/appraisal-analysis/matrix",
           "middleware": [
             "authMiddleware",
             "requireModule(MODULES.HR)",
             "logSensitiveAccess('APPRAISALS')"
           ],
-          "handler": "getAnalysisForms",
+          "handler": "getTalentMatrix",
           "controller": "appraisal-analysis.controller"
         },
         {
           "method": "GET",
-          "path": "/api/appraisal-analysis",
+          "path": "/api/appraisal-analysis/matrix-setting",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.HR)",
-            "logSensitiveAccess('APPRAISALS')"
+            "wholeSchoolHr()"
           ],
-          "handler": "getAppraisalXY",
+          "handler": "getMatrixSetting",
+          "controller": "appraisal-analysis.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/appraisal-analysis/matrix-setting",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "putMatrixSetting",
+          "controller": "appraisal-analysis.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/appraisal-analysis/matrix-setting/forms/:familyId",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "putFormTags",
           "controller": "appraisal-analysis.controller"
         }
       ]
@@ -4945,8 +4964,10 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "appraisal-analysis.controller",
       "services": [
-        "appraisalAnalysis.service",
-        "performanceScope.service"
+        "performanceScope.service",
+        "talentMatrix.logic",
+        "talentMatrix.service",
+        "userNames.service"
       ],
       "controllers": [],
       "tables": []
@@ -5532,7 +5553,8 @@ export const ARCHITECTURE: Architecture = {
         "checklist.logic",
         "messageTemplates.logic",
         "schoolEventStages.logic",
-        "staffNotices.logic"
+        "staffNotices.logic",
+        "talentMatrix.logic"
       ],
       "controllers": [],
       "tables": [
@@ -5790,25 +5812,6 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
-    },
-    {
-      "id": "appraisalAnalysis.logic",
-      "services": [],
-      "controllers": [],
-      "tables": []
-    },
-    {
-      "id": "appraisalAnalysis.service",
-      "services": [],
-      "controllers": [],
-      "tables": [
-        "Appraisal",
-        "AppraisalScore",
-        "AppraisalSection",
-        "AppraisalTemplate",
-        "Position",
-        "Teacher"
-      ]
     },
     {
       "id": "appraisalLegacy.service",
@@ -6397,6 +6400,27 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "Position",
         "StoredImage"
+      ]
+    },
+    {
+      "id": "talentMatrix.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "talentMatrix.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Appraisal",
+        "AppraisalSchedule",
+        "AppraisalScore",
+        "AppraisalSection",
+        "AppraisalTemplate",
+        "Position",
+        "SystemSetting",
+        "Teacher"
       ]
     },
     {

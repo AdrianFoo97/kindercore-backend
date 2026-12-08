@@ -71,6 +71,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
+- **A write made after the answer goes out** (e.g. the sensitive-access log) is waited for with `vi.waitFor`, never a fixed sleep.
+- **Proving a test can fail** edits app code: reverse it at once, and after any interrupted run compare the edited line by hand — a
+  killed run leaves its edit behind (2026-12-07: a 404 left as a 400).
 - AI is never called for real in tests — `useAiForTests(...)` fakes.
 - **Frontend: what jsdom doesn't do is played by hand.** No IntersectionObserver (a list's load-more sentinel) and no real
   scroll position: fake them in the file (`noticeBoardLength.test.tsx` — `reachEnd()` fires the sentinel, `scrollTop` kept per
@@ -150,3 +153,54 @@ only once they are); a new event when the stage list is empty (only possible out
 repair); the `SchoolEvent_stageId_idx` index (not asserted by the start-up test). The managers' notes leak sweep reads every staff
 endpoint that carries events (board, Past notices, unread count, Coming up, the event page — as staff and as a manager's `?view=staff`
 — and the bell list); a new staff endpoint that returns events must be added to it (`operation.schoolEventsYearPlan`).
+
+Talent matrix (appraisal-analysis.md Part B; backend: `talentMatrix.logic`, `hr.talentMatrix`, the three `security.httpMatrix` rows (one asks
+for a month and two forms) and its team-lead test; frontend: `talentMatrix`, `talentMatrixSettingsPage`, `talentMatrixFormPage`, `useWarnOnUnload`, `talentMatrixView`, `talentMatrixStaffApp`,
+`segmented`, `filterPill`, `filterMultiPill`, `multiSearchSelect`). The
+Two sections (X–Y) view is retired: its tests are gone and `hr.talentMatrix` checks both its addresses now answer 404. Ticked forms and
+one month (ADR 0029, BR-AA-50..60): the address is read by the pure `parseMatrixQuery` / `resolveForms` / `periodRange` / `countsForPeriod`
+(`talentMatrix.logic`, unit). Three form states are kept apart everywhere: no `forms` at all = not chosen yet (the first form), `forms=`
+exactly empty = none ticked (nothing shown; the page's address says `forms=none`), only unusable ids = not chosen yet — the unit file checks
+the parse and `resolveForms`, `hr.talentMatrix` checks a none-ticked reply sends no person at all but the full Form list, and
+`talentMatrixView` checks the empty grid, `forms=none` surviving a reload and the request sent (`null` vs `[]`). `hr.talentMatrix` seeds seven forms (two live, one retired in use, one retired unused, a one-axis form, a draft,
+the legacy one) plus `AppraisalSchedule` rows, so its file resets `AppraisalSchedule` too. All its staff joined in 2020 (`JOINED_2020`) except
+Newt, who joined at 04:00 Malaysia time on the 1st of the month three months ago — still the month before in UTC — so the joiner rule is
+checked in Malaysia time. A fallback (unlisted form or month) is checked by comparing the whole reply with the plain one, so nothing about
+what was asked can leak. AC-AA-49 (one appraisal per person, form and month) is checked through `createRun` in `hr.talentMatrix`. Scores and cut-offs are whole
+numbers (BR-AA-16, 28): the 79.5 → 80 (High) / 79.4 → 79 boundary is checked in the unit file and over HTTP (one test sets Ben's Teamwork
+score to 58.5 / 58.2 and puts it back to 60). Server
+side only here: the Period and Form dropdowns, their labels and "people" / "places" wording, rewriting the address to the echoed
+`forms` / `period`, and the months not changing with the branch filter (the server takes no branch filter) are the frontend's to test. Staff filter
+(BR-AA-45..48): the server's part is that each not-placed person comes with exactly reason, id, name, position and branches, only for
+current staff in the viewer's scope and never the viewer (`hr.talentMatrix`); the server takes no staff pick, so the filter itself — the
+list, "All staff", combining with branch and position, the title, and ignoring picks in the address (AC-AA-38..43, screen side) — is the
+frontend's to test. Frontend (`talentMatrixView`): the fake server answers like the real one (unknown forms dropped, an unlisted month →
+Latest appraisal, only the ticked forms' places), and the page's QueryClient uses the app's own settings (`main.tsx`: `staleTime` 30 s) —
+following the server's echoed `forms` / `period` without a second request relies on that fresh-for-30-s cache (with `staleTime` 0 the
+address rewrite would load the matrix again); a test checks the request count after each rewrite. A bad period in the address
+("2026-13") shows Latest appraisal, is never sent, and is taken out of the address.
+Filters with few choices (BR-AA-61, AC-AA-57): `filterAvailability` (unit — one choice stays on with its reason, none is off, no form
+ticked turns Branch / Position / Staff off with no line) and the toolbar (always five pills, the one branch / position / person / form
+actually picked, off pills with their reason as tooltip and `aria-describedby`, address values ignored while off or unknown). The filter
+bar's pills are tested on their own: `filterPill` (`prefix`, `clearValue` ✕, `short`, 16 px select, `:has(:focus-visible)`) and
+`filterMultiPill` (closed text, "All staff" / "Select all" rows, search from 8, keyboard, placement — the pill's rectangle faked with
+`getBoundingClientRect`, `window.innerWidth` / `innerHeight` set and put back). **jsdom traps on the matrix page:** jsdom has no
+`scrollIntoView` (the open list scrolls its active row into view), so `talentMatrixView` and `filterMultiPill` stub it and put it back;
+and jsdom's selector engine (nwsapi) throws "not a valid selector" when it works out the styles of an element whose id has a colon
+(React's `useId`, e.g. the open list `fmp-:r1:`) against the toolbar's `:has(:focus-visible)` rule — so the view test queries the open
+list with `{ hidden: true }` (no style check). Browsers are fine; it isn't an app bug. Not tested: the phone layout of the grid and
+the settings page (the phone people card is rendered: form line, month dropped, “average of 3”); sorting by Performance / Values (the name sort and
+its tie on the person are); the `aria-invalid` red border rule in `main.tsx` (CSS). AC-AA-23
+is checked from the source (every import from the staff app’s pages, tab bar and top bar), not by rendering the staff app — a link
+built from a plain address to `/hr/appraisal-analysis` would not be caught. The volume target (a few hundred staff, about 3 s)
+isn’t measured. A `FilterMultiPill` pick whose id isn't among its options shows an empty value ("Staff: ") — the matrix never
+passes one (`validStaffIds` drops it first), so it isn't tested through the page.
+**Settings → Talent matrix** is two pages with a split save (ADR 0030): `talentMatrixSettingsPage` (cut-offs, box names, the form list),
+`talentMatrixFormPage` (one form's tags) and `useWarnOnUnload`; server side, `hr.talentMatrix`'s `save` helper saves the way the pages do
+(the cut-offs and names, then each form), and one test saves four parts at the same moment. That test proves no save undoes another, not that
+`FOR UPDATE` is there: the insert-or-keep before it already locks the row. The first-frame check ("isn’t on the Talent matrix" never flashes)
+uses `renderToString`, which draws without running effects. Not tested: leaving either page by the Settings side menu, the browser's Back or any
+link outside the page (not guarded: BR-AA-64's known app-wide gap); the 20 px phone title (CSS in `main.tsx`). Both pages keep only what the
+person changed over the latest saved setting: their tests re-read it with `client.refetchQueries` **and wait a moment inside `act`** — React Query
+tells the page a tick later, so without the wait a "failed refetch doesn't hide the page" test passes on anything. The `#section-tags` scroll
+is tested under a stand-in for `ProtectedLayout` (a parent effect that resets the scroll), not the real layout.

@@ -162,10 +162,20 @@ export function scoreAppraisal(t: TemplateDef, scores: Record<string, number | n
   if (t.missingPolicy === 'REQUIRE_ALL' && missing.length > 0) {
     return { total: null, bySection, missing, complete: false };
   }
-  const scored = bySectionRaw.filter(s => s.score != null);
-  const totalWeight = sum(scored.map(s => s.weight));
-  const total = totalWeight > 0 ? round1(sum(scored.map(s => (s.score as number) * s.weight)) / totalWeight) : null;
+  const raw = weightedSectionTotal(bySectionRaw);
+  const total = raw == null ? null : round1(raw);
   return { total, bySection, missing, complete: total != null && (t.missingPolicy === 'REWEIGHT' || missing.length === 0) };
+}
+
+/**
+ * How section scores combine — the one copy: the weighted average (by section weight) of the scored sections; unscored
+ * ones drop out and the rest share their weight. Null when nothing is scored. Unrounded (callers round once, at the end).
+ * The appraisal total uses it over every section; the talent matrix over the sections tagged with one axis.
+ */
+export function weightedSectionTotal(sections: { weight: number; score: number | null }[]): number | null {
+  const scored = sections.filter(s => s.score != null);
+  const totalWeight = sum(scored.map(s => s.weight));
+  return totalWeight > 0 ? sum(scored.map(s => (s.score as number) * s.weight)) / totalWeight : null;
 }
 
 // ── Who may act on a stage ───────────────────────────────────────────────────

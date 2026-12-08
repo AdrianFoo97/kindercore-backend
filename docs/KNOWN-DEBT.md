@@ -120,5 +120,17 @@ ADR 0026 says the access-role editor shows Track ticked and fixed when Plan scho
 the role does track. Access itself is right (`withIncluded` in `rolesHeldBy`). **Fix direction:** add `includes` to the
 catalog's functions and show the included box ticked and disabled with "Included in Plan school events".
 
+### Leaving a settings page can lose unsaved changes without asking
+On every settings page, the Settings side menu, the top menu and the browser's or phone's own Back leave without asking:
+`App.tsx` uses `BrowserRouter`, and React Router's `useBlocker` needs a data router. What does ask differs by page (checked
+2026-12-07):
+- **Own links / on-screen back, and closing or reloading the tab:** Talent matrix and its form pages (BR-AA-64), Edit access.
+- **On-screen back / Cancel only:** Invite member.
+- **Closing or reloading the tab only:** Appraisal form, Scoring form and Rating scale editors.
+- **Nothing asks:** the other pages with a Save button, e.g. Notifications, Score bands, Recruitment, Practice observation.
+
+**Fix direction:** move `App.tsx` to a data router (`createBrowserRouter`), then one shared "Leave without saving?" guard
+(`useBlocker` + `hooks/useWarnOnUnload.ts`) in place of each page's own copy. It touches every route, so plan it on its own.
+
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

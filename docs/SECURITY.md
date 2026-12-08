@@ -62,6 +62,10 @@
   teacher names, class / branch hours), never anything personal or pay-related.
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
+- **`GET /api/settings` goes to every signed-in user** — a setting staff could use to work out their own appraisal standing
+  (today `talent_matrix`: box names, cut-offs, section tags) is kept off it, refused on `PATCH` (403) and served by its own
+  gated endpoints (`GET` / `PUT /api/appraisal-analysis/matrix-setting` and `PUT …/matrix-setting/forms/:familyId`, all
+  `wholeSchoolHr()`; ADR 0028, 0030).
 - **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
 

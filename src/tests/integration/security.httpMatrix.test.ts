@@ -34,6 +34,9 @@ const EVENT = 'matrix-event';
 /** A sign-in that may only track school events — sees Confirmed events, never a Planning one (ADR 0026, BR-EV-52). */
 const TRACKER = { id: 'p-events-tracker', email: 'theo.tracker@kindertech.test' };
 const TRACK_ROLE = 'role-events-track';
+/** A sign-in with the HR module but not "See every staff member" — a team lead: the Talent matrix yes, its setting no. */
+const TEAM_HR = { id: 'p-hr-team', email: 'lena.lead@kindertech.test' };
+const TEAM_HR_ROLE = 'role-hr-team';
 
 /** Each sensitive read, and exactly who may open it. Everyone else must be refused. */
 const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
@@ -52,8 +55,10 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Appraisals of all staff', path: '/api/appraisals/overview', allowed: ['hr', 'admin'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
   { what: 'Every appraisal the schedule has created', path: '/api/appraisal-schedules/created', allowed: ['hr', 'admin'] },
-  { what: 'Appraisal scores of staff, section by section (the X–Y analysis)', path: '/api/appraisal-analysis?familyId=none&x=Teaching&y=Teamwork', allowed: ['hr', 'admin'] },
-  { what: 'Forms and sections for the appraisal analysis', path: '/api/appraisal-analysis/forms', allowed: ['hr', 'admin'] },
+  // Talent matrix (ADR 0028): the grid for anyone with HR (their team, or everyone); its setting only for whole-school HR (HR + "See every staff member") and admins.
+  { what: 'Each staff member’s Talent matrix box (Performance × Values)', path: '/api/appraisal-analysis/matrix', allowed: ['hr', 'admin'] },
+  { what: 'One month of the Talent matrix, for ticked forms (ADR 0029)', path: '/api/appraisal-analysis/matrix?forms=none,other&period=2026-11', allowed: ['hr', 'admin'] },
+  { what: 'The Talent matrix setting — tags, cut-offs and box names', path: '/api/appraisal-analysis/matrix-setting', allowed: ['hr', 'admin'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },
@@ -206,5 +211,17 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     expect(all).not.toContain(EVENT);
     expect(all).not.toContain('Staff retreat');
     for (const s of (await tracker.call('GET', '/api/school-event-stages')).body.stages) expect(s).not.toHaveProperty('eventCount');
+  });
+
+  it('lets someone with HR but not “See every staff member” open the Talent matrix (their team), never read or save its setting (ADR 0028)', async () => {
+    await db.insert(authRoles).values({ id: TEAM_HR_ROLE, name: 'HR, own team only', createdAt: new Date(), updatedAt: new Date() });
+    await db.insert(authRoleModules).values({ id: 'arm-matrix-team-hr', authRoleId: TEAM_HR_ROLE, module: 'HR', createdAt: new Date() });
+    await db.insert(users).values({ id: TEAM_HR.id, email: TEAM_HR.email, name: 'Lena Lead', passwordHash: await bcrypt.hash(PERSONA_PASSWORD, 4), role: 'USER', activated: true, authRoleId: TEAM_HR_ROLE, createdAt: new Date(), updatedAt: new Date() });
+    const lead = await signIn(server.base, TEAM_HR.email, PERSONA_PASSWORD);
+    expect((await lead.call('GET', '/api/appraisal-analysis/matrix')).status).toBe(200);
+    expect((await lead.call('GET', '/api/appraisal-analysis/matrix-setting')).status).toBe(403);
+    expect((await lead.call('PUT', '/api/appraisal-analysis/matrix-setting', {})).status).toBe(403);
+    // Nor one form's section tags (ADR 0030), whatever the form.
+    expect((await lead.call('PUT', '/api/appraisal-analysis/matrix-setting/forms/any-form', { tags: {} })).status).toBe(403);
   });
 });

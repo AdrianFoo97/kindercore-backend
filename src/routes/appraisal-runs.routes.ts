@@ -7,7 +7,8 @@ import { authMiddleware, requireAnyModule, requireModule } from '../middlewares/
 import { MODULES } from '../constants/authModules.js';
 import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { getAnalysisForms, getAppraisalXY } from '../controllers/appraisal-analysis.controller.js';
+import { getMatrixSetting, getTalentMatrix, putFormTags, putMatrixSetting } from '../controllers/appraisal-analysis.controller.js';
+import { wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
 export const appraisalRunsRouter = Router();
 
@@ -24,6 +25,10 @@ appraisalRunsRouter.post('/appraisal-runs/:id/approve', authMiddleware, requireA
 appraisalRunsRouter.post('/appraisal-runs/:id/send-back', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(sendBackAppraisalRun));
 appraisalRunsRouter.post('/appraisal-runs/:id/acknowledge', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(acknowledgeAppraisalRun));
 
-// HRMS → Appraisal analysis: two sections on an X–Y grid, for their team (everyone with whole-school HR).
-appraisalRunsRouter.get('/appraisal-analysis/forms', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getAnalysisForms));
-appraisalRunsRouter.get('/appraisal-analysis', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getAppraisalXY));
+// HRMS → Appraisal analysis (the Talent matrix) — literal paths before any :id route. The grid: the asker's team (everyone with
+// whole-school HR), never the asker. The setting: whole-school HR only
+// (kept off GET /api/settings, which every signed-in user can read — ADR 0028).
+appraisalRunsRouter.get('/appraisal-analysis/matrix', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getTalentMatrix));
+appraisalRunsRouter.get('/appraisal-analysis/matrix-setting', authMiddleware, wholeSchoolHr(), asyncHandler(getMatrixSetting));
+appraisalRunsRouter.put('/appraisal-analysis/matrix-setting', authMiddleware, wholeSchoolHr(), asyncHandler(putMatrixSetting));
+appraisalRunsRouter.put('/appraisal-analysis/matrix-setting/forms/:familyId', authMiddleware, wholeSchoolHr(), asyncHandler(putFormTags));
