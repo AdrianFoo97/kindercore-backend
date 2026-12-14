@@ -33,7 +33,7 @@ salaryRouter.get('/payroll-by-month', authMiddleware, payrollAccess(), logSensit
 salaryRouter.get('/teacher-weights-by-month', authMiddleware, payrollAccess(), logSensitiveAccess('PAYROLL'), asyncHandler(getTeacherWeightsByMonth));
 // Seniority wages (staff-records.md §15): a person's increments + next due date (HR with pay for them); add (same); change /
 // delete (whole-school HR with pay); the monthly "Increments due" list (pay access).
-salaryRouter.get('/teachers/:teacherId/seniority', authMiddleware, teamPay(), asyncHandler(getSeniority));
+salaryRouter.get('/teachers/:teacherId/seniority', authMiddleware, teamPay(), logSensitiveAccess('STAFF_PAY'), asyncHandler(getSeniority));
 salaryRouter.post('/teachers/:teacherId/seniority', authMiddleware, teamPay(), asyncHandler(postSeniority));
 salaryRouter.put('/seniority/:id', authMiddleware, wholeSchoolHr(), payrollAccess(), asyncHandler(putSeniority));
 salaryRouter.delete('/seniority/:id', authMiddleware, wholeSchoolHr(), payrollAccess(), asyncHandler(deleteSeniority));

@@ -6,7 +6,7 @@ import {
 } from '../../services/talentMatrix.logic.js';
 import { weightedSectionTotal } from '../../services/appraisalScoring.service.js';
 
-// HRMS → Appraisal analysis → Talent matrix (appraisal-analysis.md Part B, ADR 0028, 0029, 0030): what HR may save — the
+// Analysis → Talent matrix (appraisal-analysis.md Part B, ADR 0028, 0029, 0030): what HR may save — the
 // cut-offs and box names on one page, each form's section tags on its own page (two saves that never undo each other) —
 // how one appraisal becomes a Performance and a Values score, which box a person lands in, and how the page's address
 // (ticked forms and period — a month included) is read. Pure rules — no database.

@@ -1,4 +1,4 @@
-// HRMS → Appraisal analysis → Talent matrix (appraisal-analysis.md Part B; ADR 0028): each current staff member placed
+// Analysis → Talent matrix (appraisal-analysis.md Part B; ADR 0028): each current staff member placed
 // on a 3 × 3 grid — Values across, Performance up — from their completed appraisals. Settings → Talent matrix says which
 // appraisal sections count as Performance and which as Values (per form family, by section NAME — stable across form
 // versions), two cut-offs per axis, and the nine box names (no defaults — HR names them; names may repeat).

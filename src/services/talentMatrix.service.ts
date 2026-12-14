@@ -16,7 +16,7 @@ import {
   type AnalysisPeriod, type AxisRow, type TalentMatrixSetting,
 } from './talentMatrix.logic.js';
 
-// HRMS → Appraisal analysis → Talent matrix (appraisal-analysis.md Part B; ADR 0028). The setting lives in its own
+// Analysis → Talent matrix (appraisal-analysis.md Part B; ADR 0028). The setting lives in its own
 // SystemSetting row but is never sent by GET /api/settings (staff could work out their own box from it) — it's read
 // and saved only here, by whole-school HR. Boxes are worked out on every read, never stored.
 

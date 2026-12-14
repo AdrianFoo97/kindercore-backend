@@ -25,7 +25,7 @@ appraisalRunsRouter.post('/appraisal-runs/:id/approve', authMiddleware, requireA
 appraisalRunsRouter.post('/appraisal-runs/:id/send-back', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(sendBackAppraisalRun));
 appraisalRunsRouter.post('/appraisal-runs/:id/acknowledge', authMiddleware, requireAnyModule(MODULES.HR, MODULES.OPERATION), asyncHandler(acknowledgeAppraisalRun));
 
-// HRMS → Appraisal analysis (the Talent matrix) — literal paths before any :id route. The grid: the asker's team (everyone with
+// Analysis → Talent matrix — literal paths before any :id route. The grid: the asker's team (everyone with
 // whole-school HR), never the asker. The setting: whole-school HR only
 // (kept off GET /api/settings, which every signed-in user can read — ADR 0028).
 appraisalRunsRouter.get('/appraisal-analysis/matrix', authMiddleware, requireModule(MODULES.HR), logSensitiveAccess('APPRAISALS'), asyncHandler(getTalentMatrix));

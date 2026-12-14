@@ -1,6 +1,6 @@
 # 0007. Pay screens show real money only, worked out on the server
 
-- **Status:** Accepted
+- **Status:** Accepted. One exception proposed: 0031 (the promotion set-aside in My Pay)
 - **Recorded:** 2026-11-29
 
 ## Context

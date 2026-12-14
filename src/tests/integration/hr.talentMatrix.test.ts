@@ -18,7 +18,7 @@ import { TALENT_MATRIX_SETTING } from '../../services/talentMatrix.logic.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 
-// HRMS → Appraisal analysis → Talent matrix (appraisal-analysis.md Part B, ADR 0028, 0029), over real HTTP with real forms
+// Analysis → Talent matrix (appraisal-analysis.md Part B, ADR 0028, 0029), over real HTTP with real forms
 // and completed appraisals in the test database: which forms can be ticked, who is placed in which box (one place per
 // person per ticked form), for which period (Latest, 12-month average or one month), who is counted as not placed and
 // why, who may see it, and who may read or change Settings → Talent matrix.

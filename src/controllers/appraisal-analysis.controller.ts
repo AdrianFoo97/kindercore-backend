@@ -4,7 +4,7 @@ import { parseMatrixQuery } from '../services/talentMatrix.logic.js';
 import { MatrixSettingError, matrixSettingView, saveFormTags, saveMatrixGrid, talentMatrix } from '../services/talentMatrix.service.js';
 import { nameOf } from '../services/userNames.service.js';
 
-// HRMS → Performance Management → Appraisal analysis: the Talent matrix (ADR 0028, 0029), for the staff the asker may see
+// Analysis → Talent matrix (ADR 0028, 0029), for the staff the asker may see
 // (their team, or everyone with whole-school HR).
 
 const userOf = (req: Request) => ({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });

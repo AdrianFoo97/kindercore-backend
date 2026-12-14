@@ -1,10 +1,10 @@
 # Organisational structure (positions and who they report to) — Requirements
 
-- **Status:** Built (v1.226.1, 2026-12-02). BR-ORG-1 to 11 are all as built. Agreed by the main session on the user's
+- **Status:** Built (v1.226.1), on production since 2026-12-08 (v1.233.1). BR-ORG-1 to 11 are all as built. Agreed by the main session on the user's
   "yes" to "a department without a head can report straight into Management"; the edge cases (§12 Q1 to 5) were decided
   with the analyst's recommendation and the user may revise them. §12 Q6 and Q7 stay open (not needed for this build).
 - **Owner (business):** Principal / admin
-- **Last updated:** 2026-12-02
+- **Last updated:** 2026-12-08
 
 ## 1. Business context and goal
 Settings → Positions sets who each position reports to. That line suggests each staff member's manager, and a person's
@@ -63,7 +63,7 @@ Actor: admin · Preconditions: the department has no head; at least one departme
 | BR-ORG-8 | A position in a department with no head that reports to **another department** (BR-ORG-6, 7) has **no rank check**, the same as a head. Within its own department it still reports only to a higher-ranked position (BR-ORG-1's rank rule). | Decided 2026-12-02 (§12 Q2) |
 | BR-ORG-9 | Each position in a department with no head chooses on its own: some may report into Management, some to a higher-ranked position in the department, some to nobody. | Decided 2026-12-02 (§12 Q3) |
 | BR-ORG-10 | When a head is later **set** for that department, its other positions that report outside the department show **needs changing** (BR-ORG-1, 5) until the admin points them within the department (usually to the new head). Setting the head isn't refused, and nothing changes by itself. The head's own line into Management stays valid (BR-ORG-2). | Decided 2026-12-02 (§12 Q1) |
-| BR-ORG-11 | A **person's** "Reports to" (staff record) is someone in a position above theirs in their position's line. If their position has no line yet: someone higher-ranked in their own department, or anyone in a Management department. Only staff in a Management department may report to nobody. **Unchanged by this change:** a support-team position reporting to the Principal means its staff report to someone holding Principal (or above). **Changed 2026-12-04 (agreed, not built):** a person with **no position** may report to any current staff member (`staff-records.md` BR-STAFF-13); the person's manager is also asked when they're added (BR-STAFF-4 to 18). | As built; no change (§12 Q4). No-position case: user 2026-12-04 |
+| BR-ORG-11 | A **person's** "Reports to" (staff record) is someone in a position above theirs in their position's line. If their position has no line yet: someone higher-ranked in their own department, or anyone in a Management department. Only staff in a Management department may report to nobody. **Unchanged by this change:** a support-team position reporting to the Principal means its staff report to someone holding Principal (or above). **Changed 2026-12-04 (built v1.232.0):** a person with **no position** may report to any current staff member (`staff-records.md` BR-STAFF-13); the person's manager is also asked when they're added (BR-STAFF-4 to 18). | As built; no change (§12 Q4). No-position case: user 2026-12-04 |
 
 ## 7. Acceptance criteria
 Example: Management (marked Management; head Principal, rank 6); Academic (head Supervisor, rank 4; Junior EI, rank 2);
@@ -132,3 +132,4 @@ The same rules apply on the screen and on the server, by every route (one copy o
 |---|---|
 | 2026-12-02 | First version: as-built reporting rules (BR-ORG-1 to 5, 11) and the new rule that a department with no head can report into Management (BR-ORG-6 to 10), with edge cases decided. |
 | 2026-12-02 | As built (v1.226.1; frontend 29ee39e, backend 54552e9): status Built; BR-ORG-6 to 10 built. Added how the "Reports to" choices are shown (grouped by department, greyed "not Management" groups, greyed loops, "Only the head …" line, edit-page help). AC-ORG-7 reworded: the loop reason shows only when no department is marked Management; otherwise the head rule refuses first. §12 Q6 extended with the reviewer's finding (no Management marked → a headless position may report to a position with no department). Implementation notes: `blockedChoices` / `reportsToGroups` replace the heads-only `blockedHeadChoices`. |
+| 2026-12-08 | Released to production (v1.233.1). BR-ORG-11's no-position case is built (v1.232.0, `staff-records.md` BR-STAFF-13). |

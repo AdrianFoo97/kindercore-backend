@@ -339,14 +339,21 @@ export async function getStudents(req: Request, res: Response): Promise<void> {
 
 // ── Create student (enrol a lead) ─────────────────────────────────────────────
 
+/** A two-digit year typed in a date field arrives as 0026-…: a mistake, never a first day. */
+const isRealYear = (day: string) => day >= '2000-01-01';
+
+/** The enrolling admin's choice to tell the staff (school news); left out by imports, which follow the usual rule. */
+const announceField = z.boolean().optional();
+
 const createSchema = z.object({
   leadId: z.string().min(1),
   enrolmentYear: z.number().int().min(2000).max(2100),
   enrolmentMonth: z.number().int().min(1).max(12),
   packageId: z.string().min(1),
   enrolledAt: z.string().datetime().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').refine(isRealYear, 'Check the year.').optional(),
   notes: z.string().optional(),
+  announce: announceField,
 });
 
 export async function createStudent(req: Request, res: Response): Promise<void> {
@@ -422,7 +429,7 @@ export async function createStudent(req: Request, res: Response): Promise<void> 
   const [row] = await queryStudents().where(eq(students.id, newId));
   const shaped = await reshapeOne(row);
   await notify(newStudentMessage({ id: newId, childName: shaped.lead.childName }), { actorUserId: req.user?.id ?? null });
-  await postEnrolmentNews(newId, { actorUserId: req.user?.id ?? null });
+  await postEnrolmentNews(newId, { actorUserId: req.user?.id ?? null, announce: parsed.data.announce });
   res.status(201).json(shaped);
 }
 
@@ -441,10 +448,11 @@ const createWithLeadSchema = z.object({
   enrolmentMonth: z.number().int().min(1).max(12),
   packageId: z.string().min(1),
   enrolledAt: z.string().datetime().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').nullable().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').refine(isRealYear, 'Check the year.').nullable().optional(),
   notes: z.string().nullable().optional(),
   monthlyFee: z.number().min(0).optional(),
   feeOverridden: z.boolean().optional(),
+  announce: announceField,
 });
 
 export async function createStudentWithLead(req: Request, res: Response): Promise<void> {
@@ -522,7 +530,7 @@ export async function createStudentWithLead(req: Request, res: Response): Promis
   const [row] = await queryStudents().where(eq(students.id, newStudentId));
   const shaped = await reshapeOne(row);
   await notify(newStudentMessage({ id: newStudentId, childName: shaped.lead.childName }), { actorUserId: req.user?.id ?? null });
-  await postEnrolmentNews(newStudentId, { actorUserId: req.user?.id ?? null });
+  await postEnrolmentNews(newStudentId, { actorUserId: req.user?.id ?? null, announce: parsed.data.announce });
   res.status(201).json(shaped);
 }
 
@@ -536,10 +544,11 @@ const createSiblingSchema = z.object({
   enrolmentMonth: z.number().int().min(1).max(12),
   packageId: z.string().min(1),
   enrolledAt: z.string().datetime().optional(),
-  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').nullable().optional(),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD').refine(isRealYear, 'Check the year.').nullable().optional(),
   notes: z.string().nullable().optional(),
   monthlyFee: z.number().min(0).optional(),
   feeOverridden: z.boolean().optional(),
+  announce: announceField,
 });
 
 export async function createSibling(req: Request, res: Response): Promise<void> {
@@ -605,7 +614,7 @@ export async function createSibling(req: Request, res: Response): Promise<void> 
   const [row] = await queryStudents().where(eq(students.id, newId));
   const shaped = await reshapeOne(row);
   await notify(newStudentMessage({ id: newId, childName: shaped.lead.childName }), { actorUserId: req.user?.id ?? null });
-  await postEnrolmentNews(newId, { actorUserId: req.user?.id ?? null });
+  await postEnrolmentNews(newId, { actorUserId: req.user?.id ?? null, announce: parsed.data.announce });
   res.status(201).json(shaped);
 }
 
