@@ -82,7 +82,7 @@ const tag = (id: string, name: string, icon: string, color: string) => ({ id, na
 /** A school-news post, `daysAgo` old. */
 async function news(id: string, daysAgo = 0) {
   await db.insert(schoolNews).values({
-    id, kind: 'ENROLMENT', sourceId: `student-${id}`, title: 'A new friend is joining Full Day (4Y)!', body: 'Starting next week.',
+    id, kind: 'ENROLMENT', sourceId: `student-${id}`, title: 'Great news — a new student is joining Full Day (4Y)!', body: 'Starting next week.',
     postedAt: new Date(Date.now() - daysAgo * DAY),
   });
 }
@@ -402,7 +402,7 @@ describe('Notice categories — a notice’s category', () => {
     expect((await as.anna.call('GET', `/api/staff-notices/${id}`)).body.category).toEqual(tag(CAT.general, 'General', 'faBullhorn', '#14b8a6'));
   });
 
-  it('shows school news on the board as New students (children icon, no poster), keeps the board order whatever the category, and leaves Home’s school news as before (AC-NB-49)', async () => {
+  it('shows school news on the board as New students (children icon, no poster), keeps the board order whatever the category, and gives Home’s school news the same posts dressed in New students’ look (AC-NB-49)', async () => {
     await news('n1', 1);
     const plain = await postAs('pat', { categoryId: CAT.events, title: 'Newest, plain' });
     const pinned = await postAs('pat', { categoryId: CAT.general, title: 'Pinned', pinned: true });
@@ -415,9 +415,25 @@ describe('Notice categories — a notice’s category', () => {
     const post = board.find(i => i.type === 'SCHOOL_NEWS');
     expect(post.category).toEqual(tag(CAT.newStudents, 'New students', 'faChildren', '#84cc16'));
     expect(post).not.toHaveProperty('postedByName');
+    // Home: the same post, with exactly these fields — the post's own and New students' look (BR-NB-76), nothing about the child.
     const home = (await as.anna.call('GET', '/api/school-news')).body;
-    expect(JSON.stringify(home)).not.toContain('category');
-    expect(JSON.stringify(home)).toContain('A new friend is joining');
+    expect(home).toHaveLength(1);
+    expect(Object.keys(home[0]).sort()).toEqual(['body', 'category', 'id', 'kind', 'postedAt', 'title']);
+    expect(home[0]).toMatchObject({ id: 'n1', kind: 'ENROLMENT', title: 'Great news — a new student is joining Full Day (4Y)!', category: post.category });
+    expect(JSON.stringify(home)).not.toContain('student-n1'); // the child's record it came from
+  });
+
+  it('dresses Home’s school news in New students’ colour as it is now — a recolour shows on Home and the board at once — and, with New students missing, still lists the posts with no category (AC-NB-77)', async () => {
+    await news('n1');
+    await news('n2', 3);
+    expect((await as.hana.call('PATCH', `/api/staff-notice-categories/${CAT.newStudents}`, { color: '#0EA5E9' })).status).toBe(200);
+    const recoloured = tag(CAT.newStudents, 'New students', 'faChildren', '#0ea5e9');
+    const home = async () => (await as.anna.call('GET', '/api/school-news')).body as { id: string; category: unknown }[];
+    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', recoloured], ['n2', recoloured]]);
+    expect((await boardOf('anna')).filter(i => i.type === 'SCHOOL_NEWS').map(i => i.category)).toEqual([recoloured, recoloured]);
+    // Only possible outside the app (the start-up repair puts it back): Home gets null and falls back to violet.
+    await db.delete(staffNoticeCategories).where(eq(staffNoticeCategories.id, CAT.newStudents));
+    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', null], ['n2', null]]);
   });
 
   it('changing only the category shows Edited and records who, when and the earlier category — confirmations kept, nobody told, even with “ask everyone again” (AC-NB-51)', async () => {

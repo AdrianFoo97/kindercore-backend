@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -77,6 +77,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
       ['GET', '/api/salary/teachers', 'PAYROLL'], ['GET', '/api/salary/payroll-by-month', 'PAYROLL'],
       ['GET', '/api/salary/teacher-weights-by-month', 'PAYROLL'], ['GET', '/api/salary/employer-contributions', 'PAYROLL'],
       ['GET', '/api/teachers/:teacherId/allowances', 'STAFF_PAY'], ['GET', '/api/teachers/:teacherId/pay-pools', 'STAFF_PAY'], ['GET', '/api/salary/teachers/:teacherId', 'STAFF_PAY'],
+      ['GET', '/api/salary/teachers/:teacherId/seniority', 'STAFF_PAY'],
       ['GET', '/api/teachers/:teacherId/appraisals', 'APPRAISALS'], ['GET', '/api/appraisals/overview', 'APPRAISALS'],
       ['GET', '/api/appraisal-schedules', 'APPRAISALS'], ['GET', '/api/appraisal-schedules/created', 'APPRAISALS'], ['GET', '/api/appraisal-runs/tasks', 'APPRAISALS'], ['GET', '/api/appraisal-runs/:id', 'APPRAISALS'],
       ['GET', '/api/candidates/:id/resume', 'APPLICANTS'],
@@ -114,6 +115,47 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('POST', '/api/teachers/:teacherId/rewards/redeem')).toEqual(['selfOrTeam()']);
+  });
+
+  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033)', () => {
+    expect(gateOf('GET', '/api/teachers/:teacherId/personal-tasks')).toEqual(['selfOrLineAbove()']);
+    for (const [m, p] of [
+      ['POST', '/api/teachers/:teacherId/personal-tasks'], ['PATCH', '/api/teachers/:teacherId/personal-tasks/:taskId'],
+      ['DELETE', '/api/teachers/:teacherId/personal-tasks/:taskId'],
+    ] as const) {
+      expect(gateOf(m, p), `${m} ${p}`).toEqual(['ownTeacher()']);
+    }
+    // Nothing else may use these two rules unnoticed: a new user is a new decision.
+    const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
+    expect(users).toEqual([
+      'DELETE /api/teachers/:teacherId/personal-tasks/:taskId', 'GET /api/teachers/:teacherId/personal-tasks',
+      'PATCH /api/teachers/:teacherId/personal-tasks/:taskId', 'POST /api/teachers/:teacherId/personal-tasks',
+    ]);
+  });
+
+  it('every Planner request needs “Plan the timetable” — never the Tools module; only the staff list’s planning edit and the class and subject lists are shared with HR (BR-PLAN-47, 55; ADR 0034)', () => {
+    const planner = endpoints.filter(e => e.path.startsWith('/api/planner/'));
+    const shared = ['GET /api/planner/classrooms', 'GET /api/planner/subjects', 'PUT /api/planner/teachers/:id'];
+    // Staff records are HR's to add and remove; the list is for everyone signed in (the handler shapes each row).
+    const hrOrEveryone = ['DELETE /api/planner/teachers/:id', 'GET /api/planner/teachers', 'POST /api/planner/teachers'];
+    for (const k of shared) {
+      const [m, p] = k.split(' ');
+      expect(gateOf(m, p), k).toEqual(['plannerOrHr()']);
+    }
+    expect(gateOf('POST', '/api/planner/teachers')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('DELETE', '/api/planner/teachers/:id')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('GET', '/api/planner/teachers')).toEqual([]);
+    const rest = planner.filter(e => !shared.includes(key(e)) && !hrOrEveryone.includes(key(e)));
+    expect(rest.length).toBe(39);
+    for (const e of rest) expect(gateOf(e.method, e.path), key(e)).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
+    // e.g. publishing, Auto-plan and the task categories
+    expect(gateOf('POST', '/api/planner/timetables/:id/publish')).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
+    // No planner route mentions Tools any more.
+    expect(planner.filter(e => e.middleware.some(m => /TOOLS/.test(m))).map(key)).toEqual([]);
+    // Anyone's published timetable: the person, the line above them, planners and whole-school HR (the rule itself: HTTP tests).
+    expect(gateOf('GET', '/api/teachers/:teacherId/timetable')).toEqual(['selfOrLineManager()']);
+    // Only these three use the shared gate: a new user is a new decision.
+    expect(endpoints.filter(e => e.middleware.some(m => /^plannerOrHr\(/.test(m))).map(key).sort()).toEqual(shared);
   });
 
   it('job applicants\' details and resumes are for whole-school HR only', () => {

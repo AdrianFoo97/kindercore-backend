@@ -1,7 +1,7 @@
 // Task categories (FB-16, task-categories.md; ADR 0017): the school's own list, kept in Settings → Task categories.
 // Every write locks the whole (tiny) list, so "at least one", unique names and the order stay right with two people
 // at once. Deleting a category its tasks use moves them to the chosen one and deletes it in ONE transaction
-// (BR-TCAT-13). Who may: the TOOLS module (route), as for tasks.
+// (BR-TCAT-13). Who may: "Plan the timetable" (route; ADR 0034), as for tasks.
 
 import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';

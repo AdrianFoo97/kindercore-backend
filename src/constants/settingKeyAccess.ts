@@ -40,7 +40,7 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   // Money → Finance targets — for whoever runs the pool reports. (The High Performer / Performer marks are the score bands now.)
   ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent'], ANALYSIS),
   // Operations → Working day — for whoever plans the timetable.
-  ...byKey(['planner_lunch_minutes'], [{ module: MODULES.TOOLS }]),
+  ...byKey(['planner_lunch_minutes'], [{ module: MODULES.OPERATION, fn: 'OPERATION_TIMETABLE_PLAN' }]),
   // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29).
   ...byKey(['staff_notice_show_days'], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
   // Operation → School events — whoever may manage events (BR-EV-41).

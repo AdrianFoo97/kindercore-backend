@@ -14,25 +14,28 @@ export const NEWS_LIST_LIMIT = 5;
 export const ENROLMENT_NEWS_SETTING = 'school_news_enrolments';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** "Full Day (4Y)" — the programme and the age group the package is for. */
 export const classLabel = (pkg: { programme: string; age: number }): string => `${pkg.programme} (${pkg.age}Y)`;
 
-const dayText = (d: Date) => `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+/** "Wed 9 Dec 2026". */
+const dayText = (d: Date) => `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 
 /**
  * The post for a new enrolment, or null when it isn't news (a start date long
- * past — e.g. importing last year's students). `today` and `start` are compared by day.
+ * past — e.g. importing last year's students), unless someone chose to announce it. `today` and `start` are compared by day.
  */
-export function enrolmentNews(pkg: { programme: string; age: number }, start: Date, today: Date): { title: string; body: string } | null {
+export function enrolmentNews(pkg: { programme: string; age: number }, start: Date, today: Date, chosen = false): { title: string; body: string } | null {
   const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
   const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
   const daysPast = Math.round((todayDay - startDay) / DAY_MS);
-  if (daysPast > NEWS_MAX_PAST_START_DAYS) return null;
+  if (daysPast > NEWS_MAX_PAST_START_DAYS && !chosen) return null;
   return {
-    title: `A new friend is joining ${classLabel(pkg)}!`,
-    body: daysPast > 0 ? `Started ${dayText(start)} — say hello and make them welcome.` : `Starting ${dayText(start)} — let's make them welcome.`,
+    // For staff, so it reads as good news for the school (user, 2026-12-09: "should be an excited news, and why new friends").
+    title: daysPast > 0 ? `Great news — a new student has joined ${classLabel(pkg)}!` : `Great news — a new student is joining ${classLabel(pkg)}!`,
+    body: daysPast > 0 ? `Started ${dayText(start)}. Say hello and give them a warm welcome.` : `Starting ${dayText(start)}. Let's give them a warm welcome.`,
   };
 }
 

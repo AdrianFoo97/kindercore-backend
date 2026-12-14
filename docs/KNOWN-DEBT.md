@@ -64,10 +64,11 @@ database without the keys, the blocks keep an id that no longer exists (the entr
 `information_schema.REFERENTIAL_CONSTRAINTS` read-only, and re-dump `schema.sql`. Until then, don't rely on them: BR-PLAN-34
 (`plannedWhere`) must give the same answer with or without them, and new references are checked in the service (decision 0017).
 
-### `planner.controller.ts` is over 1,100 lines
-It holds teachers, classes, subjects, tasks, blocks and saved timetables. That's past the clean-code limit (~800). **Fix
-direction:** new planner endpoints (FB-14's lists, move, choices) go in their own controllers. Move the subjects / classes /
-tasks handlers out when that work touches them.
+### `planner.controller.ts` is about 970 lines
+It holds teachers, classes, subjects, tasks, blocks and saved timetables (the staff-record field rules moved out to
+`controllers/staffRecordAccess.ts`). That's still past the clean-code limit (~800). **Fix direction:** new planner endpoints
+(FB-14's lists, move, choices) go in their own controllers. Move the subjects / classes / tasks handlers out when that work
+touches them.
 
 ### Changing a rule's inputs doesn't re-check blocks already placed
 Decision 0010 checks every way a block *enters* the week. It doesn't cover changes to the rule inputs afterwards: a teacher's days,
@@ -77,12 +78,12 @@ being flagged — the editor marks only clashes and missing subject / teacher (`
 doesn't re-check either (`publishTimetable`). **Fix:** decided in decision 0011 (flag broken blocks with `blockProblems` on the
 server, refuse to publish them); remove this entry when it's built.
 
-### Tools can rename staff and change their branches
-`PUT /api/planner/teachers/:id` admits HR or Tools. The controller refuses `HR_ONLY_TEACHER_FIELDS` / `PAY_EDIT_FIELDS` to
-callers without HR access to that person. That list includes `employmentType` and working days / hours (`WORK_HOURS_FIELDS`,
-decision 0012). Tools can still change `name` and `branchIds` (identity, and where someone works). This waits on the user's
-decision in [`requirements/operations-planner.md`](requirements/operations-planner.md) §12. **Fix direction:** once decided, add the
-chosen fields to the gated list, with Tools-only security cases.
+### A branch's working week is last write wins
+`PUT /api/planner/blocks/replace` (undo / redo / clear all, `planner.service.ts` `replaceBranchWeek`) deletes the branch's
+whole working week and writes the browser's copy, with no version check. Two people planning the same branch at once can
+silently undo each other's work. It was rare with one planner, but decision 0034 makes every Supervisor and Operations
+Manager a planner. **Fix direction:** send the week's fingerprint (`workingCopyMatch.logic.ts` `weekFingerprint`) with each whole-week write and
+answer 409 "Someone else changed this week — reload" when it no longer matches.
 
 ### "Is this a real calendar day?" exists twice
 `services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check

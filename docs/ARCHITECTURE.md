@@ -65,15 +65,17 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 
 Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old
 notifications, access log), then listen and start the **jobs** (each runs once at start, then on its interval): appraisal
-scheduler (hourly; creates due appraisals), timetable publisher (hourly; publishes scheduled timetables) and school event
-reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malaysia time; ADR 0023). See ADR 0009.
+scheduler (hourly; creates due appraisals), timetable publisher (hourly; publishes scheduled timetables), school event
+reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malaysia time; ADR 0023) and the personal-task
+clean-up (`startPersonalTaskCleanup` → `purgePersonalTasks`, hourly; deletes the tasks of people who have left; ADR 0033).
+See ADR 0009.
 
 ## 3. Cross-cutting concerns — where each lives
 
 | Concern | Where | Notes |
 |---|---|---|
 | **Session** | `services/session.service.ts`, `middlewares/auth.middleware.ts`, `middlewares/csrf.middleware.ts` | httpOnly cookie `kc_session`; the account is re-read on every request (ADR 0001) |
-| **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002) |
+| **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002). Planning the timetable is a function (`PLAN_TIMETABLE_VIEW`), not the Tools module (ADR 0034) |
 | **Team scope** | `services/appraisalScoring.service.ts` `teamOf()`, `services/performanceScope.service.ts` `staffScopeFor()`, `middlewares/teamAccess.middleware.ts` | Team = everyone below you in the reporting line (ADR 0003) |
 | **Access log** | `middlewares/accessLog.middleware.ts`, `services/accessLog.service.ts` | Every read of pay, finance, appraisal or applicant records |
 | **Security proof** | `src/tests/securityPolicy.ts`, `security.httpSweep` / `httpMatrix` / `defaultTeacher` tests | Every route is called as nobody and as a no-module teacher (ADR 0005) |
@@ -101,6 +103,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
 | Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
+| What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 | A function that includes another (Plan school events → Track) | `FUNCTION_INCLUDES` / `withIncluded` (`constants/accessRoles.ts`), applied once in `rolesHeldBy` (`services/accessRoles.service.ts`) — ADR 0026 | `resolveGrants` / `requireView`, settings key access, notifications, `GET /me/permissions` |
 | Which school events a caller may see (planners all; trackers never a Planning one) | `eventsAccessOf` (`services/schoolEvents.service.ts`) + pure `visibleTo` (`services/schoolEvents.logic.ts`) — ADR 0026 | Managers' list, event view, history, notes, stage move, stage list counts |
@@ -219,8 +222,8 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
 - **Details menu** (Teachers / Subjects / Classes, `pages/planner/PlanningDetailsModal.tsx` + pure `planningDetails.ts`) edits only
   the fields planning uses, through the same `PUT /api/planner/teachers|subjects|classrooms/:id` as Edit Teacher and Settings →
   Timetable — no planner-only endpoint. For a teacher that means lunch, subjects and classes. Working days and hours are
-  HR-only (decision 0012). The teacher route admits HR or Tools; the controller refuses HR-only and pay fields
-  (`HR_ONLY_TEACHER_FIELDS`, `PAY_EDIT_FIELDS`). For blocks that a detail change breaks, see decision 0011 (not built yet — `KNOWN-DEBT.md`).
+  HR-only (decision 0012). The teacher route admits HR or a planner (`plannerOrHr()`); someone who isn't HR for that person
+  changes only `PLANNER_EDIT_FIELDS` (`controllers/staffRecordAccess.ts`; ADR 0034). For blocks that a detail change breaks, see decision 0011 (not built yet — `KNOWN-DEBT.md`).
 - Staff read the **published** snapshot at `/teachers/:id/timetable` (Mine / By class / My team) — only their own blocks are
   sent; placeholder teachers are never named. `services/planner/staffTimetable.service.ts` (+ pure `staffTimetable.logic.ts`)
   also sends each branch's opening hours (`openMinute` / `closeMinute`, from the `company_branches` setting) and `workHours`
@@ -237,6 +240,20 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   (`PlannerTaskCategory`; `controllers/task-categories.controller.ts`, pure `services/planner/taskCategories.logic.ts`). A task's
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
+- **Who may plan (built 2026-12-14, not released) — decision 0034; BR-PLAN-47 to 59.** The Operation function
+  `OPERATION_TIMETABLE_PLAN` ("Plan the timetable"; built-in Supervisor, Operations Manager, Principal; admins), never the
+  Tools module: `requireView` on every planner route, `plannerOrHr()` on the three HR shares (`GET /classrooms`,
+  `GET /subjects`, `PUT /teachers/:id`), and the same function in `selfOrLineManager` and for `planner_lunch_minutes`. A
+  planner gets a planning row of colleagues (`asSeenBy` in `controllers/staffRecordAccess.ts`). `SavedTimetable` keeps who
+  last published / scheduled / unpublished it (`lastAction*`, name snapshot; written only by `publishing.service.ts`), sent
+  only on the list as `lastAction`. Not built: the one-time grant to school-built Tools roles (waits on the user's check).
+- **Personal tasks on the staff timetable (built 2026-12-14, not released) — decision 0033;
+  `requirements/personal-tasks.md`.** Own `PersonalTask` table and `/api/teachers/:teacherId/personal-tasks` routes
+  (`services/personalTasks.service.ts`, pure `personalTasks.logic.ts`), outside `services/planner/`; the Planner never reads
+  them. A task sits on a weekday and time, every week, like a block, with no dates, inside the person's working hours
+  (checked on every write). Only the person writes (`ownTeacher()`); they and anyone above them in the line read
+  (`selfOrLineAbove()`). Clashes are worked out in the browser only (`clashLabels`, `pages/timetable/timetableView.ts`). An
+  hourly job deletes the tasks of people who have left (§2).
 
 ### Staff noticeboard (FB-19) — built v1.221.0–v1.224.0, released together (on test in v1.224.0); decisions 0018–0021
 Requirement `requirements/staff-noticeboard.md`. A Notices tab in the staff app (`/teachers/:id/notices`, in Career's place)

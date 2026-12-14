@@ -4,7 +4,7 @@
   questions on the architect's plan (ADRs 0013–0016) the same day. Question 14 takes the architect's recommendation as its
   default; the user may still change it. Question 15 (where a task's school-wide default days and time windows are changed)
   was answered by the user on 2026-11-30. No open questions remain.
-- **Owner (business):** Principal / whoever runs the curriculum across branches (Tools module)
+- **Owner (business):** Principal / whoever runs the curriculum across branches (Tools module; the "Plan the timetable" function once `operations-planner.md` BR-PLAN-47 is built)
 - **Last updated:** 2026-11-30
 - **Related:** `operations-planner.md` (planning rules; BR-PLAN-3, 11, 19, 20, 22, 23, 34 to 40, 43 change or are read
   per branch here); `branches.md` (the branch list, its opening hours and its one Save, BR-BRANCH-11, 13, 15); backlog FB-14.
@@ -39,7 +39,7 @@ And on removing a branch:
 ## 2. Actors
 | Actor | What they do here |
 |---|---|
-| Planner (Tools module) | Keeps the school-wide lists of subjects, classes and tasks. Assigns them to branches and sets a branch's own values. Plans each branch's timetable from what's assigned to it. Sets what each teacher may teach at each branch. Reviews and confirms the move to the new model. |
+| Planner (Tools module; once `operations-planner.md` BR-PLAN-47 is built, the "Plan the timetable" function) | Keeps the school-wide lists of subjects, classes and tasks. Assigns them to branches and sets a branch's own values. Plans each branch's timetable from what's assigned to it. Sets what each teacher may teach at each branch. Reviews and confirms the move to the new model. |
 | Admin | Everything a planner can. Adds and removes branches (Settings → Company → Branches, `branches.md` BR-BRANCH-2). Reads the record of removed branches. |
 | HR (for the staff they look after) | Unchanged: working days and hours (BR-PLAN-31). Gives a staff member their branches on the staff record. |
 | Staff member | Unchanged: sees published timetables. "By class" names the branch with each class. |
@@ -391,3 +391,4 @@ None new.
 | 2026-11-30 | Tasks are now set up only in Planner → Details → Tasks (`operations-planner.md` BR-PLAN-45; Settings → Operations → Tasks retired). UC-LIST-2 and 4 say where a task's branches and values are set; BR-LIST-15 and an edge case reworded for the task editor's "Any number / A set number" (BR-PLAN-46, no change in meaning); BR-LIST-36 and AC-LIST-33 say Details → Tasks. New open question 15: where a task's school-wide default days and time windows are changed, with a working assumption. |
 | 2026-11-30 | The user answered question 15 (a), as recommended: a task's default days and time windows are changed in Details → Tasks with "Use for every branch"; "Use the default" clears a branch's own. BR-LIST-41 and AC-LIST-38 added; BR-LIST-36 and UC-LIST-4 updated. No open questions remain. |
 | 2026-11-30 | Cross-reference to `item-colours.md` (agreed): a new subject's colour set by the system. No rule here changes; the move keeps colours (BR-LIST-6, 30, 31). |
+| 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |

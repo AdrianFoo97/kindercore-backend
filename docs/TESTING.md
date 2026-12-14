@@ -68,6 +68,11 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   operation.schoolEvents): sessions last 8 hours and are checked against the faked `Date`, so sign in *under* the faked clock and
   sign in again after moving it forward. With the clock frozen, rows written in one test share a time — move it on a little
   between writes when the order by time matters (histories are newest first).
+- **A planner is "Plan the timetable", never the Tools module** (ADR 0034). A file that needs someone who plans gives a role the
+  `OPERATION` module **and** an `authRoleViews` row `OPERATION_TIMETABLE_PLAN` (and resets `authRoleViews`), or uses a built-in
+  Supervisor / Operations Manager / Principal (`authRoleId: 'builtin:SUPERVISOR'`). A Tools-only role is now the *refused* case.
+  Frontend fakes of `usePermissions` must answer `hasView` (the Planner link, tile, Settings pages and Task categories' edit
+  controls all check the function).
 - **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
@@ -204,3 +209,42 @@ link outside the page (not guarded: BR-AA-64's known app-wide gap); the 20 px ph
 person changed over the latest saved setting: their tests re-read it with `client.refetchQueries` **and wait a moment inside `act`** — React Query
 tells the page a tick later, so without the wait a "failed refetch doesn't hide the page" test passes on anything. The `#section-tags` scroll
 is tested under a stand-in for `ProtectedLayout` (a parent effect that resets the scroll), not the real layout.
+**Promotion set-aside** (`promotionGap`, `promotionGap.parity`, `promotionSetAside` — pure, no database): the tests keep one person's entries in a
+`Book` that asks the rules before each HR action and records what `recordsDue` says, as the server will — so the recording itself (the
+transaction, the lock, `recordEndedMonths()` before a pay save), access and the screens are still untested until they're built. The parity test
+reads `TeacherCompensationPage.tsx` (never edited) and runs its sum; like the other parity tests it is skipped without the frontend.
+
+**Personal tasks on the staff timetable** — weekday version (personal-tasks.md, ADR 0033; backend: `personalTasks.logic`, `personalTasks.parity`,
+`planner.personalTasks`, the `security.accessRules` gate test and a `security.httpMatrix` row; frontend: `personalTaskForm`, `personalTasksPage`,
+`staffTimetableView` (`overlaps`, `clashLabels`), `segmented` (disabled options)). The parity test **imports the frontend's `personalTaskForm.ts`**
+and runs it beside the server's rules over thousands of tasks (by a plain path — a file URL breaks on the space in the folder name). The page test
+fakes the server with an in-memory `store`, so a save is followed by the real refetch; `staffTimetablePage` / `staffTimetableFocus` fake
+`fetchPersonalTasks` (none) — any new file rendering `TeacherTimetablePage` must too, or it makes a real request. The HR side of AC-PTASK-31 goes
+through the real `PUT /api/planner/teachers/:id`. AC-PTASK-9 / 10 / 19 are checked **from the source** (only the personal-task files mention or
+import them, backend and frontend) plus "the staff and class timetables read the same before and after" — Auto-plan, the rule check and publishing
+aren't run with tasks present. Not tested: the hourly timer in `server.ts` (`purgePersonalTasks` itself is, with Malaysia-day boundaries); AC-PTASK-11
+(a newly published timetable creating a clash — clashes are worked out in the browser from what's loaded, tested with fixed data); AC-PTASK-18
+(phone width, no sideways scroll — jsdom has no layout); more than three saves of one person at the same moment (at five, MySQL's deadlock retries
+can run out and one save answers 500 — reported 2026-12-09; the race test stops at three).
+**School news dressed as a welcome** (BR-NB-76, AC-NB-77): the server side (`hr.staffNoticeCategories` — Home's exact keys, recolour, New students
+missing → `category: null`) and the screens (`schoolNewsWelcome` for Home, `noticeFlows` for the board's tint and which heart pops) are tested; colours
+are compared as the browser writes them (`rgb(…)` inside `color-mix`). Not tested: the reduced-motion rule and the pop running only once (CSS
+keyframes in `main.tsx` — jsdom runs no animation; only the `animation` style being set or not is checked).
+
+**Plan the timetable and who published** (operations-planner.md BR-PLAN-47 to 59, ADR 0034; backend: `planner.planAccess`,
+`planner.publishedBy`, `accessRoles` (unit), the `security.accessRules` Planner-gate test, and the planner fixtures moved to the
+function in `planner.taskCategories`, `planner.taskDelete`, `planner.personalTasks`, `security.ownership`; frontend: `plannerHome`
+(`myDay`, `statusByText`, `blocksText`), `plannerHomePage` (meta lines, 44 px phone buttons, ←), `plannerBack`, `settingsNav`,
+`managerAreas`, `navbarStaffLinks`, `taskCategoriesPage`, `workingDaySettingsPage`). `planner.planAccess` signs in one person per
+kind of access (built-in Supervisor / Operations Manager / Principal / Teacher / Team Lead / HR Manager / HR Director, an admin,
+and three school-made roles: Tools only, Operation without the function, Operation with it); Leo holds Team Lead **and**
+Supervisor through `userAuthRoles` (AC-PLAN-73). `planner.publishedBy` fakes `Date` and signs in again after each move; a
+scheduled timetable goes live through `activateDueTimetables(now)` called directly, and its `publishedAt` is the *scheduled*
+moment, not the hour the check ran. Not tested: the one-time grant to school-built roles with Tools (BR-PLAN-52 second half,
+AC-PLAN-61 second half, AC-PLAN-68 — **not built**, ADR 0034 Choice 2); Settings → Access roles *rendering* the function ticked
+for the three built-in roles (AC-PLAN-59 second half — the role definitions are unit-tested, the page isn't rendered); the
+No access page itself on the Planner's address (the routes' guards are read from `App.tsx`, not rendered); the phone's Manager
+view rendering the tile (its list `managerAreas` is tested); the "Publishes on …" pill and the meta line wrapping at phone width
+(jsdom has no layout). AC-PLAN-73's message for HR-for-another-team planners changing working hours or an HR-only field is
+asserted — it caught the server answering "That’s only for staff in your team." instead of "Only HR can change: …" (fixed
+2026-12-14).

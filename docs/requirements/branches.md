@@ -29,7 +29,7 @@ break. **One place for a branch's hours.**
 |---|---|
 | Admin | Adds, edits, reorders and removes branches, and sets each branch's opening hours. |
 | Anyone else who can open Settings → Company | Sees the branches, with their addresses and opening hours, read-only. |
-| Planner (Tools module) | Doesn't set opening hours. Plans within them (`operations-planner.md`). Is told by the editor when a block breaks them. |
+| Planner (Tools module; once `operations-planner.md` BR-PLAN-47 is built, the "Plan the timetable" function) | Doesn't set opening hours. Plans within them (`operations-planner.md`). Is told by the editor when a block breaks them. |
 | Staff member | Doesn't see this screen. Sees the opening hours only as the span of their timetable's day grid. |
 
 ## 3. Scope
@@ -184,3 +184,4 @@ Saturday half day)? Only worth it together with weekend planning (BR-BRANCH-8). 
 | 2026-11-30 | First version. User decision: opening hours are set when adding a branch and in its edit (Settings → Company → Branches); the Working day section is removed. Rules from today's behaviour (optional, Monday to Sunday, one time for all open days) and from the agreed BR-PLAN-36 (warning when hours break planned blocks). |
 | 2026-11-30 | Reworded for the designer's choice: adding and editing a branch happen in an "Add branch" / "Edit branch" pop-up (Add / Done change the list on screen; the card's Save writes it) instead of the add row and inline edit. BR-BRANCH-3, 6; UC-BRANCH-1, 2; AC-BRANCH-4, 5, 6, 11; §10, §11, §13. Intent unchanged. |
 | 2026-11-30 | `school-lists.md` agreed: UC-BRANCH-3 now says what removing a branch does (assignments go, published timetable ends, scheduled cancelled, working copy and drafts deleted, past kept, removal recorded). BR-BRANCH-15 reads a class's hours at that branch (its own, else the school-wide default). |
+| 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |

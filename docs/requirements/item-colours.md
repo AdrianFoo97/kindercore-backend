@@ -8,7 +8,7 @@
   record and placeholder teacher forms (they still pick colours as before). The user answered questions 1 to 5 on
   2026-11-30. Question 6 (editing) wasn't asked separately: the recommendation is the working default, and the user may
   still change it.
-- **Owner (business):** Whoever plans the timetable (Tools module); for teachers, whoever edits staff records
+- **Owner (business):** Whoever plans the timetable (Tools module; the "Plan the timetable" function once `operations-planner.md` BR-PLAN-47 is built); for teachers, whoever edits staff records
 - **Last updated:** 2026-12-01
 - **Related:** `school-lists.md` (a subject's colour is school-wide, BR-LIST-13; the move's colour pick, BR-LIST-30);
   `task-categories.md` (a task takes its category's colour, BR-TCAT-4, 8, 15, 18); `operations-planner.md` (placeholder
@@ -45,8 +45,8 @@ free one.
 ## 2. Actors
 | Actor | What they do here |
 |---|---|
-| Anyone who may manage subjects (Settings → Timetable; access through access roles, today the Tools module) | Adds a subject (colour set by the system); presses **Change colour** on a new or existing one |
-| Anyone who may manage task categories (`task-categories.md`; today the Tools module) | The same, for a task category |
+| Anyone who may manage subjects (Settings → Timetable; access through access roles, today the Tools module; changing to the "Plan the timetable" function, `operations-planner.md` BR-PLAN-47) | Adds a subject (colour set by the system); presses **Change colour** on a new or existing one |
+| Anyone who may manage task categories (`task-categories.md`; today the Tools module; changing to the "Plan the timetable" function) | The same, for a task category |
 | Anyone who may edit a staff record's colour, and anyone who may manage placeholder teachers in the Planner | The same, for a teacher or placeholder |
 | Staff member | Sees the colours on their timetable; does nothing here |
 
@@ -199,3 +199,4 @@ None open. Question 6 is a working default (below).
 | 2026-12-01 | Notice categories added (user, 2026-12-01, `staff-noticeboard.md` Q17): a third colour group, **(C) notice categories**, set by the system with Change colour; the starting list's colours set once by meaning. BR-COLOUR-1, 2, 5, 9 and scope updated. Agreed, not built. |
 | 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): the task category part is built (BR-COLOUR-1, 2, 5, 10, 12 on the task category form). Subjects, teachers and placeholders not built. Status updated; no rule changed. |
 | 2026-12-01 | As built (v1.223.0, on `dev`, not yet on test): the notice category part (group C; BR-COLOUR-1, 2, 5, 10, 12 on the notice category form; starting colours by meaning, BR-COLOUR-9). Status updated; no rule changed. |
+| 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |

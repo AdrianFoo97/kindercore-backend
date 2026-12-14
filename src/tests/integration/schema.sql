@@ -765,6 +765,21 @@ CREATE TABLE `Package` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PersonalTask` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `title` varchar(80) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `dayOfWeek` int NOT NULL,
+  `startMinute` int NOT NULL,
+  `durationMinutes` int NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `PersonalTask_teacher_idx` (`teacherId`,`dayOfWeek`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `PlaceholderTeacher` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -983,6 +998,10 @@ CREATE TABLE `SavedTimetable` (
   `status` varchar(16) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'draft',
   `publishedAt` datetime(3) DEFAULT NULL,
   `publishAt` datetime(3) DEFAULT NULL,
+  `lastActionKind` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `lastActionByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `lastActionByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `lastActionAt` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

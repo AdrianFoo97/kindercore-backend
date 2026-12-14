@@ -1,7 +1,7 @@
 import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import path from 'path';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
@@ -51,8 +51,12 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'One person\'s allowances', path: `/api/teachers/${OWNER}/allowances`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person\'s pay pools', path: `/api/teachers/${OWNER}/pay-pools`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person\'s own pay record', path: `/api/salary/teachers/${OWNER}`, allowed: ['owner', 'hr', 'admin'] },
+  { what: 'One person’s pay increments and when the next is due (not their own: BR-STAFF-37)', path: `/api/salary/teachers/${OWNER}/seniority`, allowed: ['hr', 'admin'] },
   { what: 'One person\'s appraisals', path: `/api/teachers/${OWNER}/appraisals`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'Appraisals of all staff', path: '/api/appraisals/overview', allowed: ['hr', 'admin'] },
+  // Personal tasks (ADR 0033): the person and those above them in the reporting line only — no persona here is above Olive,
+  // so whole-school HR and the admin are refused too (unlike her school timetable).
+  { what: 'One person’s personal tasks on their timetable (their own plans)', path: `/api/teachers/${OWNER}/personal-tasks`, allowed: ['owner'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
   { what: 'Every appraisal the schedule has created', path: '/api/appraisal-schedules/created', allowed: ['hr', 'admin'] },
   // Talent matrix (ADR 0028): the grid for anyone with HR (their team, or everyone); its setting only for whole-school HR (HR + "See every staff member") and admins.
@@ -195,6 +199,21 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     await new Promise(r => setTimeout(r, 200));
     const entries = await db.select().from(sensitiveAccessLogs);
     expect(entries.map(e => [e.userId, e.area, e.subjectTeacherId])).toEqual([[PERSONAS.hr.id, 'STAFF_PAY', OWNER]]);
+  });
+
+  it('writes HR opening someone’s pay increments to the access log — and nothing for someone who was refused', async () => {
+    resetAccessDedupe();
+    await resetTables(sensitiveAccessLogs);
+    const increments = `/api/salary/teachers/${OWNER}/seniority`;
+    expect((await callers.teacher.call('GET', increments)).status).toBe(403);
+    expect((await callers.hr.call('GET', increments)).status).toBe(200);
+    const entries = await vi.waitFor(async () => {
+      const rows = await db.select().from(sensitiveAccessLogs);
+      expect(rows.length).toBeGreaterThan(0);
+      return rows;
+    }, { timeout: 3_000 });
+    expect(entries.map(e => [e.userId, e.area, e.action, e.subjectTeacherId]))
+      .toEqual([[PERSONAS.hr.id, 'STAFF_PAY', 'GET /api/salary/teachers/:teacherId/seniority', OWNER]]);
   });
 
   it('lets someone who only tracks school events read the list, a Confirmed event and the stage names — never a Planning event, its history, the year’s plan, the form check, the staff picker, Copy plan or the stage counts (BR-EV-51, 52)', async () => {

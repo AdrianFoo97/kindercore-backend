@@ -7,15 +7,15 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
-import { ALL_STAFF, OUTSIDE_TEAM, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
+import { OUTSIDE_TEAM, inStaffScope } from '../services/performanceScope.service.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
 import { deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
 import { WeekClashError, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
-import { activateDueTimetables, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow } from '../services/planner/publishing.service.js';
+import { activateDueTimetables, lastActionOf, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow, type ActionBy } from '../services/planner/publishing.service.js';
+import { nameOf } from '../services/userNames.service.js';
 import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
 import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
@@ -24,95 +24,11 @@ import { savedFingerprint, weekFingerprint } from '../services/planner/workingCo
 // TEACHERS
 // ══════════════════════════════════════════════════════════════════════════════
 
-// ── Who may see / change what on a staff record ───────────────────────────
-// The Teacher row carries pay (salary, rate, EPF…) and personal data
-// (phone, date of birth). The teacher app and the Tools planner both read
-// and write this resource, so access is narrowed here, field by field:
-//  • full rows   → Admin, Tools / Finance / Analysis staff, and HR for their
-//    team (everyone with Whole-school HR); everyone else gets colleagues'
-//    name + colour only, plus their own full row.
-//  • pay fields  → only Admin, Finance, Analysis or "See pay & salaries".
-//  • personal edits → HR for their team; pay edits also need "See pay & salaries".
-const FULL_ROW_MODULES = ['TOOLS', 'FINANCE', 'ANALYSIS'];
-const PAY_MODULES = ['FINANCE', 'ANALYSIS'];
-/** Pay on the staff record — hidden from anyone who can't see pay. */
-export const PAY_TEACHER_FIELDS = [
-  'isFixedSalary', 'fixedSalaryAmount', 'salaryType', 'hourlyRate',
-  'excludeFromProfitShare', 'excludeFromStaffCost', 'overrideProfitShareWeight', 'customProfitShareWeight',
-  'hasEpf', 'hasSocso', 'hasEis',
-] as const;
-/** Changing these changes someone's pay (position and level set the salary). */
-const PAY_EDIT_FIELDS: readonly string[] = [...PAY_TEACHER_FIELDS, 'positionId', 'level'];
-/** A teacher's working days and hours. */
-export const WORK_HOURS_FIELDS = ['workStartMinute', 'workEndMinute', 'workDays'] as const;
-
-export const HR_ONLY_TEACHER_FIELDS = [
-  'positionId', 'level', 'isFixedSalary', 'fixedSalaryAmount', 'salaryType', 'hourlyRate',
-  'excludeFromProfitShare', 'excludeFromStaffCost', 'overrideProfitShareWeight', 'customProfitShareWeight',
-  'hasEpf', 'hasSocso', 'hasEis', 'isActive', 'resignedAt', 'createdAt', 'phone', 'dob',
-  // The confirmation date — the same people as the join date (BR-STAFF-20).
-  'confirmedAt',
-  // Who they report to decides who may appraise them — HR's call.
-  'reportsToTeacherId',
-  // Full- / part-time is their contract — and part-time weights profit share (payroll.service), so it changes pay.
-  'employmentType',
-  // Working days and hours are their contract and set hourly pay (payroll.service) — HR only, never the Planner (BR-PLAN-31).
-  ...WORK_HOURS_FIELDS,
-] as const;
-
-/** What this person may see across staff records. */
-async function staffViewOf(req: Request) {
-  const user = { id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null };
-  if (isAdminRole(user.role)) return { fullRow: () => true, pay: true, hr: true, scope: ALL_STAFF };
-  const grants = await resolveGrants(user.id);
-  const has = (m: string) => grants.modules.has(m);
-  const hr = has('HR');
-  const scope = hr ? await staffScopeFor(user) : { all: false, teacherIds: new Set<string>() };
-  const wide = FULL_ROW_MODULES.some(has);
-  return {
-    fullRow: (id: string) => wide || id === user.teacherId || (hr && inStaffScope(scope, id)),
-    pay: PAY_MODULES.some(has) || grants.views.has(SEE_PAY_VIEW),
-    hr,
-    scope,
-  };
-}
-
-function withoutPay<T extends Record<string, unknown>>(row: T): T {
-  const copy: Record<string, unknown> = { ...row };
-  for (const f of PAY_TEACHER_FIELDS) delete copy[f];
-  return copy as T;
-}
-
-/** A list as a set: order doesn't matter, and empty is the same as none. Stored lists may come back as JSON text. */
-function comparableList(v: unknown): string | null | undefined {
-  let x = v;
-  if (typeof x === 'string' && x.startsWith('[')) { try { x = JSON.parse(x); } catch { return undefined; } }
-  if (!Array.isArray(x)) return undefined;
-  return x.length ? JSON.stringify([...x].map(String).sort()) : null;
-}
-
-/** Comparable form: dates by calendar day, lists by their contents (a re-sent unchanged list isn't a change), everything else as-is. */
-function comparable(v: unknown): unknown {
-  if (v === undefined || v === null || v === '') return null;
-  const list = comparableList(v);
-  if (list !== undefined) return list;
-  if (v instanceof Date) return v.toISOString().slice(0, 10);
-  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
-  return v;
-}
-
-// mysql2 occasionally returns `json(...)` columns as raw strings (driver/version
-// dependent). Normalize at the API boundary so the frontend always gets arrays.
-const parseJson = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
-function normalizeTeacher<T extends Record<string, any>>(row: T): T {
-  return {
-    ...row,
-    workDays: parseJson(row.workDays),
-    allowedSubjectIds: parseJson(row.allowedSubjectIds),
-    allowedClassroomIds: parseJson(row.allowedClassroomIds),
-    branchIds: parseJson(row.branchIds),
-  };
-}
+import {
+  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, PLANNER_EDIT_FIELDS, WORK_HOURS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
+} from './staffRecordAccess.js';
+// Kept here too for older importers (tests, httpMatrix).
+export { HR_ONLY_TEACHER_FIELDS, PAY_TEACHER_FIELDS, WORK_HOURS_FIELDS } from './staffRecordAccess.js';
 
 export async function getTeachers(req: Request, res: Response): Promise<void> {
   const rows = (await db.select().from(teachers).orderBy(teachers.name)).map(normalizeTeacher);
@@ -124,8 +40,8 @@ export async function getTeachers(req: Request, res: Response): Promise<void> {
   const line = view.hr ? await lineInputs(db) : null;
   const lineById = line ? new Map(line.staff.map(p => [p.id, p])) : null;
   res.json(rows.map(r => {
-    if (!view.fullRow(r.id)) return { id: r.id, name: r.name, color: r.color, isActive: r.isActive, ...(view.hr ? { outsideTeam: true } : {}) };
-    const row = view.pay || r.id === own ? r : withoutPay(r);
+    if (!view.fullRow(r.id)) return { ...asSeenBy(view, r, own), ...(view.hr ? { outsideTeam: true } : {}) };
+    const row = asSeenBy(view, r, own);
     // "Needs a manager" — worked out on read, for HR only (never stored).
     const person = lineById?.get(r.id);
     const issue = line && person ? managerIssue(person, lineById!, line.positions, line.management) : null;
@@ -164,7 +80,7 @@ const createTeacherSchema = z.object({
   // Who they report to (BR-STAFF-4): a staff id, or null = Nobody (Management only). Missing = not answered → refused.
   reportsToTeacherId: z.string().max(36).nullable().optional(),
   // The confirmation date (BR-STAFF-19), if they were confirmed already.
-  confirmedAt: z.string().regex(/^d{4}-d{2}-d{2}/, 'Choose a date.').nullable().optional(),
+  confirmedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'Choose a date.').nullable().optional(),
 });
 
 export async function createTeacher(req: Request, res: Response): Promise<void> {
@@ -273,16 +189,25 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   const [existing] = await db.select().from(teachers).where(eq(teachers.id, id));
   if (!existing) { res.status(404).json({ message: 'Teacher not found' }); return; }
 
-  // The route admits HR or Tools. Personal fields: HR, for their team. Pay:
-  // also "See pay & salaries". Unchanged values re-sent by a form are fine.
+  // The route admits HR or a planner. Personal fields: HR, for their team. Pay:
+  // also "See pay & salaries". A planner who isn't their HR changes only the planning fields (BR-PLAN-48).
+  // Unchanged values re-sent by a form are fine.
   const view = await staffViewOf(req);
   const changed = (fields: readonly string[]) => fields.filter(f =>
     f in parsed.data && comparable((parsed.data as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
   const personal = changed(HR_ONLY_TEACHER_FIELDS);
   if (personal.length && !(view.hr && inStaffScope(view.scope, id))) {
     const hoursOnly = personal.every(f => (WORK_HOURS_FIELDS as readonly string[]).includes(f));
-    res.status(403).json({ message: view.hr ? OUTSIDE_TEAM : hoursOnly ? 'Only HR can change working days and hours.' : `Only HR can change: ${personal.join(', ')}` });
+    // HR for another team who also plans is a planner here, so the planner's message (BR-PLAN-55(3), AC-PLAN-73).
+    res.status(403).json({ message: view.hr && !view.planner ? OUTSIDE_TEAM : hoursOnly ? 'Only HR can change working days and hours.' : `Only HR can change: ${personal.join(', ')}` });
     return;
+  }
+  if (!(view.hr && inStaffScope(view.scope, id))) {
+    // Not their HR: only a planner, and only the planning fields (BR-PLAN-48). HR for another team changes nothing here.
+    const anything = changed(Object.keys(parsed.data));
+    const notPlanning = anything.filter(f => !PLANNER_EDIT_FIELDS.includes(f));
+    if (anything.length && !view.planner) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
+    if (notPlanning.length) { res.status(403).json({ message: `Only HR can change: ${notPlanning.join(', ')}` }); return; }
   }
   const pay = changed(PAY_EDIT_FIELDS);
   if (pay.length && !view.pay) {
@@ -312,7 +237,8 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   if (dob !== undefined) setData.dob = dob ? new Date(dob) : null;
   await db.update(teachers).set(setData).where(eq(teachers.id, id));
   const [updated] = await db.select().from(teachers).where(eq(teachers.id, id));
-  res.json(normalizeTeacher(updated));
+  // Back as they may see it — never pay or personal data they couldn't read (a planner, a Team Lead without pay).
+  res.json(asSeenBy(view, normalizeTeacher(updated), req.user?.teacherId));
 }
 
 export async function deleteTeacher(req: Request, res: Response): Promise<void> {
@@ -913,7 +839,12 @@ export async function getSavedTimetables(req: Request, res: Response): Promise<v
     blockCount: sql<number>`JSON_LENGTH(${savedTimetables.blocks})`,
     createdAt: savedTimetables.createdAt,
     updatedAt: savedTimetables.updatedAt,
-  }).from(savedTimetables).where(branchId ? eq(savedTimetables.branchId, branchId) : undefined).orderBy(desc(savedTimetables.updatedAt));
+    lastActionKind: savedTimetables.lastActionKind,
+    lastActionByName: savedTimetables.lastActionByName,
+    lastActionAt: savedTimetables.lastActionAt,
+  }).from(savedTimetables).where(branchId ? eq(savedTimetables.branchId, branchId) : undefined).orderBy(desc(savedTimetables.updatedAt))
+    // Who published / scheduled / unpublished it (BR-PLAN-59), as one field — never the user id.
+    .then(list => list.map(({ lastActionKind, lastActionByName, lastActionAt, ...r }) => ({ ...r, lastAction: lastActionOf({ lastActionKind, lastActionByName, lastActionAt }) })));
   // With a branch and its working week: say which saved timetables the working copy is exactly — so the Planner
   // home never asks "replace the working copy?" when nothing would be lost (the copy is shared; only the server knows).
   const weekDate = typeof req.query.weekDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.weekDate) ? req.query.weekDate : null;
@@ -1021,14 +952,19 @@ export async function publishTimetable(req: Request, res: Response): Promise<voi
     res.status(409).json({ message: `This timetable still has “${gone[0].name}”, which was deleted. Open it and save it before publishing.` });
     return;
   }
-  const r = await publishTimetableNow(req.params.id, parsed.data.at ? new Date(parsed.data.at) : null);
+  const r = await publishTimetableNow(req.params.id, parsed.data.at ? new Date(parsed.data.at) : null, await actionBy(req));
   if (!r) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
   res.json({ id: req.params.id, ...r });
 }
 
+/** The signed-in person, as a timetable records who published it (BR-PLAN-59). */
+async function actionBy(req: Request): Promise<ActionBy> {
+  return { userId: req.user!.id, name: await nameOf(req.user!.id, req.user!.email) };
+}
+
 /** Back to a draft: unpublish, or cancel a schedule. */
 export async function unpublishTimetable(req: Request, res: Response): Promise<void> {
-  if (!(await unpublishTimetableNow(req.params.id))) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
+  if (!(await unpublishTimetableNow(req.params.id, await actionBy(req)))) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
   res.json({ id: req.params.id, status: 'draft' });
 }
 

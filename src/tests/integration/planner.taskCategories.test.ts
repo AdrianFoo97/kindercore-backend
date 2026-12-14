@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { authRoleModules, authRoles, plannerTaskCategories, plannerTasks, scheduleBlocks, users } from '../../db/schema.js';
+import { authRoleModules, authRoles, authRoleViews, plannerTaskCategories, plannerTasks, scheduleBlocks, users } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
@@ -11,13 +11,13 @@ import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 // add, rename, recolour, reorder, delete (moving the tasks that use it) — who may change it, and how a task takes
 // its colour and its starting "counts as working time" from its category.
 //
-// Paula plans the timetable through a custom access role that carries the Tools module; Hana has an access role
-// without it.
+// Paula plans the timetable through a custom access role with the Operation module and “Plan the timetable” (BR-PLAN-47);
+// Hana's role has HR without it, and Toby's has only the Tools module, which no longer plans (BR-PLAN-52).
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const WEEK = '2000-01-03';
 let server: LiveServer;
-let admin: Caller, paula: Caller, hana: Caller;
+let admin: Caller, paula: Caller, hana: Caller, toby: Caller;
 
 type Category = { id: string; name: string; color: string; newTasksUseWorkTime: boolean; sortOrder: number; taskCount: number };
 type Task = { id: string; name: string; categoryId: string; color: string; usesWorkTime: boolean; [k: string]: unknown };
@@ -29,22 +29,26 @@ const tasks = async () => (await admin.call('GET', '/api/planner/tasks')).body a
 const taskById = async (id: string) => (await tasks()).find(t => t.id === id)!;
 
 beforeAll(async () => {
-  await resetTables(users, authRoleModules, authRoles);
+  await resetTables(users, authRoleViews, authRoleModules, authRoles);
   await db.insert(authRoles).values([
     { id: 'role-planner', name: 'Timetable planner', createdAt: NOW, updatedAt: NOW },
-    { id: 'role-office', name: 'Office (no Tools)', createdAt: NOW, updatedAt: NOW },
+    { id: 'role-office', name: 'Office (no planning)', createdAt: NOW, updatedAt: NOW },
+    { id: 'role-tools', name: 'Tools only', createdAt: NOW, updatedAt: NOW },
   ]);
   await db.insert(authRoleModules).values([
-    { id: 'arm-planner', authRoleId: 'role-planner', module: 'TOOLS', createdAt: NOW },
+    { id: 'arm-planner', authRoleId: 'role-planner', module: 'OPERATION', createdAt: NOW },
     { id: 'arm-office', authRoleId: 'role-office', module: 'HR', createdAt: NOW },
+    { id: 'arm-tools', authRoleId: 'role-tools', module: 'TOOLS', createdAt: NOW },
   ]);
+  await db.insert(authRoleViews).values({ id: 'arv-planner', authRoleId: 'role-planner', view: 'OPERATION_TIMETABLE_PLAN', createdAt: NOW });
   await db.insert(users).values([
     await activeUser({ id: 'u-admin', email: 'admin@kindertech.test', role: 'ADMIN' }),
     await activeUser({ id: 'u-paula', email: 'paula@kindertech.test', name: 'Paula', role: 'USER', authRoleId: 'role-planner' }),
     await activeUser({ id: 'u-hana', email: 'hana@kindertech.test', name: 'Hana', role: 'USER', authRoleId: 'role-office' }),
+    await activeUser({ id: 'u-toby', email: 'toby@kindertech.test', name: 'Toby', role: 'USER', authRoleId: 'role-tools' }),
   ]);
   server = await startLiveServer();
-  [admin, paula, hana] = await Promise.all(['admin', 'paula', 'hana'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
+  [admin, paula, hana, toby] = await Promise.all(['admin', 'paula', 'hana', 'toby'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
 }, 120_000);
 
 beforeEach(async () => {
@@ -210,7 +214,7 @@ describe('Task categories — deleting one', () => {
 });
 
 describe('Task categories — who may change them', () => {
-  it('refuses the list and every change to someone whose access roles don’t include Tools (and to nobody signed in) — nothing changes', async () => {
+  it('refuses the list and every change to someone without “Plan the timetable” — HR, or the Tools module alone — and to nobody signed in; nothing changes (AC-PLAN-61, 67)', async () => {
     const calls: [string, string, unknown?][] = [
       ['GET', '/api/planner/task-categories'],
       ['POST', '/api/planner/task-categories', { name: 'Training', color: '#14b8a6', newTasksUseWorkTime: true }],
@@ -221,12 +225,13 @@ describe('Task categories — who may change them', () => {
     const nobody = anonymous(server.base);
     for (const [method, path, body] of calls) {
       expect((await hana.call(method, path, body)).status, `${method} ${path}`).toBe(403);
+      expect((await toby.call(method, path, body)).status, `Tools: ${method} ${path}`).toBe(403);
       expect((await nobody.call(method, path, body)).status, `${method} ${path}`).toBe(401);
     }
     expect((await categories()).map(c => c.name)).toEqual(['Teaching', 'Admin', 'Duty', 'Break', 'Other']);
   });
 
-  it('lets someone with a custom access role that includes Tools manage the list', async () => {
+  it('lets someone whose custom access role includes “Plan the timetable” manage the list', async () => {
     expect((await paula.call('GET', '/api/planner/task-categories')).status).toBe(200);
     const added = await paula.call('POST', '/api/planner/task-categories', { name: 'Training', color: '#14b8a6', newTasksUseWorkTime: true });
     expect(added.status).toBe(201);

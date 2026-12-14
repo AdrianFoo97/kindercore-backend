@@ -962,6 +962,21 @@ export const staffNoticeDeletions = mysqlTable('StaffNoticeDeletion', {
   asksConfirm: boolean('asksConfirm').notNull(),
 });
 
+/**
+ * A staff member's own plan on their timetable (personal-tasks.md, ADR 0033): a weekday (0 = Monday) and a time, shown every
+ * week, inside their working hours. Only the owner writes; the line above reads. Never read by the planner.
+ */
+export const personalTasks = mysqlTable('PersonalTask', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  title: varchar('title', { length: 80 }).notNull(),
+  dayOfWeek: int('dayOfWeek').notNull(),
+  startMinute: int('startMinute').notNull(),
+  durationMinutes: int('durationMinutes').notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byTeacher: index('PersonalTask_teacher_idx').on(t.teacherId, t.dayOfWeek) }));
+
 // Feature ideas sent from the ⋯ menu (Request a feature). Admins review them in
 // Tools → Feature requests; the sender only gets a "sent" confirmation — no status to follow.
 export const featureRequests = mysqlTable('FeatureRequest', {
@@ -1735,6 +1750,13 @@ export const savedTimetables = mysqlTable('SavedTimetable', {
   publishedAt: datetime('publishedAt', { mode: 'date', fsp: 3 }),
   /** When a scheduled timetable goes live by itself (e.g. 1 Jan next year). */
   publishAt: datetime('publishAt', { mode: 'date', fsp: 3 }),
+  /** Who last published / scheduled / unpublished it, and when (BR-PLAN-59) — PUBLISHED | SCHEDULED | UNPUBLISHED | UNSCHEDULED. */
+  lastActionKind: varchar('lastActionKind', { length: 16 }),
+  /** Kept for the record; never sent to a screen. */
+  lastActionByUserId: varchar('lastActionByUserId', { length: 36 }),
+  /** Their name at the time — a renamed or deleted account keeps it. */
+  lastActionByName: varchar('lastActionByName', { length: 191 }),
+  lastActionAt: datetime('lastActionAt', { mode: 'date', fsp: 3 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });

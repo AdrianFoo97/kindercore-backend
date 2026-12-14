@@ -2413,6 +2413,52 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "personalTasks.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/personal-tasks",
+          "middleware": [
+            "authMiddleware",
+            "selfOrLineAbove()"
+          ],
+          "handler": "getPersonalTasks",
+          "controller": "personal-tasks.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/personal-tasks",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "postPersonalTask",
+          "controller": "personal-tasks.controller"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/teachers/:teacherId/personal-tasks/:taskId",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "patchPersonalTask",
+          "controller": "personal-tasks.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/teachers/:teacherId/personal-tasks/:taskId",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "removePersonalTask",
+          "controller": "personal-tasks.controller"
+        }
+      ]
+    },
+    {
       "id": "planner.routes",
       "mount": "/api/planner",
       "endpoints": [
@@ -2430,7 +2476,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/placeholders",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getPlaceholders",
           "controller": "placeholders.controller"
@@ -2440,7 +2486,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/placeholders",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createPlaceholder",
           "controller": "placeholders.controller"
@@ -2450,7 +2496,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/placeholders/:id/replace",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "replacePlaceholder",
           "controller": "placeholders.controller"
@@ -2460,7 +2506,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/placeholders/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updatePlaceholder",
           "controller": "placeholders.controller"
@@ -2470,7 +2516,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/placeholders/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deletePlaceholder",
           "controller": "placeholders.controller"
@@ -2490,7 +2536,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/teachers/:id",
           "middleware": [
             "authMiddleware",
-            "requireAnyModule(MODULES.HR, MODULES.TOOLS)"
+            "plannerOrHr()"
           ],
           "handler": "updateTeacher",
           "controller": "planner.controller"
@@ -2510,7 +2556,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/classrooms",
           "middleware": [
             "authMiddleware",
-            "requireAnyModule(MODULES.TOOLS, MODULES.HR)"
+            "plannerOrHr()"
           ],
           "handler": "getClassrooms",
           "controller": "planner.controller"
@@ -2520,7 +2566,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/classrooms",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createClassroom",
           "controller": "planner.controller"
@@ -2530,7 +2576,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/classrooms/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updateClassroom",
           "controller": "planner.controller"
@@ -2540,7 +2586,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/classrooms/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteClassroom",
           "controller": "planner.controller"
@@ -2550,7 +2596,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/subjects",
           "middleware": [
             "authMiddleware",
-            "requireAnyModule(MODULES.TOOLS, MODULES.HR)"
+            "plannerOrHr()"
           ],
           "handler": "getSubjects",
           "controller": "planner.controller"
@@ -2560,7 +2606,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/subjects",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createSubject",
           "controller": "planner.controller"
@@ -2570,7 +2616,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/subjects/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updateSubject",
           "controller": "planner.controller"
@@ -2580,7 +2626,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/subjects/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteSubject",
           "controller": "planner.controller"
@@ -2590,7 +2636,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/branches/copy",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "postCopyBranch",
           "controller": "planner.controller"
@@ -2600,7 +2646,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/tasks",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getTasks",
           "controller": "planner-tasks.controller"
@@ -2610,7 +2656,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/tasks",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createTask",
           "controller": "planner-tasks.controller"
@@ -2620,7 +2666,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/tasks/:id/planned-where",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getTaskPlannedWhere",
           "controller": "planner-tasks.controller"
@@ -2630,7 +2676,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/tasks/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updateTask",
           "controller": "planner-tasks.controller"
@@ -2640,7 +2686,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/tasks/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteTask",
           "controller": "planner-tasks.controller"
@@ -2650,7 +2696,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/task-categories",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "listTaskCategories",
           "controller": "task-categories.controller"
@@ -2660,7 +2706,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/task-categories/reorder",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "reorderTaskCategories",
           "controller": "task-categories.controller"
@@ -2670,7 +2716,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/task-categories",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createTaskCategory",
           "controller": "task-categories.controller"
@@ -2680,7 +2726,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/task-categories/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updateTaskCategory",
           "controller": "task-categories.controller"
@@ -2690,7 +2736,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/task-categories/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteTaskCategory",
           "controller": "task-categories.controller"
@@ -2700,7 +2746,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/replace",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "replaceBlocks",
           "controller": "planner.controller"
@@ -2710,7 +2756,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/apply",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "postApplyBlockChanges",
           "controller": "planner.controller"
@@ -2720,7 +2766,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/swap",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "postSwapBlocks",
           "controller": "planner.controller"
@@ -2730,7 +2776,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/auto-plan",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "postAutoPlan",
           "controller": "planner.controller"
@@ -2740,7 +2786,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getBlocks",
           "controller": "planner.controller"
@@ -2750,7 +2796,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "createBlock",
           "controller": "planner.controller"
@@ -2760,7 +2806,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "updateBlock",
           "controller": "planner.controller"
@@ -2770,7 +2816,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteBlock",
           "controller": "planner.controller"
@@ -2780,7 +2826,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/duplicate",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "duplicateBlock",
           "controller": "planner.controller"
@@ -2790,7 +2836,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/copy-week",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "copyWeek",
           "controller": "planner.controller"
@@ -2800,7 +2846,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/blocks/check-conflicts",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "checkConflicts",
           "controller": "planner.controller"
@@ -2810,7 +2856,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getSavedTimetables",
           "controller": "planner.controller"
@@ -2820,7 +2866,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "saveTimetable",
           "controller": "planner.controller"
@@ -2830,7 +2876,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables/:id/load",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "loadTimetable",
           "controller": "planner.controller"
@@ -2840,7 +2886,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables/:id/publish",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "publishTimetable",
           "controller": "planner.controller"
@@ -2850,7 +2896,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables/:id/unpublish",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "unpublishTimetable",
           "controller": "planner.controller"
@@ -2860,7 +2906,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/timetables/:id",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.TOOLS)"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "deleteSavedTimetable",
           "controller": "planner.controller"
@@ -3411,7 +3457,8 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/salary/teachers/:teacherId/seniority",
           "middleware": [
             "authMiddleware",
-            "teamPay()"
+            "teamPay()",
+            "logSensitiveAccess('STAFF_PAY')"
           ],
           "handler": "getSeniority",
           "controller": "seniority.controller"
@@ -5350,6 +5397,14 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "personal-tasks.controller",
+      "services": [
+        "personalTasks.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "placeholders.controller",
       "services": [
         "planner.service",
@@ -5390,6 +5445,7 @@ export const ARCHITECTURE: Architecture = {
         "staffDates.logic",
         "staffOnboarding.service",
         "taskCategories.service",
+        "userNames.service",
         "workingCopyMatch.logic"
       ],
       "controllers": [],
@@ -5731,6 +5787,14 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "staffRecordAccess",
+      "services": [
+        "performanceScope.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "students.controller",
       "services": [
         "checklist.logic",
@@ -6051,6 +6115,21 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "personalTasks.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "personalTasks.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PersonalTask",
+        "Teacher"
+      ]
+    },
+    {
       "id": "pnlImport.logic",
       "services": [],
       "controllers": [],
@@ -6114,6 +6193,18 @@ export const ARCHITECTURE: Architecture = {
         "ProfitSharePublication",
         "User"
       ]
+    },
+    {
+      "id": "promotionGap.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "promotionSetAside.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "purchaseLog.service",
@@ -6485,6 +6576,7 @@ export const ARCHITECTURE: Architecture = {
     "OperatingCostImport",
     "OperatingCostImportRule",
     "Package",
+    "PersonalTask",
     "PlaceholderTeacher",
     "PlannerTask",
     "PlannerTaskCategory",

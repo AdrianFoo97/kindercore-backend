@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, classrooms, placeholderTeachers, plannerTaskCategories, plannerTasks, savedTimetables, scheduleBlocks, subjects,
+  authRoleModules, authRoles, authRoleViews, classrooms, placeholderTeachers, plannerTaskCategories, plannerTasks, savedTimetables, scheduleBlocks, subjects,
   systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
@@ -16,7 +16,8 @@ import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 // published timetable — saying where; allowed when it's only in the past, which keeps its name, colour and icon; and
 // once deleted it can't come back onto a timetable by any path (add, undo / redo, load, publish).
 //
-// Paula plans the timetable through a custom access role that carries the Tools module; Hana's role doesn't have it.
+// Paula plans the timetable through a custom access role with the Operation module and “Plan the timetable” (BR-PLAN-47);
+// Hana's role (HR) doesn't have it, and Toby's has only the Tools module, which no longer plans (BR-PLAN-52).
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const SAVED = new Date('2026-06-01T08:00:00Z');
@@ -25,7 +26,7 @@ const OLDER_WEEK = new Date('1999-12-27T00:00:00Z');
 const A = 'branch-a';
 const B = 'branch-b';
 let server: LiveServer;
-let admin: Caller, paula: Caller, hana: Caller;
+let admin: Caller, paula: Caller, hana: Caller, toby: Caller;
 
 const task = (id: string, name: string, categoryId: string, icon: string | null = null) => ({ id, name, categoryId, icon, defaultDuration: 30, createdAt: NOW });
 /** A block as stored in a saved timetable. */
@@ -45,22 +46,26 @@ const weekOf = async (branchId: string) => (await db.select().from(scheduleBlock
   .filter(b => b.weekDate.toISOString().startsWith(WEEK)).map(b => `${b.dayOfWeek}@${b.startMinute}:${b.taskId ?? b.subjectId}`).sort();
 
 beforeAll(async () => {
-  await resetTables(users, authRoleModules, authRoles);
+  await resetTables(users, authRoleViews, authRoleModules, authRoles);
   await db.insert(authRoles).values([
     { id: 'role-planner', name: 'Timetable planner', createdAt: NOW, updatedAt: NOW },
-    { id: 'role-office', name: 'Office (no Tools)', createdAt: NOW, updatedAt: NOW },
+    { id: 'role-office', name: 'Office (no planning)', createdAt: NOW, updatedAt: NOW },
+    { id: 'role-tools', name: 'Tools only', createdAt: NOW, updatedAt: NOW },
   ]);
   await db.insert(authRoleModules).values([
-    { id: 'arm-planner', authRoleId: 'role-planner', module: 'TOOLS', createdAt: NOW },
+    { id: 'arm-planner', authRoleId: 'role-planner', module: 'OPERATION', createdAt: NOW },
     { id: 'arm-office', authRoleId: 'role-office', module: 'HR', createdAt: NOW },
+    { id: 'arm-tools', authRoleId: 'role-tools', module: 'TOOLS', createdAt: NOW },
   ]);
+  await db.insert(authRoleViews).values({ id: 'arv-planner', authRoleId: 'role-planner', view: 'OPERATION_TIMETABLE_PLAN', createdAt: NOW });
   await db.insert(users).values([
     await activeUser({ id: 'u-admin', email: 'admin@kindertech.test', role: 'ADMIN' }),
     await activeUser({ id: 'u-paula', email: 'paula@kindertech.test', name: 'Paula', role: 'USER', authRoleId: 'role-planner' }),
     await activeUser({ id: 'u-hana', email: 'hana@kindertech.test', name: 'Hana', role: 'USER', authRoleId: 'role-office' }),
+    await activeUser({ id: 'u-toby', email: 'toby@kindertech.test', name: 'Toby', role: 'USER', authRoleId: 'role-tools' }),
   ]);
   server = await startLiveServer();
-  [admin, paula, hana] = await Promise.all(['admin', 'paula', 'hana'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
+  [admin, paula, hana, toby] = await Promise.all(['admin', 'paula', 'hana', 'toby'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
 }, 120_000);
 
 beforeEach(async () => {
@@ -267,15 +272,16 @@ describe('Deleting a task — a task that isn’t there, and who may', () => {
     expect((await admin.call('DELETE', '/api/planner/tasks/gate')).status).toBe(404);
   });
 
-  it('refuses someone without Tools in their access roles (403) and anybody not signed in (401) — nothing is deleted', async () => {
+  it('refuses someone without “Plan the timetable” — HR, or the Tools module alone — (403) and anybody not signed in (401); nothing is deleted', async () => {
     for (const [method, path] of [['GET', '/api/planner/tasks/lunch/planned-where'], ['DELETE', '/api/planner/tasks/lunch']] as const) {
       expect((await hana.call(method, path)).status, `${method} ${path}`).toBe(403);
+      expect((await toby.call(method, path)).status, `Tools: ${method} ${path}`).toBe(403);
       expect((await anonymous(server.base).call(method, path)).status, `${method} ${path}`).toBe(401);
     }
     expect(await taskIds()).toEqual(['gate', 'lunch']);
   });
 
-  it('lets someone whose custom access role includes Tools check where a task is planned and delete it', async () => {
+  it('lets someone whose custom access role includes “Plan the timetable” check where a task is planned and delete it', async () => {
     expect((await paula.call('GET', '/api/planner/tasks/lunch/planned-where')).body).toEqual({ taskName: 'Lunch duty', places: [], usedInPast: false });
     expect((await paula.call('DELETE', '/api/planner/tasks/lunch')).status).toBe(204);
     expect(await taskIds()).toEqual(['gate']);

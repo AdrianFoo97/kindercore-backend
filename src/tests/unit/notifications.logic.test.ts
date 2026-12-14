@@ -119,7 +119,7 @@ describe('Notifications — what each one says and where it opens', () => {
   });
 
   it('opens a school news post on the Notices board, never the child it came from', () => {
-    expect(schoolNewsMessage({ teacherId: 't1', newsId: 'p1', title: 'A new friend is joining Full Day (4Y)!', body: 'Starting 5 Jan 2027' }))
-      .toEqual({ kind: 'SCHOOL_NEWS', title: 'A new friend is joining Full Day (4Y)!', body: 'Starting 5 Jan 2027', link: '/teachers/t1/notices?news=p1' });
+    expect(schoolNewsMessage({ teacherId: 't1', newsId: 'p1', title: 'Great news — a new student is joining Full Day (4Y)!', body: 'Starting Tue 5 Jan 2027. Let\'s give them a warm welcome.' }))
+      .toEqual({ kind: 'SCHOOL_NEWS', title: 'Great news — a new student is joining Full Day (4Y)!', body: 'Starting Tue 5 Jan 2027. Let\'s give them a warm welcome.', link: '/teachers/t1/notices?news=p1' });
   });
 });

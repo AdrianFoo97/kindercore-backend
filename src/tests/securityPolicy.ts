@@ -30,7 +30,7 @@ export const APPROVED_PUBLIC: Record<string, string> = {
 export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/me/permissions': 'Your own permissions — scoped to the caller.',
   'GET /api/notifications': 'Your own notifications only — filtered to the caller.',
-  'GET /api/school-news': 'School news on everyone\'s Home — only the celebratory text (a new child\'s class and start date), never the child\'s name or record.',
+  'GET /api/school-news': 'School news on everyone\'s Home — only the celebratory text (a new child\'s class and start date) and the New students category\'s id, name, colour and icon (as every staff member sees on the board), never the child\'s name or record.',
   'GET /api/auth/me/photo': 'Your own profile photo — always the caller\'s, no user id in the address.',
   'PUT /api/auth/me/photo': 'Sets your own profile photo — always the caller\'s.',
   'PUT /api/auth/me/display-name': 'Sets your own display name — always the caller\'s.',
@@ -54,7 +54,7 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/redemptions/:id': 'One redemption — the handler only returns it to its owner, HR or Admin.',
   'GET /api/timetable/classes': 'Classes that have a published timetable — names only, for the staff app\'s "By class" picker.',
   'GET /api/timetable/classes/:classId': 'A class\'s published timetable (subjects, times, who teaches) — shared with every staff member; placeholder teachers are never named.',
-  'GET /api/planner/teachers': 'Staff list — the handler returns colleagues as name/colour only unless the caller has HR/Tools/Finance/Analysis.',
+  'GET /api/planner/teachers': 'Staff list — the handler returns colleagues as name/colour only; a planning row (never phone, date of birth or pay) to whoever may plan the timetable; full rows only to HR in scope, Finance or Analysis, and each person their own (BR-PLAN-53).',
   'GET /api/salary/departments': 'Department names (reference data).',
   'GET /api/salary/positions': 'Position salary bands — the same bands the public job application form shows.',
   'GET /api/salary/level-incentives': 'Level incentive table (reference data, not per person).',

@@ -26,6 +26,10 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'Plan the year’s school events: add them by month or date, confirm them to staff, change, cancel or delete them, copy a year’s plan, and keep the stage list.' },
   { key: 'OPERATION_EVENTS_TRACK', module: MODULES.OPERATION, label: 'Track upcoming school events',
     description: 'See the confirmed school events, coming up and past, move their stage as preparation goes, and read their history and managers’ notes. Never sees events still in planning.' },
+  // The school timetable (operations-planner.md BR-PLAN-47 to 58; ADR 0034) — an Operation function, so a Supervisor plans
+  // without the rest of Tools (templates, forms).
+  { key: 'OPERATION_TIMETABLE_PLAN', module: MODULES.OPERATION, label: 'Plan the timetable',
+    description: 'Open the Operations Planner for every branch: plan the week, Auto-plan, keep drafts, publish, schedule or unpublish timetables, and keep classes, subjects, tasks and the working day. Sees colleagues’ planning details only — never phone, date of birth or pay.' },
   { key: 'HR_SEE_ALL_STAFF', module: MODULES.HR, label: 'Whole-school HR — every staff member',
     description: 'Every staff record, appraisal, observation and points balance — not just the people who report to you — plus recruitment, new staff, onboarding and the reward workbench.' },
   { key: 'ANALYSIS_PROFIT_PUBLISH', module: MODULES.ANALYSIS, label: 'Publish profit sharing',
@@ -37,6 +41,8 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'Post notices to staff (everyone, or chosen branches / departments), ask them to confirm, see who has read them, and edit, withdraw or delete any notice. Comes with the HR module.' },
 ];
 export const ACCESS_FUNCTION_KEYS = ACCESS_FUNCTIONS.map(f => f.key);
+/** Plan the timetable (BR-PLAN-47): every planner gate checks this function, never the Tools module. */
+export const PLAN_TIMETABLE_VIEW = 'OPERATION_TIMETABLE_PLAN';
 
 /**
  * A function that brings others with it (ADR 0026): planning school events includes tracking them. One level only, in
@@ -61,7 +67,7 @@ export const MODULE_INCLUDES: Record<ModuleKey, string[]> = {
   FINANCE: ['Operating costs'],
   OPERATION: ['How-To Guides — use them and suggest changes', 'Report incidents and facility issues (their own)', 'Ask for items to be bought', 'Score appraisals they’re asked to do'],
   ANALYSIS: ['Reports — sales & marketing, sales, revenue, staff cost, operating cost, finance, profit sharing, annual bonus'],
-  TOOLS: ['WhatsApp and message templates', 'Enquiry and job application forms, form links', 'Operations planner'],
+  TOOLS: ['WhatsApp and message templates', 'Enquiry and job application forms, form links'],
 };
 
 export const BUILT_IN_ROLE_PREFIX = 'builtin:';
@@ -98,11 +104,11 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
   role('TEACHER', 'Operation', 'Teacher',
     'Use guides, suggest improvements, report incidents and facility issues, request items. Their own appraisals, training and pay.', [MODULES.OPERATION]),
   role('SUPERVISOR', 'Operation', 'Supervisor',
-    'Everything a Teacher can, plus approving guide changes, the incident log, the shopping list and following upcoming school events. Scores appraisals for their team.',
-    [MODULES.OPERATION], ['OPERATION_SOP_APPROVE', 'OPERATION_INCIDENT_MANAGE', 'OPERATION_PURCHASE_MANAGE', 'OPERATION_EVENTS_TRACK']),
+    'Everything a Teacher can, plus approving guide changes, the incident log, the shopping list, following upcoming school events and planning the timetable. Scores appraisals for their team.',
+    [MODULES.OPERATION], ['OPERATION_SOP_APPROVE', 'OPERATION_INCIDENT_MANAGE', 'OPERATION_PURCHASE_MANAGE', 'OPERATION_EVENTS_TRACK', 'OPERATION_TIMETABLE_PLAN']),
   role('OPERATIONS_MANAGER', 'Operation', 'Operations Manager',
     'Everything a Supervisor can, plus facility issues. Planning the year’s events is the Principal’s (BR-EV-50).',
-    [MODULES.OPERATION], ['OPERATION_SOP_APPROVE', 'OPERATION_INCIDENT_MANAGE', 'OPERATION_PURCHASE_MANAGE', 'OPERATION_FACILITY_MANAGE', 'OPERATION_EVENTS_TRACK']),
+    [MODULES.OPERATION], ['OPERATION_SOP_APPROVE', 'OPERATION_INCIDENT_MANAGE', 'OPERATION_PURCHASE_MANAGE', 'OPERATION_FACILITY_MANAGE', 'OPERATION_EVENTS_TRACK', 'OPERATION_TIMETABLE_PLAN']),
   role('PRINCIPAL', 'Management', 'Principal',
     'Every module and every function, for all staff — except publishing profit sharing (the Finance Manager’s).', ALL_MODULES, ACCESS_FUNCTION_KEYS.filter(k => k !== PROFIT_PUBLISH_FUNCTION)),
   role('ANALYST', 'Management', 'Analyst',

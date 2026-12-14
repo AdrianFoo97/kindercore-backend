@@ -38,10 +38,12 @@ beforeAll(async () => {
   await db.insert(users).values([
     await activeUser({ id: 'u-left', email: 'left@kindertech.test', name: 'Leo Left', role: 'USER', teacherId: LEFT_TEACHER }),
     await activeUser({ id: 'u-desk', email: 'desk@kindertech.test', name: 'Dana Desk', role: 'USER' }),
+    await activeUser({ id: 'u-dora', email: 'dora@kindertech.test', name: 'Dora Desk', role: 'USER' }),
     await activeUser({ id: 'u-tina', email: 'tina@kindertech.test', name: 'Tina Teacher', role: 'USER', teacherId: TINA_TEACHER }),
   ]);
   await db.insert(userAuthRoles).values([
     { id: 'uar-desk', userId: 'u-desk', authRoleId: 'builtin:FRONT_DESK_OFFICER', createdAt: NOW },
+    { id: 'uar-dora', userId: 'u-dora', authRoleId: 'builtin:FRONT_DESK_OFFICER', createdAt: NOW }, // the colleague the “New student” bell tells
     { id: 'uar-tina', userId: 'u-tina', authRoleId: 'builtin:TEACHER', createdAt: NOW },
   ]);
   server = await startLiveServer();
@@ -74,7 +76,7 @@ describe('School news — a new enrolment', () => {
     await enrol(today());
     const news = await newsFor(tina);
     expect(news).toHaveLength(1);
-    expect(news[0].title).toBe('A new friend is joining Kindergarten (5Y)!');
+    expect(news[0].title).toBe('Great news — a new student is joining Kindergarten (5Y)!');
     expect(JSON.stringify(news)).not.toContain('Aisha');
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
     expect(told.filter(n => n.kind === 'SCHOOL_NEWS').map(n => n.link)).toEqual([`/teachers/${TINA_TEACHER}/notices?news=${news[0].id}`]);
@@ -108,5 +110,110 @@ describe('School news — a new enrolment', () => {
     expect((await desk.call('POST', `/api/school-news/${post.id}/hide`)).status).toBe(200);
     expect(await newsFor(tina)).toEqual([]);
     expect((await desk.call('POST', '/api/school-news/no-such/hide')).status).toBe(404);
+  });
+});
+
+// “Announce the good news to staff” on the three forms that add a child (staff-noticeboard.md BR-NB-72 to 75; AC-NB-72 to
+// 76). Each form has its own endpoint: ticked = announce true, unticked = false, and the imports send nothing.
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** The day this many days ago ('YYYY-MM-DD'), by the same clock the server here uses. */
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
+}
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** "Wed 9 Dec 2026" — as the post says it. */
+const inWords = (day: string) => { const [y, m, d] = day.split('-').map(Number); return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${d} ${MONTHS[m - 1]} ${y}`; };
+
+async function newLead(): Promise<string> {
+  leadSeq += 1;
+  const id = `lead-news-${leadSeq}`;
+  await db.insert(leads).values({ id, submittedAt: NOW, childName: CHILD, parentPhone: `01299${leadSeq}`, childDob: new Date('2021-06-01'), enrolmentYear: 2026 });
+  return id;
+}
+type Extra = { announce?: unknown; startDate?: string | null; enrolledAt?: string };
+const PACKAGE = { enrolmentYear: 2026, enrolmentMonth: 1, packageId: PKG.standard };
+const FORMS: { form: string; send: (extra: Extra) => ReturnType<Caller['call']> }[] = [
+  { form: 'Enroll Student (Leads)', send: async extra => desk.call('POST', '/api/students', { leadId: await newLead(), ...PACKAGE, ...extra }) },
+  {
+    form: 'Add Student', send: async extra => {
+      leadSeq += 1;
+      return desk.call('POST', '/api/students/with-lead', {
+        childName: CHILD, parentPhone: `01299${leadSeq}`, childDob: '2021-06-01', howDidYouKnow: 'Facebook', programme: 'Kindergarten', ...PACKAGE, ...extra,
+      });
+    },
+  },
+  { form: 'Add sibling', send: async extra => desk.call('POST', '/api/students/sibling', { leadId: await newLead(), childName: CHILD, childDob: '2021-06-01', ...PACKAGE, ...extra }) },
+];
+const bells = async (kind: 'SCHOOL_NEWS' | 'NEW_STUDENT') => (await db.select().from(notifications).where(eq(notifications.kind, kind))).map(n => n.userId);
+/** Everything there is to see after enrolling: the posts on staff's Home, who the news told, who the “New student” bell told, and the children enrolled. */
+const outcome = async () => ({
+  posts: (await newsFor(tina)).map(n => n.body), newsBells: await bells('SCHOOL_NEWS'), newStudentBells: await bells('NEW_STUDENT'),
+  children: (await db.select().from(students)).length,
+});
+const switchNewsOff = () => db.insert(systemSettings).values({ id: 'set-news-off', key: ENROLMENT_NEWS_SETTING, value: JSON.stringify(false), updatedAt: NOW });
+
+describe.each(FORMS)('School news — “Announce the good news to staff” on $form', ({ send }) => {
+  it('ticked: posts a child starting today, once, with its bell (AC-NB-72)', async () => {
+    const r = await send({ startDate: daysAgo(0), announce: true });
+    expect(r.status).toBe(201);
+    expect(await outcome()).toEqual({
+      posts: [`Starting ${inWords(daysAgo(0))}. Let's give them a warm welcome.`], newsBells: ['u-tina'], newStudentBells: ['u-dora'], children: 1,
+    });
+    expect(JSON.stringify(await newsFor(tina))).not.toContain('Aisha');
+  });
+
+  it('unticked: no post and no school news bell — but the child is enrolled and the “New student” bell still goes out (AC-NB-72)', async () => {
+    for (const ago of [0, 10, -20]) expect((await send({ startDate: daysAgo(ago), announce: false })).status).toBe(201);
+    expect(await outcome()).toEqual({ posts: [], newsBells: [], newStudentBells: ['u-dora', 'u-dora', 'u-dora'], children: 3 });
+  });
+
+  it('ticked by the admin for a first day 31 days ago, or years ago: posted as “Started …” (AC-NB-73)', async () => {
+    for (const day of [daysAgo(31), '2020-01-06']) {
+      await db.delete(schoolNews);
+      expect((await send({ startDate: day, announce: true })).status).toBe(201);
+      expect((await outcome()).posts, day).toEqual([`Started ${inWords(day)}. Say hello and give them a warm welcome.`]);
+    }
+    expect(await bells('SCHOOL_NEWS')).toEqual(['u-tina', 'u-tina']);
+  });
+
+  it('with School news off, posts nothing even when sent “announce” — the child is still enrolled (AC-NB-75)', async () => {
+    await switchNewsOff();
+    for (const ago of [0, 31]) expect((await send({ startDate: daysAgo(ago), announce: true })).status).toBe(201);
+    expect(await outcome()).toEqual({ posts: [], newsBells: [], newStudentBells: ['u-dora', 'u-dora'], children: 2 });
+  });
+
+  it('with no choice sent, as the imports do: today and 30 days ago are posted; 31 and 40 days ago aren’t (AC-NB-76)', async () => {
+    for (const [ago, posted] of [[0, 1], [30, 1], [31, 0], [40, 0]] as const) {
+      await db.delete(schoolNews);
+      expect((await send({ startDate: daysAgo(ago) })).status).toBe(201);
+      expect(await db.select().from(schoolNews), `${ago} days ago`).toHaveLength(posted);
+    }
+    expect((await outcome()).children).toBe(4);
+  });
+
+  it('goes by the payment date when there’s no first day (BR-NB-73)', async () => {
+    const paid = (ago: number) => ({ enrolledAt: `${daysAgo(ago)}T00:00:00.000Z` });
+    expect((await send(paid(40))).status).toBe(201);
+    expect((await outcome()).posts).toEqual([]);
+    expect((await send({ ...paid(40), announce: true })).status).toBe(201);
+    expect((await outcome()).posts).toEqual([`Started ${inWords(daysAgo(40))}. Say hello and give them a warm welcome.`]);
+  });
+
+  it('refuses a first day in the year 0026 (or before 2000) with “Check the year.” — no child, no post, no bell', async () => {
+    for (const startDate of ['0026-12-08', '1999-12-31']) {
+      const r = await send({ startDate, announce: true });
+      expect(r.status, startDate).toBe(400);
+      expect(r.body.errors.map((e: { path: string[]; message: string }) => [e.path[0], e.message])).toEqual([['startDate', 'Check the year.']]);
+    }
+    expect(await outcome()).toEqual({ posts: [], newsBells: [], newStudentBells: [], children: 0 });
+    expect((await send({ startDate: '2000-01-01', announce: false })).status).toBe(201); // the earliest one taken
+  });
+
+  it('refuses a choice that isn’t yes or no, so “false” sent as a word can’t be taken as yes', async () => {
+    expect((await send({ startDate: daysAgo(0), announce: 'false' })).status).toBe(400);
+    expect((await outcome()).children).toBe(0);
   });
 });

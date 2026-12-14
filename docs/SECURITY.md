@@ -33,7 +33,10 @@
   - `requireView(…)` — a function inside a module;
   - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
     reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
-    views of a team member, e.g. their timetable — self, anyone above in the line, Tools, admins), `selfOrModule(…)`.
+    views of a team member, e.g. their timetable — self, anyone above in the line, "Plan the timetable", whole-school HR,
+    admins), `plannerOrHr()` (what planning and HR share: "Plan the timetable" or the HR module; ADR 0034), `selfOrModule(…)`,
+    and for what's private to a person (personal tasks, ADR 0033) `ownTeacher()` (writes: the person only — no admin) and
+    `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut).
   - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
     may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
@@ -52,11 +55,14 @@
 ## What leaves the server
 - **Send only what the screen shows.** No raw finance / pay data for the browser to compute from — work it out on the
   server (e.g. `GET /teachers/:id/pay-pools`, not the finance summary).
-- `GET /api/planner/teachers` redacts colleagues to name / colour for users without HR / Tools / Finance / Analysis;
-  pay & personal fields (`HR_ONLY_TEACHER_FIELDS`) can only be changed by HR / Admin — **including working days and hours**
-  (`WORK_HOURS_FIELDS`: contract terms that set hourly pay; decision 0012). `PUT /api/planner/teachers/:id` also
-  admits Tools (the Planner's Details menu) — so **a new pay- or HR-type teacher field must be added to `HR_ONLY_TEACHER_FIELDS`
-  / `PAY_EDIT_FIELDS`**, or Tools can change it.
+- **Staff records** (`GET` / `PUT /api/planner/teachers…`): the field rules live in `controllers/staffRecordAccess.ts`, and
+  `asSeenBy` is the one place a staff row is shaped for the caller — both answers go through it. Full row: admins, Finance /
+  Analysis, HR for their team, your own (pay only with pay access). "Plan the timetable" alone: a planning row
+  (`PLANNING_FIELDS` — never phone, date of birth or pay). Everyone else: name / colour. HR-only fields
+  (`HR_ONLY_TEACHER_FIELDS`, **including working days and hours**, decision 0012) change only by HR for that person; pay
+  (`PAY_EDIT_FIELDS`) also needs pay access. A caller who isn't HR for that person changes **only** `PLANNER_EDIT_FIELDS`
+  (lunch, allowed subjects and classes), and only with the function (ADR 0034) — an allow-list, so a new teacher field is
+  refused to planners until someone adds it there.
 - **Staff timetable:** `GET /api/teachers/:id/timetable` (`selfOrLineManager`) sends that person's own blocks + working days / hours
   only. `GET /api/timetable/classes/:id` is open to **every signed-in user** — it may carry school data only (subjects, times,
   teacher names, class / branch hours), never anything personal or pay-related.

@@ -14,7 +14,8 @@ import { parseList } from '../../utils/jsonList.js';
 // reporting line (their team) — set by HR, never by job title.
 
 
-const parseDays = (v: unknown): number[] => {
+/** Working days from a staff record or class (JSON list of 0 = Monday…); unreadable = empty = every day. Also personal tasks' hours check. */
+export const parseDays = (v: unknown): number[] => {
   let x = v;
   if (typeof x === 'string') { try { x = JSON.parse(x); } catch { return []; } }
   return Array.isArray(x) ? x.filter((d): d is number => Number.isInteger(d)) : [];

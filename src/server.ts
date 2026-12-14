@@ -25,6 +25,7 @@ import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
 import { malaysiaDate } from './services/staffAccess.service.js';
 import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
+import { purgePersonalTasks } from './services/personalTasks.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1324,6 +1325,20 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
     )`,
+    // Personal tasks (personal-tasks.md, ADR 0033): a staff member's own plans on their timetable — a weekday and a time,
+    // every week, inside their working hours. Never read by the planner.
+    `CREATE TABLE IF NOT EXISTS \`PersonalTask\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`title\` VARCHAR(80) NOT NULL,
+      \`dayOfWeek\` INT NOT NULL,
+      \`startMinute\` INT NOT NULL,
+      \`durationMinutes\` INT NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`PersonalTask_teacher_idx\` (\`teacherId\`, \`dayOfWeek\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
 
   const addColumns = [
@@ -1583,6 +1598,12 @@ async function runMigrations() {
     `ALTER TABLE \`SchoolEvent\` ADD COLUMN \`copiedFromId\` VARCHAR(36) NULL`,
     // A stage's events, locked by stage (delete-and-move) — without it that write locks every event (ADR 0024).
     `ALTER TABLE \`SchoolEvent\` ADD INDEX \`SchoolEvent_stageId_idx\` (\`stageId\`)`,
+    // Who published, scheduled or unpublished a timetable, and when (operations-planner.md BR-PLAN-59; ADR 0034) — the
+    // last action only, the name kept as it was then.
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionKind\` VARCHAR(16) NULL`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionByUserId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionByName\` VARCHAR(191) NULL`,
+    `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionAt\` DATETIME(3) NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -3185,6 +3206,18 @@ function startEventReminders() {
   setInterval(tick, EVENT_REMINDERS_EVERY_MS).unref();
 }
 
+/** How often leavers' personal tasks are cleared — hourly, so none outlives the leaving day by more than an hour. */
+const PERSONAL_TASK_CLEANUP_EVERY_MS = 60 * 60 * 1000;
+
+/** Personal tasks (BR-PTASK-18): delete those of anyone who has left — now, then hourly. */
+function startPersonalTaskCleanup() {
+  const tick = () => purgePersonalTasks()
+    .then(n => { if (n) console.log(`[personal-tasks] Deleted ${n} old task(s)`); })
+    .catch(e => console.warn('[personal-tasks] Clean-up failed:', e?.message ?? e));
+  void tick();
+  setInterval(tick, PERSONAL_TASK_CLEANUP_EVERY_MS).unref();
+}
+
 /** How often the appraisal schedule checks for appraisals whose day has come. */
 const APPRAISAL_SCHEDULER_EVERY_MS = 60 * 60 * 1000;
 
@@ -3252,6 +3285,7 @@ runMigrations()
       startAppraisalScheduler();
       startTimetablePublisher();
       startEventReminders();
+      startPersonalTaskCleanup();
     });
   })
   .catch(err => {

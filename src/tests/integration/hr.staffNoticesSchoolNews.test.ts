@@ -30,8 +30,8 @@ async function news(daysAgo: number, opts: { hidden?: boolean } = {}): Promise<s
   seq += 1;
   const id = `news-${seq}`;
   await db.insert(schoolNews).values({
-    id, kind: 'ENROLMENT', sourceId: `secret-student-${seq}`, title: 'A new friend is joining Full Day (4Y)!',
-    body: 'Starting 5 Jan 2027 — let\'s make them welcome.', postedAt: new Date(Date.now() - daysAgo * DAY),
+    id, kind: 'ENROLMENT', sourceId: `secret-student-${seq}`, title: 'Great news — a new student is joining Full Day (4Y)!',
+    body: 'Starting Tue 5 Jan 2027. Let\'s give them a warm welcome.', postedAt: new Date(Date.now() - daysAgo * DAY),
     hiddenAt: opts.hidden ? new Date() : null,
   });
   return id;
@@ -78,7 +78,7 @@ describe('School news on the Notices board', () => {
   it('shows a post on the board marked as school news, with no poster’s name and nothing about the child (AC-NB-31)', async () => {
     const id = await news(0);
     const [item] = await boardOf(anna);
-    expect(item).toMatchObject({ type: 'SCHOOL_NEWS', id, title: 'A new friend is joining Full Day (4Y)!', seen: false });
+    expect(item).toMatchObject({ type: 'SCHOOL_NEWS', id, title: 'Great news — a new student is joining Full Day (4Y)!', seen: false });
     expect(item).not.toHaveProperty('postedByName');
     expect(JSON.stringify(await boardOf(anna))).not.toContain('secret-student');
   });

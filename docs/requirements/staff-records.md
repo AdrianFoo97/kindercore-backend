@@ -1,14 +1,13 @@
 # Staff records — Requirements
 
-- **Status:** Part A (contract fields): Agreed. BR-STAFF-1 is **built, not yet released** (2026-11-30); BR-STAFF-3 (logging)
-  is agreed, not built. **Part B (who a new staff member reports to, BR-STAFF-4 to 18): Agreed 2026-12-04, not
-  built.** No open questions. BR-STAFF-18 (logging) is built later, with the change log (FB-8). **Part C (confirmation
-  date; durations in Career History, BR-STAFF-19 to 28, §14.1 to 14.5): Agreed 2026-12-04, not built** (BR-STAFF-23
-  removed). **§14.6 seniority wages increment due date (BR-STAFF-29 to 37): Agreed 2026-12-04, not built.** **§15 Seniority
-  wages (an allowance raised by each increment; basic never changes; BR-STAFF-38 to 50): Agreed 2026-12-04, not built.**
-  No open questions.
+- **Status:** **Built, on production since 2026-12-08 (v1.233.1)**, with the gaps and differences in §16.
+  Part A: BR-STAFF-1 built. Part B (who a new staff member reports to, BR-STAFF-4 to 17): built v1.232.0. Part C (confirmation
+  date and Career History durations, BR-STAFF-19 to 28): built v1.232.0. §14.6 (increment due date): built v1.232.0
+  **except the monthly due list (BR-STAFF-35) and the "how many staff" warning (BR-STAFF-33)**. Part D (§15, Seniority wages):
+  built v1.232.0. **Not built:** the change log, so BR-STAFF-3, 18
+  and 47 (with FB-8). No open questions.
 - **Owner (business):** HR
-- **Last updated:** 2026-12-04
+- **Last updated:** 2026-12-08
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -36,7 +35,7 @@ Management without a manager (a count HR can see, BR-STAFF-15).
 | HR (HR module, for the staff they look after) | Changes contract fields; sets a staff member's own "Reports to" (`org-structure.md` BR-ORG-11) |
 | Whole-school HR (HR module with "See every staff member") | Adds staff: the New staff form, Recruitment → Hire, HR → New Staff → Approve. Chooses who the new person reports to |
 | Admin | The same as HR |
-| Planner (Tools module) | Plans timetables; may change only planning fields (see `operations-planner.md` BR-PLAN-18), never contract fields |
+| Planner (Tools module; once `operations-planner.md` BR-PLAN-47 is built, the "Plan the timetable" function) | Plans timetables; may change only planning fields (see `operations-planner.md` BR-PLAN-18), never contract fields |
 | The chosen manager, and everyone above them | Get the new staff member in their team (`decisions/0003`) |
 
 ## 3. Scope
@@ -78,7 +77,7 @@ current manager and saves. (BR-STAFF-15, 16.)
 ## 6. Business rules
 | ID | Rule | Source |
 |---|---|---|
-| BR-STAFF-1 | A staff member's **employment type (full- or part-time)** can be changed only by HR with that person in scope, or an admin. It's a contract term, and part-time weights profit share, so changing it changes pay. Anyone else is refused, and nothing changes. **Built, not released.** | Security fix found in architecture review, recorded at the user's request 2026-11-30 |
+| BR-STAFF-1 | A staff member's **employment type (full- or part-time)** can be changed only by HR with that person in scope, or an admin. It's a contract term, and part-time weights profit share, so changing it changes pay. Anyone else is refused, and nothing changes. **Built; on production.** | Security fix found in architecture review, recorded at the user's request 2026-11-30 |
 | BR-STAFF-2 | A staff member's **working days and hours** follow the same rule (`operations-planner.md` BR-PLAN-31). | User 2026-11-30 |
 | BR-STAFF-3 | **Every change to a staff member's employment type is logged** in the same change log as working days and hours (`operations-planner.md` BR-PLAN-33): whose record, who changed it, when (Malaysia time), and the value before and after. Entries can't be edited or deleted. Only HR and admins can read the log. **Agreed, not built** (built with the log, FB-8). | User 2026-11-30 |
 | BR-STAFF-4 | **Every way of adding a staff member asks who they report to:** the New staff form, Recruitment → Confirm & hire, and HR → New Staff → Approve & add to staff. A staff record can't be made without an answer. | User 2026-12-04 |
@@ -165,7 +164,7 @@ only), sorted A to Z, searchable when long.
 ## 13. Implementation notes (for developers)
 - Part A: `HR_ONLY_TEACHER_FIELDS` in `controllers/planner.controller.ts` (`employmentType`, and the working-hours fields);
   the check is in `PUT /api/planner/teachers/:id`. Part-time weighting: `services/payroll.service.ts`.
-- **How it works today (2026-12-04):**
+- **How it worked before Part B (2026-12-04, kept for the record; now `reportsTo.service.ts` and `reportsToProblem()`, ADR 0027):**
   - A person's manager is `Teacher.reportsToTeacherId` (per person, set by HR), suggested from the position's
     `Position.reportsToPositionId` (`decisions/0003`). Rule: `personReportsToProblem()` in `services/orgStructure.logic.ts`
     and its twin in `kindercore-frontend/src/pages/settings/orgStructure.ts`; self / loop / exists check:
@@ -254,7 +253,7 @@ Example: joined 2 January 2025 as Junior EI level 0; level 1 on 2 July 2025; Sen
 | C6 | Does confirmation change anything else (e.g. leave, medical benefits, points, appraisal) in your schools' policy? | Nothing · name what | **Nothing for now.** If your policy ties a benefit to confirmation, name it and it becomes its own requirement. Statutory leave counts from the start of employment, not confirmation ⚠ (Employment Act; to confirm). | **Nothing, except a yearly increment based on the confirmation date** — user, 2026-12-04 → §14.6 |
 | C7 | Log changes to the confirmation date (who, when, before, after) with the staff change log? | Yes, with FB-8 · no | **Yes, with FB-8** (it's an employment status); not needed to build this. | **Yes, with FB-8 (later)** — taken as recommended, 2026-12-04 |
 
-### 14.6 Seniority wages increment due date (Agreed 2026-12-04, not built)
+### 14.6 Seniority wages increment due date (agreed 2026-12-04; built v1.232.0 except BR-STAFF-35 and part of 33)
 User, 2026-12-04: "confirm does not change everything, but there's a yearly increment based on confirmation date"; and "keep
 the duration of increment flexible, e.g. 2/3/4 months of confirmation date/join date".
 
@@ -274,9 +273,9 @@ decides and records it (§15); the app never changes pay by itself.
 | BR-STAFF-30 | A staff member's **first seniority wages increment** is due that many months after their counted date; **then every 12 months** after the first. A date that doesn't exist in the month (e.g. 30 November + 3 months) falls on the month's last day. | User 2026-12-04 ("yearly"; I2 a) |
 | BR-STAFF-31 | When the setting counts from the Confirmation date and a staff member has none, **no increment is due**: their record shows "Not due — no confirmation date". It never falls back to the Join Date. | User 2026-12-04 (I3, as recommended) |
 | BR-STAFF-32 | No increment is due after the Last Working Day. | Agreed 2026-12-04 (with the recommendations) |
-| BR-STAFF-33 | Due dates are **worked out** from the current setting and dates, never stored, so changing the setting, the Confirmation date or the Join Date moves them at once. Saving a change to the setting says so first ("This changes the next increment date for 14 staff"). | Agreed 2026-12-04 (with the recommendations) |
+| BR-STAFF-33 | Due dates are **worked out** from the current setting and dates, never stored, so changing the setting, the Confirmation date or the Join Date moves them at once. Saving a change to the setting says so first ("This changes the next increment date for 14 staff"). | Agreed 2026-12-04 (with the recommendations) **The count before saving isn't built (§16)** |
 | BR-STAFF-34 | The staff record's **Salary tab** shows "Next seniority wages increment due: 13 January 2027" and the basis ("3 months after confirmation, then yearly"). | User 2026-12-04 (I5) |
-| BR-STAFF-35 | A **Seniority wages due** list for HR shows, for a chosen month (this month first), each current staff member due, with their due date, position and level, the date of their latest career record, and **At top level** when their position has no higher level in the matrix. Staff with no confirmation date (BR-STAFF-31) are listed apart so HR can fill them in. | User 2026-12-04 (I5) |
+| BR-STAFF-35 | A **Seniority wages due** list for HR shows, for a chosen month (this month first), each current staff member due, with their due date, position and level, the date of their latest career record, and **At top level** when their position has no higher level in the matrix. Staff with no confirmation date (BR-STAFF-31) are listed apart so HR can fill them in. | User 2026-12-04 (I5) **Not built (§16)** |
 | BR-STAFF-36 | The app **never gives an increment by itself**. An increment is an RM amount HR records that raises the person's **Seniority wages** allowance (§15, Draft); basic pay never changes. The app doesn't track whether one was given or skipped for a year. | User 2026-12-04 (I4, corrected the same day: "The increment is actually an allowance … called seniority wages"; I7, as recommended) |
 | BR-STAFF-37 | Increment dates and the list are seen only by those who see pay: "See pay & salaries" for staff in their scope, and admins. Staff don't see their own (not in the staff Pay hub). The setting is changed by whoever may change Settings → Employee Salary. | User 2026-12-04 (I6, as recommended); same as pay (as built) |
 
@@ -321,7 +320,7 @@ staff cost (already true of any change today). For the architect / `KNOWN-DEBT.m
 - Tenure wording: `formatService()` in `kindercore-frontend/src/utils/serviceYears.ts` (rounds months); durations here count completed months (BR-STAFF-26), so a new shared helper.
 - Seniority wages increment (§14.6): no increment code exists. Pay: `services/payroll.service.ts` (position + level as of the month from `CareerRecord`; `fixedSalaryAmount` / `hourlyRate` current only); matrix `LevelIncentive`; Salary tab in `EditTeacherPage.tsx` (shown with "See pay & salaries"). Don't touch `TeacherCompensationPage.tsx`, the legacy `TeacherMy*` pay pages or `useCompensationData` (user rule).
 
-## 15. Part D — Seniority wages (Agreed 2026-12-04, not built)
+## 15. Part D — Seniority wages (agreed 2026-12-04; built v1.232.0, differences in §16)
 User, 2026-12-04: "The increment is actually an allowance. Meaning basic not changed. It's always fixed. The increment is
 called seniority wages." Earlier (I4) the user called it "an RM amount on basic"; this replaces that: **basic pay never
 changes**. Each yearly increment (§14.6) raises a per-person allowance, **Seniority wages**.
@@ -355,7 +354,7 @@ changes**. Each yearly increment (§14.6) raises a per-person allowance, **Senio
 | BR-STAFF-47 | Every add, change and delete of an increment is logged in the staff change log (FB-8): whose record, who, when, before and after. | User 2026-12-04 (P5), with FB-8 |
 | BR-STAFF-48 | **Shows:** on the Salary tab, Seniority wages appears among the allowances with its current amount and, under it, the increments (effective date, amount, note, who recorded it). The §14.6 due list shows "Last increment RM 50 on 13 January 2026" and the current Seniority wages. For hourly staff, amounts read "RM 0.50 / hour". | Agreed 2026-12-04 (with the recommendations) |
 | BR-STAFF-49 | **Every** figure of a person's monthly pay includes Seniority wages the same way, worked out in one place on the server: staff cost by month and in total, employer EPF / SOCSO / EIS (allowances are in that base today), Analysis and the P&L staff cost, and the salary breakdown that the HR compensation page and the staff Pay hub show (as today's month). Profit-share weight doesn't change. | User 2026-12-04 (P6, D2: counts for EPF / SOCSO / EIS); one copy (`decisions/0004`, `0007`) |
-| BR-STAFF-50 | **Staff don't see "Seniority wages" named.** Wherever a staff member sees their own pay (the staff Pay hub and its breakdown), Seniority wages is in their allowances total and their monthly total, but not on a line of its own and not under its name. HR and admins see it named on the Salary tab and the HR pay pages, including the HR compensation page for another person. | User 2026-12-04 (D3) |
+| BR-STAFF-50 | **Staff see their own Seniority wages by name.** Wherever a staff member sees their own pay (the staff Pay hub and its breakdown), it's its own line, "Seniority Wages", with this month's amount, and counts in their allowances and monthly totals. With no Seniority wages there's no line. HR sees it by name too. Staff still don't see their next increment date (BR-STAFF-37). | **User, 2026-12-06** (a screenshot, with "should show seniority wages"). **Replaces** the user's 2026-12-04 answer (D3: not named to staff). As built, v1.232.0 |
 
 ### 15.3 Acceptance criteria
 Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no other allowance; today 4 December 2026.
@@ -372,7 +371,7 @@ Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no othe
 | AC-STAFF-37 | Given RM 50 Seniority wages, then the month's staff cost, employer EPF / SOCSO / EIS, Analysis, the HR compensation page and the staff member's Pay hub all include it (RM 2,150), and the profit-share weight is unchanged. | 49 |
 | AC-STAFF-38 | Given the due list for January 2027, then the person shows "Last increment RM 50 on 13 January 2026" and Seniority wages RM 50. | 48 |
 | AC-STAFF-39 | Given someone tries to delete or rename the marker away from the Seniority wages allowance type, then deleting is refused; renaming keeps it working. | 39 |
-| AC-STAFF-41 | Given RM 50 Seniority wages and RM 100 of other allowances, when the staff member opens their own Pay hub and breakdown, then their allowances total and monthly total include the RM 50, and no line or label says "Seniority wages" (nor shows RM 50 on its own). When HR opens the same person's HR compensation page or Salary tab, Seniority wages RM 50 is shown by name. | 50 |
+| AC-STAFF-41 | Given RM 50 Seniority wages and RM 100 of other allowances, when the staff member opens their own pay breakdown, then "Seniority Wages" RM 50 is on its own line, and their allowances total (RM 150) and monthly total include it. HR sees it by name too, on the HR compensation page and the Salary tab. Given no Seniority wages, then there's no such line. | 50 |
 
 ### 15.4 Conflicts and risks
 - **Untouchable pay pages (user rule, 2026-05-15).** The HR compensation page and the staff Pay hub take a person's
@@ -380,16 +379,8 @@ Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no othe
   their parent). The grouping isn't done on the server, and nothing in the browser can hide one allowance's name. So:
   - *Named for HR* (BR-STAFF-49): the server adds Seniority wages to that list; no change to `TeacherCompensationPage.tsx` or
     `useCompensationData`.
-  - *Not named for the staff member* (BR-STAFF-50): this can still be done **without touching them**, only if the server
-    sends a different allowance list when the person asking is that staff member. The amount then has to go inside a line
-    that's sent anyway. The smallest honest way is to add it to a general line: the existing **Other Allowance** category's
-    own amount if the school has it, otherwise one line called "Other allowances". The totals stay right (honest money);
-    only the split between lines is coarser. Adding it to a specific allowance (e.g. Attendance) would misstate that
-    allowance and isn't allowed. **The architect decides the mechanism** and must confirm it meets AC-STAFF-41 with no
-    change to the protected files; if it can't, the smallest change is a "hide this allowance's name from the person
-    themselves" flag read in `useCompensationData`, which needs the user's OK first.
-  - Edge: an HR user looking at **their own** pay on the HR compensation page is "the person themselves", so they'd see it
-    folded too. Accepted unless the user says otherwise.
+  - *Named for the staff member too* (BR-STAFF-50, changed 2026-12-06): the same list goes to the person themselves, so
+    nothing is hidden or folded.
   - The Pay hub never shows the next increment date (BR-STAFF-37).
 - **Pay range (old P8) — dropped.** A position's pay range is a guide shown in Settings and recruitment; nothing compares a
   person's pay to it, and basic no longer changes.
@@ -411,7 +402,7 @@ Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no othe
 | P8 | Pay above the position's pay range? | — | — | **Dropped**: basic doesn't change and nothing checks a person against the range (§15.4) |
 | D1 | For hourly staff, is Seniority wages an RM amount **a month** (like their other allowances) or **per hour** (added to the rate)? | (a) a month; (b) per hour | **(a) a month.** It's an allowance, and all allowances are monthly today, for hourly staff too; per hour would make it part of the rate (basic), which you said never changes. | **(b) per hour**: a seniority allowance per hour, separate from the basic hourly rate (which never changes) — user, 2026-12-04 → BR-STAFF-42 |
 | D2 | Please confirm with KWSP / PERKESO (or your payroll provider) that Seniority wages are wages for EPF, SOCSO and EIS. | Confirmed · not for some | The app counts them now (as all allowances); tell us if any one is excluded. | **Yes, they count** — user, 2026-12-04 → BR-STAFF-49 |
-| D3 | Should Seniority wages show to staff in their Pay hub as a named allowance? | Yes · fold into "Other" | **Yes**, by name: it rewards staying, which is the point of it. | **No**: folded into their allowances total; HR sees it named — user, 2026-12-04 → BR-STAFF-50 |
+| D3 | Should Seniority wages show to staff in their Pay hub as a named allowance? | Yes · fold into "Other" | **Yes**, by name: it rewards staying, which is the point of it. | ~~**No**: folded into their allowances total; HR sees it named — user, 2026-12-04~~ **Yes, by name** — user, 2026-12-06 ("should show seniority wages") → BR-STAFF-50 |
 
 ### 15.6 Implementation notes
 - Pay is worked out in `services/payroll.service.ts` (`computeTeacherSalary`, twice: monthly payroll and teacher weights;
@@ -424,7 +415,27 @@ Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no othe
   4.33. BR-STAFF-42 must use that same figure (one copy). There's no record of hours actually worked today.
 - Staff-facing breakdown: `MonthlySalaryBreakdown` and `rewardStreamSummary` in `TeacherCompensationPage.tsx` show each
   allowance in `breakdown.allowances` by `typeName` (children under `parentTypes`); the Pay hub summary counts them
-  ("+ 3 extras"). Folding for BR-STAFF-50 must happen in what the server sends (§15.4).
+  ("+ 3 extras"). The server sends Seniority wages in that list, to HR and the person alike (BR-STAFF-50).
+
+## 16. Released 2026-12-08 (v1.233.1): gaps and differences
+Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No rule was changed to match the code.
+
+| # | Rule | Agreed | As released | What it is |
+|---|---|---|---|---|
+| 1 | BR-STAFF-50, AC-STAFF-41 | Staff see Seniority wages by name (user, 2026-12-06) | The same | **No difference.** Listed here first as a contradiction, from the older answer (D3) |
+| 2 | BR-STAFF-19, 20 | A confirmation date may be set | On **Add staff member**, any confirmation date is refused ("Choose a date."); leaving it blank and adding it on the record afterwards works | **Bug, fixed 2026-12-08, not released** (`createTeacherSchema` in `planner.controller.ts`: the date pattern had lost its backslashes) |
+| 3 | `DOMAIN.md` §5 (log every read of pay) | Reading someone's pay is logged | Reading a person's increments (`GET /salary/teachers/:teacherId/seniority`) isn't logged | **Bug** (privacy), **fixed 2026-12-08, not released** |
+| 4 | BR-STAFF-35, AC-STAFF-25, 28, 38; part of 48 | HR's monthly Seniority wages due list | Not built | Gap (FB-33) |
+| 5 | BR-STAFF-33, AC-STAFF-26 | Saving the setting first says how many staff it changes | Saves without saying | Gap (FB-33) |
+| 6 | BR-STAFF-16, AC-STAFF-13 | Saving a resignation date warns about direct reports | Warns on the staff record, not on the staff list's Resign | Gap (FB-33) |
+| 7 | BR-STAFF-48 | Each increment shows who recorded it | Recorded, not shown | Gap (FB-33) |
+| 8 | BR-STAFF-27 | A leaver's newest dot reads "8 mo, until leaving" | Reads "8 mo so far" (counted to the last working day) | Small difference (FB-33) |
+| 9 | BR-STAFF-40 | Up to 2 decimals | More are accepted | Small difference (FB-33) |
+| 10 | BR-STAFF-10 | Someone whose resignation date is **today** can't be chosen as a manager | They can, until the day after their last working day (as at sign-in) | Small difference, to confirm |
+| 11 | BR-STAFF-39, AC-STAFF-39 | A built-in allowance type with a marker | Not an allowance type: a line worked out from the increments, so it can't be typed, renamed or deleted | Different method, same result |
+
+**Question S1 (staff seeing "Seniority wages" by name): closed.** The user had already answered on 2026-12-06: show it
+(BR-STAFF-50).
 
 ## Change log
 | Date | Change |
@@ -438,3 +449,7 @@ Example: Junior EI, formula pay: basic RM 2,000, Level Allowance RM 100, no othe
 | 2026-12-04 | §14.6 yearly increment due date **Agreed (not built)**: I1 a (school-wide), I2 a (first at +N months, then yearly), I3, I6, I7 as recommended, I5 (Salary tab date + HR monthly list); I4 "an RM amount on basic", so BR-STAFF-36 now points to §15. Added **§15 Part D, salary increments (Draft)**: BR-STAFF-38 to 49, AC-STAFF-31 to 38, open questions P1 to P8, and the conflict with the untouchable pay pages (P7). |
 | 2026-12-04 | User correction: "The increment is actually an allowance. Meaning basic not changed. It's always fixed. The increment is called seniority wages." **§15 rewritten as Seniority wages (Draft)**: a built-in allowance type whose monthly amount is the sum of dated increments (BR-STAFF-38 to 49, AC-STAFF-31 to 39). P2 (carry on), P6 (counts for EPF / SOCSO / EIS ⚠) answered by the user; P3, P4, P5 as recommended; P7 not needed (the server adds it to the allowances the untouchable pages already show); P8 dropped. Open: D1 (hourly: a month or per hour), D2 (confirm statutory treatment), D3 (named on the staff Pay hub). §14.6 wording: "seniority wages increment"; BR-STAFF-36 and I4 updated. |
 | 2026-12-04 | §15 Seniority wages **Agreed (not built)**. D1: hourly staff get a seniority allowance **per hour**, separate from the basic hourly rate (BR-STAFF-42 reworded; AC-STAFF-33 split, AC-STAFF-40 added). D2: counts for EPF / SOCSO / EIS. D3: staff don't see it named; it's folded into their allowances total, HR sees it named (BR-STAFF-50, AC-STAFF-41 added). §15.4: how D3 fits the untouchable pay pages (server-side, by who is asking). |
+| 2026-12-08 | **Released to production (v1.233.1).** Checked against the code: statuses updated from "not built". New §16: staff see Seniority wages by name, against BR-STAFF-50 (question S1); two bugs (a confirmation date refused on Add staff member; reads of increments not logged); gaps (the due list and others). No rule changed. |
+| 2026-12-08 | **BR-STAFF-50 corrected: staff do see "Seniority Wages" by name.** The user changed the 2026-12-04 answer (D3) on 2026-12-06 ("should show seniority wages"), and v1.232.0 was built that way (checked in the code); this document had missed it. AC-STAFF-41, D3, §15.4, 15.6, 16 updated; S1 closed. |
+| 2026-12-08 | §16: the two bugs (confirmation date on Add staff member; reads of increments not logged) are fixed, not released. |
+| 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |

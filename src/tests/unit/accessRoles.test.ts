@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ACCESS_FUNCTIONS, ACCESS_FUNCTION_KEYS, BUILT_IN_ROLES, BUILT_IN_ROLE_PREFIX, FUNCTION_INCLUDES, MODULE_INCLUDES, withIncluded } from '../../constants/accessRoles.js';
+import { ACCESS_FUNCTIONS, ACCESS_FUNCTION_KEYS, BUILT_IN_ROLES, BUILT_IN_ROLE_PREFIX, FUNCTION_INCLUDES, MODULE_INCLUDES, withIncluded, PLAN_TIMETABLE_VIEW } from '../../constants/accessRoles.js';
 import { ALL_MODULE_KEYS } from '../../constants/authModules.js';
 
 describe('Access roles — built-in roles', () => {
@@ -67,5 +67,34 @@ describe('Access roles — planning and tracking school events (ADR 0026)', () =
     for (const r of BUILT_IN_ROLES.filter(r => !['PRINCIPAL', 'SUPERVISOR', 'OPERATIONS_MANAGER'].some(k => r.id === `${BUILT_IN_ROLE_PREFIX}${k}`))) {
       expect(withIncluded(r.functions).filter(f => f.startsWith('OPERATION_EVENTS_')), r.id).toEqual([]);
     }
+  });
+});
+
+describe('Access roles — planning the timetable (operations-planner.md BR-PLAN-47, 50, 52; ADR 0034)', () => {
+  const builtIn = (key: string) => BUILT_IN_ROLES.find(r => r.id === `${BUILT_IN_ROLE_PREFIX}${key}`)!;
+  const PLANS = ['SUPERVISOR', 'OPERATIONS_MANAGER', 'PRINCIPAL'];
+
+  it('lists “Plan the timetable” under Operation with the description admins read in Settings → Access roles (BR-PLAN-47)', () => {
+    expect(ACCESS_FUNCTIONS.find(f => f.key === 'OPERATION_TIMETABLE_PLAN')).toEqual({
+      key: 'OPERATION_TIMETABLE_PLAN', module: 'OPERATION', label: 'Plan the timetable',
+      description: 'Open the Operations Planner for every branch: plan the week, Auto-plan, keep drafts, publish, schedule or unpublish timetables, and keep classes, subjects, tasks and the working day. Sees colleagues’ planning details only — never phone, date of birth or pay.',
+    });
+    expect(PLAN_TIMETABLE_VIEW).toBe('OPERATION_TIMETABLE_PLAN');
+  });
+
+  it('gives it to the Supervisor, the Operations Manager and the Principal — and to no other built-in role (BR-PLAN-50, AC-PLAN-59)', () => {
+    for (const key of PLANS) expect(withIncluded(builtIn(key).functions), key).toContain('OPERATION_TIMETABLE_PLAN');
+    const others = BUILT_IN_ROLES.filter(r => !PLANS.some(k => r.id === `${BUILT_IN_ROLE_PREFIX}${k}`));
+    expect(others.map(r => r.id)).toEqual(expect.arrayContaining(['TEACHER', 'TEAM_LEAD', 'HR_MANAGER', 'HR_DIRECTOR', 'ACCOUNTS_EXECUTIVE', 'FINANCE_MANAGER', 'MARKETING_EXECUTIVE', 'FRONT_DESK_OFFICER', 'ANALYST'].map(k => `${BUILT_IN_ROLE_PREFIX}${k}`)));
+    for (const r of others) expect(withIncluded(r.functions), r.id).not.toContain('OPERATION_TIMETABLE_PLAN');
+    // Nothing else brings it along.
+    expect(Object.entries(FUNCTION_INCLUDES).filter(([, inc]) => inc.includes('OPERATION_TIMETABLE_PLAN'))).toEqual([]);
+  });
+
+  it('says so in the Supervisor’s and Operations Manager’s descriptions, and the Tools module no longer lists the Planner (BR-PLAN-50, 52)', () => {
+    expect(builtIn('SUPERVISOR').description).toMatch(/planning the timetable/);
+    expect(builtIn('OPERATIONS_MANAGER').description).toMatch(/^Everything a Supervisor can/);
+    expect(MODULE_INCLUDES.TOOLS.join(' ')).not.toMatch(/planner/i);
+    expect(MODULE_INCLUDES.TOOLS).toEqual(['WhatsApp and message templates', 'Enquiry and job application forms, form links']);
   });
 });

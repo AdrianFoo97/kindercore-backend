@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { MODULES } from '../constants/authModules.js';
+import { PLAN_TIMETABLE_VIEW } from '../constants/accessRoles.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
 import { db } from '../db/client.js';
 import { teachers } from '../db/schema.js';
@@ -76,15 +77,53 @@ export function hrWithPay() {
 
 /**
  * Someone's published timetable (not an HR record): themselves; anyone above
- * them in the reporting line (their supervisor, and theirs); planners (Tools)
- * and whole-school HR; admins. Set by the reporting line — never by job title.
+ * them in the reporting line (their supervisor, and theirs); whoever may plan the
+ * timetable (BR-PLAN-48) and whole-school HR; admins. Set by the reporting line — never by job title.
  */
 export function selfOrLineManager(param = 'teacherId') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role) || isOwnTeacher(req, param)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
-    if (grants.modules.has(MODULES.TOOLS) || (grants.modules.has(MODULES.HR) && grants.views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
+    if (grants.views.has(PLAN_TIMETABLE_VIEW) || (grants.modules.has(MODULES.HR) && grants.views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
     const me = req.user!.teacherId;
+    if (me && (await lineReportsOf(me)).has(req.params[param])) { next(); return; }
+    res.status(403).json({ message: OUTSIDE_TEAM });
+  };
+}
+
+/**
+ * What planning and HR share (the staff list's planning fields, classes and subjects): whoever may plan the timetable
+ * (BR-PLAN-48), anyone with the HR module, admins. Which fields each may change is the controller's (updateTeacher).
+ */
+export function plannerOrHr() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isAdminRole(req.user?.role)) { next(); return; }
+    const { modules, views } = await resolveGrants(req.user!.id);
+    if (views.has(PLAN_TIMETABLE_VIEW) || modules.has(MODULES.HR)) { next(); return; }
+    res.status(403).json({ message: 'Forbidden: module not permitted' });
+  };
+}
+
+/**
+ * Something only the person themselves may change (their personal tasks, ADR 0033). Nobody else — not their manager, HR,
+ * the Tools module or an admin.
+ */
+export function ownTeacher(param = 'teacherId') {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    if (isOwnTeacher(req, param)) { next(); return; }
+    res.status(403).json({ message: 'Only the person themselves can change this.' });
+  };
+}
+
+/**
+ * Something private to the person that their managers may read (their personal tasks, ADR 0033): themselves, or anyone
+ * above them in the reporting line. Unlike selfOrLineManager there's no shortcut for admins, Tools or whole-school HR —
+ * they get in only when they're above the person in the line.
+ */
+export function selfOrLineAbove(param = 'teacherId') {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isOwnTeacher(req, param)) { next(); return; }
+    const me = req.user?.teacherId;
     if (me && (await lineReportsOf(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
   };
