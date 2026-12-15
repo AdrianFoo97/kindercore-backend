@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 // at it here, before any test imports db/client.ts, so app code under test
 // connects to the test DB and never to the dev/production one.
 const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'mysql://root:root@127.0.0.1:3307/kindercore_test';
+  process.env.TEST_DATABASE_URL ?? 'mysql://root:root@127.0.0.1:3307/kindercore_test?allowPublicKeyRetrieval=true';
 
 export default defineConfig({
   test: {

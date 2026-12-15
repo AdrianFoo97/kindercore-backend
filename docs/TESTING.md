@@ -35,6 +35,15 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   rebuilds `kindercore_test` from `schema.sql` each run; tests load typed fixtures from `src/tests/fixtures/` and call
   `resetTables()` (refuses any DB not ending in `_test`). Locally this is the docker MySQL on port 3307 — dev data is never touched.
 - **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
+- **Local and CI test URLs carry `?allowPublicKeyRetrieval=true`** (`vitest.config.ts`, `testDb.ts`, `test.yml`, `check-migrations.cjs`;
+  the local `.env` too). From mysql2 3.26, MySQL 8's `caching_sha2_password` over plain TCP is refused
+  (`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`) whenever the server's login cache is cold — after MySQL restarts — and passes once
+  anything has logged in. So a check of this needs a cold start: restart the DB container and don't log in to MySQL
+  (no `mysql -uroot` / `mysqladmin ping`, no phpMyAdmin) before the code under test connects. Never on production
+  (MariaDB). A URL rebuilt with `new URL()` keeps the query string (only `pathname` is changed).
+- **Times: Drizzle and hand-written queries keep UTC in different places.** Drizzle writes and reads DATETIME as UTC text
+  itself; only hand-written `pool.query` relies on the pool's `timezone: '+00:00'` (`db/client.ts`). A test of a time
+  read through a raw query (the leads list) is what catches that setting changing (`db.driver.test.ts`).
 - **A block's task, subject and class must exist** (`ScheduleBlock` has foreign keys on `taskId`, `subjectId`, `classroomId`):
   a test that loads or writes blocks naming a subject / class / task inserts that row first, or the write fails with a 500.
   Deleting a task sets its blocks' `taskId` to NULL in any week the server didn't refuse for (e.g. an older stored week).
@@ -76,6 +85,10 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
+- **A test that makes many HTTP calls sets its own time limit** (`}, 60_000);`, and `beforeAll` that starts the live server
+  `120_000`): vitest's default is 5 s, and a sweep that takes ~2 s alone passes it when the machine is busy or MySQL has just
+  restarted (empty caches). In the full run's summary a time-out shows as a bare `FAIL` line with no `AssertionError`
+  (`security.defaultTeacher`'s manager sweep, 2026-12-15; `notifications.roles` before it).
 - **A write made after the answer goes out** (e.g. the sensitive-access log) is waited for with `vi.waitFor`, never a fixed sleep.
 - **Proving a test can fail** edits app code: reverse it at once, and after any interrupted run compare the edited line by hand — a
   killed run leaves its edit behind (2026-12-07: a 404 left as a 400).
@@ -108,6 +121,9 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
 ## Coverage gaps (still untested)
 Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
 (beyond the key), the public job application + resume upload, and the candidates pipeline.
+The database driver is tested on MySQL 8 only — test and production run MariaDB, which no test reaches. The cold-cache
+`allowPublicKeyRetrieval` failure isn't an automated test (it needs MySQL restarted with nothing logged in); it was proven by hand
+on 2026-12-15 (mysql2 3.26.7: refused without the flag, connected with it).
 Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the
 route isn't rendered); `PlannerPage` opening Details → Tasks… on the first task and passing `taskCategories[0]` to a new task
 (the editor and `taskForm` are tested on their own).

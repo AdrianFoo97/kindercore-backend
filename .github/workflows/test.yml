@@ -27,7 +27,7 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     env:
-      TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/kindercore_test
+      TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/kindercore_test?allowPublicKeyRetrieval=true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

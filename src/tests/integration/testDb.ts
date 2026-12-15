@@ -6,7 +6,7 @@ import { getTableConfig } from 'drizzle-orm/mysql-core';
 // `kindercore_test` database so the dev data is never touched. CI sets
 // TEST_DATABASE_URL to its own throwaway MySQL service.
 export const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL ?? 'mysql://root:root@127.0.0.1:3307/kindercore_test';
+  process.env.TEST_DATABASE_URL ?? 'mysql://root:root@127.0.0.1:3307/kindercore_test?allowPublicKeyRetrieval=true';
 
 /** Hard stop before anything destructive: only a database whose name ends
  *  in `_test` may be dropped or truncated by the test suite. */

@@ -38,7 +38,7 @@ beforeAll(async () => {
   await db.insert(careerMissions).values({ id: MISSION, positionId: 'EI', title: 'Master routines', category: 'CLASSROOM', createdAt: NOW, updatedAt: NOW });
   server = await startLiveServer();
   dee = await signIn(server.base, ME.email, PASSWORD);
-});
+}, 120_000);
 afterAll(async () => {
   await server?.close();
   await pool.end();
@@ -202,7 +202,7 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
       if (r.status !== 403) allowed.push(`${method} ${path} → ${r.status}`);
     }
     expect(allowed).toEqual([]);
-  });
+  }, 60_000); // ~90 calls over HTTP — ~2 s alone, past the 5-second default when the machine is busy (timed out 2026-12-15, just after a MySQL restart)
 
   it('cannot mark their own quest complete — HR or a supervisor approves it', async () => {
     const r = await dee.call('PUT', `/api/teachers/${ME.teacherId}/missions/${MISSION}/progress`, { status: 'COMPLETED' });
