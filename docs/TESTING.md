@@ -248,3 +248,38 @@ view rendering the tile (its list `managerAreas` is tested); the "Publishes on �
 (jsdom has no layout). AC-PLAN-73's message for HR-for-another-team planners changing working hours or an HR-only field is
 asserted — it caught the server answering "That’s only for staff in your team." instead of "Only HR can change: …" (fixed
 2026-12-14).
+
+Greeting voice clips (private files; backend: `signedLink.logic`, `students.greetingClips`, the `security.httpMatrix` row; frontend:
+`greetingClip`). `students.greetingClips` points `UPLOAD_ROOT` and `PRIVATE_UPLOAD_ROOT` at a throwaway folder with `vi.hoisted`
+(set before any import reads them) and fakes ElevenLabs with `vi.mock`; its same-folder check re-imports `speechClips.service`
+after `vi.resetModules()` and ends that copy's DB pool. Not tested: `server.ts` calling `moveSpeechClipsPrivate()` at start-up
+(the function is tested, not its call — as `purgeOldNewsSeen`); a copy or rename that fails half-way on a real second disk (the
+`.part` leftover is played by hand); the physical reader actually fetching the extension-less link behind the CDN; the
+`<audio>` element really playing a blob (jsdom has no media). The Student page's greeting is rendered only for the Generate
+button / read-only box / admin line and the clip's states, not the Generate request itself.
+
+School news period (§16; backend: `schoolNews.logic` unit, `hr.staffNoticesSchoolNews` "How long school news shows", the summary's
+`newsShowDays` in `hr.staffNotices`, the `announceRules.parity` key/limits pin; frontend: `schoolNewsSettingsPage`, `noticeDisplay`,
+`noticeFlows`). Both files that read the board reset `school_news_show_days` (and `school_news_enrolments`) before each test — the
+summary carries the period, so a value another file saved would change their answers. Not tested: AC-NB-84's bell tapped after its post
+left (the board's "no such post" path is the §15 bell test, not re-run per period); the Settings page's phone layout (problem line under
+the field); AC-NB-80's "doesn't see the page" for HR-without-Students (the server's 403 is tested, the Settings nav isn't re-rendered).
+
+School news month's total (§17; backend: `staffAccess` unit (`malaysiaMonthIndex` / `malaysiaMonthStart`), `schoolNews.logic` unit
+(`monthTotalSentence`), `students.schoolNewsMonthTotal`). It fakes the clock (`toFake: ['Date']`), signs the front desk in again after
+each move, and moves the frozen clock on a second before each enrolment so "oldest first" is well defined. AC-NB-89 (no two posts share
+a number) is checked twice: two enrolments over HTTP at once, and two `postEnrolmentNews` calls side by side — without the row lock
+(`.for('update')`) the test fails ([5, 5]), proven 2026-12-15; a race that depends on timing can still pass by luck, so the side-by-side
+call is the reliable half.
+
+The month's total in bold (BR-NB-87; frontend: `noticeDisplay` (`splitMonthTotal`), `schoolNewsMonthTotal`; backend: the
+`announceRules.parity` pattern pin). The parity test takes `splitMonthTotal`'s regex out of `noticeDisplay.ts` as text and runs it on
+`monthTotalSentence`'s own output, so a change of wording on either side fails there rather than the bold quietly vanishing. Not
+tested: how the bold actually looks or wraps on a phone (jsdom has no layout — only the non-breaking spaces are checked).
+
+How fresh a screen keeps itself, batch 1 (ARCHITECTURE §8; frontend: `notificationRefresh`; backend: `notificationRefresh.parity`).
+The bell is drawn for real with a fresh QueryClient; "refreshed" is read as the query's `isInvalidated` state on keys seeded with
+`setQueryData` (no observers, so nothing refetches). The test waits for the bell's first load to show its unread count before the
+next poll — the button reads "Notifications" before any data, so polling earlier races the first load. Not tested: each screen's
+tier (`LIVE` / `FRESH` / `CALM` / `ON_RETURN`) as applied — the timers and window-focus refetches are React Query's own, and pinning
+each `useQuery`'s options would test implementation, not behaviour; the app coming back from the background on a real phone.

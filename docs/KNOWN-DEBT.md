@@ -5,6 +5,14 @@
 
 ## Debt
 
+### The attendance reader key isn't set on test or production
+`POST /api/attendance/scan` (`readerOrStaffMiddleware`) is enforced only once a reader key exists. None is set on test or
+production (as of 2026-12-15), so the scan is open there: anyone with a card number can record attendance and gets back the
+child's name and, since ADR 0036, a 5-minute link to the child's greeting clip. Start-up logs a `[SECURITY]` warning.
+**Fix direction:** an admin generates the key in Settings → Attendance Reader on test, then production, and each RFID reader
+is set to send it as `X-Reader-Key`. Then remove this entry and the caveat on `be-security-public-endpoints` in the
+frontend's `src/pages/testCatalog.ts` (the tester's).
+
 ### `compensationData` is module-level mutable state
 `TeacherCompensationPage.tsx` exports a `compensationData` object that `useCompensationData()` **mutates during render**;
 `TeacherPayPage` reads from it — rendering one component mutates state another depends on (race conditions, stale reads,
@@ -90,10 +98,21 @@ answer 409 "Someone else changed this week — reload" when it no longer matches
 inline (regex + `Date.parse` + ISO round-trip). **Fix direction:** when notices are next touched, make `showUntilProblem` use
 `isRealDay` (or move it next to `malaysiaDate`) and delete the inline copy.
 
-### `malaysiaHour` hard-codes +8
-`malaysiaHour` in `services/schoolEvents.logic.ts` adds 8 to the UTC hour, beside the one copy of Malaysia time
-(`MALAYSIA_OFFSET_MS` / `malaysiaDate` in `services/staffAccess.service.ts`). **Fix direction:** when `staffAccess.service.ts`
-is next touched, move `malaysiaHour` there, built on `MALAYSIA_OFFSET_MS`.
+### Malaysia time is worked out in more than one place
+The one copy of Malaysia time is `services/staffAccess.service.ts`: `MALAYSIA_OFFSET_MS`, `malaysiaDate` and, since
+2026-12-15, `malaysiaMonthStart` / `malaysiaMonthIndex` (the school news month total uses them). Other copies (checked
+2026-12-15):
+- `malaysiaHour` in `services/schoolEvents.logic.ts` adds 8 to the UTC hour.
+- `incidents.controller.ts`, `points.controller.ts` (`todayISO`) and `staff-joins.controller.ts` each work out today's date by
+  adding `8 * 60 * 60 * 1000`.
+- `appraisal.service.ts` and `appraisalSchedule.logic.ts` each have their own `MALAYSIA_UTC_OFFSET_MS`;
+  `purchaseWeek.service.ts` has its own `MALAYSIA_OFFSET_MS` (beside `malaysiaDate`).
+- `enrolmentNews` in `services/schoolNews.logic.ts` compares the start date with today, and writes the weekday, in the
+  server's own time zone (`getDate()` / `getDay()`), not Malaysia's. On a UTC server a post made before 08:00 Malaysia time
+  judges "is joining" / "has joined" against yesterday.
+
+**Fix direction:** when each file is next touched, use `malaysiaDate` (and export `MALAYSIA_OFFSET_MS` instead of a copy).
+Move `malaysiaHour` into `staffAccess.service.ts`, built on `MALAYSIA_OFFSET_MS`.
 
 ### School events borrow the notices' `Actor` type
 `services/schoolEventsWrite.service.ts` imports `Actor` (who is acting: account, name, staff record) from
@@ -102,8 +121,8 @@ notices are next touched, move `Actor` next to `StaffMember` in `services/staffA
 in both.
 
 ### The Notices board is only loosely bounded
-The board is one load, shown 15 rows at a time in the browser (v1.228.0). School news (14 days) and events (by status and day)
-are bounded in SQL, but every current notice with no Show until is sent and stays until someone ends it
+The board is one load, shown 15 rows at a time in the browser (v1.228.0). School news (by its "Show school news for" setting,
+1–30 days) and events (by status and day) are bounded in SQL, but every current notice with no Show until is sent and stays until someone ends it
 (`services/staffNotices.service.ts`, `showUntil IS NULL OR >= today`). A school that never sets an end date grows the
 payload for good. **Fix direction:** if it bites, page Latest on the server (cursor on the board order) or nudge posters
 to end old notices; the frontend's `visibleBoard` would then show what the server sent.
@@ -132,6 +151,99 @@ On every settings page, the Settings side menu, the top menu and the browser's o
 
 **Fix direction:** move `App.tsx` to a data router (`createBrowserRouter`), then one shared "Leave without saving?" guard
 (`useBlocker` + `hooks/useWarnOnUnload.ts`) in place of each page's own copy. It touches every route, so plan it on its own.
+
+## Makes selling harder later (ADR 0035, parked)
+Each entry below is fine while the app serves one school, but each one makes ADR 0035 dearer to build. The rules that stop
+new cases are in "Keep it sellable" (`ARCHITECTURE.md`). The other single-school shapes are planned for in ADR 0035 §1 step 4
+and are not debt: `sse.ts`, the `lastRecorded` / `modelLists` caches, one upload root, one CORS origin, the cookie and the
+four jobs. Checked 2026-12-14.
+
+### *Selling:* the school's identity is in the frontend code
+There is no setting for the school's name or logo. Ten Toes Preschool is hard-coded in the frontend in these places:
+- `index.html`: the `og:site_name`, `og:title` and `og:image:alt` link-preview tags.
+- `utils/linkPreview.ts`: the enquiry card's `alt` text.
+- `/logo.png` and its `alt` text on `ApplyPage.tsx`, `EnquiryFormPage.tsx` and `LandingPage.tsx`. `ApplyPage.tsx` also uses
+  the logo's brand colours.
+- School copy on the enquiry form (a "Ten Toes Bukit Indah" referral line).
+- `LandingPage.tsx` (`/enquiry`, about 1,000 lines): the school's own marketing page, with its photos, videos and
+  testimonials in `public/`.
+- `LeadsPage.tsx`: the default WhatsApp templates (`whatsapp_template` / `whatsapp_confirm_appt_template[_zh]`) say
+  "Ten Toes Preschool" or "KinderTech".
+- `CandidatesPage.tsx`: the default interview-confirmation template holds a street address and a Maps link. It should use the
+  branch's `address` / `mapsUrl`.
+
+The product name KinderTech is fine to keep in code (the Navbar, sign-in, the invite email). A second school's deployment
+would still show Ten Toes on every public page and link preview. ADR 0035 §1 wants one build, with the name and logo fetched
+when the page runs.
+
+**Fix direction:** before customer 2 (ADR 0035 step 1):
+- Add school name and logo settings (Settings → Company).
+- Use `{{schoolName}}` / `{{address}}` in the default templates.
+- Make the public forms read the name and logo at run time.
+- Make the link-preview tags per host. They are static HTML, so the build or the web server has to write them.
+- The user decides whether `/enquiry` stays in the product (a page each school can set up) or moves to the school's own
+  website.
+
+### *Selling:* the admin rule has copies outside `isAdminRole`
+- **Backend:** `role === 'ADMIN' || role === 'SUPERADMIN'` is written out again in four files:
+  - `adminMiddleware` itself (`auth.middleware.ts`);
+  - `me.controller.ts` `getMyPermissions`;
+  - `appraisalRuns.service.ts`, twice;
+  - `notifications.service.ts` (a local `isAdmin`).
+- **Two function lists:** `getMyPermissions` gives admins every function from the `AuthView` table, but everyone else gets
+  functions from `ACCESS_FUNCTIONS` in code.
+- **Frontend:** about 25 checks in 18 files read `user.role` directly instead of `usePermissions().isAdmin`. Most are in
+  `Navbar.tsx`, `ManageUsersPage.tsx` and the Settings pages.
+
+ADR 0035 puts the plan check ahead of the admin bypass. Every copy is one more place to change, and one more place where an
+admin would get past a locked add-on.
+
+**Fix direction:** route every backend copy through `isAdminRole`. When `getMyPermissions` is next touched, give it one
+function list. Move frontend checks to `usePermissions` when each page is touched.
+
+### *Selling:* stored files don't all go through `privateUploads.service.ts`
+Most files go through `privateUploads.service.ts` (greeting clips too since 2026-12-15, ADR 0036). Two kinds have their
+own folders and path code:
+- **Résumés:** `candidates.controller.ts` (`RESUMES_DIR` and its own path-escape check) and `candidates.routes.ts`
+  (`TMP_RESUME_DIR`).
+- **Bug-report photos:** `upload.routes.ts` (`BUG_REPORTS_DIR`), in the public `UPLOAD_ROOT`.
+
+ADR 0035 step 4 needs one folder per kindergarten. Every place with its own path code is one more place to change.
+
+**Fix direction:** move résumés into `privateUploads.service.ts`, served by id, signed in. Then the folder can be split per
+kindergarten in one place.
+
+### *Selling:* the app's own address and Google sign-in are set up in several places
+- **The app's address:** `FRONTEND_URL` is read in five places: CORS (`app.ts`), the invite and reset links
+  (`auth.controller.ts`, twice), the Google return (`google.controller.ts`) and `cookieSecure` (`session.service.ts`).
+- **Google sign-in:** the `google.auth.OAuth2` client is built from env in seven places: `candidates.controller.ts` four
+  times, `leads.controller.ts` twice and `google.controller.ts` once.
+- **New-lead alerts:** these go to one Slack webhook from env (`SLACK_WEBHOOK_URL`, `leads.controller.ts`). It is a school
+  setting kept in env.
+- **Email sender:** the invite email's sender is the `SMTP_USER` env value, with "KinderTech" as the sender name.
+
+ADR 0035 step 4 needs the address to come from the request's host. It also needs Google's return to carry the kindergarten.
+
+**Fix direction:** one `appUrl()` helper and one `googleClient()`, used everywhere. When leads are next touched, make the Slack
+webhook a `secret.*` setting.
+
+### *Selling:* Backend Architecture and Database Design are open to every school admin on production
+`GET /api/admin/architecture` and `GET /api/admin/db-schema` are behind `adminMiddleware` only (`admin.routes.ts`). The SPA
+routes `/admin/architecture`, `/admin/database-design` and `/admin/test-catalog` check only the role in each page. The Test
+Catalog runner and the wipe / seed tools are already `testEnvOnly` / `TEST_RUNNER_ENABLED`. For one owner-developer this is
+harmless. For a customer's admin, it exposes the whole schema and route map. ADR 0035 says these pages are vendor-only.
+
+**Fix direction:** in ADR 0035 step 1, put both endpoints behind a dev / test-only gate and hide the three pages and their menu
+links there. This needs the user's OK first if they use the pages on production today.
+
+### *Selling:* the public enquiry form has a second limiter in a module-level list
+The enquiry form is already limited per IP in `app.ts` (`leadCreateLimiter`). `leads.controller.ts` adds its own:
+`recentSubmissions` allows two submissions per phone or IP each minute. That array is trimmed by a `setInterval` that starts
+when the module is imported, outside `server.ts`. ADR 0035 §1 doesn't list it. In a shared app, it would count one school's
+parents against another's.
+
+**Fix direction:** when leads are next touched, move the per-phone check into `app.ts` next to `leadCreateLimiter` and delete
+the array and its timer. At step 4, add the kindergarten to the limiter keys there.
 
 ## Missing features
 Moved to the product backlog — [`requirements/BACKLOG.md`](requirements/BACKLOG.md) (owned by the business-analyst).

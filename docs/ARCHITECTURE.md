@@ -25,6 +25,23 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
 - Edit (PATCH) schemas use `patchOf(schema)` (`src/validators/patchOf.ts`), never zod's `.partial()` — in zod 4 `.partial()` fills in
   defaults, so a field left out of an edit would be overwritten.
 
+### Keep it sellable
+Today it is one school per deployment. Selling it later is ADR 0035 (Proposed, parked). These rules keep that door cheap to open:
+- **One database door:** only `src/db/client.ts` opens a pool. App code imports `db` / `pool` from it, or is handed a `tx`.
+- **Central access only:** use the gates (`auth.middleware.ts`, `teamAccess.middleware.ts`), `isAdminRole` and `resolveGrants`.
+  In the browser use `usePermissions`. Never write your own `role === 'ADMIN'`, email or job-title check.
+- **Every feature in exactly one module:** a route's gate names its module or function. If it is a self, team, any-signed-in or
+  public route, its `securityPolicy.ts` reason names the module.
+- **No school in the code:** the school's name, logo, colours, address, contact, sender, message wording and web address come
+  from settings, a branch or env. Code holds only the product name (KinderTech) and neutral defaults. Malaysia time and RM
+  apply to the whole product and stay in code, one copy each.
+- **No new process-global school data:** no module-level cache, map, live channel, limiter or timer that holds a school's data.
+  Timed jobs start only in `server.ts`.
+- **Files go through one service:** a new stored file goes through `privateUploads.service.ts` or the database. Never give
+  it a folder of its own or put it under the public `/uploads`.
+- **Developer pages stay ours:** never link a school screen to Backend Architecture, Database Design, the Test Catalog or the
+  test tools. A new developer page or tool is `testEnvOnly`.
+
 ## 1. The system
 
 ```
@@ -45,7 +62,7 @@ shared logic lives**. It changes rarely. For the fast-changing detail use the li
  └──────┬──────────────────────┬───────────────────────┬─────────────────┘
         │                      │                       │
    MySQL 8 (kindercore)   Uploads on disk          External APIs
-   93 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
+   95 tables              (UPLOAD_ROOT, private)   Anthropic / OpenAI (AI layer),
                                                      Google Calendar, ElevenLabs (TTS),
                                                      email
 ```
@@ -63,8 +80,9 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 | **Service** | `src/services/*.service.ts` | Database work (Drizzle), orchestration, notifications | UI concerns |
 | **Logic** | `src/services/*.logic.ts` (+ a few pure services) | Pure rules and maths — no DB, no Express — unit-tested | I/O |
 
-Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old
-notifications, access log), then listen and start the **jobs** (each runs once at start, then on its interval): appraisal
+Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old notifications, seen records
+of school news posted over 60 days ago, access log), the move of greeting clips made while they were public
+(`moveSpeechClipsPrivate`; ADR 0036), then listen and start the **jobs** (each runs once at start, then on its interval): appraisal
 scheduler (hourly; creates due appraisals), timetable publisher (hourly; publishes scheduled timetables), school event
 reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malaysia time; ADR 0023) and the personal-task
 clean-up (`startPersonalTaskCleanup` → `purgePersonalTasks`, hourly; deletes the tasks of people who have left; ADR 0033).
@@ -82,9 +100,9 @@ See ADR 0009.
 | **Notifications** | `services/notifications.logic.ts` (events, wording, audience), `services/notifications.service.ts` (send, mutes) | One function per event; people can mute any event |
 | **AI** | `services/ai/` — `registry.ts` (features), `run.ts` (`runAiTask`), provider adapters | Every AI call goes through it; output checked in code (ADR 0008) |
 | **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint. `talent_matrix` is kept off too (staff could work out their own box from it) and `PATCH /api/settings/talent_matrix` is 403: its own `GET /api/appraisal-analysis/matrix-setting` and two `PUT`s behind `wholeSchoolHr()` — `…/matrix-setting` (cut-offs + box names) and `…/matrix-setting/forms/:familyId` (one form's tags) — each merged into the one row under a row lock (`changeSetting`), stamped per part (`changedByName` / `changedAt`, `formChanges`) inside the value (ADR 0028, 0030) |
-| **Uploads** | `services/privateUploads.service.ts`, `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints |
+| **Uploads** | `services/privateUploads.service.ts` (`privateFolder`, `sendPrivateFile`), `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints. A device that can't sign in (today only the door reader's greeting clip) gets a 5-minute signed link from `services/signedLink.logic.ts`, the one copy (ADR 0036) |
 | **Live updates** | `src/sse.ts` | Server-sent events (e.g. a new lead) |
-| **Deadlock retry** | `db/deadlockRetry.ts` `retryOnDeadlock` | Wraps every "lock the whole list, then insert"; stays at REPEATABLE READ (ADR 0021) |
+| **Deadlock retry** | `db/deadlockRetry.ts` `retryOnDeadlock` | Wraps every "lock the rows, check, then write"; stays at REPEATABLE READ (ADR 0021). Used by task / notice categories, event stages, the talent matrix setting, personal tasks, and the month's enrolment count on a school news post (`postEnrolmentNews`: the month's `ENROLMENT` rows `FOR UPDATE`, count, insert; bells after the commit). Nothing outside the database before the commit |
 | **Test-only tools** | `middlewares/testEnv.middleware.ts` | `TEST_RUNNER_ENABLED=true` — never on production |
 
 ## 4. One copy of each shared rule
@@ -107,6 +125,8 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 | A function that includes another (Plan school events → Track) | `FUNCTION_INCLUDES` / `withIncluded` (`constants/accessRoles.ts`), applied once in `rolesHeldBy` (`services/accessRoles.service.ts`) — ADR 0026 | `resolveGrants` / `requireView`, settings key access, notifications, `GET /me/permissions` |
 | Which school events a caller may see (planners all; trackers never a Planning one) | `eventsAccessOf` (`services/schoolEvents.service.ts`) + pure `visibleTo` (`services/schoolEvents.logic.ts`) — ADR 0026 | Managers' list, event view, history, notes, stage move, stage list counts |
+| Malaysia time (today's date, the month's start and number) | `services/staffAccess.service.ts` — `MALAYSIA_OFFSET_MS`, `malaysiaDate`, `malaysiaMonthStart`, `malaysiaMonthIndex` (older copies: `KNOWN-DEBT.md`) | Notices' Show until, school news month totals, leavers (`hasLeft`), school events |
+| A "number of days" setting (whole days in a range, refused with the reason, never clamped; a missing or bad stored value = the default) | `services/days.logic.ts` `wholeDaysProblem`, `storedDays` | "Show new notices for" (`staffNotices.logic.ts`), "Show school news for" (`schoolNews.logic.ts`) |
 | Who is in a staff audience (Everyone / branches / departments, worked out live) | `inAudience` (`services/staffNotices.logic.ts`) over `currentStaff` / `staffMemberFor` (`services/staffAudience.service.ts`) — ADR 0018 | Staff notices, school news, school events (ADR 0022) |
 | An event row's look (date tile, countdown and its detail) | frontend `pages/schoolEvents/EventDateTile.tsx` + `countdownLabel` / `countdownDetail` / `monthAbbr` / `dayOfMonth` (`pages/schoolEvents/eventDisplay.ts`) | Home's Coming up, the Notices board, Past notices |
 | One choice from a few in a form (raised white, bold) | frontend `components/common/Segmented.tsx` (moved from the Planner; `pages/planner/Segmented.tsx` re-exports it). Switching views is `SegmentedControl` | Planner pop-ups, Settings → Talent matrix |
@@ -117,7 +137,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 - **One SPA, two audiences** under one router (`src/App.tsx`): the admin desktop (Navbar, `RequireModule` /
   `RequireView` guards matching the backend's rules) and the staff mobile app (`/teachers/:id/…`, bottom
   nav + top bar, shown on phone width). The same URL prefix serves both — authorisation keeps them apart
-  (known debt in `CLAUDE.md`).
+  (`KNOWN-DEBT.md`).
 - **Data**: React Query; keys are shared across pages so one change refreshes every screen (table in §8).
   API calls go through `src/api/client.ts` (`apiFetch`, cookies + CSRF header). A 400 / 404 / 409 on a list screen's write
   means what it showed was out of date (`isStaleRefusal`): refresh the list, don't offer a plain retry.
@@ -155,7 +175,6 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['points-teacher', teacherId]` | Balance + goal |
 | `['points-tx', teacherId]` | Points ledger (teacher) |
 | `['points-redemptions', teacherId]` | A teacher's redemptions |
-| `['admin-redemptions']` | All redemptions (workbench) |
 | `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
 | `['points-standings', teacherId, period]` | Leaderboard |
 | `['teacher-appraisals', teacherId]` | Appraisal history + average |
@@ -165,13 +184,38 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
-| `['staff-notices', …]` | Staff noticeboard: board, unread badge, past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
+| `['staff-notices', …]` | Staff noticeboard: board, unread badge (`['staff-notices', 'unread']`, `noticeUnreadKey`, from `GET /staff-notices/summary`, which also carries `newsShowDays`), past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
 | `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'stages'` (the stage list), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 | `['talent-matrix', …]` | Talent matrix (`api/appraisalAnalysis.ts`): `'grid', forms, period` — forms = the ids joined, `'first'` when not chosen, `'none'` when none ticked (HRMS → Appraisal analysis, `talentMatrixKey(forms, period)`) and `'setting'` (Settings → Talent matrix, `MATRIX_SETTING_KEY`). Both settings pages (the main page and each form's tags page) share `'setting'`; a save puts the returned view into it and invalidates `TALENT_MATRIX_GRID_KEY` (`['talent-matrix', 'grid']`), so the grid follows; the setting is never in `['settings']` |
 
 A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three. A change to a teacher,
 subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
 Planner's Details menu).
+
+**How fresh a screen keeps itself** (built 2026-12-15). The defaults (`main.tsx`) are: fresh for 30 s, no refetch on
+return, no timer. A screen that shows what other people or devices change opts in only through the shared tiers in the
+frontend's `src/api/refresh.ts`, never with numbers of its own (`ON_RETURN` replaced `MY_REQUESTS_FRESHNESS`). Leads,
+Candidates and Manage users still keep their own older timers:
+
+| Tier | Refetches | For |
+|---|---|---|
+| `LIVE` | every 30 s, and on return to the app | what changes while you watch it: a student's RFID scans |
+| `FRESH` | every 60 s, and on return | badges and queues someone acts on: the bell, the Notices badge, incidents, facilities, the shopping list |
+| `CALM` | every 5 min, and on return | Home's cards, school events lists, appraisal tasks, HR queues |
+| `ON_RETURN` | when opened and on return, no timer | your own requests and reports, a notice or event page, points |
+
+- Timers stop while the tab is hidden (`refetchIntervalInBackground` stays false). "On return" is React Query's focus refetch,
+  which v5 runs on `visibilitychange`, so it also fires when a phone comes back to the app.
+- **A new bell refreshes its area.** When the bell's poll brings notifications it didn't have before (`arrivedKinds`),
+  `NotificationBell.tsx` invalidates the keys mapped to each kind in `NOTIFICATION_REFRESHES` (`src/api/refresh.ts`), with
+  `cancelRefetch: false` so a fetch already running isn't restarted. Example: `SCHOOL_NEWS` → `['school-news']` and the
+  Notices badge. A new notification kind gets its entry there, after checking every screen that reads the key.
+- **Never refreshed by the bell:** an editor that copies its data into the form (so `COSTS_RECORDED` has no entry: Operating
+  costs) and the Notices board itself. A refetch would clear the school-news dots meant to last the visit, so new items show
+  as a "New notices" pill instead.
+- **Never a timer** on a screen being edited (the Planner's working week, an appraisal run, settings editors), on big lists
+  (Students, about 1,000 rows: they refresh by bell and on return) or on reference data.
+- No new live channel for this. `/api/events` (SSE) stays for new leads only ("Keep it sellable").
 
 ## 9. Keeping the generated pages and the schema current
 
@@ -273,6 +317,16 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   `countToReach` / `countKeeping` in `pages/staffNotices/noticeDisplay.ts`). The count shown is in the address (`?shown=`)
   and the scroll place in history state (`pages/staffNotices/useShownRows.ts`, which Past notices uses too), so Back restores
   both; a fresh entry starts at 15. School news is marked seen only when its row is drawn.
+- **School news (§16–17, BR-NB-77 to 87; built 2026-12-15, not released):**
+  - **How long it shows:** one setting, `school_news_show_days` (whole days 1–30, default 4; Settings → Students → School
+    news; written by the Students module through `PATCH /api/settings/:key`, checked by `newsShowDaysProblem`). It is read
+    once per request (`newsShowDaysSetting`, `schoolNews.service.ts`) and passed down, so Home, the board and the unread
+    count agree. `GET /staff-notices/summary` carries it as `newsShowDays`, so the staff board doesn't load every setting
+    for the empty-filter line. Seen records are kept until the post is 60 days old (`NEWS_SEEN_KEEP_DAYS`, twice the
+    longest period), so lengthening the period never shows a seen post as unread.
+  - **The month's total:** each enrolment post ends with the month's running count (`monthTotalSentence`). The count and
+    the insert are one locked transaction (§3 Deadlock retry, ADR 0021), counted in the Malaysian month
+    (`malaysiaMonthStart`, §4); hidden posts don't count. Bells go after the commit.
 
 ### School events (FB-20) — built v1.225.0–v1.230.0, not released; decisions 0022–0026
 Requirement `requirements/school-events.md`. Two Operation functions (ADR 0026): **Plan** (`OPERATION_EVENTS_MANAGE`,

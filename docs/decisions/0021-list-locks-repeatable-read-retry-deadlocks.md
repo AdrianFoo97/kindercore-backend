@@ -1,7 +1,9 @@
 # 0021. "Lock the whole list, then insert" stays at REPEATABLE READ and is run again on a deadlock (`retryOnDeadlock`)
 
 - **Status:** Accepted 2026-12-01 (built with notice categories, v1.222.0; applied to task categories too). Extends decisions
-  0017 and 0020.
+  0017 and 0020. Also used by event stages (0024), the talent matrix setting (0030), personal tasks (0033) and, since 2026-12-15, the month's enrolment count
+  on school news posts (`postEnrolmentNews`: the month's `ENROLMENT` rows `FOR UPDATE`, count, insert; bells after the
+  commit).
 - **Recorded:** 2026-12-01
 
 ## Context

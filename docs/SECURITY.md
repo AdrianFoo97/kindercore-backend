@@ -1,7 +1,7 @@
 # KinderCore — Security rules
 
 > Maintained by the **`architect` agent**. The *why* behind the big ones is in `decisions/` (0001 session,
-> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money). The code-reviewer checks
+> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money, 0036 signed links). The code-reviewer checks
 > every change against this file.
 
 ## Non-negotiables
@@ -89,7 +89,13 @@
 - **Attendance scanner (`POST /api/attendance/scan`)** — `readerOrStaffMiddleware`: the RFID reader's `X-Reader-Key` or a
   staff login. Only enforced once a key exists (Settings → Attendance Reader, stored hashed as
   `secret.attendance_reader_key`, or the `ATTENDANCE_READER_KEY` env var, which wins). Until then it's open and start-up
-  logs a `[SECURITY]` warning.
+  logs a `[SECURITY]` warning. *No key is set on test or production yet (`KNOWN-DEBT.md`).*
+- **A private file for a device that can't sign in** (today only the door reader's greeting clip, ADR 0036) goes by a
+  **short-lived signed link** made and checked only by `services/signedLink.logic.ts`: an extension-less path carrying
+  that one file's id, an expiry (minutes) and an HMAC-SHA256 signature over purpose, id and expiry. The key is derived
+  from `JWT_SECRET` with its own label, never the raw secret or a JWT. The response that carries the link is gated itself
+  (the scan: reader key or staff), so the link is never safer than that gate. Never the public `/uploads` folder. A
+  browser never needs a link: it fetches with the session (`fetchPrivateFile`).
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
   production; new wipe / seed endpoints must use `testEnvOnly` (see `TESTING.md`).
 
