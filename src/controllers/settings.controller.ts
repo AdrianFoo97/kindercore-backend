@@ -11,6 +11,7 @@ import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, 
 import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
 import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
+import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolNews.logic.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 
@@ -78,6 +79,12 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   // Staff notices' "Show new notices for": whole days 1–365, refused with the reason — never clamped (BR-NB-29).
   if (key === SHOW_DAYS_SETTING) {
     const daysProblem = showDaysProblem(val);
+    if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
+    val = Number(val);
+  }
+  // School news' "Show school news for": whole days 1–30, refused with the reason — never clamped (BR-NB-77).
+  if (key === NEWS_SHOW_DAYS_SETTING) {
+    const daysProblem = newsShowDaysProblem(val);
     if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
     val = Number(val);
   }

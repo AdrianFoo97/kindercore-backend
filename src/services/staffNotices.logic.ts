@@ -3,6 +3,7 @@
 // boundary is the Malaysian calendar day (malaysiaDate — the one copy).
 
 import { malaysiaDate } from './staffAccess.service.js';
+import { storedDays, wholeDaysProblem } from './days.logic.js';
 
 export const NOTICE_TITLE_MAX = 120;
 export const NOTICE_TEXT_MAX = 5000;
@@ -53,19 +54,10 @@ export function showUntilProblem(showUntil: string | null, now: Date): string | 
 }
 
 /** Why this "Show new notices for" value can't be saved, or null. Whole days 1–365; nothing is clamped. */
-export function showDaysProblem(value: unknown): string | null {
-  if (value === '' || value === null || value === undefined) return 'Enter a number of days.';
-  const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() !== '' ? Number(value) : NaN;
-  if (!Number.isFinite(n)) return 'Enter a number of days.';
-  if (!Number.isInteger(n)) return 'Use a whole number of days.';
-  return n < SHOW_DAYS_MIN || n > SHOW_DAYS_MAX ? `Use ${SHOW_DAYS_MIN} to ${SHOW_DAYS_MAX} days.` : null;
-}
+export const showDaysProblem = (value: unknown): string | null => wholeDaysProblem(value, SHOW_DAYS_MIN, SHOW_DAYS_MAX);
 
 /** The stored setting as days — the default when missing or unreadable. */
-export function showDays(stored: unknown): number {
-  const n = typeof stored === 'string' ? Number(stored) : stored;
-  return typeof n === 'number' && showDaysProblem(n) === null ? n : SHOW_DAYS_DEFAULT;
-}
+export const showDays = (stored: unknown): number => storedDays(stored, SHOW_DAYS_MIN, SHOW_DAYS_MAX, SHOW_DAYS_DEFAULT);
 
 /** A new notice's Show until: the Malaysian day it was started plus `days` (BR-NB-30). */
 export function defaultShowUntil(now: Date, days: number): string {

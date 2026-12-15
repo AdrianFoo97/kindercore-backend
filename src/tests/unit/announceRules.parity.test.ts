@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
-import { ENROLMENT_NEWS_SETTING, NEWS_MAX_PAST_START_DAYS } from '../../services/schoolNews.logic.js';
+import {
+  ENROLMENT_NEWS_SETTING, NEWS_MAX_PAST_START_DAYS, NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MAX, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_SETTING, monthTotalSentence,
+} from '../../services/schoolNews.logic.js';
 
 // “Announce the good news to staff” works its starting tick out in the browser (announceRules.ts), while the server decides
 // by its own copy of the same rules (staff-noticeboard.md BR-NB-73). This fails if the two ever differ. Skipped where the
@@ -13,6 +15,7 @@ const FORM_RULES = path.join(FRONTEND, 'components/students/announceRules.ts');
 const TICK_BOX = path.join(FRONTEND, 'components/students/AnnounceToStaff.tsx');
 const SETTINGS_PAGE = path.join(FRONTEND, 'pages/settings/SchoolNewsSettingsPage.tsx');
 const NEWS_API = path.join(FRONTEND, 'api/schoolNews.ts');
+const NOTICE_DISPLAY = path.join(FRONTEND, 'pages/staffNotices/noticeDisplay.ts');
 const CONTROLLER = path.resolve('src/controllers/students.controller.ts');
 
 const read = (file: string) => readFileSync(file, 'utf8');
@@ -35,5 +38,28 @@ describe.skipIf(!existsSync(FORM_RULES))('Announce to staff — the forms and th
 
   it('looks at the same School news switch on the forms as on the server', () => {
     expect(read(NEWS_API).match(/ENROLMENT_NEWS_SETTING = '(\w+)'/)?.[1]).toBe(ENROLMENT_NEWS_SETTING);
+  });
+
+  it('saves “Show school news for” under the same key, with the same 4-day start and 1-to-30 limits, as the server (BR-NB-77)', () => {
+    const api = read(NEWS_API);
+    const constant = (name: string) => api.match(new RegExp(`export const ${name} = ([^;]+);`))?.[1]?.trim();
+    expect(constant('NEWS_SHOW_DAYS_SETTING')).toBe(`'${NEWS_SHOW_DAYS_SETTING}'`);
+    expect(constant('NEWS_SHOW_DAYS_DEFAULT')).toBe(String(NEWS_SHOW_DAYS_DEFAULT));
+    expect(constant('NEWS_SHOW_DAYS_MIN')).toBe(String(NEWS_SHOW_DAYS_MIN));
+    expect(constant('NEWS_SHOW_DAYS_MAX')).toBe(String(NEWS_SHOW_DAYS_MAX));
+  });
+
+  it('finds the month’s total in the screens just as the server writes it, so it shows in bold (BR-NB-87)', () => {
+    // The screens' splitMonthTotal pattern, taken from its source and run on the server's own sentences.
+    const source = read(NOTICE_DISPLAY).match(/export function splitMonthTotal[\s\S]*?= \/(.+)\/\.exec\(body\);/)?.[1];
+    expect(source, 'splitMonthTotal’s pattern not found in noticeDisplay.ts').toBeTruthy();
+    const split = new RegExp(source!);
+    const sample = 'Starting Mon 4 Jan 2027. Let\'s give them a warm welcome.';
+    for (const [n, total] of [[1, 'first new enrolment'], [3, '3 new enrolments']] as const) {
+      const body = `${sample} ${monthTotalSentence(n, 11)}`;
+      const m = split.exec(body);
+      expect(m?.[2], body).toBe(total);
+      expect(`${m?.[1]}${m?.[2]}${m?.[3]}`).toBe(body);
+    }
   });
 });

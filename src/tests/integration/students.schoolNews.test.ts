@@ -126,6 +126,9 @@ function daysAgo(n: number): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** "Wed 9 Dec 2026" — as the post says it. */
 const inWords = (day: string) => { const [y, m, d] = day.split('-').map(Number); return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${d} ${MONTHS[m - 1]} ${y}`; };
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** What every post here ends with: each test starts with no posts, so it's the month's first (Malaysian month; §17, BR-NB-87). */
+const FIRST = () => ` Our first new enrolment in ${FULL_MONTHS[new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCMonth()]}!`;
 
 async function newLead(): Promise<string> {
   leadSeq += 1;
@@ -160,7 +163,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     const r = await send({ startDate: daysAgo(0), announce: true });
     expect(r.status).toBe(201);
     expect(await outcome()).toEqual({
-      posts: [`Starting ${inWords(daysAgo(0))}. Let's give them a warm welcome.`], newsBells: ['u-tina'], newStudentBells: ['u-dora'], children: 1,
+      posts: [`Starting ${inWords(daysAgo(0))}. Let's give them a warm welcome.${FIRST()}`], newsBells: ['u-tina'], newStudentBells: ['u-dora'], children: 1,
     });
     expect(JSON.stringify(await newsFor(tina))).not.toContain('Aisha');
   });
@@ -174,7 +177,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     for (const day of [daysAgo(31), '2020-01-06']) {
       await db.delete(schoolNews);
       expect((await send({ startDate: day, announce: true })).status).toBe(201);
-      expect((await outcome()).posts, day).toEqual([`Started ${inWords(day)}. Say hello and give them a warm welcome.`]);
+      expect((await outcome()).posts, day).toEqual([`Started ${inWords(day)}. Say hello and give them a warm welcome.${FIRST()}`]);
     }
     expect(await bells('SCHOOL_NEWS')).toEqual(['u-tina', 'u-tina']);
   });
@@ -199,7 +202,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     expect((await send(paid(40))).status).toBe(201);
     expect((await outcome()).posts).toEqual([]);
     expect((await send({ ...paid(40), announce: true })).status).toBe(201);
-    expect((await outcome()).posts).toEqual([`Started ${inWords(daysAgo(40))}. Say hello and give them a warm welcome.`]);
+    expect((await outcome()).posts).toEqual([`Started ${inWords(daysAgo(40))}. Say hello and give them a warm welcome.${FIRST()}`]);
   });
 
   it('refuses a first day in the year 0026 (or before 2000) with “Check the year.” — no child, no post, no bell', async () => {

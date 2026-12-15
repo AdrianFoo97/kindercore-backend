@@ -736,6 +736,13 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/attendance/speech/:clipId/:exp/:sig",
+          "middleware": [],
+          "handler": "getReaderSpeech",
+          "controller": "attendance.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/students/:id/attendance",
           "middleware": [
             "authMiddleware",
@@ -4315,6 +4322,16 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/students/:id/speech/audio",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.STUDENTS)"
+          ],
+          "handler": "getStudentSpeechAudio",
+          "controller": "speech.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/students/:id/speech",
           "middleware": [
             "authMiddleware",
@@ -5089,7 +5106,11 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "attendance.controller",
-      "services": [],
+      "services": [
+        "privateUploads.service",
+        "signedLink.logic",
+        "speechClips.service"
+      ],
       "controllers": [],
       "tables": [
         "Lead",
@@ -5609,6 +5630,7 @@ export const ARCHITECTURE: Architecture = {
         "checklist.logic",
         "messageTemplates.logic",
         "schoolEventStages.logic",
+        "schoolNews.logic",
         "staffNotices.logic",
         "talentMatrix.logic"
       ],
@@ -5702,7 +5724,9 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "speech.controller",
       "services": [
-        "elevenlabs.service"
+        "elevenlabs.service",
+        "privateUploads.service",
+        "speechClips.service"
       ],
       "controllers": [],
       "tables": [
@@ -5997,6 +6021,12 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "checklist.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "days.logic",
       "services": [],
       "controllers": [],
       "tables": []
@@ -6368,6 +6398,12 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "signedLink.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "sopRefresh.logic",
       "services": [],
       "controllers": [],
@@ -6389,6 +6425,14 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "speechClips.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SpeechClip"
+      ]
     },
     {
       "id": "staffAccess.service",

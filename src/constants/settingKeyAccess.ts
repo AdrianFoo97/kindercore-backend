@@ -29,7 +29,7 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
     ...bothLanguages(['whatsapp_template', 'whatsapp_followup_template', 'whatsapp_confirm_appt_template']),
   ], MARKETING),
   // Students → Student onboarding.
-  ...byKey(['onboarding_tasks', 'school_news_enrolments'], STUDENTS),
+  ...byKey(['onboarding_tasks', 'school_news_enrolments', 'school_news_show_days'], STUDENTS),
   // Recruitment & Hiring, Staff onboarding, Performance (score bands), Message templates (applicants).
   ...byKey([
     'staff_onboarding_tasks', 'staff_self_onboarding_tasks',

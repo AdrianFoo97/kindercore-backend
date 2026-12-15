@@ -11,6 +11,7 @@ import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { staffMemberFor } from '../../services/staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
+import { NEWS_SHOW_DAYS_SETTING } from '../../services/schoolNews.logic.js';
 import { boardFor, loadNotice, noticeFor, pastFor, showDaysSetting } from '../../services/staffNotices.service.js';
 import { remindNotice } from '../../services/staffNoticesWrite.service.js';
 import { nameOf } from '../../services/userNames.service.js';
@@ -67,6 +68,8 @@ beforeEach(async () => {
   // School events are board items too (and count as unread) — none here, whatever another file left behind.
   await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents);
   await db.delete(systemSettings).where(eq(systemSettings.key, SHOW_DAYS_SETTING));
+  // The summary also carries school news' period (4 days unless saved) — never what another file saved.
+  await db.delete(systemSettings).where(eq(systemSettings.key, NEWS_SHOW_DAYS_SETTING));
   await resetPeople();
 });
 afterAll(async () => {
@@ -95,7 +98,7 @@ async function multipart(who: Caller, method: string, url: string, data: unknown
 }
 const boardOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices')).body as any[];
 const noticeIdsOn = async (who: keyof typeof as) => (await boardOf(who)).filter(i => i.type === 'NOTICE').map(i => i.id as string);
-const summaryOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices/summary')).body as { unread: number; waiting: number };
+const summaryOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices/summary')).body as { unread: number; waiting: number; newsShowDays: number };
 const readListOf = async (id: string) => (await as.pat.call('GET', `/api/staff-notices/${id}/read-list`)).body;
 const stateOf = (list: any, who: NbWho) => list.people.find((p: any) => p.id === NB[who].teacherId)?.state;
 const historyOf = async (id: string) => (await as.pat.call('GET', `/api/staff-notices/${id}/history`)).body;
@@ -151,7 +154,7 @@ describe('Staff notices — who may post', () => {
     expect((await as.admin.call('GET', '/api/staff-notices/manage')).status).toBe(200);
     expect((await as.admin.call('POST', `/api/staff-notices/${other}/pin`, { pinned: true })).status).toBe(204);
     expect(await boardOf('admin')).toEqual([]);
-    expect(await summaryOf('admin')).toEqual({ unread: 0, waiting: 0, drafts: 0 });
+    expect(await summaryOf('admin')).toEqual({ unread: 0, waiting: 0, drafts: 0, newsShowDays: 4 });
     expect((await told())[NB.admin.userId]).toBeUndefined();
     expect((await as.admin.call('GET', `/api/staff-notices/${mine}`)).body.postedByName).toBe('Ada Admin');
   });
@@ -339,7 +342,7 @@ describe('Staff notices — what a notice holds', () => {
     expect(await summaryOf('pat')).toMatchObject({ drafts: 2 });
     expect(await summaryOf('hana')).toMatchObject({ drafts: 2 });
     const staff = await summaryOf('anna');
-    expect(staff).toEqual({ unread: 0, waiting: 0 });
+    expect(staff).toEqual({ unread: 0, waiting: 0, newsShowDays: 4 });
     expect(staff).not.toHaveProperty('drafts');
     expect(await summaryOf('lead')).not.toHaveProperty('drafts'); // HR, but can't post
   });
@@ -387,7 +390,7 @@ describe('Staff notices — reading, seen and confirmed', () => {
     await db.update(staffNotices).set({ postedAt: at('2026-11-02T01:00:00Z') }).where(eq(staffNotices.id, pinned));
     await db.update(staffNotices).set({ postedAt: at('2026-11-03T01:00:00Z') }).where(eq(staffNotices.id, plain));
     expect(await noticeIdsOn('anna')).toEqual([confirm, pinned, plain]);
-    expect(await summaryOf('anna')).toEqual({ unread: 3, waiting: 1 });
+    expect(await summaryOf('anna')).toEqual({ unread: 3, waiting: 1, newsShowDays: 4 });
   });
 
   it('marks a notice seen when it’s opened: the unread count drops by one and the read list shows Seen with the time (AC-NB-14)', async () => {
@@ -568,6 +571,8 @@ describe('Staff notices — Show until, past notices and the default length', ()
     expect(await save('hana', 366)).toMatchObject({ status: 400, body: { message: 'Use 1 to 365 days.' } });
     expect(await save('hana', 2.5)).toMatchObject({ status: 400, body: { message: 'Use a whole number of days.' } });
     expect(await save('hana', '')).toMatchObject({ status: 400, body: { message: 'Enter a number of days.' } });
+    expect(await save('hana', 'ten')).toMatchObject({ status: 400, body: { message: 'Use a whole number of days.' } });
+    expect(await save('hana', '0x5')).toMatchObject({ status: 400, body: { message: 'Use a whole number of days.' } });
     expect(await showDaysSetting()).toBe(14);
   });
 

@@ -5,7 +5,8 @@ import { schoolNews, staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, s
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { fileStem } from './privateUploads.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
-import { NEWS_SHOW_DAYS, recentVisibleNews } from './schoolNews.logic.js';
+import { newsShowsFrom, recentVisibleNews } from './schoolNews.logic.js';
+import { newsShowDaysSetting } from './schoolNews.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { categoryLookup } from './staffNoticeCategories.service.js';
 import { boardEventsFor, pastEventsFor } from './schoolEvents.service.js';
@@ -19,7 +20,6 @@ import {
 // admins always) see every notice, its read list and history. Writes are in staffNoticesWrite.service.
 
 export const POST_NOTICES = 'HR_NOTICES_POST';
-const DAY_MS = 24 * 60 * 60 * 1000;
 const PREVIEW_CHARS = 160;
 /** Past notices listed at once (newest ended first). */
 export const PAST_LIMIT = 100;
@@ -91,9 +91,11 @@ function pastPosted(now: Date) {
     .orderBy(desc(staffNotices.showUntil)).limit(PAST_SCAN_LIMIT);
 }
 
-async function recentSchoolNews(now: Date) {
-  const rows = await db.select().from(schoolNews).where(gte(schoolNews.postedAt, new Date(now.getTime() - NEWS_SHOW_DAYS * DAY_MS)));
-  return recentVisibleNews(rows, now);
+/** School news still showing with the period set now (BR-NB-80: a change applies at once to every post). */
+async function recentSchoolNews(now: Date, days?: number) {
+  days ??= await newsShowDaysSetting();
+  const rows = await db.select().from(schoolNews).where(gte(schoolNews.postedAt, newsShowsFrom(now, days)));
+  return recentVisibleNews(rows, now, days);
 }
 
 /**
@@ -102,9 +104,9 @@ async function recentSchoolNews(now: Date) {
  * never marks anything). Posters also get each notice's counts.
  */
 // Staff aren't sent who posted a notice (BR-NB-9, user 2026-12-01) — only those who may post are.
-export async function boardFor(me: StaffMember | null, poster: boolean, now = new Date()) {
+export async function boardFor(me: StaffMember | null, poster: boolean, now = new Date(), newsDays?: number) {
   if (!me) return [];
-  const [notices, news, staff, categories] = await Promise.all([currentPosted(now), recentSchoolNews(now), poster ? currentStaff(now) : Promise.resolve([]), categoryLookup()]);
+  const [notices, news, staff, categories] = await Promise.all([currentPosted(now), recentSchoolNews(now, newsDays), poster ? currentStaff(now) : Promise.resolve([]), categoryLookup()]);
   const mine = notices.filter(n => inAudience(me, audienceOf(n)));
   const [noticeSeen, newsSeen, counts] = await Promise.all([
     seenRows('NOTICE', mine.map(n => n.id), me.id),
@@ -137,8 +139,10 @@ export async function boardFor(me: StaffMember | null, poster: boolean, now = ne
 
 /** The Notices tab badge: unread board items, and how many wait for their confirmation. */
 export async function summaryFor(me: StaffMember | null, now = new Date()) {
-  const items = await boardFor(me, false, now);
-  return { unread: unreadCount(items), waiting: items.filter(i => i.waiting).length };
+  const newsShowDays = await newsShowDaysSetting(); // read once: the count and the board's "last N days" agree
+  const items = await boardFor(me, false, now, newsShowDays);
+  // newsShowDays: for the board's "No new students in the last N days.", so the staff board needn't load every setting for one number.
+  return { unread: unreadCount(items), waiting: items.filter(i => i.waiting).length, newsShowDays };
 }
 
 /** Drafts, newest edit first — what posters pick up again (no text). */

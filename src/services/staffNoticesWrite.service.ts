@@ -8,7 +8,7 @@ import { staffNoticeMessage } from './notifications.logic.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { fileStem } from './privateUploads.service.js';
 import { categoryUsableForNotice } from './staffNoticeCategories.logic.js';
-import { NEWS_SHOW_DAYS } from './schoolNews.logic.js';
+import { NEWS_SEEN_KEEP_DAYS } from './schoolNews.logic.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR, noticeAttachmentProblem, toAttachment } from './staffNoticeAttachments.service.js';
@@ -45,8 +45,6 @@ export type WriteResult<T = object> =
 
 const NO_MATCH = 'No staff match this audience.';
 const WITHDRAWN_READ_ONLY = 'Put this notice back before changing it.';
-/** School-news seen records are kept a while past the post leaving every board, then cleared at start-up. */
-const NEWS_SEEN_KEEP_DAYS = NEWS_SHOW_DAYS * 2;
 const affected = (r: unknown) => (r as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 

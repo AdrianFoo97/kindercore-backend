@@ -110,7 +110,8 @@ describe('Staff notices — Show until and the default length', () => {
     expect(showDaysProblem('')).toBe('Enter a number of days.');
     expect(showDaysProblem('   ')).toBe('Enter a number of days.');
     expect(showDaysProblem(null)).toBe('Enter a number of days.');
-    expect(showDaysProblem('ten')).toBe('Enter a number of days.');
+    expect(showDaysProblem('ten')).toBe('Use a whole number of days.');
+    expect(showDaysProblem('0x5')).toBe('Use a whole number of days.');
   });
 
   it('reads the stored setting as days, and falls back to 30 when it is missing or unreadable', () => {

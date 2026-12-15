@@ -1,24 +1,30 @@
 import { randomUUID } from 'crypto';
-import { eq, gte } from 'drizzle-orm';
+import { and, eq, gte } from 'drizzle-orm';
 import { db } from '../db/client.js';
+import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import { packages, schoolNews, students, systemSettings } from '../db/schema.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { currentStaff } from './staffAudience.service.js';
+import { malaysiaMonthIndex, malaysiaMonthStart } from './staffAccess.service.js';
 import { categoryLookup } from './staffNoticeCategories.service.js';
 import { schoolNewsMessage } from './notifications.logic.js';
-import { ENROLMENT_NEWS_SETTING, NEWS_SHOW_DAYS, enrolmentNews, enrolmentNewsOn, visibleNews } from './schoolNews.logic.js';
+import { ENROLMENT_NEWS_SETTING, NEWS_SHOW_DAYS_SETTING, enrolmentNews, enrolmentNewsOn, monthTotalSentence, newsShowDays, newsShowsFrom, visibleNews } from './schoolNews.logic.js';
 
 // School news on everyone's Home. Posted where a child actually becomes a
 // student (a package assigned) — once per child — and every staff member is
 // told. Only the class and start date are shared.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const DUPLICATE_KEY = 'ER_DUP_ENTRY';
 
 async function settingValue(key: string): Promise<unknown> {
   const [row] = await db.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, key));
   if (!row) return undefined;
   try { return typeof row.value === 'string' ? JSON.parse(row.value) : row.value; } catch { return row.value; }
+}
+
+/** "Show school news for" as days (default 4) — read once per request by Home and the board (BR-NB-77, 80). */
+export async function newsShowDaysSetting(): Promise<number> {
+  return newsShowDays(await settingValue(NEWS_SHOW_DAYS_SETTING));
 }
 
 /**
@@ -36,15 +42,26 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
     const news = enrolmentNews({ programme: s.programme, age: s.age }, s.startDate ?? s.enrolledAt, now, opts.announce);
     if (!news) return;
     const newsId = randomUUID();
+    let body: string;
     try {
-      await db.insert(schoolNews).values({ id: newsId, kind: 'ENROLMENT', sourceId: studentId, title: news.title, body: news.body, postedAt: now });
+      body = await retryOnDeadlock(() => db.transaction(async tx => {
+        // The month's posts, locked, so two enrolments at once never get the same number (BR-NB-86): the second waits for
+        // the first to commit and then counts it. Hidden before this post = not counted (BR-NB-84). Malaysia month (BR-NB-85).
+        const month = await tx.select({ hiddenAt: schoolNews.hiddenAt }).from(schoolNews)
+          .where(and(eq(schoolNews.kind, 'ENROLMENT'), gte(schoolNews.postedAt, malaysiaMonthStart(now)))).for('update');
+        const total = month.filter(r => !r.hiddenAt).length + 1;
+        const withTotal = `${news.body} ${monthTotalSentence(total, malaysiaMonthIndex(now))}`;
+        await tx.insert(schoolNews).values({ id: newsId, kind: 'ENROLMENT', sourceId: studentId, title: news.title, body: withTotal, postedAt: now });
+        return withTotal;
+      }));
     } catch (e: any) {
       if (e?.code === DUPLICATE_KEY || e?.cause?.code === DUPLICATE_KEY) return; // already posted for this child
       throw e;
     }
+    // After the commit, so nobody is told about a post that was rolled back.
     // Everyone on the staff now (not people who have left) — the same people the Notices board shows it to.
     const staff = await currentStaff(now);
-    await notifyEachPerson('SCHOOL_NEWS', teacherId => schoolNewsMessage({ teacherId, newsId, title: news.title, body: news.body }),
+    await notifyEachPerson('SCHOOL_NEWS', teacherId => schoolNewsMessage({ teacherId, newsId, title: news.title, body }),
       staff.map(p => p.userId), { actorUserId: opts.actorUserId });
   } catch (e) {
     console.warn('[school-news] Enrolment post skipped:', e instanceof Error ? e.message : e);
@@ -56,12 +73,13 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
  * students category's look (colour, icon, name), so Home dresses it as the board does (UI-CONVENTIONS "School news is a welcome").
  */
 export async function recentNews(now = new Date()) {
+  const days = await newsShowDaysSetting();
   const [rows, categories] = await Promise.all([
-    db.select().from(schoolNews).where(gte(schoolNews.postedAt, new Date(now.getTime() - NEWS_SHOW_DAYS * DAY_MS))),
+    db.select().from(schoolNews).where(gte(schoolNews.postedAt, newsShowsFrom(now, days))),
     categoryLookup(),
   ]);
   const category = categories.schoolNews();
-  return visibleNews(rows, now).map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, postedAt: r.postedAt, category }));
+  return visibleNews(rows, now, days).map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, postedAt: r.postedAt, category }));
 }
 
 /** Hide a post for everyone. False when there's no such post. */

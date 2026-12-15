@@ -429,11 +429,11 @@ describe('Notice categories — a notice’s category', () => {
     expect((await as.hana.call('PATCH', `/api/staff-notice-categories/${CAT.newStudents}`, { color: '#0EA5E9' })).status).toBe(200);
     const recoloured = tag(CAT.newStudents, 'New students', 'faChildren', '#0ea5e9');
     const home = async () => (await as.anna.call('GET', '/api/school-news')).body as { id: string; category: unknown }[];
-    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', recoloured], ['n2', recoloured]]);
+    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', recoloured]]); // Home shows only the newest
     expect((await boardOf('anna')).filter(i => i.type === 'SCHOOL_NEWS').map(i => i.category)).toEqual([recoloured, recoloured]);
     // Only possible outside the app (the start-up repair puts it back): Home gets null and falls back to violet.
     await db.delete(staffNoticeCategories).where(eq(staffNoticeCategories.id, CAT.newStudents));
-    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', null], ['n2', null]]);
+    expect((await home()).map(p => [p.id, p.category])).toEqual([['n1', null]]);
   });
 
   it('changing only the category shows Edited and records who, when and the earlier category — confirmations kept, nobody told, even with “ask everyone again” (AC-NB-51)', async () => {

@@ -12,6 +12,15 @@ export function malaysiaDate(at: Date): string {
   return new Date(at.getTime() + MALAYSIA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+/** The Malaysian calendar month `at` falls in, 0 = January. */
+export const malaysiaMonthIndex = (at: Date): number => Number(malaysiaDate(at).slice(5, 7)) - 1;
+
+/** The first instant of the Malaysian calendar month `at` falls in (midnight on the 1st, Malaysia time). */
+export function malaysiaMonthStart(at: Date): Date {
+  const [y, m] = malaysiaDate(at).split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, 1) - MALAYSIA_OFFSET_MS);
+}
+
 /** True once the day after the last working day has started in Malaysia. */
 export function hasLeft(resignedAt: Date | null | undefined, now = new Date()): boolean {
   return !!resignedAt && malaysiaDate(resignedAt) < malaysiaDate(now);
