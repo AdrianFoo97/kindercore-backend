@@ -211,9 +211,10 @@ export const studentAttendance = mysqlTable('StudentAttendance', {
 });
 
 // One generated attendance-greeting clip per student (ElevenLabs TTS,
-// wrapped to a 16kHz mono PCM16 WAV file on disk under UPLOAD_ROOT/speech).
-// Regenerating replaces this row; the RFID scan endpoint reads it to hand
-// the physical reader a speechUrl to fetch and play.
+// wrapped to a 16kHz mono PCM16 WAV file in the PRIVATE folder speech/ —
+// filePath is the stored file name only; speechClips.service.ts).
+// Regenerating replaces this row; the RFID scan endpoint hands the physical
+// reader a short-lived signed link to fetch and play it.
 export const speechClips = mysqlTable('SpeechClip', {
   id: varchar('id', { length: 36 }).primaryKey(),
   studentId: varchar('studentId', { length: 36 }).notNull(),

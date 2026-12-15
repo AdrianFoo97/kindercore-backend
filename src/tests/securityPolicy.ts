@@ -24,6 +24,7 @@ export const APPROVED_PUBLIC: Record<string, string> = {
   // X-Reader-Key or a signed-in staff member. Only enforced once
   // ATTENDANCE_READER_KEY is set on the server (see reader.middleware.ts).
   'POST /api/attendance/scan': 'Physical RFID readers at the door have no user login — they use a reader key instead.',
+  'GET /api/attendance/speech/:clipId/:exp/:sig': 'The attendance reader has no login: it plays the greeting clip from the HMAC-signed, 5-minute link the reader-key-gated scan hands out (speechClips.service.ts).',
 };
 
 /** Reachable by ANY signed-in person (no role/module/ownership gate). Read-only reference data, or scoped to the caller inside the handler. */

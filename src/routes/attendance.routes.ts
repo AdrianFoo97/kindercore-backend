@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { scanRfid, getStudentAttendance, deleteAttendance } from '../controllers/attendance.controller.js';
+import { scanRfid, getStudentAttendance, deleteAttendance, getReaderSpeech } from '../controllers/attendance.controller.js';
 import { authMiddleware, requireModule } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
 import { readerOrStaffMiddleware } from '../middlewares/reader.middleware.js';
@@ -16,6 +16,9 @@ export const attendanceRouter = Router();
 // their normal login. See reader.middleware.ts — enforced once
 // ATTENDANCE_READER_KEY is set on the server.
 attendanceRouter.post('/attendance/scan', readerOrStaffMiddleware, asyncHandler(scanRfid));
+// The greeting clip the scan just handed the reader: no session (the reader has none) — the link itself is the
+// proof: HMAC-signed for one clip, expiring in 5 minutes (speechClips.service.ts, SECURITY.md).
+attendanceRouter.get('/attendance/speech/:clipId/:exp/:sig', asyncHandler(getReaderSpeech));
 
 // Authenticated — admin views + manual deletions.
 attendanceRouter.get('/students/:id/attendance', authMiddleware, requireModule(MODULES.STUDENTS), asyncHandler(getStudentAttendance));

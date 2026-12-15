@@ -4,6 +4,10 @@ import { eq, desc, and, gte } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { studentAttendance, students, leads, speechClips } from '../db/schema.js';
+import { SPEECH_DIR, SPEECH_LINK_PURPOSE, readerSpeechUrl } from '../services/speechClips.service.js';
+import { sendPrivateFile } from '../services/privateUploads.service.js';
+import { linkIsValid, linkKey } from '../services/signedLink.logic.js';
+import path from 'path';
 
 // Same-card double-tap suppression window. If a card was just scanned for
 // this student in the last DEDUPE_WINDOW_MS, a follow-up tap returns the
@@ -58,12 +62,13 @@ export async function scanRfid(req: Request, res: Response): Promise<void> {
   }
 
   // The reader plays this greeting (if one has been generated for the
-  // student) after a successful scan — see speech.controller.ts.
-  const [clip] = await db.select({ filePath: speechClips.filePath })
+  // student) after a successful scan. It can't sign in, so it gets a
+  // short-lived signed link to the private clip (speechClips.service.ts).
+  const [clip] = await db.select({ id: speechClips.id })
     .from(speechClips)
     .where(eq(speechClips.studentId, student.id))
     .limit(1);
-  const speechUrl = clip?.filePath ?? null;
+  const speechUrl = clip ? readerSpeechUrl(clip.id) : null;
 
   // Suppress duplicate scans within DEDUPE_WINDOW_MS — protects against
   // double-beeps from the reader and accidental re-taps.
@@ -139,4 +144,20 @@ export async function deleteAttendance(req: Request, res: Response): Promise<voi
   const { attendanceId } = req.params;
   await db.delete(studentAttendance).where(eq(studentAttendance.id, attendanceId));
   res.json({ ok: true });
+}
+
+/**
+ * GET /api/attendance/speech/:clipId/:exp/:sig
+ * One greeting clip for the attendance reader, by the signed link the scan handed out. No session: the reader
+ * has no login. A bad or expired signature → 403; a clip that has since been replaced → 404.
+ */
+export async function getReaderSpeech(req: Request, res: Response): Promise<void> {
+  const { clipId, exp, sig } = req.params;
+  if (!linkIsValid(SPEECH_LINK_PURPOSE, clipId, exp, sig, Math.floor(Date.now() / 1000), linkKey())) {
+    res.status(403).json({ message: 'This link has expired or isn’t valid.' });
+    return;
+  }
+  const [clip] = await db.select({ filePath: speechClips.filePath }).from(speechClips).where(eq(speechClips.id, clipId)).limit(1);
+  if (!clip) { res.status(404).json({ message: 'Greeting clip not found.' }); return; }
+  sendPrivateFile(res, SPEECH_DIR, path.basename(clip.filePath), 'audio/wav');
 }

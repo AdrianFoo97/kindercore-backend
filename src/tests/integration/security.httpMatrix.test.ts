@@ -5,12 +5,13 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, staffNoticeCategories, staffNoticeSeen,
+  authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
   staffNotices, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
+import { SPEECH_DIR } from '../../services/speechClips.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows, type Persona } from '../fixtures/personas.js';
@@ -31,6 +32,9 @@ const NOTICE_FILE = 'matrix-notice-file';
 const NOTICE_BRANCH = 'br-matrix';
 /** A school event still being planned — only those who manage events (here, the admin) may see it or the list. */
 const EVENT = 'matrix-event';
+/** A child with a greeting voice clip (a private file: the child's name in a voice). */
+const CLIP_STUDENT = 'matrix-student';
+const CLIP_FILE = 'matrix-greeting.wav';
 /** A sign-in that may only track school events — sees Confirmed events, never a Planning one (ADR 0026, BR-EV-52). */
 const TRACKER = { id: 'p-events-tracker', email: 'theo.tracker@kindertech.test' };
 const TRACK_ROLE = 'role-events-track';
@@ -83,6 +87,7 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'The year view — every event of a year, planned ones included', path: '/api/school-events?view=year&year=2099', allowed: ['admin'] },
   { what: 'Copy plan’s list — a year’s events and who was in charge', path: '/api/school-events/copy-plan?year=2099', allowed: ['admin'] },
   { what: 'The event stage list, with how many events are on each', path: '/api/school-event-stages', allowed: ['admin'] },
+  { what: 'A child\'s greeting voice clip', path: `/api/students/${CLIP_STUDENT}/speech/audio`, allowed: ['admin'] },
 ];
 
 let server: LiveServer;
@@ -90,7 +95,7 @@ const callers = {} as Record<Who, Caller>;
 
 beforeAll(async () => {
   resetAccessDedupe();
-  await resetTables(sensitiveAccessLogs, schoolEventHistory, schoolEvents, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
+  await resetTables(speechClips, sensitiveAccessLogs, schoolEventHistory, schoolEvents, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   const rows = await personaRows();
   await db.insert(authRoles).values(rows.authRoles);
@@ -103,6 +108,10 @@ beforeAll(async () => {
   await db.insert(authRoleViews).values({ id: 'arv-hr-notices', authRoleId: 'role-hr', view: 'HR_NOTICES_POST', createdAt: new Date() });
   await db.update(teachers).set({ branchIds: [NOTICE_BRANCH] }).where(eq(teachers.id, PERSONAS.teacher.teacherId));
   fs.writeFileSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), '%PDF-1.4 matrix');
+  fs.writeFileSync(path.join(SPEECH_DIR, CLIP_FILE), 'RIFF-matrix-wav');
+  await db.insert(speechClips).values({
+    id: 'matrix-clip', studentId: CLIP_STUDENT, text: 'Good morning, Mia!', voiceId: 'v', filePath: CLIP_FILE, createdAt: new Date(), updatedAt: new Date(),
+  });
   await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   await db.insert(staffNotices).values({
     id: NOTICE, categoryId: NOTICE_CATEGORY.general, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
@@ -128,6 +137,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   fs.rmSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), { force: true });
+  fs.rmSync(path.join(SPEECH_DIR, CLIP_FILE), { force: true });
   await server?.close();
   await pool.end();
 });

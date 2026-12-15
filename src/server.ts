@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { warnIfReaderKeyMissing } from './middlewares/reader.middleware.js';
 import { purgeOldAccessLog } from './services/accessLog.service.js';
+import { moveSpeechClipsPrivate } from './services/speechClips.service.js';
 import { runDueSchedules } from './services/appraisalSchedules.service.js';
 import { activateDueTimetables } from './services/planner/publishing.service.js';
 import { ensureStarterRatingScale } from './services/appraisalRatingScales.service.js';
@@ -3266,6 +3267,10 @@ runMigrations()
   // School-news "seen" records go once their post is long off every board (staffNoticesWrite.service).
   .then(() => purgeOldNewsSeen()
     .catch(e => console.warn('[staff-notices] Clean-up skipped:', e?.message ?? e)))
+  // Greeting clips made while they were public move to the private folder (speechClips.service).
+  .then(() => moveSpeechClipsPrivate()
+    .then(r => { if (r.moved || r.missing || r.orphans) console.log(`[speech] Clips made private: ${r.moved} moved, ${r.missing} with no file, ${r.orphans} leftover file(s) removed`); })
+    .catch(e => console.warn('[speech] Moving clips skipped:', e?.message ?? e)))
   // Access log entries are kept for a year (accessLog.service).
   .then(() => purgeOldAccessLog()
     .then(n => { if (n) console.log(`[access-log] Removed ${n} entries older than a year`); })

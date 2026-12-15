@@ -7,10 +7,11 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { speechClips, students, leads } from '../db/schema.js';
 import { generateSpeechWav } from '../services/elevenlabs.service.js';
-import { UPLOAD_ROOT } from '../routes/upload.routes.js';
+import { SPEECH_DIR, deleteClipFile } from '../services/speechClips.service.js';
+import { sendPrivateFile } from '../services/privateUploads.service.js';
 
-export const SPEECH_DIR = path.join(UPLOAD_ROOT, 'speech');
-fs.mkdirSync(SPEECH_DIR, { recursive: true });
+/** What the page needs about a clip — never where it is stored. */
+const clipFields = { id: speechClips.id, text: speechClips.text, createdAt: speechClips.createdAt };
 
 const generateSchema = z.object({
   text: z.string().min(1).max(200).optional(),
@@ -58,10 +59,10 @@ export async function generateStudentSpeech(req: Request, res: Response): Promis
     return;
   }
 
-  const filename = `${randomUUID()}.wav`;
-  fs.writeFileSync(path.join(SPEECH_DIR, filename), audio.buffer);
-  const filePath = `/uploads/speech/${filename}`;
+  const filePath = `${randomUUID()}.wav`;
+  fs.writeFileSync(path.join(SPEECH_DIR, filePath), audio.buffer);
 
+  const old = await db.select({ filePath: speechClips.filePath }).from(speechClips).where(eq(speechClips.studentId, id));
   await db.delete(speechClips).where(eq(speechClips.studentId, id));
   const clipId = randomUUID();
   const now = new Date();
@@ -76,7 +77,9 @@ export async function generateStudentSpeech(req: Request, res: Response): Promis
     updatedAt: now,
   });
 
-  const [clip] = await db.select().from(speechClips).where(eq(speechClips.id, clipId));
+  for (const o of old) deleteClipFile(o.filePath);
+
+  const [clip] = await db.select(clipFields).from(speechClips).where(eq(speechClips.id, clipId));
   res.json({ ok: true, clip });
 }
 
@@ -86,6 +89,17 @@ export async function generateStudentSpeech(req: Request, res: Response): Promis
  */
 export async function getStudentSpeech(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const [clip] = await db.select().from(speechClips).where(eq(speechClips.studentId, id)).limit(1);
+  const [clip] = await db.select(clipFields).from(speechClips).where(eq(speechClips.studentId, id)).limit(1);
   res.json({ clip: clip ?? null });
+}
+
+/**
+ * GET /api/students/:id/speech/audio
+ * The student's greeting clip, for signed-in staff with Students (the page plays it from a blob).
+ */
+export async function getStudentSpeechAudio(req: Request, res: Response): Promise<void> {
+  const [clip] = await db.select({ filePath: speechClips.filePath }).from(speechClips)
+    .where(eq(speechClips.studentId, req.params.id)).limit(1);
+  if (!clip) { res.status(404).json({ message: 'No greeting clip yet.' }); return; }
+  sendPrivateFile(res, SPEECH_DIR, path.basename(clip.filePath), 'audio/wav');
 }
