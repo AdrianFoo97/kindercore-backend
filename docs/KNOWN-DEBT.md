@@ -107,9 +107,6 @@ The one copy of Malaysia time is `services/staffAccess.service.ts`: `MALAYSIA_OF
   adding `8 * 60 * 60 * 1000`.
 - `appraisal.service.ts` and `appraisalSchedule.logic.ts` each have their own `MALAYSIA_UTC_OFFSET_MS`;
   `purchaseWeek.service.ts` has its own `MALAYSIA_OFFSET_MS` (beside `malaysiaDate`).
-- `enrolmentNews` in `services/schoolNews.logic.ts` compares the start date with today, and writes the weekday, in the
-  server's own time zone (`getDate()` / `getDay()`), not Malaysia's. On a UTC server a post made before 08:00 Malaysia time
-  judges "is joining" / "has joined" against yesterday.
 
 **Fix direction:** when each file is next touched, use `malaysiaDate` (and export `MALAYSIA_OFFSET_MS` instead of a copy).
 Move `malaysiaHour` into `staffAccess.service.ts`, built on `MALAYSIA_OFFSET_MS`.

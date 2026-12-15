@@ -282,4 +282,55 @@ The bell is drawn for real with a fresh QueryClient; "refreshed" is read as the 
 `setQueryData` (no observers, so nothing refetches). The test waits for the bell's first load to show its unread count before the
 next poll — the button reads "Notifications" before any data, so polling earlier races the first load. Not tested: each screen's
 tier (`LIVE` / `FRESH` / `CALM` / `ON_RETURN`) as applied — the timers and window-focus refetches are React Query's own, and pinning
-each `useQuery`'s options would test implementation, not behaviour; the app coming back from the background on a real phone.
+each `useQuery`'s options would test implementation, not behaviour (batch 2 renders one screen per behaviour that differs from the
+defaults); the app coming back from the background on a real phone.
+
+How fresh a screen keeps itself, batch 2 (ARCHITECTURE §8; frontend: `screenFreshness`). Two real screens with only the server faked,
+under a QueryClient built with the app's own defaults (`main.tsx`: fresh 30 s, no refetch on return) — so any reload seen comes from the
+screen's tier, not the test: staff My incidents (`ON_RETURN` — reloads on every return and every open, even seconds after the last load)
+and Incidents (`FRESH` — no reload on a return inside 30 s, a reload on a return after it, then every minute while open). "The app comes
+back" is React Query's `focusManager` played by hand (jsdom has no window focus), and the minute is fake timers with
+`shouldAdvanceTime`; `afterEach` puts `focusManager` back to `undefined` and real timers, or the next test starts with a forced focus state.
+Not tested: `LIVE` and `CALM` on any screen (same mechanism, other numbers); which tier each of the other screens given one on 2026-12-15 uses (see
+batch 1); timers pausing while the tab is hidden (React Query's `refetchIntervalInBackground`, not ours); the older own timers kept by
+Leads, Candidates and Manage users.
+
+The "New notices" prompt (UI-CONVENTIONS §5, ARCHITECTURE §8; frontend: `noticeBoardLength` "the “New notices” prompt while the board
+is open"; `noticeFlows` reads the waiting banner from every `status` region now, as the prompt's region is always in the page). The
+board is drawn for real; the badge's minute poll and the board's own reloads are played by hand with `refetchQueries` on
+`noticeUnreadKey` / `noticeBoardKey`, a few ms apart and each followed by a tick inside `act` (React Query hands the answer over a tick
+later — without it the "no prompt" checks pass on anything). jsdom has no element `scrollTo`, so the file stubs one that sets `scrollTop`
+and restores it in `afterAll`. Covered: a rise between two polls (not the first poll, not a drop) shows it and the hidden status line;
+a board reload since the last poll shows nothing, and the next rise still does; any board reload takes it away; tapping it goes to the
+top, drops `?shown=`, keeps the category, shows 15 with the new rows first and focuses the first row; a failed reload keeps rows,
+address and focus. Not tested: the badge's poll actually running every minute (its `FRESH` tier — the polls are triggered by hand); the
+pill's look — sticky position, slide-in, reduced motion, smooth vs instant scroll, 44 px on a phone (CSS / no layout in jsdom).
+
+Home shows only the newest school news post (§16, user 2026-12-15; backend: `schoolNews` unit "shows Home only the newest recent post
+nobody hid" (pins `NEWS_LIST_LIMIT` at 1), `hr.staffNoticesSchoolNews` "shows all 7 recent posts on the board but only the newest on
+Home…" and "shows only the newest post on Home — hiding it brings up the next newest…", and the 1-day period test). The limit is the
+server's: `SchoolNewsCard` draws every post it is sent, so the frontend's tests that send two posts (`schoolNewsWelcome`) still draw two —
+correct, not a gap. Not tested: Home itself (`TeacherHomePage`) rendered with the card.
+
+Home → School news "See all" (frontend: `schoolNewsWelcome` "“See all”" — the link is `…/notices?category=<the post's category>`, or the
+plain board when the post has no category; `noticeFlows` opens the board at `?category=cat-news`). Not tested: the two joined —
+tapping "See all" and landing on the filtered board isn't driven across pages (as AC-NB-57's filter-not-kept); `TeacherHomePage` passing
+`noticesHref` to the card isn't rendered; an id needing `encodeURIComponent` (ids are UUIDs).
+
+Shorter school news wording (BR-NB-34, AC-NB-31, 73, 88, 91; backend: `schoolNews` unit, `students.schoolNews`, `students.schoolNewsMonthTotal`,
+`announceRules.parity`; frontend: `noticeDisplay` (`splitMonthTotal` on the new words), `schoolNewsMonthTotal`). The unit tests give every
+moment in Malaysia time (`myt('2026-12-16T06:00:00')`) and every first day as the database keeps it (UTC midnight) — never local-time
+`new Date(y, m, d)`, which reads differently on a computer in another zone. `students.schoolNews` works out "today" and "N days ago" as
+Malaysian days for the same reason (before 8 AM in Malaysia, UTC's date is still yesterday). Covered: joining / joined, the year only
+when it differs from the Malaysian posting year (12:30 AM on 1 January is already the new year), a post made before 8 AM, a student
+with no first day read by the enrolment moment (23:00 UTC on 15 Dec = Wed 16 Dec) through the real `postEnrolmentNews`, and no new title,
+text or bell saying "Great news" or "warm welcome". Fixtures that only seed posts made before the change (`noticeFlows`,
+`schoolNewsWelcome`, `hr.staffNoticeCategories`, `notifications.logic`) keep the old words on purpose — old posts keep theirs.
+
+Staff Home order and Current focus (user, 2026-12-15; frontend: `teacherHomeComingUp` (card order, stand-ins), `staffHomeHeadings` (real
+headings in order; "For {next role}" once on the Current focus line), `staffHomeEntryPoints` (one `QuickActions` group per call, one
+training request for both), `currentFocusCard` (title only, aria-hidden "Required" tag + "…, required" name, `minmax(0, 1fr)`, empty-state
+lines)). Not tested: a `QuickActions` group with no tiles drawing nothing — neither group can be empty today (both always have at least
+three tiles); the spacing (24 px margins, the 15 px School news title — CSS, no layout in jsdom); the "Required" tag's colours; the heading
+line wrapping on a phone. `school-events.md` BR-EV-26 still places Coming up "before Next up" — the user's new order puts Next up first;
+the test follows the user, and the requirement needs the business analyst's update.
