@@ -27,7 +27,8 @@ let desk: Caller; // Front Desk Officer (Students)
 let tina: Caller; // Teacher
 let leadSeq = 0;
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today in Malaysia ('YYYY-MM-DD') — before 8 AM there, UTC's date is still yesterday. */
+const today = () => new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 beforeAll(async () => {
   await resetTables(notifications, userAuthRoles, users, teachers);
@@ -76,7 +77,7 @@ describe('School news — a new enrolment', () => {
     await enrol(today());
     const news = await newsFor(tina);
     expect(news).toHaveLength(1);
-    expect(news[0].title).toBe('Great news — a new student is joining Kindergarten (5Y)!');
+    expect(news[0].title).toBe('New student joining Kindergarten (5Y)');
     expect(JSON.stringify(news)).not.toContain('Aisha');
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
     expect(told.filter(n => n.kind === 'SCHOOL_NEWS').map(n => n.link)).toEqual([`/teachers/${TINA_TEACHER}/notices?news=${news[0].id}`]);
@@ -103,6 +104,24 @@ describe('School news — a new enrolment', () => {
     expect(await newsFor(tina)).toEqual([]);
   });
 
+  it('words the post in Malaysia days — no first day and enrolled at 11 PM UTC on 15 Dec reads “Starts Wed 16 Dec.”; and a first day of 16 Dec posted at 7:30 AM on the 17th has started (BR-NB-34)', async () => {
+    const quietly = async (extra: { enrolledAt?: string; startDate?: string }) => {
+      const r = await desk.call('POST', '/api/students', { leadId: await newLead(), enrolmentYear: 2026, enrolmentMonth: 12, packageId: PKG.standard, announce: false, ...extra });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body.id as string;
+    };
+    const lastPost = async () => (await db.select().from(schoolNews).orderBy(schoolNews.postedAt)).map(p => ({ title: p.title, body: p.body })).at(-1);
+    // No first day: the enrolment moment, 7 AM on Wed 16 Dec in Malaysia (an import's timestamp), posted that morning.
+    const imported = await quietly({ enrolledAt: '2026-12-15T23:00:00.000Z' });
+    expect((await db.select().from(students).where(eq(students.id, imported)))[0].startDate).toBeNull();
+    await postEnrolmentNews(imported, { now: new Date('2026-12-16T02:00:00Z') });
+    expect(await lastPost()).toEqual({ title: 'New student joining Kindergarten (5Y)', body: 'Starts Wed 16 Dec. Our first new enrolment in December!' });
+    // A first day of Wed 16 Dec, posted at 7:30 AM on Thu 17 Dec in Malaysia — still the 16th in UTC, yet the day has passed.
+    const early = await quietly({ startDate: '2026-12-16' });
+    await postEnrolmentNews(early, { now: new Date('2026-12-16T23:30:00Z') });
+    expect(await lastPost()).toEqual({ title: 'New student joined Kindergarten (5Y)', body: 'Started Wed 16 Dec. That\'s 2 new enrolments in December so far!' });
+  });
+
   it('lets the front desk hide a post for everyone — a teacher can’t', async () => {
     await enrol(today());
     const [post] = await newsFor(tina);
@@ -117,15 +136,16 @@ describe('School news — a new enrolment', () => {
 // 76). Each form has its own endpoint: ticked = announce true, unticked = false, and the imports send nothing.
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** The day this many days ago ('YYYY-MM-DD'), by the same clock the server here uses. */
-function daysAgo(n: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(x => String(x).padStart(2, '0')).join('-');
-}
+const MYT_MS = 8 * 60 * 60 * 1000;
+/** The Malaysian day this many days ago ('YYYY-MM-DD') — the server judges days in Malaysia, whatever this computer's zone. */
+const daysAgo = (n: number): string => new Date(Date.now() + MYT_MS - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-/** "Wed 9 Dec 2026" — as the post says it. */
-const inWords = (day: string) => { const [y, m, d] = day.split('-').map(Number); return `${WEEKDAYS[new Date(y, m - 1, d).getDay()]} ${d} ${MONTHS[m - 1]} ${y}`; };
+/** "Wed 9 Dec", or "Mon 6 Jan 2020" outside this Malaysian year — as the post says it (BR-NB-34). */
+const inWords = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  const thisYear = new Date(Date.now() + MYT_MS).getUTCFullYear();
+  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}${y === thisYear ? '' : ` ${y}`}`;
+};
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** What every post here ends with: each test starts with no posts, so it's the month's first (Malaysian month; §17, BR-NB-87). */
 const FIRST = () => ` Our first new enrolment in ${FULL_MONTHS[new Date(Date.now() + 8 * 60 * 60 * 1000).getUTCMonth()]}!`;
@@ -163,7 +183,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     const r = await send({ startDate: daysAgo(0), announce: true });
     expect(r.status).toBe(201);
     expect(await outcome()).toEqual({
-      posts: [`Starting ${inWords(daysAgo(0))}. Let's give them a warm welcome.${FIRST()}`], newsBells: ['u-tina'], newStudentBells: ['u-dora'], children: 1,
+      posts: [`Starts ${inWords(daysAgo(0))}.${FIRST()}`], newsBells: ['u-tina'], newStudentBells: ['u-dora'], children: 1,
     });
     expect(JSON.stringify(await newsFor(tina))).not.toContain('Aisha');
   });
@@ -177,7 +197,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     for (const day of [daysAgo(31), '2020-01-06']) {
       await db.delete(schoolNews);
       expect((await send({ startDate: day, announce: true })).status).toBe(201);
-      expect((await outcome()).posts, day).toEqual([`Started ${inWords(day)}. Say hello and give them a warm welcome.${FIRST()}`]);
+      expect((await outcome()).posts, day).toEqual([`Started ${inWords(day)}.${FIRST()}`]);
     }
     expect(await bells('SCHOOL_NEWS')).toEqual(['u-tina', 'u-tina']);
   });
@@ -202,7 +222,7 @@ describe.each(FORMS)('School news — “Announce the good news to staff” on $
     expect((await send(paid(40))).status).toBe(201);
     expect((await outcome()).posts).toEqual([]);
     expect((await send({ ...paid(40), announce: true })).status).toBe(201);
-    expect((await outcome()).posts).toEqual([`Started ${inWords(daysAgo(40))}. Say hello and give them a warm welcome.${FIRST()}`]);
+    expect((await outcome()).posts).toEqual([`Started ${inWords(daysAgo(40))}.${FIRST()}`]);
   });
 
   it('refuses a first day in the year 0026 (or before 2000) with “Check the year.” — no child, no post, no bell', async () => {

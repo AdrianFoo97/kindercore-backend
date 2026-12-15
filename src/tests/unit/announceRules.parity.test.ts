@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'fs';
 import path from 'path';
 import {
-  ENROLMENT_NEWS_SETTING, NEWS_MAX_PAST_START_DAYS, NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MAX, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_SETTING, monthTotalSentence,
+  ENROLMENT_NEWS_SETTING, NEWS_MAX_PAST_START_DAYS, NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MAX, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_SETTING, enrolmentNews, monthTotalSentence,
 } from '../../services/schoolNews.logic.js';
 
 // “Announce the good news to staff” works its starting tick out in the browser (announceRules.ts), while the server decides
@@ -54,8 +54,11 @@ describe.skipIf(!existsSync(FORM_RULES))('Announce to staff — the forms and th
     const source = read(NOTICE_DISPLAY).match(/export function splitMonthTotal[\s\S]*?= \/(.+)\/\.exec\(body\);/)?.[1];
     expect(source, 'splitMonthTotal’s pattern not found in noticeDisplay.ts').toBeTruthy();
     const split = new RegExp(source!);
-    const sample = 'Starting Mon 4 Jan 2027. Let\'s give them a warm welcome.';
-    for (const [n, total] of [[1, 'first new enrolment'], [3, '3 new enrolments']] as const) {
+    // The server's own words for the rest of the post (BR-NB-34), both ways round, before the total — as postEnrolmentNews joins them.
+    const posted = new Date('2026-12-15T02:00:00Z');
+    const samples = [new Date('2027-01-04T00:00:00Z'), new Date('2026-11-30T00:00:00Z')].map(start => enrolmentNews({ programme: 'Full Day', age: 4 }, start, posted)!.body);
+    expect(samples).toEqual(['Starts Mon 4 Jan 2027.', 'Started Mon 30 Nov.']);
+    for (const sample of samples) for (const [n, total] of [[1, 'first new enrolment'], [3, '3 new enrolments']] as const) {
       const body = `${sample} ${monthTotalSentence(n, 11)}`;
       const m = split.exec(body);
       expect(m?.[2], body).toBe(total);

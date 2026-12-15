@@ -18,7 +18,7 @@ import { PKG, seedPackages } from '../fixtures/students.js';
 
 const T0 = new Date('2026-01-01T00:00:00Z');
 const CHILD = 'Aisha Rahman';
-const WELCOME_SOON = 'Let\'s give them a warm welcome.';
+const JAN_4 = 'Starts Mon 4 Jan 2027.'; // posted in December 2026 for Mon 4 Jan 2027 (BR-NB-34)
 
 let server: LiveServer;
 let desk: Caller; // Front Desk Officer (Students)
@@ -73,15 +73,15 @@ describe('School news — the month’s total on each enrolment post', () => {
   it('counts first, 2, then 3 through December, leaves earlier posts as written, and the bell says the same (AC-NB-85)', async () => {
     await at('2026-12-03T10:00:00');
     await enrol('2027-01-04');
-    expect(await lastPost()).toBe(`Starting Mon 4 Jan 2027. ${WELCOME_SOON} Our first new enrolment in December!`);
+    expect(await lastPost()).toBe(`${JAN_4} Our first new enrolment in December!`);
     await at('2026-12-05T10:00:00');
     await enrol('2027-01-04');
     await at('2026-12-09T10:00:00');
     await enrol('2027-01-04');
     expect(await posts()).toEqual([
-      `Starting Mon 4 Jan 2027. ${WELCOME_SOON} Our first new enrolment in December!`,
-      `Starting Mon 4 Jan 2027. ${WELCOME_SOON} That's 2 new enrolments in December so far!`,
-      `Starting Mon 4 Jan 2027. ${WELCOME_SOON} That's 3 new enrolments in December so far!`,
+      `${JAN_4} Our first new enrolment in December!`,
+      `${JAN_4} That's 2 new enrolments in December so far!`,
+      `${JAN_4} That's 3 new enrolments in December so far!`,
     ]);
     const bells = await db.select().from(notifications).where(eq(notifications.kind, 'SCHOOL_NEWS')).orderBy(asc(notifications.createdAt));
     expect(bells.map(b => b.body)).toEqual(await posts());
@@ -117,7 +117,7 @@ describe('School news — the month’s total on each enrolment post', () => {
     const [, second] = await db.select().from(schoolNews).orderBy(asc(schoolNews.postedAt), asc(schoolNews.id));
     expect((await desk.call('POST', `/api/school-news/${second.id}/hide`)).status).toBe(200);
     await enrol('2027-01-04');
-    expect(await lastPost()).toBe(`Starting Mon 4 Jan 2027. ${WELCOME_SOON} That's 3 new enrolments in December so far!`);
+    expect(await lastPost()).toBe(`${JAN_4} That's 3 new enrolments in December so far!`);
     expect((await posts()).slice(0, 3)).toEqual(before);
   });
 
@@ -126,10 +126,10 @@ describe('School news — the month’s total on each enrolment post', () => {
     for (let i = 0; i < 3; i++) await enrol('2026-12-07');
     await at('2026-12-10T10:00:00');
     await enrol('2027-01-04');
-    expect(await lastPost()).toBe(`Starting Mon 4 Jan 2027. ${WELCOME_SOON} That's 4 new enrolments in December so far!`);
+    expect(await lastPost()).toBe(`${JAN_4} That's 4 new enrolments in December so far!`);
     await at('2027-01-01T00:30:00'); // still 31 December in UTC
     await enrol('2027-01-04');
-    expect(await lastPost()).toBe(`Starting Mon 4 Jan 2027. ${WELCOME_SOON} Our first new enrolment in January!`);
+    expect(await lastPost()).toBe('Starts Mon 4 Jan. Our first new enrolment in January!'); // posted in 2027 now: no year
   });
 
   it('never gives two enrolments made at the same moment the same number (AC-NB-89)', async () => {
@@ -147,9 +147,26 @@ describe('School news — the month’s total on each enrolment post', () => {
 
   it('keeps a post made before the total as it was, and counts it (AC-NB-90)', async () => {
     await at('2026-12-02T10:00:00');
-    const old = `Starting Mon 4 Jan 2027. ${WELCOME_SOON}`;
+    const old = 'Starting Mon 4 Jan 2027. Let\'s give them a warm welcome.'; // the wording before the total and before 2026-12-15
     await db.insert(schoolNews).values({ id: 'news-before', kind: 'ENROLMENT', sourceId: 'stu-before', title: 'Great news — a new student is joining Kindergarten (5Y)!', body: old, postedAt: new Date('2026-12-01T03:00:00Z') });
     await enrol('2027-01-04');
-    expect(await posts()).toEqual([old, `Starting Mon 4 Jan 2027. ${WELCOME_SOON} That's 2 new enrolments in December so far!`]);
+    expect(await posts()).toEqual([old, `${JAN_4} That's 2 new enrolments in December so far!`]);
+  });
+
+  it('keeps a “Great news” post made before the shorter wording as written, while the next post says neither “Great news” nor “warm welcome” (AC-NB-91)', async () => {
+    await at('2026-12-15T10:00:00');
+    const before = { title: 'Great news — a new student is joining Kindergarten (5Y)!', body: 'Starting Mon 4 Jan 2027. Let\'s give them a warm welcome. Our first new enrolment in December!' };
+    await db.insert(schoolNews).values({ id: 'news-great', kind: 'ENROLMENT', sourceId: 'stu-great', ...before, postedAt: new Date('2026-12-14T03:00:00Z') });
+    await enrol('2026-12-15');
+    await enrol('2026-11-30');
+    const rows = (await db.select().from(schoolNews).orderBy(asc(schoolNews.postedAt))).map(p => ({ title: p.title, body: p.body }));
+    expect(rows).toEqual([
+      before,
+      { title: 'New student joining Kindergarten (5Y)', body: 'Starts Tue 15 Dec. That\'s 2 new enrolments in December so far!' },
+      { title: 'New student joined Kindergarten (5Y)', body: 'Started Mon 30 Nov. That\'s 3 new enrolments in December so far!' },
+    ]);
+    const bells = await db.select().from(notifications).where(eq(notifications.kind, 'SCHOOL_NEWS'));
+    for (const said of [...rows.slice(1), ...bells].flatMap(r => [r.title, r.body])) expect(said).not.toMatch(/great news|warm welcome/i);
+    expect(bells.map(b => b.title).sort()).toEqual(['New student joined Kindergarten (5Y)', 'New student joining Kindergarten (5Y)']);
   });
 });

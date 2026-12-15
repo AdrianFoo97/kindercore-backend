@@ -3,6 +3,7 @@
 // the class and the start date — never the child's name, parents, fees or photo.
 
 import { storedDays, wholeDaysProblem } from './days.logic.js';
+import { malaysiaDate } from './staffAccess.service.js';
 
 export type SchoolNewsKind = 'ENROLMENT';
 
@@ -27,23 +28,29 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 /** "Full Day (4Y)" — the programme and the age group the package is for. */
 export const classLabel = (pkg: { programme: string; age: number }): string => `${pkg.programme} (${pkg.age}Y)`;
 
-/** "Wed 9 Dec 2026". */
-const dayText = (d: Date) => `${WEEKDAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+/** "Tue 15 Dec", or "Mon 4 Jan 2027" when the day isn't in `postYear` (BR-NB-34). `day` is a calendar day at UTC midnight. */
+const dayText = (day: Date, postYear: number) => {
+  const year = day.getUTCFullYear();
+  return `${WEEKDAYS[day.getUTCDay()]} ${day.getUTCDate()} ${MONTHS[day.getUTCMonth()]}${year === postYear ? '' : ` ${year}`}`;
+};
 
 /**
- * The post for a new enrolment, or null when it isn't news (a start date long
- * past — e.g. importing last year's students), unless someone chose to announce it. `today` and `start` are compared by day.
+ * The post for a new enrolment, or null when it isn't news (a start date long past — e.g. importing last year's students),
+ * unless someone chose to announce it. `start` and `now` are both judged as Malaysian days,
+ * so a post made before 08:00 Malaysia time doesn't read against yesterday.
  */
-export function enrolmentNews(pkg: { programme: string; age: number }, start: Date, today: Date, chosen = false): { title: string; body: string } | null {
-  const startDay = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
-  const todayDay = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  const daysPast = Math.round((todayDay - startDay) / DAY_MS);
+export function enrolmentNews(pkg: { programme: string; age: number }, start: Date, now: Date, chosen = false): { title: string; body: string } | null {
+  // Malaysia day of the start: right for a calendar date stored at UTC midnight (start date, picked enrolment date) and for
+  // a real moment (an imported or defaulted enrolledAt) alike.
+  const startDay = new Date(`${malaysiaDate(start)}T00:00:00Z`).getTime();
+  const today = new Date(`${malaysiaDate(now)}T00:00:00Z`);
+  const daysPast = Math.round((today.getTime() - startDay) / DAY_MS);
   if (daysPast > NEWS_MAX_PAST_START_DAYS && !chosen) return null;
-  return {
-    // For staff, so it reads as good news for the school (user, 2026-12-09: "should be an excited news, and why new friends").
-    title: daysPast > 0 ? `Great news — a new student has joined ${classLabel(pkg)}!` : `Great news — a new student is joining ${classLabel(pkg)}!`,
-    body: daysPast > 0 ? `Started ${dayText(start)}. Say hello and give them a warm welcome.` : `Starting ${dayText(start)}. Let's give them a warm welcome.`,
-  };
+  const date = dayText(new Date(startDay), today.getUTCFullYear());
+  // Short, so it fits the Home card (user, 2026-12-15); the month's total carries the excitement.
+  return daysPast > 0
+    ? { title: `New student joined ${classLabel(pkg)}`, body: `Started ${date}.` }
+    : { title: `New student joining ${classLabel(pkg)}`, body: `Starts ${date}.` };
 }
 
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
