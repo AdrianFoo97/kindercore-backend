@@ -777,7 +777,8 @@ async function runMigrations() {
       \`createdBy\` VARCHAR(191) NULL,
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
-      INDEX \`idx_pt_teacher\` (\`teacherId\`)
+      INDEX \`idx_pt_teacher\` (\`teacherId\`),
+      INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`)
     )`,
     // status enum is deliberately only 'redeemed'|'pending'|'delivered' —
     // see points.controller.ts; don't widen this to a stale 5-state enum.
@@ -1368,6 +1369,8 @@ async function runMigrations() {
     `ALTER TABLE \`StaffNotice\` ADD COLUMN \`categoryId\` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL`,
     `ALTER TABLE \`StaffNotice\` ADD INDEX \`StaffNotice_categoryId_idx\` (\`categoryId\`)`,
     `ALTER TABLE \`ScheduleBlock\` ADD INDEX \`ScheduleBlock_weekDate_branchId_idx\` (\`weekDate\`, \`branchId\`)`,
+    // The Leaderboard sums one month of grants per person: an index range read, not a scan of the whole ledger (ADR 0037).
+    `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
     `ALTER TABLE \`Classroom\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,

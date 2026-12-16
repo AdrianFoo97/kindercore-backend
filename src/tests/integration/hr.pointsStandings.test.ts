@@ -1,0 +1,168 @@
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { db, pool } from '../../db/client.js';
+import { departments, pointsTransactions, positions, teachers, users } from '../../db/schema.js';
+import { resetTables } from './testDb.js';
+import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
+import { PASSWORD, activeUser } from '../fixtures/users.js';
+
+// The Leaderboard over real HTTP, through the real login (`GET /api/teachers/:id/points/standings`; points-rewards.md
+// §6.5, BR-PTS-18, 19, 22, 42 to 49; AC-PTS-12 to 14, 40, 41; ADR 0037). The clock is faked: mid-December 2026 in
+// Malaysia, then 7 am on 1 January 2027.
+//
+// Academic's career path: A1, A2, A3 (on the board), A4 (beyond the first three steps), STAFF (outside the path).
+// Management: M1. December (this month) and November (last month):
+//   Ann Tan "Annie" (A1)  Dec 50 granted — plus a deduction, a refund, a lapse and a spend, none of which count
+//   Ben Lim (A2)          Dec 25 + 15 = 40; Nov 90 (1st last month) — reports to Lee Lead
+//   Cal Ng (A3)           Dec 30
+//   Dee Day (A1)          nothing — on the board with 0 points
+//   Lea Leaver (A1)       Nov 60; her last working day was 20 November
+//   Sen Senior (A4), Sue Support (STAFF), Noel (no position), Bo Boss (M1): Dec 500 each — none on the board
+//   Lee Lead (A4, built-in Team Lead), Otto Outsider (no position): viewers.
+
+const NOW = new Date('2026-01-01T00:00:00Z');
+const MID_DECEMBER = new Date('2026-12-15T04:00:00Z'); // 15 December, noon in Malaysia
+const NEW_YEAR_7AM = new Date('2026-12-31T23:00:00Z'); // 1 January 2027, 7 am in Malaysia (still 31 December in UTC)
+const teacher = (id: string, name: string, positionId: string | null, extra: Partial<typeof teachers.$inferInsert> = {}) =>
+  ({ id, name, color: '#7c3aed', positionId, createdAt: NOW, updatedAt: NOW, ...extra });
+let n = 0;
+const grant = (teacherId: string, date: string, delta: number, kind: 'earned' | 'deducted' | 'refunded' | 'lapsed' | 'redeemed' = 'earned') =>
+  ({ id: `tx-${++n}`, teacherId, kind, label: kind, delta, balanceAfter: 0, date, createdAt: NOW });
+
+let server: LiveServer;
+const WHO = ['ann', 'ben', 'dee', 'sue', 'lead', 'otto'] as const;
+const as = {} as Record<(typeof WHO)[number], Caller>;
+
+/** Moves the clock and signs everyone in again under it (a session is checked against the faked time). */
+async function at(time: Date) {
+  vi.setSystemTime(time);
+  for (const who of WHO) as[who] = await signIn(server.base, `${who}@kindertech.test`, PASSWORD);
+}
+
+beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(MID_DECEMBER);
+  await resetTables(pointsTransactions, users, teachers, positions, departments);
+  await db.insert(departments).values([
+    { departmentId: 'ACADEMIC', name: 'Academic', createdAt: NOW, updatedAt: NOW },
+    { departmentId: 'MGMT', name: 'Management', isManagement: true, createdAt: NOW, updatedAt: NOW },
+  ]);
+  const position = (positionId: string, departmentId: string, titleWeight: number, inCareerProgression = true) =>
+    ({ positionId, departmentId, name: positionId, titleWeight, inCareerProgression, createdAt: NOW, updatedAt: NOW });
+  await db.insert(positions).values([
+    position('A1', 'ACADEMIC', 1), position('A2', 'ACADEMIC', 2), position('A3', 'ACADEMIC', 3), position('A4', 'ACADEMIC', 4),
+    position('STAFF', 'ACADEMIC', 0.5, false), position('M1', 'MGMT', 10),
+  ]);
+  await db.insert(teachers).values([
+    teacher('t-ann', 'Ann Tan', 'A1'), teacher('t-lead', 'Lee Lead', 'A4'), teacher('t-ben', 'Ben Lim', 'A2', { reportsToTeacherId: 't-lead' }),
+    teacher('t-cal', 'Cal Ng', 'A3'), teacher('t-dee', 'Dee Day', 'A1'),
+    teacher('t-left', 'Lea Leaver', 'A1', { resignedAt: new Date('2026-11-20T00:00:00Z') }),
+    teacher('t-sen', 'Sen Senior', 'A4'), teacher('t-sup', 'Sue Support', 'STAFF'), teacher('t-nopos', 'Noel', null),
+    teacher('t-boss', 'Bo Boss', 'M1'), teacher('t-otto', 'Otto Outsider', null),
+  ]);
+  await db.insert(pointsTransactions).values([
+    grant('t-ann', '2026-12-03', 50), grant('t-ann', '2026-12-04', -30, 'deducted'), grant('t-ann', '2026-12-05', 200, 'refunded'),
+    grant('t-ann', '2026-12-06', -10, 'lapsed'), grant('t-ann', '2026-12-07', -20, 'redeemed'),
+    grant('t-ben', '2026-12-01', 25), grant('t-ben', '2026-12-31', 15), grant('t-ben', '2026-11-10', 90),
+    grant('t-cal', '2026-12-10', 30), grant('t-left', '2026-11-05', 60),
+    ...['t-sen', 't-sup', 't-nopos', 't-boss'].map(id => grant(id, '2026-12-02', 500)),
+  ]);
+  await db.insert(users).values([
+    await activeUser({ id: 'u-ann', email: 'ann@kindertech.test', role: 'USER', teacherId: 't-ann', displayName: 'Annie' }),
+    await activeUser({ id: 'u-ben', email: 'ben@kindertech.test', role: 'USER', teacherId: 't-ben' }),
+    await activeUser({ id: 'u-dee', email: 'dee@kindertech.test', role: 'USER', teacherId: 't-dee' }),
+    await activeUser({ id: 'u-sue', email: 'sue@kindertech.test', role: 'USER', teacherId: 't-sup' }),
+    await activeUser({ id: 'u-lead', email: 'lead@kindertech.test', role: 'USER', teacherId: 't-lead', authRoleId: 'builtin:TEAM_LEAD' }),
+    await activeUser({ id: 'u-otto', email: 'otto@kindertech.test', role: 'USER', teacherId: 't-otto' }),
+  ]);
+  server = await startLiveServer();
+  await at(MID_DECEMBER);
+}, 120_000);
+afterAll(async () => { vi.useRealTimers(); await server?.close(); await pool.end(); });
+
+const board = (who: Caller, teacherId: string, period = '') =>
+  who.call('GET', `/api/teachers/${teacherId}/points/standings${period ? `?period=${period}` : ''}`);
+/** Each listed row as 'rank name pts'. */
+const listed = (rows: { rank: number; displayName: string; pts: number }[]) => rows.map(r => `${r.rank} ${r.displayName} ${r.pts}`);
+
+describe('The Leaderboard — who is on it and how they rank', () => {
+  it('ranks by the points granted this month — a deduction, a refund, a lapse or a spend doesn’t count (AC-PTS-12)', async () => {
+    const r = await board(as.ann, 't-ann');
+    expect(r.status).toBe(200);
+    expect(r.body.period).toEqual({ start: '2026-12-01', end: '2026-12-31', label: 'December 2026', kind: 'current' });
+    expect(listed(r.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+  });
+
+  it('leaves off staff beyond the first three steps, outside a career path, with no position or in Management — and their points out of the team total (AC-PTS-13, 40)', async () => {
+    const r = await board(as.ann, 't-ann');
+    const named = JSON.stringify(r.body);
+    for (const off of ['t-sen', 't-sup', 't-nopos', 't-boss']) expect(named, off).not.toContain(off);
+    // 50 + 40 + 30 on the board this month, against November's own board: Ben's 90 and the leaver Lea's 60.
+    expect(r.body.team).toEqual({ totalPts: 120, vsPrevious: -30 });
+    // Someone not on it can still open it: it says they aren't on it.
+    const sue = await board(as.sue, 't-sup');
+    expect(sue.status).toBe(200);
+    expect(sue.body).toMatchObject({ onBoard: false, me: null });
+    expect(listed(sue.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+  });
+
+  it('names staff by their display name, else their full name (AC-PTS-41)', async () => {
+    const r = await board(as.ben, 't-ben');
+    expect(r.body.rows.map((x: { teacherId: string; displayName: string }) => [x.teacherId, x.displayName]))
+      .toEqual([['t-ann', 'Annie'], ['t-ben', 'Ben Lim'], ['t-cal', 'Cal Ng']]);
+  });
+
+  it('keeps someone who left on the months they worked, and off the months after', async () => {
+    const november = await board(as.ann, 't-ann', 'previous');
+    expect(november.body.period).toMatchObject({ start: '2026-11-01', end: '2026-11-30', label: 'November 2026', kind: 'previous' });
+    expect(listed(november.body.rows)).toEqual(['1 Ben Lim 90', '2 Lea Leaver 60']);
+    expect(JSON.stringify((await board(as.ann, 't-ann')).body)).not.toContain('t-left');
+  });
+});
+
+describe('The Leaderboard — what each person is sent', () => {
+  it('sends only the listed rows, the person’s own place and the climbers — no one else’s 0 points or drop', async () => {
+    const r = await board(as.ann, 't-ann');
+    expect(Object.keys(r.body).sort()).toEqual(['climbers', 'me', 'onBoard', 'period', 'rows', 'team']);
+    expect(JSON.stringify(r.body)).not.toContain('t-dee'); // on the board with 0 points: never sent to anyone else
+    expect(r.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBeNull(); // Ben dropped from 1st
+    expect(r.body.me).toBeNull(); // Annie is in the list
+    expect(r.body.climbers).toEqual([]);
+  });
+
+  it('shows someone on the board with 0 points their own place, with no rank or movement', async () => {
+    const r = await board(as.dee, 't-dee');
+    expect(r.body).toMatchObject({ onBoard: true, me: { teacherId: 't-dee', rank: 0, pts: 0, movement: null, isMe: true } });
+    expect(listed(r.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+  });
+
+  it('shows the person their own drop, and hides it from their manager looking at their board', async () => {
+    const own = await board(as.ben, 't-ben');
+    expect(own.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben')).toMatchObject({ isMe: true, rank: 2, movement: -1 });
+    const manager = await board(as.lead, 't-ben');
+    expect(manager.status).toBe(200);
+    expect(manager.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben')).toMatchObject({ isMe: true, rank: 2, movement: null });
+  });
+
+  it('lets only the person, or HR for someone in their team, open their board — as before (selfOrTeam)', async () => {
+    expect((await board(as.otto, 't-ben')).status).toBe(403);
+    expect((await board(as.lead, 't-ann')).status).toBe(403);
+    expect((await board(as.otto, 't-otto')).status).toBe(200);
+  });
+});
+
+describe('The Leaderboard — Malaysian months', () => {
+  it('at 7 am on 1 January in Malaysia, “This month” is January and “Last month” is December (AC-PTS-14)', async () => {
+    await db.insert(pointsTransactions).values(grant('t-cal', '2027-01-01', 70));
+    await at(NEW_YEAR_7AM);
+    try {
+      const january = await board(as.ann, 't-ann');
+      expect(january.body.period).toEqual({ start: '2027-01-01', end: '2027-01-31', label: 'January 2027', kind: 'current' });
+      expect(listed(january.body.rows)).toEqual(['1 Cal Ng 70']);
+      const december = await board(as.ann, 't-ann', 'previous');
+      expect(december.body.period.label).toBe('December 2026');
+      expect(listed(december.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+    } finally {
+      await at(MID_DECEMBER);
+    }
+  });
+});

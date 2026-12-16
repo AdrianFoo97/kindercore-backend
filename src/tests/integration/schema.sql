@@ -878,7 +878,8 @@ CREATE TABLE `PointsTransaction` (
   `createdBy` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_pt_teacher` (`teacherId`)
+  KEY `idx_pt_teacher` (`teacherId`),
+  KEY `PointsTransaction_kind_date_idx` (`kind`,`date`,`teacherId`,`delta`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

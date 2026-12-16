@@ -6,9 +6,9 @@ import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactions,
-  rewardRedemptions, teacherRewardGoals, teachers, positions, users,
+  rewardRedemptions, teacherRewardGoals, teachers, users,
 } from '../db/schema.js';
-import { entryTiers } from '../services/orgStructure.logic.js';
+import { standingsFor } from '../services/pointsStandings.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsDeductedMessage, myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
 import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
@@ -17,9 +17,6 @@ import {
   COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, totalBalance, type BalanceTotals,
 } from '../services/points.logic.js';
 import { patchOf } from '../validators/patchOf.js';
-
-/** The leaderboard compares staff on the first few career steps only (seniors aren't in the same race). */
-const LEADERBOARD_ENTRY_TIERS = 3;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Points & Rewards. Points only ever move via a manual supervisor grant
@@ -209,125 +206,14 @@ export async function deleteReward(req: Request, res: Response): Promise<void> {
   res.json({ ok: true });
 }
 
-// ── Monthly standings — the recognition surface for points earned. ──────────
-// Resets every calendar month. No money / no perks attached: positions are
-// for social motivation only. Returns full ordering so non-top-3 teachers
-// can see their movement (the real motivational lever).
+// ── The Leaderboard (points-rewards.md §6.5; ADR 0037) ───────────────────────
+// This or last Malaysian month, as the person at :teacherId sees it. The rules live in pointsStandings.logic; only
+// the top 5, the person’s own place and rises are sent. A drop shows only when the person themselves is looking.
 export async function getStandings(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
-  const period: 'current' | 'previous' =
-    req.query.period === 'previous' ? 'previous' : 'current';
-
-  // Calendar-month windows (local server time — same convention as the
-  // existing `earnedThisMonth` balance, so the two never disagree).
-  const now = new Date();
-  const baseY = now.getFullYear();
-  const baseM = now.getMonth();
-  const targetY = period === 'current' ? baseY : (baseM === 0 ? baseY - 1 : baseY);
-  const targetM = period === 'current' ? baseM : (baseM === 0 ? 11 : baseM - 1);
-  const compareY = targetM === 0 ? targetY - 1 : targetY;
-  const compareM = targetM === 0 ? 11 : targetM - 1;
-  const ym = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}`;
-  const targetYM = ym(targetY, targetM);
-  const compareYM = ym(compareY, compareM);
-  const targetStart = new Date(targetY, targetM, 1);
-  const targetEndEx = new Date(targetY, targetM + 1, 1);
-  const targetEnd   = new Date(targetY, targetM + 1, 0);
-
-  // One pass over the ledger; counts are small per school.
-  const txs = await db.select().from(pointsTransactions);
-  const sumFor = (yyyymm: string): Map<string, number> => {
-    const out = new Map<string, number>();
-    for (const t of txs) {
-      if (t.kind !== 'earned') continue;
-      if (t.date.slice(0, 7) !== yyyymm) continue;
-      out.set(t.teacherId, (out.get(t.teacherId) ?? 0) + t.delta);
-    }
-    return out;
-  };
-  const targetSums = sumFor(targetYM);
-  const compareSums = sumFor(compareYM);
-
-  // Visible universe — only career-path teachers at the entry tiers
-  // (each department's first LEADERBOARD_ENTRY_TIERS career steps). Keeps the competition
-  // fair: senior/management roles aren't in the same race as juniors,
-  // and non-progression positions (e.g. STAFF) sit outside the ladder.
-  // Resigned teachers vanish — they're no longer competing.
-  const [allTeachers, allPositions] = await Promise.all([
-    db.select().from(teachers),
-    db.select().from(positions),
-  ]);
-  // The first three steps of each department's career path (works with any rank values, decimals too).
-  const eligiblePositionIds = entryTiers(allPositions, LEADERBOARD_ENTRY_TIERS);
-  const visible = allTeachers.filter(t =>
-    (!t.resignedAt || new Date(t.resignedAt) >= targetStart)
-    && t.positionId !== null
-    && eligiblePositionIds.has(t.positionId),
-  );
-
-  // Sort by pts desc, with name as a deterministic tiebreaker (matters
-  // mostly at the 0-pts tail of the standings).
-  const sortPts = (pts: Map<string, number>) =>
-    [...visible]
-      .map(t => ({ t, pts: pts.get(t.id) ?? 0 }))
-      .sort((a, b) => b.pts - a.pts || a.t.name.localeCompare(b.t.name));
-
-  const ranked = sortPts(targetSums);
-  const prevRanked = sortPts(compareSums);
-  const prevRankByTeacher = new Map<string, number>();
-  prevRanked.forEach((r, i) => prevRankByTeacher.set(r.t.id, i + 1));
-
-  // A teacher is "new this period" when they were created within the
-  // target month — they have no prev-month rank to compare against.
-  const isNewThisPeriod = (t: typeof visible[0]) => {
-    if (!t.createdAt) return false;
-    const c = new Date(t.createdAt);
-    return c >= targetStart && c < targetEndEx;
-  };
-
-  const rows = ranked.map((r, i) => {
-    const rank = i + 1;
-    const isNew = isNewThisPeriod(r.t);
-    const prevRank = isNew ? null : (prevRankByTeacher.get(r.t.id) ?? null);
-    const delta = prevRank !== null ? prevRank - rank : null;
-    const ptsToAbove = i === 0 ? 0 : Math.max(0, ranked[i - 1].pts - r.pts);
-    return {
-      teacherId: r.t.id,
-      displayName: r.t.name,
-      color: r.t.color,
-      pts: r.pts,
-      rank, prevRank, delta, ptsToAbove,
-      isMe: r.t.id === teacherId,
-    };
-  });
-
-  const sumValues = (m: Map<string, number>) =>
-    [...m.values()].reduce((s, v) => s + v, 0);
-  const teamTotal = sumValues(targetSums);
-  const teamPrev  = sumValues(compareSums);
-
-  // Biggest climbers — positive rank delta only. The equaliser tile:
-  // recognises the teachers who pushed hardest, not just the leaders.
-  const climbers = rows
-    .filter(r => (r.delta ?? 0) > 0)
-    .sort((a, b) => (b.delta ?? 0) - (a.delta ?? 0) || a.rank - b.rank)
-    .slice(0, 3)
-    .map(r => ({ teacherId: r.teacherId, displayName: r.displayName, delta: r.delta as number }));
-
-  const monthLabel = targetStart.toLocaleString('en-MY', { month: 'long', year: 'numeric' });
-
-  res.json({
-    period: {
-      start: targetStart.toISOString().slice(0, 10),
-      end: targetEnd.toISOString().slice(0, 10),
-      label: monthLabel,
-      kind: period,
-    },
-    team: { totalPts: teamTotal, vsPrevious: teamTotal - teamPrev },
-    rows,
-    climbers,
-  });
+  const period = req.query.period === 'previous' ? 'previous' : 'current';
+  res.json(await standingsFor(teacherId, period, req.user?.teacherId === teacherId));
 }
 
 // ── Teacher: balance + goal ──────────────────────────────────────────────────

@@ -13,7 +13,9 @@ import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 //   • a later start — the kind isn't changed again, and a negative “earned” row still there is moved then (so a start
 //     that stopped between the two steps still finishes the move).
 //   • every start — on rewards not yet delivered, the voucher code and the stock instructions line the app used to make
-//     up are cleared, only where they're exactly what it made (BR-PTS-40, AC-PTS-32).
+//     up are cleared, only where they're exactly what it made (BR-PTS-40, AC-PTS-32);
+//   • the ledger gains the Leaderboard's index (kind, date, teacherId, delta) on the first start; later starts run with it
+//     already there.
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -67,6 +69,8 @@ beforeAll(async () => {
   await conn.query(readFileSync(resolve(ROOT, 'src/tests/integration/schema.sql'), 'utf8'));
   // Back to the release before: only "earned" and "redeemed".
   await conn.query("ALTER TABLE `PointsTransaction` MODIFY `kind` ENUM('earned','redeemed') NOT NULL");
+  // …and without the Leaderboard's index.
+  await conn.query('ALTER TABLE `PointsTransaction` DROP INDEX `PointsTransaction_kind_date_idx`');
   await row('a-grant', 'earned', 50);
   await row('b-deduction', 'earned', -10);              // a deduction, saved the old way
   await row('c-spend', 'redeemed', -30, 'rd-1');        // points spent on a reward
@@ -125,4 +129,11 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     ]);
     expect(log).toContain('[migrate] made-up voucher codes cleared on 2 redemption(s), stock instructions on 2');
   }, STARTS);
+
+  it('gives the ledger the Leaderboard’s index on the first start, and the later starts run with it already there', async () => {
+    // Three starts have run above, from a database without it; the second and third found it there and still started.
+    const cols = await rows<{ c: string }>(
+      "SELECT `COLUMN_NAME` AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'PointsTransaction' AND INDEX_NAME = 'PointsTransaction_kind_date_idx' ORDER BY `SEQ_IN_INDEX`", [DB]);
+    expect(cols.map(r => r.c)).toEqual(['kind', 'date', 'teacherId', 'delta']);
+  });
 });

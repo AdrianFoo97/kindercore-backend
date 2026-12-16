@@ -357,8 +357,7 @@ HR, HR Manager, an admin on the staff list, a leaver), `security.accessRoles`, `
 route's `pointsGranter()` before `grantPoints` — the self-grant refusal lives in the gate now, not the handler),
 `security.defaultTeacher`, `notifications.logic` / `notifications.personal` (the deduction bell), `startup.pointsKinds`; frontend:
 `pointsProblem`, `pointsRewardsAddPage`). `hr.points`'s `ledgerRow` makes a negative row without a redemption `deducted`, as the app
-does. Not tested yet: the Leaderboard leaving deductions out (`getStandings` filters `kind = 'earned'`, but it still works its month
-on the server's local clock — AC-PTS-14 — and needs positions on a career path; it comes with the board piece); the one-time "Grant
+does. The Leaderboard has its own paragraph below. Not tested yet: the one-time "Grant
 points" for school-built HR roles (BR-PTS-32, AC-PTS-20 middle clause) — not built, by ADR 0037 only if such roles exist; a deduction
 without a reason (AC-PTS-24 — `label` is required by the schema, but the audit log isn't built); AC-PTS-25, 26 (corrections log,
 whole-school HR correcting their own grant).
@@ -385,3 +384,18 @@ manager areas mocked; the chevron is the way out, "Back to …" only on "Reward 
 code by the server only — the redeemed reward's page shows whatever code it's sent (`rewardPages` proves it shows none when the
 server sends none); the start-up clean-up compares under the column's case-insensitive collation, so an HR-typed code that
 matched a made-up one but for letter case would be cleared too (no test — not a realistic code).
+
+Points release — the Leaderboard and Home's tiles (BR-PTS-18, 19, 22, 28, 42 to 49; AC-PTS-12 to 16, 36 to 41; ADR 0037): backend
+`pointsStandings.logic` (unit: shared and skipped ranks, ties at 5th, your own place, 0 points, movement — rises for all, your drop
+only to you and never when `viewerIsSelf` is false, none for "New" or from 0 — last month's own board with a leaver, climbers, the
+team total over the board's people, `monthBefore` / `monthBounds`), `hr.pointsStandings` (over HTTP with the clock faked to
+mid-December, then 7 am on 1 January Malaysia time — sign in again after moving it: only `earned` counts; beyond step 3, outside a
+career path, no position and Management are off; display names; a leaver on the months worked; nothing in the reply about anyone
+else's 0 or drop; a manager sees no drop on their report's row; the gate), `startup.pointsKinds` (its scratch database drops
+`PointsTransaction_kind_date_idx` to look like the release before; the index is there after three starts), `security.accessRules`
+(the standings route stays `selfOrTeam()`). Frontend: `leaderboardPage`, `segmentedControl` (44 on a phone, 36 wider — set
+`window.innerWidth` before rendering, as `useIsMobile` reads it when it mounts), `staffHomeEntryPoints` (Rewards and Leaderboard for
+everyone, no count; nine tiles), `teacherNavigation` (AC-PTS-16: Home lit and a back chevron on the Leaderboard and Rewards). The team
+total compares each month over its own board (a leaver counts in last month's; a newcomer doesn't) — pinned in the logic and HTTP
+tests. Not tested: whether "Next up" on Home ends above the tab bar at
+390 × 844 (layout — no jsdom layout, and the check needs a signed-in teacher with a timetable published today on the dev app).

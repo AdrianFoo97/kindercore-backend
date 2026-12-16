@@ -1,0 +1,151 @@
+import { describe, it, expect } from 'vitest';
+import {
+  BOARD_CLIMBERS, BOARD_TOP, buildStandings, monthBefore, monthBounds, rankByPoints, type BoardPerson,
+} from '../../services/pointsStandings.logic.js';
+
+// The Leaderboard's rules on their own (points-rewards.md §6.5, BR-PTS-42 to 46; AC-PTS-36 to 38, 40; ADR 0037). The board
+// never shames: only the top 5 with points, the viewer's own place, rises and "New" — never anyone else's 0 or drop.
+
+const person = (teacherId: string, displayName = teacherId, isNew = false): BoardPerson =>
+  ({ teacherId, displayName, color: `#${teacherId.padEnd(6, '0').slice(0, 6)}`, isNew });
+const pts = (entries: Record<string, number>) => new Map(Object.entries(entries));
+/** Each listed row as 'rank name pts'. */
+const listed = (rows: { rank: number; displayName: string; pts: number }[]) => rows.map(r => `${r.rank} ${r.displayName} ${r.pts}`);
+
+// AC-PTS-36's nine staff on the board: 50, 40, 40, 30, 20, 20, 10, 0 and 0 points.
+const NINE = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy'].map(n => person(n));
+const NINE_PTS = pts({ Ann: 50, Ben: 40, Cal: 40, Dee: 30, Eve: 20, Fay: 20, Gus: 10, Hal: 0 });
+
+describe('Leaderboard — ranks', () => {
+  it('lists six rows ranked 1st, 2nd, 2nd, 4th, 5th, 5th from 50, 40, 40, 30, 20, 20 — not the 10-point or 0-point staff (AC-PTS-36)', () => {
+    const s = buildStandings(NINE, NINE_PTS, [], pts({}), 'Ann', true);
+    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30', '5 Eve 20', '5 Fay 20']);
+    expect(BOARD_TOP).toBe(5);
+  });
+
+  it('lists everyone tied at 5th, however many, and puts people sharing a rank in name order', () => {
+    const people = ['Zed', 'Amy', 'Bob', 'Cy', 'Di', 'Ed', 'Flo'].map(n => person(n));
+    const s = buildStandings(people, pts({ Zed: 90, Amy: 80, Bob: 70, Cy: 60, Flo: 10, Ed: 10, Di: 10 }), [], pts({}), 'Zed', true);
+    expect(listed(s.rows)).toEqual(['1 Zed 90', '2 Amy 80', '3 Bob 70', '4 Cy 60', '5 Di 10', '5 Ed 10', '5 Flo 10']);
+  });
+
+  it('gives no rank to someone with 0 points, and skips the next rank after a tie', () => {
+    const ranks = rankByPoints(NINE, NINE_PTS);
+    expect(Object.fromEntries(ranks)).toEqual({ Ann: 1, Ben: 2, Cal: 2, Dee: 4, Eve: 5, Fay: 5, Gus: 7 });
+    expect(ranks.has('Hal')).toBe(false);
+    expect(ranks.has('Ivy')).toBe(false);
+  });
+});
+
+describe('Leaderboard — your own place', () => {
+  it('gives the 10-point viewer their own place, 7th with 10 points, under the list (AC-PTS-37)', () => {
+    const s = buildStandings(NINE, NINE_PTS, [], pts({}), 'Gus', true);
+    expect(s.me).toMatchObject({ teacherId: 'Gus', rank: 7, pts: 10, isMe: true });
+    expect(s.rows.some(r => r.isMe)).toBe(false);
+    expect(s.onBoard).toBe(true);
+  });
+
+  it('gives a 0-point viewer their place with no rank and no movement, even if they had points the month before (AC-PTS-37)', () => {
+    const s = buildStandings(NINE, NINE_PTS, NINE, pts({ Hal: 100 }), 'Hal', true);
+    expect(s.me).toMatchObject({ teacherId: 'Hal', rank: 0, pts: 0, movement: null });
+  });
+
+  it('has no separate place for a viewer already in the list, and none for someone not on the board', () => {
+    const inList = buildStandings(NINE, NINE_PTS, [], pts({}), 'Cal', true);
+    expect(inList.me).toBeNull();
+    expect(inList.rows.find(r => r.isMe)?.teacherId).toBe('Cal');
+    const off = buildStandings(NINE, NINE_PTS, [], pts({}), 'not-on-board', true);
+    expect(off).toMatchObject({ me: null, onBoard: false });
+    expect(off.rows.some(r => r.isMe)).toBe(false);
+  });
+});
+
+describe('Leaderboard — movement', () => {
+  // Last month: Ann 1st, Ben 2nd, Cal 3rd. This month Cal leads and Ann has dropped to 3rd.
+  const THREE = [person('Ann'), person('Ben'), person('Cal')];
+  const LAST = pts({ Ann: 90, Ben: 80, Cal: 70 });
+  const NOW = pts({ Cal: 50, Ben: 40, Ann: 30 });
+
+  it('hides a listed colleague’s drop from everyone else, but shows the drop on their own row when they look (AC-PTS-38)', () => {
+    const asBen = buildStandings(THREE, NOW, THREE, LAST, 'Ben', true);
+    expect(asBen.rows.find(r => r.teacherId === 'Ann')?.movement).toBeNull();
+    const asAnn = buildStandings(THREE, NOW, THREE, LAST, 'Ann', true);
+    expect(asAnn.rows.find(r => r.teacherId === 'Ann')).toMatchObject({ isMe: true, movement: -2 });
+  });
+
+  it('hides the person’s own drop when someone else is looking at their board (a manager or HR)', () => {
+    const asManager = buildStandings(THREE, NOW, THREE, LAST, 'Ann', false);
+    expect(asManager.rows.find(r => r.teacherId === 'Ann')).toMatchObject({ isMe: true, movement: null });
+  });
+
+  it('shows rises to everyone, and no movement when nothing changed', () => {
+    const s = buildStandings(THREE, NOW, THREE, LAST, 'Ben', true);
+    expect(s.rows.map(r => [r.teacherId, r.movement])).toEqual([['Cal', 2], ['Ben', null], ['Ann', null]]);
+  });
+
+  it('gives “New” no movement, and someone with 0 points last month none either', () => {
+    // Nia (joined this month) and Zero (0 last month) both lead Ann now; Ann, looking, sees her own drop — they show none.
+    const people = [person('Ann'), person('Nia', 'Nia', true), person('Zero')];
+    const s = buildStandings(people, pts({ Nia: 90, Zero: 80, Ann: 70 }), people, pts({ Ann: 50, Nia: 10 }), 'Ann', true);
+    expect(s.rows.map(r => [r.teacherId, r.isNew, r.movement])).toEqual([['Nia', true, null], ['Zero', false, null], ['Ann', false, -2]]);
+    expect(s.climbers).toEqual([]);
+  });
+
+  it('compares with last month’s own board: when last month’s 1st has since left, the one who was 2nd and leads now is “up 1” and a climber', () => {
+    const lastBoard = [person('Gone'), person('Ben'), person('Cal')];
+    const thisBoard = [person('Ben'), person('Cal')];
+    const s = buildStandings(thisBoard, pts({ Ben: 40, Cal: 30 }), lastBoard, pts({ Gone: 99, Ben: 80, Cal: 70 }), 'Cal', true);
+    expect(s.rows.find(r => r.teacherId === 'Ben')).toMatchObject({ rank: 1, movement: 1 });
+    expect(s.climbers.map(c => [c.teacherId, c.movement])).toEqual([['Ben', 1], ['Cal', 1]]);
+  });
+});
+
+describe('Leaderboard — climbers and the team total', () => {
+  it('shows at most three climbers, rises only, the biggest first and name order on a tie, each with their colour', () => {
+    const people = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay'].map(n => person(n));
+    // Last month: Fay 1st … Ann 6th. This month reversed, so Ann +5, Ben +3, Cal +1, Dee −1, Eve −3, Fay −5.
+    const last = pts({ Fay: 60, Eve: 50, Dee: 40, Cal: 30, Ben: 20, Ann: 10 });
+    const now = pts({ Ann: 60, Ben: 50, Cal: 40, Dee: 30, Eve: 20, Fay: 10 });
+    const s = buildStandings(people, now, people, last, 'Fay', true);
+    expect(s.climbers).toEqual([
+      { teacherId: 'Ann', displayName: 'Ann', color: '#Ann000', movement: 5 },
+      { teacherId: 'Ben', displayName: 'Ben', color: '#Ben000', movement: 3 },
+      { teacherId: 'Cal', displayName: 'Cal', color: '#Cal000', movement: 1 },
+    ]);
+    expect(BOARD_CLIMBERS).toBe(3);
+
+    // Two rising by the same amount: name order.
+    const tie = [person('Zoe'), person('Abe'), person('Top')];
+    const t = buildStandings(tie, pts({ Zoe: 50, Abe: 50, Top: 10 }), tie, pts({ Top: 90, Zoe: 20, Abe: 20 }), 'Top', true);
+    expect(t.climbers.map(c => c.teacherId)).toEqual(['Abe', 'Zoe']);
+  });
+
+  it('counts the team total over the people on the board only, against the month before (AC-PTS-40)', () => {
+    const board = [person('Ann'), person('Ben')];
+    // 'Boss' was granted points but isn't on the board (Management, say): never counted.
+    const s = buildStandings(board, pts({ Ann: 30, Ben: 20, Boss: 500 }), board, pts({ Ann: 10, Ben: 15, Boss: 400 }), 'Ann', true);
+    expect(s.team).toEqual({ totalPts: 50, vsPrevious: 25 });
+  });
+
+  it('compares the team total with last month’s own board: someone who has left since counts in last month’s, someone new this month doesn’t', () => {
+    const thisBoard = [person('Ann'), person('Ben'), person('Nia', 'Nia', true)];
+    const lastBoard = [person('Ann'), person('Ben'), person('Gone')];
+    // This month 30 + 20 + 40 = 90. Last month's board: 10 + 15 + Gone's 60 = 85 — Nia's 100 was before she was on it.
+    const s = buildStandings(thisBoard, pts({ Ann: 30, Ben: 20, Nia: 40 }), lastBoard, pts({ Ann: 10, Ben: 15, Gone: 60, Nia: 100 }), 'Ann', true);
+    expect(s.team).toEqual({ totalPts: 90, vsPrevious: 5 });
+  });
+});
+
+describe('Leaderboard — months', () => {
+  it('gives the month before, across January into December of the year before', () => {
+    expect(monthBefore('2027-01')).toBe('2026-12');
+    expect(monthBefore('2026-12')).toBe('2026-11');
+    expect(monthBefore('2026-10')).toBe('2026-09');
+  });
+
+  it('gives a month’s first and last day — February 2028 has 29, February 2027 has 28', () => {
+    expect(monthBounds('2028-02')).toEqual({ start: '2028-02-01', end: '2028-02-29' });
+    expect(monthBounds('2027-02')).toEqual({ start: '2027-02-01', end: '2027-02-28' });
+    expect(monthBounds('2026-12')).toEqual({ start: '2026-12-01', end: '2026-12-31' });
+  });
+});

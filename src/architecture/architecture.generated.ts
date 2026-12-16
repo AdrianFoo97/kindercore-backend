@@ -5517,8 +5517,8 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "notifications.logic",
         "notifications.service",
-        "orgStructure.logic",
         "points.logic",
+        "pointsStandings.service",
         "staffAccess.service"
       ],
       "controllers": [],
@@ -5526,7 +5526,6 @@ export const ARCHITECTURE: Architecture = {
         "PointsEarningRule",
         "PointsRewardItem",
         "PointsTransaction",
-        "Position",
         "RewardRedemption",
         "Teacher",
         "TeacherRewardGoal",
@@ -6216,6 +6215,24 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "pointsStandings.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsStandings.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Department",
+        "PointsTransaction",
+        "Position",
+        "Teacher",
+        "User"
+      ]
     },
     {
       "id": "poolMath.service",

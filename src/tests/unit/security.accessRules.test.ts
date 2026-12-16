@@ -115,6 +115,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/rewards')).toEqual(['selfOrTeam()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/points/standings')).toEqual(['selfOrTeam()']);
     for (const [m, p] of [
       ['POST', '/api/teachers/:teacherId/rewards/redeem'], ['PUT', '/api/teachers/:teacherId/points/goal'],
       ['DELETE', '/api/teachers/:teacherId/points/goal'], ['POST', '/api/teachers/:teacherId/points/seen'],
