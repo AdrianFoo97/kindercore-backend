@@ -23,17 +23,30 @@ const NO_PAY = 'Pay isn’t part of your access.';
 
 type Rule = { self: boolean; pay: boolean };
 
-function teamRule({ self, pay }: Rule, param: string) {
+/** Why this user may not reach `teacherId`'s record under the rule — or null when they may. The one copy of the rule. */
+async function teamRefusal({ self, pay }: Rule, req: Request, teacherId: string): Promise<string | null> {
+  if (isAdminRole(req.user?.role) || (self && !!req.user?.teacherId && req.user.teacherId === teacherId)) return null;
+  const grants = await resolveGrants(req.user!.id);
+  if (!grants.modules.has(MODULES.HR)) return 'Forbidden: not your record';
+  if (pay && !grants.views.has(SEE_PAY_VIEW)) return NO_PAY;
+  const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
+  return inStaffScope(scope, teacherId) ? null : OUTSIDE_TEAM;
+}
+
+function teamRule(rule: Rule, param: string) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isAdminRole(req.user?.role) || (self && isOwnTeacher(req, param))) { next(); return; }
-    const grants = await resolveGrants(req.user!.id);
-    if (!grants.modules.has(MODULES.HR)) { res.status(403).json({ message: 'Forbidden: not your record' }); return; }
-    if (pay && !grants.views.has(SEE_PAY_VIEW)) { res.status(403).json({ message: NO_PAY }); return; }
-    const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
-    if (!inStaffScope(scope, req.params[param])) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
+    const refusal = await teamRefusal(rule, req, req.params[param]);
+    if (refusal) { res.status(403).json({ message: refusal }); return; }
     next();
   };
 }
+
+/**
+ * selfOrTeam's rule as a check, for a record found by its own id rather than a `:teacherId` in the path (one
+ * redemption): themselves, an admin, or HR for someone in their team.
+ */
+export const mayReadRecordOf = async (req: Request, teacherId: string): Promise<boolean> =>
+  (await teamRefusal({ self: true, pay: false }, req, teacherId)) === null;
 
 /** Read a staff member's record: themselves, or HR for someone in their team (everyone with Whole-school HR). */
 export const selfOrTeam = (param = 'teacherId') => teamRule({ self: true, pay: false }, param);
@@ -125,8 +138,8 @@ export function pointsGranter(param = 'teacherId') {
 }
 
 /**
- * Something only the person themselves may change (their personal tasks, ADR 0033). Nobody else — not their manager, HR,
- * the Tools module or an admin.
+ * Something only the person themselves may change (their personal tasks, ADR 0033; spending their points — redeem, goal,
+ * seen — ADR 0037). Nobody else — not their manager, HR, the Tools module or an admin.
  */
 export function ownTeacher(param = 'teacherId') {
   return (req: Request, res: Response, next: NextFunction): void => {

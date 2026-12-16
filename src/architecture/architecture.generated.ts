@@ -2926,6 +2926,26 @@ export const ARCHITECTURE: Architecture = {
       "endpoints": [
         {
           "method": "GET",
+          "path": "/api/points/manage/rules",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "listAllRules",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/points/manage/rewards",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "listAllRewards",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/points/rules",
           "middleware": [
             "authMiddleware"
@@ -3047,7 +3067,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/seen",
           "middleware": [
             "authMiddleware",
-            "selfOrTeam()"
+            "ownTeacher()"
           ],
           "handler": "markPointsSeen",
           "controller": "points.controller"
@@ -3077,7 +3097,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/goal",
           "middleware": [
             "authMiddleware",
-            "selfOrTeam()"
+            "ownTeacher()"
           ],
           "handler": "setGoal",
           "controller": "points.controller"
@@ -3087,7 +3107,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/goal",
           "middleware": [
             "authMiddleware",
-            "selfOrTeam()"
+            "ownTeacher()"
           ],
           "handler": "clearGoal",
           "controller": "points.controller"
@@ -3107,7 +3127,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/redeem",
           "middleware": [
             "authMiddleware",
-            "selfOrTeam()"
+            "ownTeacher()"
           ],
           "handler": "redeemReward",
           "controller": "points.controller"
@@ -5509,7 +5529,8 @@ export const ARCHITECTURE: Architecture = {
         "Position",
         "RewardRedemption",
         "Teacher",
-        "TeacherRewardGoal"
+        "TeacherRewardGoal",
+        "User"
       ]
     },
     {

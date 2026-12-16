@@ -362,3 +362,26 @@ on the server's local clock — AC-PTS-14 — and needs positions on a career pa
 points" for school-built HR roles (BR-PTS-32, AC-PTS-20 middle clause) — not built, by ADR 0037 only if such roles exist; a deduction
 without a reason (AC-PTS-24 — `label` is required by the schema, but the audit log isn't built); AC-PTS-25, 26 (corrections log,
 whole-school HR correcting their own grant).
+
+Points release — only the owner spends (BR-PTS-13, 17, 33, AC-PTS-21; ADR 0037): `security.pointsSpend` (over HTTP: a Team Lead, an
+HR Manager and an admin are each refused redeem, set goal, clear goal and seen on a team member's points, with nothing changed, and can
+still read the balance, goal and redemptions; the owner and an admin on their own record can do all four; two "Set as goal" requests
+at once both succeed, leaving one goal — five rounds, because one round doesn't always overlap: the old select-then-insert failed on
+round 2), `security.accessRules` (the four routes pinned to `ownTeacher()`; the list of `ownTeacher` / `selfOrLineAbove` users),
+`security.defaultTeacher` (the four on a colleague, in MANAGER_ACTIONS). The Preview teacher view's switched-off Redeem / goal
+(AC-PTS-22) is tested on the frontend (`rewardPages`).
+
+Points release — what readers are sent, and the staff Rewards pages (BR-PTS-33, 34, 40, AC-PTS-21, 22, 32; ADR 0037):
+backend `security.pointsRead` (over HTTP: one redemption by id and by code — owner with the code, Team Lead in / out of their team,
+a colleague, HR Manager, admin; codes in the reward list only for the owner while HR's delivery list keeps them; the owner's history
+without `note` / `createdBy`; `name` = display name, else full name, also with no sign-in; live-only rules and rewards, the
+`/points/manage/*` lists for whole-school HR; a redeem saves no code or instructions; an em dash HR types reads back intact),
+`startup.pointsKinds` (third start: the made-up codes and the stock line cleared on undelivered rewards only, an HR-typed code and
+a delivered reward kept — the made-up code is built in the test the way the old app built it), `security.httpMatrix` (the two manage
+lists: HR and admin only). Frontend: `rewardPages` (a reward's page for a viewer and the owner, the catalogue groups, a redeemed
+reward, `useRewardsViewer` / `link()`), `rewardPagesBack` (rendered with the real `TeacherTopBar`, its bell, More menu and
+manager areas mocked; the chevron is the way out, "Back to …" only on "Reward not found"), `pointsRewardsSettingsPreview`
+(manage lists, `?preview=1`), `pointsRewardsAddPage` (mocks the manage lists now). Not tested: a viewer is kept from the voucher
+code by the server only — the redeemed reward's page shows whatever code it's sent (`rewardPages` proves it shows none when the
+server sends none); the start-up clean-up compares under the column's case-insensitive collation, so an HR-typed code that
+matched a made-up one but for letter case would be cleared too (no test — not a realistic code).

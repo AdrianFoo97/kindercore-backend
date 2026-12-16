@@ -67,6 +67,9 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Each staff member’s Talent matrix box (Performance × Values)', path: '/api/appraisal-analysis/matrix', allowed: ['hr', 'admin'] },
   { what: 'One month of the Talent matrix, for ticked forms (ADR 0029)', path: '/api/appraisal-analysis/matrix?forms=none,other&period=2026-11', allowed: ['hr', 'admin'] },
   { what: 'The Talent matrix setting — tags, cut-offs and box names', path: '/api/appraisal-analysis/matrix-setting', allowed: ['hr', 'admin'] },
+  // Every earning rule and reward, live or not (Settings): whole-school HR and admins. Staff read only the live ones.
+  { what: 'Every earning rule, retired ones included', path: '/api/points/manage/rules', allowed: ['hr', 'admin'] },
+  { what: 'Every reward, retired ones included', path: '/api/points/manage/rewards', allowed: ['hr', 'admin'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },

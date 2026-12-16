@@ -1756,6 +1756,19 @@ async function runMigrations() {
       const [moved] = await conn.execute<any>(
         "UPDATE `PointsTransaction` SET `kind` = 'deducted' WHERE `kind` = 'earned' AND `delta` < 0 AND `redemptionId` IS NULL");
       if (moved?.affectedRows) console.log(`[migrate] ${moved.affectedRows} points deduction(s) no longer counted as earned`);
+
+      // The app used to make up a voucher code ("COFFEE-1A2B3C4") and a stock "Submitted for approval…" line on every
+      // redemption (BR-PTS-40). On ones not yet delivered, clear both — only where they're exactly what the app made,
+      // never a code or note HR typed. Delivered ones keep what the person was given.
+      const [cleared] = await conn.execute<any>(
+        "UPDATE `RewardRedemption` SET `voucherCode` = NULL WHERE `status` <> 'delivered' AND `voucherCode` = " +
+        "CONCAT(UPPER(SUBSTRING_INDEX(`label`, ' ', 1)), '-', UPPER(RIGHT(REPLACE(`id`, '-', ''), 7)))");
+      const [unsaid] = await conn.execute<any>(
+        "UPDATE `RewardRedemption` SET `instructions` = NULL WHERE `status` <> 'delivered' AND `instructions` = " +
+        "'Submitted for approval. HR will follow up to issue or schedule this reward — check your email for next steps.'");
+      if (cleared?.affectedRows || unsaid?.affectedRows) {
+        console.log(`[migrate] made-up voucher codes cleared on ${cleared?.affectedRows ?? 0} redemption(s), stock instructions on ${unsaid?.affectedRows ?? 0}`);
+      }
     }
 
     // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every

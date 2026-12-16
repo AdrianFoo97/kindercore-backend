@@ -110,14 +110,20 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/teachers/:teacherId/pay-pools')).toEqual(['selfOrTeamPay()']);
   });
 
-  it('only “Grant points” holders grant or take off points (for their team, never their own), only whole-school HR edits the ledger; a teacher\'s own points are theirs or their team HR\'s', () => {
+  it('only “Grant points” holders grant or take off points (for their team, never their own), only whole-school HR edits the ledger; a teacher\'s points are read by them or their team HR, but spent — redeem, goal, seen — only by them (BR-PTS-33)', () => {
     expect(gateOf('POST', '/api/teachers/:teacherId/points/grant')).toEqual(['pointsGranter()']);
     expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
-    expect(gateOf('POST', '/api/teachers/:teacherId/rewards/redeem')).toEqual(['selfOrTeam()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/rewards')).toEqual(['selfOrTeam()']);
+    for (const [m, p] of [
+      ['POST', '/api/teachers/:teacherId/rewards/redeem'], ['PUT', '/api/teachers/:teacherId/points/goal'],
+      ['DELETE', '/api/teachers/:teacherId/points/goal'], ['POST', '/api/teachers/:teacherId/points/seen'],
+    ] as const) {
+      expect(gateOf(m, p), `${m} ${p}`).toEqual(['ownTeacher()']);
+    }
   });
 
-  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033)', () => {
+  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points shares the owner-only rule (ADR 0037)', () => {
     expect(gateOf('GET', '/api/teachers/:teacherId/personal-tasks')).toEqual(['selfOrLineAbove()']);
     for (const [m, p] of [
       ['POST', '/api/teachers/:teacherId/personal-tasks'], ['PATCH', '/api/teachers/:teacherId/personal-tasks/:taskId'],
@@ -128,8 +134,10 @@ describe('Security — every sensitive area is limited to the right role', () =>
     // Nothing else may use these two rules unnoticed: a new user is a new decision.
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
-      'DELETE /api/teachers/:teacherId/personal-tasks/:taskId', 'GET /api/teachers/:teacherId/personal-tasks',
-      'PATCH /api/teachers/:teacherId/personal-tasks/:taskId', 'POST /api/teachers/:teacherId/personal-tasks',
+      'DELETE /api/teachers/:teacherId/personal-tasks/:taskId', 'DELETE /api/teachers/:teacherId/points/goal',
+      'GET /api/teachers/:teacherId/personal-tasks', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
+      'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/seen',
+      'POST /api/teachers/:teacherId/rewards/redeem', 'PUT /api/teachers/:teacherId/points/goal',
     ]);
   });
 

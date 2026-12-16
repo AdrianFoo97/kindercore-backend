@@ -3,15 +3,16 @@ import { randomUUID } from 'crypto';
 import { asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
+import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactions,
-  rewardRedemptions, teacherRewardGoals, teachers, positions,
+  rewardRedemptions, teacherRewardGoals, teachers, positions, users,
 } from '../db/schema.js';
 import { entryTiers } from '../services/orgStructure.logic.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsDeductedMessage, myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
 import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
+import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import {
   COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, totalBalance, type BalanceTotals,
 } from '../services/points.logic.js';
@@ -56,7 +57,15 @@ async function ensureTeacher(teacherId: string, res: Response): Promise<boolean>
 
 // ── Earning rules (admin global CRUD) ────────────────────────────────────────
 
+// Staff read only what's live; Settings reads everything through the Whole-school HR "manage" routes (ADR 0037).
 export async function listRules(_req: Request, res: Response): Promise<void> {
+  const rows = await db.select().from(pointsEarningRules)
+    .where(eq(pointsEarningRules.active, true))
+    .orderBy(desc(pointsEarningRules.createdAt));
+  res.json(rows);
+}
+
+export async function listAllRules(_req: Request, res: Response): Promise<void> {
   const rows = await db.select().from(pointsEarningRules)
     .orderBy(desc(pointsEarningRules.createdAt));
   res.json(rows);
@@ -125,6 +134,13 @@ export async function deleteRule(req: Request, res: Response): Promise<void> {
 // ── Reward catalog (admin global CRUD) ───────────────────────────────────────
 
 export async function listRewards(_req: Request, res: Response): Promise<void> {
+  const rows = await db.select().from(pointsRewardItems)
+    .where(eq(pointsRewardItems.active, true))
+    .orderBy(desc(pointsRewardItems.createdAt));
+  res.json(rows);
+}
+
+export async function listAllRewards(_req: Request, res: Response): Promise<void> {
   const rows = await db.select().from(pointsRewardItems)
     .orderBy(desc(pointsRewardItems.createdAt));
   res.json(rows);
@@ -324,12 +340,16 @@ export async function getTeacherPoints(req: Request, res: Response): Promise<voi
     .where(eq(teacherRewardGoals.teacherId, teacherId));
   // pointsLastSeenAt drives the "new grants" banner on the Rewards
   // hub — earned transactions newer than this timestamp are "new".
-  const [teacher] = await db.select({ pointsLastSeenAt: teachers.pointsLastSeenAt })
-    .from(teachers).where(eq(teachers.id, teacherId));
+  // Their name as the app calls them (My Profile's display name on their sign-in), else their full name.
+  const [teacher] = await db.select({
+    pointsLastSeenAt: teachers.pointsLastSeenAt, name: teachers.name, displayName: users.displayName,
+  }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.id, teacherId)).limit(1);
   res.json({
     balance,
     goal: goal ? { rewardId: goal.rewardId, setAt: goal.setAt } : null,
     pointsLastSeenAt: teacher?.pointsLastSeenAt ?? null,
+    // Whose points — the view-only band names them when a manager or HR looks.
+    name: teacher?.displayName || teacher?.name || null,
   });
 }
 
@@ -352,7 +372,9 @@ export async function listTransactions(req: Request, res: Response): Promise<voi
   const rows = await db.select().from(pointsTransactions)
     .where(eq(pointsTransactions.teacherId, teacherId))
     .orderBy(desc(pointsTransactions.date), desc(pointsTransactions.createdAt));
-  res.json(rows);
+  // The person sees the reason, not who granted it or HR's internal note (ADR 0037); HR reading a team member's
+  // history keeps both.
+  res.json(isOwnTeacher(req) ? rows.map(r => ({ ...r, note: null, createdBy: null })) : rows);
 }
 
 // Manual supervisor grant / adjustment. A negative `amount` is a deduction — its own ledger kind, never counted as
@@ -528,7 +550,7 @@ export async function listRedemptions(req: Request, res: Response): Promise<void
   const rows = await db.select().from(rewardRedemptions)
     .where(eq(rewardRedemptions.teacherId, teacherId))
     .orderBy(desc(rewardRedemptions.redeemedDate), desc(rewardRedemptions.createdAt));
-  res.json(rows);
+  res.json(rows.map(r => ownView(req, r)));
 }
 
 // Admin workbench — every redemption across all teachers, newest
@@ -562,14 +584,21 @@ export async function getRedemption(req: Request, res: Response): Promise<void> 
   const [byId] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
   const row = byId
     ?? (await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.redemptionCode, id)))[0];
-  if (!row) { res.status(404).json({ message: 'Redemption not found' }); return; }
-  // A teacher sees only their own redemptions; HR / Admin see any.
-  if (row.teacherId !== req.user?.teacherId && !isAdminRole(req.user?.role)
-    && !(await resolveGrants(req.user!.id)).modules.has('HR')) {
+  // The same people who read the person's rewards list (selfOrTeam): themselves, admins, or HR for someone in their
+  // team. Anyone else gets the same 404 as a missing one, so a code can't be probed.
+  if (!row || !(await mayReadRecordOf(req, row.teacherId))) {
     res.status(404).json({ message: 'Redemption not found' });
     return;
   }
-  res.json(row);
+  res.json(ownView(req, row));
+}
+
+/**
+ * A voucher code can be spent, so only its owner gets it here — a manager or HR looking at the person's rewards sees
+ * the rest (BR-PTS-33; ADR 0037). HR's delivery list (`listAllRedemptions`, whole-school HR) keeps it: HR types it.
+ */
+function ownView<T extends { teacherId: string; voucherCode: string | null }>(req: Request, row: T): T {
+  return row.teacherId === req.user?.teacherId ? row : { ...row, voucherCode: null };
 }
 
 const redeemSchema = z.object({ rewardId: z.string().min(1).max(36) });
@@ -590,10 +619,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   const now = new Date();
   const today = todayISO();
   const redemptionId = randomUUID();
-  const isVoucher = /voucher|merch/i.test(item.label);
-  const voucherCode = isVoucher
-    ? `${item.label.split(' ')[0].toUpperCase()}-${redemptionId.replace(/-/g, '').slice(-7).toUpperCase()}`
-    : null;
+  // No voucher code or instructions yet: HR types the real ones when it's delivered (BR-PTS-40).
   const redemptionCode = `RDM-${today.replace(/-/g, '').slice(2)}-${redemptionId.slice(0, 4).toUpperCase()}`;
 
   const ok = await db.transaction(async (tx) => {
@@ -609,9 +635,9 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       icon: item.icon,
       pointsSpent: item.cost,
       status: 'redeemed',
-      voucherCode,
+      voucherCode: null,
       redemptionCode,
-      instructions: 'Submitted for approval. HR will follow up to issue or schedule this reward — check your email for next steps.',
+      instructions: null,
       redeemedDate: today,
       createdAt: now,
       updatedAt: now,
@@ -693,17 +719,10 @@ export async function setGoal(req: Request, res: Response): Promise<void> {
 
   const now = new Date();
   const setAt = todayISO();
-  const [existing] = await db.select().from(teacherRewardGoals)
-    .where(eq(teacherRewardGoals.teacherId, teacherId));
-  if (existing) {
-    await db.update(teacherRewardGoals)
-      .set({ rewardId: parsed.data.rewardId, setAt, updatedAt: now })
-      .where(eq(teacherRewardGoals.teacherId, teacherId));
-  } else {
-    await db.insert(teacherRewardGoals).values({
-      teacherId, rewardId: parsed.data.rewardId, setAt, updatedAt: now,
-    });
-  }
+  // One statement, so a double tap (two at once) sets the goal twice instead of the second insert failing.
+  await db.insert(teacherRewardGoals)
+    .values({ teacherId, rewardId: parsed.data.rewardId, setAt, updatedAt: now })
+    .onDuplicateKeyUpdate({ set: { rewardId: parsed.data.rewardId, setAt, updatedAt: now } });
   res.json({ rewardId: parsed.data.rewardId, setAt });
 }
 

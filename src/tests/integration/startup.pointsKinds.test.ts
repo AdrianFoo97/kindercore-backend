@@ -12,6 +12,8 @@ import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 //     redemption becomes “deducted”; grants, spends and a negative row tied to a redemption are left alone;
 //   • a later start — the kind isn't changed again, and a negative “earned” row still there is moved then (so a start
 //     that stopped between the two steps still finishes the move).
+//   • every start — on rewards not yet delivered, the voucher code and the stock instructions line the app used to make
+//     up are cleared, only where they're exactly what it made (BR-PTS-40, AC-PTS-32).
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -94,5 +96,33 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
       'a-grant earned 50', 'b-deduction deducted -10', 'c-spend redeemed -30', 'd-tied earned -5', 'e-late deducted -7',
     ]);
     expect(log).toContain('[migrate] 1 points deduction(s) no longer counted as earned');
+  }, STARTS);
+
+  it('clears the voucher codes and the stock “Submitted for approval” line the app used to make up, on rewards not yet delivered — never what HR typed or a delivered reward (BR-PTS-40)', async () => {
+    const STOCK = 'Submitted for approval. HR will follow up to issue or schedule this reward — check your email for next steps.';
+    // The code the app made before this release, exactly as it made it.
+    const madeUp = (id: string, label: string) => `${label.split(' ')[0].toUpperCase()}-${id.replace(/-/g, '').slice(-7).toUpperCase()}`;
+    const redemption = (id: string, label: string, status: string, voucherCode: string | null, instructions: string | null) => conn.query(
+      'INSERT INTO `RewardRedemption` (`id`, `teacherId`, `rewardId`, `label`, `icon`, `pointsSpent`, `status`, `voucherCode`, `redemptionCode`, `instructions`, `redeemedDate`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, 80, ?, ?, ?, ?, ?, ?, ?)',
+      [id, 't-tina', 'r-1', label, 'gift', status, voucherCode, `RDM-${id.slice(0, 8)}`, instructions, '2026-01-05', NOW, NOW]);
+    const A = '1a2b3c4d-0000-4000-8000-00000000a1b2'; // requested — made-up code and stock line
+    const B = '2b3c4d5e-0000-4000-8000-00000000b2c3'; // being arranged — made-up code, HR's own note
+    const C = '3c4d5e6f-0000-4000-8000-00000000c3d4'; // received — the person was given these, so they stay
+    const D = '4d5e6f70-0000-4000-8000-00000000d4e5'; // being arranged — a code HR typed, and the stock line
+    await redemption(A, 'Coffee voucher', 'redeemed', madeUp(A, 'Coffee voucher'), STOCK);
+    await redemption(B, 'Movie ticket', 'pending', madeUp(B, 'Movie ticket'), 'HR will hand it to you on Monday — bring your staff card.');
+    await redemption(C, 'Lunch voucher', 'delivered', madeUp(C, 'Lunch voucher'), STOCK);
+    await redemption(D, 'Coffee voucher', 'pending', 'KC-LUNCH-9F4M', STOCK);
+
+    const log = await startServer();
+    const after = await rows<{ id: string; voucherCode: string | null; instructions: string | null }>(
+      'SELECT `id`, `voucherCode`, `instructions` FROM `RewardRedemption` ORDER BY `id`');
+    expect(after).toEqual([
+      { id: A, voucherCode: null, instructions: null },
+      { id: B, voucherCode: null, instructions: 'HR will hand it to you on Monday — bring your staff card.' },
+      { id: C, voucherCode: madeUp(C, 'Lunch voucher'), instructions: STOCK },
+      { id: D, voucherCode: 'KC-LUNCH-9F4M', instructions: null },
+    ]);
+    expect(log).toContain('[migrate] made-up voucher codes cleared on 2 redemption(s), stock instructions on 2');
   }, STARTS);
 });

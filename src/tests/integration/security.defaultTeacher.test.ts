@@ -132,6 +132,11 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: 100, label: 'Helped me out' }],
     ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: -100, label: 'Took my stickers' }],
     ['PATCH', '/api/redemptions/any', { status: 'delivered' }],
+    // Spending a colleague's points — only the person themselves may (BR-PTS-33).
+    ['POST', `/api/teachers/${COLLEAGUE}/rewards/redeem`, { rewardId: 'any' }],
+    ['PUT', `/api/teachers/${COLLEAGUE}/points/goal`, { rewardId: 'any' }],
+    ['DELETE', `/api/teachers/${COLLEAGUE}/points/goal`],
+    ['POST', `/api/teachers/${COLLEAGUE}/points/seen`],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
     // Rewriting a new joiner's own onboarding steps — even their own.
     ['PUT', `/api/teachers/${ME.teacherId}/onboarding/own-steps`, { progress: [{ task: 'x', done: true }] }],
