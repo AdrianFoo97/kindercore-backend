@@ -133,6 +133,8 @@ export async function createEvent(input: EventInput, by: Actor, now = new Date()
 export async function editEvent(id: string, input: EventInput, version: number, by: Actor, now = new Date()): Promise<EventWriteResult> {
   const before = await loadEvent(id);
   if (!before) return { status: 'missing' };
+  // A stale version is a conflict whatever the rules say — otherwise the answer depends on timing (409 vs 400).
+  if (before.version !== version) return { status: 'conflict', event: before };
   const today = malaysiaDate(now);
   const staff = await currentStaff(now);
   const problem = actionProblem(before, 'edit', today) ?? eventInputProblem(input, today, before) ?? inChargeProblem(input, staff, before);
@@ -179,6 +181,8 @@ export async function editEvent(id: string, input: EventInput, version: number, 
 export async function confirmEvent(id: string, version: number, by: Actor, input?: EventInput, now = new Date()): Promise<EventWriteResult> {
   const before = await loadEvent(id);
   if (!before) return { status: 'missing' };
+  // A stale version is a conflict whatever the rules say — otherwise the answer depends on timing (409 vs 400).
+  if (before.version !== version) return { status: 'conflict', event: before };
   const today = malaysiaDate(now);
   const staff = await currentStaff(now);
   if (input) {

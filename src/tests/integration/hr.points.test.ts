@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { asc, eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { teachers, positions, pointsTransactions, pointsRewardItems, pointsEarningRules, rewardRedemptions } from '../../db/schema.js';
 import {
-  grantPoints, getTeacherPoints, redeemReward, updateTransaction, deleteTransaction, updateRedemption,
+  teachers, positions, pointsTransactionChanges, pointsTransactions, pointsRewardItems, pointsEarningRules, rewardRedemptions,
+} from '../../db/schema.js';
+import {
+  grantPoints, getTeacherPoints, redeemReward, updateTransaction, removeTransaction, updateRedemption,
   createRule, updateRule, createReward, updateReward,
 } from '../../controllers/points.controller.js';
 import { resetTables } from './testDb.js';
@@ -19,7 +21,7 @@ const HR = { id: 'u-hr', email: 'hr@kindertech.test', role: 'ADMIN', teacherId: 
 const T = 't-1';
 
 beforeEach(async () => {
-  await resetTables(pointsTransactions, rewardRedemptions, pointsRewardItems, pointsEarningRules, teachers, positions);
+  await resetTables(pointsTransactionChanges, pointsTransactions, rewardRedemptions, pointsRewardItems, pointsEarningRules, teachers, positions);
   await db.insert(positions).values(positionRows);
   await db.insert(teachers).values(teacherRows);
   await db.insert(pointsRewardItems).values([
@@ -56,6 +58,19 @@ async function ledgerRow(id: string, delta: number, minute: number, redemptionId
     id, teacherId: T, kind: kind ?? (delta > 0 ? 'earned' : redemptionId ? 'redeemed' : 'deducted'), label: id, delta, balanceAfter: 0,
     date: '2026-01-05', redemptionId, createdAt: new Date(Date.UTC(2026, 0, 5, 9, minute)),
   });
+}
+
+/** HR corrects a grant or a deduction — always with a reason (BR-PTS-8). */
+async function edit(id: string, body: object) {
+  const r = res();
+  await updateTransaction(reqWith({ params: { id }, body: { reason: 'Entered wrongly', ...body }, user: HR }), r);
+  return r;
+}
+/** HR removes a grant or a deduction — always with a reason. */
+async function remove(id: string) {
+  const r = res();
+  await removeTransaction(reqWith({ params: { id }, body: { reason: 'Entered wrongly' }, user: HR }), r);
+  return r;
 }
 
 describe('HR — points balance', () => {
@@ -119,11 +134,11 @@ describe('HR — correcting the points ledger', () => {
     await ledgerRow('g2', 30, 1);
     await ledgerRow('g3', 20, 2);
 
-    await updateTransaction(reqWith({ params: { id: 'g1' }, body: { amount: 40 } }), res());
+    expect((await edit('g1', { amount: 40 })).statusCode).toBe(200);
     let rows = await db.select().from(pointsTransactions).orderBy(asc(pointsTransactions.createdAt));
     expect(rows.map(r => r.balanceAfter)).toEqual([40, 70, 90]);
 
-    await deleteTransaction(reqWith({ params: { id: 'g2' } }), res());
+    expect((await remove('g2')).statusCode).toBe(200);
     rows = await db.select().from(pointsTransactions).orderBy(asc(pointsTransactions.createdAt));
     expect(rows.map(r => r.balanceAfter)).toEqual([40, 60]);
   });
@@ -131,23 +146,16 @@ describe('HR — correcting the points ledger', () => {
   it('refuses an edit or delete that would leave the balance below zero', async () => {
     await ledgerRow('g1', 100, 0);
     await ledgerRow('spend', -80, 1, 'rd-1');
-    const edit = res();
-    await updateTransaction(reqWith({ params: { id: 'g1' }, body: { amount: 50 } }), edit);
-    expect(edit.statusCode).toBe(400);
-    const del = res();
-    await deleteTransaction(reqWith({ params: { id: 'g1' } }), del);
-    expect(del.statusCode).toBe(400);
+    expect(await edit('g1', { amount: 50 })).toMatchObject({ statusCode: 400, body: { message: 'This edit would take the balance below zero.' } });
+    expect(await remove('g1')).toMatchObject({ statusCode: 400, body: { message: 'Removing this would take the balance below zero.' } });
     expect((await balance()).current).toBe(20);
   });
 
   it('won\'t let HR edit or delete the points spent on a redemption', async () => {
     await ledgerRow('g1', 100, 0);
     await ledgerRow('spend', -80, 1, 'rd-1');
-    const edit = res();
-    await updateTransaction(reqWith({ params: { id: 'spend' }, body: { amount: -1 } }), edit);
-    const del = res();
-    await deleteTransaction(reqWith({ params: { id: 'spend' } }), del);
-    expect([edit.statusCode, del.statusCode]).toEqual([400, 400]);
+    expect(await edit('spend', { amount: -1 })).toMatchObject({ statusCode: 400, body: { message: 'Only a grant or a deduction can be corrected here.' } });
+    expect(await remove('spend')).toMatchObject({ statusCode: 400, body: { message: 'Only a grant or a deduction can be removed here.' } });
     expect((await balance()).current).toBe(20);
   });
 });
@@ -180,11 +188,6 @@ describe('HR — fulfilling a redemption', () => {
 describe('HR — deductions (BR-PTS-35)', () => {
   const rowsOf = async () => (await db.select().from(pointsTransactions).orderBy(asc(pointsTransactions.createdAt)))
     .map(r => ({ id: r.id, kind: r.kind, delta: r.delta, label: r.label }));
-  async function edit(id: string, body: object) {
-    const r = res();
-    await updateTransaction(reqWith({ params: { id }, body }), r);
-    return r;
-  }
 
   it('saves points taken off as a deduction, lowering the balance but never this month’s or the lifetime earned points', async () => {
     await grant(100);
@@ -217,19 +220,12 @@ describe('HR — deductions (BR-PTS-35)', () => {
     expect(relabel.statusCode).toBe(200);
     expect(relabel.body).toMatchObject({ kind: 'deducted', delta: -10, label: 'Late for duty twice' });
     expect((await edit('d1', { amount: -5 })).body).toMatchObject({ kind: 'deducted', delta: -5, balanceAfter: 45 });
-    const del = res();
-    await deleteTransaction(reqWith({ params: { id: 'd1' } }), del);
-    expect(del.statusCode).toBe(200);
+    expect((await remove('d1')).statusCode).toBe(200);
     expect(await balance()).toEqual({ current: 50, earnedThisMonth: 0, lifetimeEarned: 50 }); // January rows; "this month" is today
   });
 });
 
 describe('HR — points limits, refused rather than changed', () => {
-  async function edit(id: string, body: object) {
-    const r = res();
-    await updateTransaction(reqWith({ params: { id }, body }), r);
-    return r;
-  }
 
   it('takes a grant or a deduction of up to 10,000 points, and refuses 10,001 either way', async () => {
     expect((await grant(10_000)).statusCode).toBe(201);
@@ -242,7 +238,9 @@ describe('HR — points limits, refused rather than changed', () => {
 
   it('refuses correcting a grant to more than 10,000 points, and keeps it as it was', async () => {
     await ledgerRow('g1', 50, 0);
-    expect((await edit('g1', { amount: 10_001 })).statusCode).toBe(400);
+    const tooBig = await edit('g1', { amount: 10_001 });
+    expect(tooBig.statusCode).toBe(400);
+    expect(tooBig.body.errors.map((e: { path: string[] }) => e.path.join('.'))).toEqual(['amount']); // the amount, not the reason
     expect((await edit('g1', { amount: 10_000 })).statusCode).toBe(200);
     expect((await balance()).current).toBe(10_000);
   });
@@ -290,14 +288,8 @@ describe('HR — rows HR can’t correct (AC-PTS-7)', () => {
     await ledgerRow('refund', 30, 1, null, 'refunded');
     await ledgerRow('lapse', -130, 2, null, 'lapsed');
     for (const id of ['refund', 'lapse']) {
-      const edit = res();
-      await updateTransaction(reqWith({ params: { id }, body: { label: 'Changed' } }), edit);
-      expect(edit.statusCode, id).toBe(400);
-      expect(edit.body.message).toBe('Only a grant or a deduction can be corrected here.');
-      const del = res();
-      await deleteTransaction(reqWith({ params: { id } }), del);
-      expect(del.statusCode, id).toBe(400);
-      expect(del.body.message).toBe('Only a grant or a deduction can be removed here.');
+      expect(await edit(id, { label: 'Changed' }), id).toMatchObject({ statusCode: 400, body: { message: 'Only a grant or a deduction can be corrected here.' } });
+      expect(await remove(id), id).toMatchObject({ statusCode: 400, body: { message: 'Only a grant or a deduction can be removed here.' } });
     }
     const rows = await db.select().from(pointsTransactions);
     expect(rows.map(r => `${r.id} ${r.label} ${r.delta}`).sort()).toEqual(['g1 g1 100', 'lapse lapse -130', 'refund refund 30']);

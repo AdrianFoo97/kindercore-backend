@@ -884,6 +884,25 @@ CREATE TABLE `PointsTransaction` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PointsTransactionChange` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action` enum('corrected','removed') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oldDelta` int NOT NULL,
+  `newDelta` int DEFAULT NULL,
+  `oldLabel` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `newLabel` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `changedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `changedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `changedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `PointsTransactionChange_teacher_idx` (`teacherId`,`changedAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `Position` (
   `positionId` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,

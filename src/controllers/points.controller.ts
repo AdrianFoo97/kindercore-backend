@@ -1,21 +1,23 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { asc, desc, eq } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
-  pointsEarningRules, pointsRewardItems, pointsTransactions,
+  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions,
   rewardRedemptions, teacherRewardGoals, teachers, users,
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
-import { myPointsDeductedMessage, myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
+import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
 import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
 import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import {
-  COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, totalBalance, type BalanceTotals,
+  COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, replayBalances, totalBalance,
+  type BalanceTotals,
 } from '../services/points.logic.js';
+import { nameOf } from '../services/userNames.service.js';
 import { patchOf } from '../validators/patchOf.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -324,108 +326,153 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
   res.status(201).json(created);
 }
 
-// Walk a teacher's ledger in chronological order and rewrite each row's
-// balanceAfter so the displayed running balance stays correct after
-// an edit or delete. balanceAfter is a UI helper — the real balance is
-// always derived from sum(delta) via computeBalance — but if we leave
-// it stale, the per-row history reads as nonsense to HR and teachers.
-async function recomputeBalanceAfter(teacherId: string): Promise<number> {
-  const rows = await db.select().from(pointsTransactions)
-    .where(eq(pointsTransactions.teacherId, teacherId))
-    .orderBy(asc(pointsTransactions.date), asc(pointsTransactions.createdAt));
-  let running = 0;
-  for (const r of rows) {
-    running += r.delta;
-    if (r.balanceAfter !== running) {
-      await db.update(pointsTransactions)
-        .set({ balanceAfter: running })
-        .where(eq(pointsTransactions.id, r.id));
-    }
-  }
-  return running;
-}
+// ── Correcting a grant or deduction (BR-PTS-8, 36) ──────────────────────────
+// Whole-school HR with "Grant points" (the route's pointsCorrector), never on their own points. A reason is required; the
+// change, its log row and every running balance it moves are one transaction under the person's ledger lock, so a
+// redeem at the same moment can't spend points the correction takes away.
 
-// Edit a manual grant or deduction. Redemption-linked rows are
-// rejected — those mirror the RewardRedemption record and should
-// only change via the redemption flow.
+const reasonField = z.string({ error: 'Give a reason.' }).trim().min(1, 'Give a reason.').max(REASON_MAX);
 const updateTxSchema = z.object({
   amount: adjustmentAmount.optional(),
   label: z.string().min(1).max(191).optional(),
   note: z.string().max(2000).nullable().optional(),
+  reason: reasonField,
 });
+const removeTxSchema = z.object({ reason: reasonField });
+
+type LedgerRow = typeof pointsTransactions.$inferSelect;
+type Edit = { amount?: number; label?: string; note?: string | null };
+type Refusal = { status: number; message: string };
+type Changed = { before: LedgerRow; after: LedgerRow | null; changed: boolean };
+
+async function changeAdjustment(req: Request, id: string, edit: Edit | 'remove', reason: string): Promise<Refusal | Changed> {
+  const removing = edit === 'remove';
+  const [found] = await db.select({ teacherId: pointsTransactions.teacherId }).from(pointsTransactions)
+    .where(eq(pointsTransactions.id, id));
+  if (!found) return { status: 404, message: 'Transaction not found' };
+  if (found.teacherId === req.user?.teacherId) {
+    return { status: 403, message: 'You can’t change your own points.' };
+  }
+  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt })
+    .from(teachers).where(eq(teachers.id, found.teacherId));
+  if (person && hasLeft(person.resignedAt)) {
+    return { status: 403, message: `${person.name} has left, so their points can’t change.` };
+  }
+  // A name or nothing — never their email: the log is shown on screen.
+  const changedByName = (await nameOf(req.user!.id, '')) || null;
+
+  return db.transaction(async (tx): Promise<Refusal | Changed> => {
+    await lockTeacherLedger(tx, found.teacherId);
+    const rows = await tx.select().from(pointsTransactions).where(eq(pointsTransactions.teacherId, found.teacherId));
+    const before = rows.find(r => r.id === id);
+    if (!before) return { status: 404, message: 'Transaction not found' };
+    if (before.redemptionId || !isAdjustment(before.kind)) {
+      return { status: 400, message: `Only a grant or a deduction can be ${removing ? 'removed' : 'corrected'} here.` };
+    }
+    // The row's kind follows its sign, so an edit can't turn a grant into a deduction or back — remove it and add a new one.
+    if (!removing && edit.amount !== undefined && kindForAdjustment(edit.amount) !== before.kind) {
+      return { status: 400, message: before.kind === 'deducted'
+        ? 'A deduction stays a deduction. Remove it and grant points instead.'
+        : 'A grant stays a grant. Remove it and make a deduction instead.' };
+    }
+    const after: LedgerRow | null = removing ? null : {
+      ...before,
+      delta: edit.amount ?? before.delta,
+      label: edit.label ?? before.label,
+      note: edit.note !== undefined ? edit.note : before.note,
+    };
+    if (after && after.delta === before.delta && after.label === before.label && after.note === before.note) {
+      return { before, after: before, changed: false };
+    }
+    // The balance as a whole never goes below zero (BR-PTS-3).
+    const remaining = after ? rows.map(r => (r.id === id ? after : r)) : rows.filter(r => r.id !== id);
+    if (remaining.reduce((sum, r) => sum + r.delta, 0) < 0) {
+      return { status: 400, message: removing
+        ? 'Removing this would take the balance below zero.'
+        : 'This edit would take the balance below zero.' };
+    }
+
+    if (after) {
+      await tx.update(pointsTransactions).set({ delta: after.delta, label: after.label, note: after.note })
+        .where(eq(pointsTransactions.id, id));
+    } else {
+      await tx.delete(pointsTransactions).where(eq(pointsTransactions.id, id));
+    }
+    await tx.insert(pointsTransactionChanges).values({
+      id: randomUUID(),
+      transactionId: id,
+      teacherId: before.teacherId,
+      action: after ? 'corrected' : 'removed',
+      oldDelta: before.delta,
+      newDelta: after?.delta ?? null,
+      oldLabel: before.label,
+      newLabel: after?.label ?? null,
+      reason,
+      changedByUserId: req.user?.id ?? null,
+      changedByName,
+      changedAt: new Date(),
+    });
+    // Every running balance from the change on, worked out again (BR-PTS-8).
+    for (const row of replayBalances(remaining)) {
+      await tx.update(pointsTransactions).set({ balanceAfter: row.balanceAfter }).where(eq(pointsTransactions.id, row.id));
+    }
+    return { before, after, changed: true };
+  });
+}
+
+/** Tell the person what changed and why — only what they can see: the amount or the reason shown (BR-PTS-36). */
+async function notifyCorrection(req: Request, { before, after }: Changed, reason: string): Promise<void> {
+  if (after && after.delta === before.delta && after.label === before.label) return;
+  await notifyOwner(teacherId => myPointsCorrectedMessage({
+    teacherId, label: after?.label ?? before.label, before: before.delta, after: after?.delta ?? null, reason,
+  }), { teacherId: before.teacherId }, { actorUserId: req.user?.id ?? null });
+}
 
 export async function updateTransaction(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
   const parsed = updateTxSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
-  if (!existing) { res.status(404).json({ message: 'Transaction not found' }); return; }
-  if (existing.redemptionId || !isAdjustment(existing.kind)) {
-    res.status(400).json({ message: 'Only a grant or a deduction can be corrected here.' });
-    return;
-  }
-  // The row's kind follows its sign, so an edit can't turn a grant into a deduction or back — remove it and add a new one.
-  if (parsed.data.amount !== undefined && kindForAdjustment(parsed.data.amount) !== existing.kind) {
-    res.status(400).json({ message: existing.kind === 'deducted'
-      ? 'A deduction stays a deduction. Remove it and grant points instead.'
-      : 'A grant stays a grant. Remove it and make a deduction instead.' });
-    return;
-  }
-
-  const patch: Record<string, unknown> = {};
-  if (parsed.data.amount !== undefined) patch.delta = parsed.data.amount;
-  if (parsed.data.label !== undefined) patch.label = parsed.data.label;
-  if (parsed.data.note !== undefined) patch.note = parsed.data.note;
-  if (Object.keys(patch).length === 0) {
-    res.json(existing);
-    return;
-  }
-
-  // Simulate the new total before applying. If it would dip negative,
-  // reject — the ledger must stay non-negative as a whole.
-  if (parsed.data.amount !== undefined) {
-    const all = await db.select().from(pointsTransactions)
-      .where(eq(pointsTransactions.teacherId, existing.teacherId));
-    const newTotal = all.reduce((sum, r) =>
-      sum + (r.id === id ? parsed.data.amount! : r.delta), 0);
-    if (newTotal < 0) {
-      res.status(400).json({ message: 'This edit would take the balance below zero.' });
-      return;
-    }
-  }
-
-  await db.update(pointsTransactions).set(patch).where(eq(pointsTransactions.id, id));
-  await recomputeBalanceAfter(existing.teacherId);
-  const [updated] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
+  const { reason, ...edit } = parsed.data;
+  const result = await changeAdjustment(req, req.params.id, edit, reason);
+  if ('status' in result) { res.status(result.status).json({ message: result.message }); return; }
+  if (result.changed) await notifyCorrection(req, result, reason);
+  const [updated] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, req.params.id));
   res.json(updated);
 }
 
-// Delete a manual grant or deduction. Redemption, refund and lapse rows are rejected.
-export async function deleteTransaction(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const [existing] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
-  if (!existing) { res.status(404).json({ message: 'Transaction not found' }); return; }
-  if (existing.redemptionId || !isAdjustment(existing.kind)) {
-    res.status(400).json({ message: 'Only a grant or a deduction can be removed here.' });
+export async function removeTransaction(req: Request, res: Response): Promise<void> {
+  const parsed = removeTxSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-
-  // Simulate the total without this row. Removing a positive grant
-  // mustn't drive the running balance below zero overall.
-  const all = await db.select().from(pointsTransactions)
-    .where(eq(pointsTransactions.teacherId, existing.teacherId));
-  const newTotal = all.reduce((sum, r) => r.id === id ? sum : sum + r.delta, 0);
-  if (newTotal < 0) {
-    res.status(400).json({ message: 'Removing this would take the balance below zero.' });
-    return;
-  }
-
-  await db.delete(pointsTransactions).where(eq(pointsTransactions.id, id));
-  await recomputeBalanceAfter(existing.teacherId);
+  const result = await changeAdjustment(req, req.params.id, 'remove', parsed.data.reason);
+  if ('status' in result) { res.status(result.status).json({ message: result.message }); return; }
+  await notifyCorrection(req, result, parsed.data.reason);
   res.json({ ok: true });
+}
+
+/** The correction log for one person, newest first (BR-PTS-36): Whole-school HR and admins (the route). */
+export async function listTransactionChanges(req: Request, res: Response): Promise<void> {
+  const { teacherId } = req.params;
+  if (!(await ensureTeacher(teacherId, res))) return;
+  // Only what the log shows — not the ids behind it.
+  const rows = await db.select({
+    id: pointsTransactionChanges.id,
+    action: pointsTransactionChanges.action,
+    oldDelta: pointsTransactionChanges.oldDelta,
+    newDelta: pointsTransactionChanges.newDelta,
+    oldLabel: pointsTransactionChanges.oldLabel,
+    newLabel: pointsTransactionChanges.newLabel,
+    reason: pointsTransactionChanges.reason,
+    changedByName: pointsTransactionChanges.changedByName,
+    changedAt: pointsTransactionChanges.changedAt,
+  }).from(pointsTransactionChanges)
+    .where(eq(pointsTransactionChanges.teacherId, teacherId))
+    .orderBy(desc(pointsTransactionChanges.changedAt));
+  res.json(rows);
 }
 
 // ── Teacher: rewards / redemptions ───────────────────────────────────────────

@@ -3077,19 +3077,29 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/transactions/:id",
           "middleware": [
             "authMiddleware",
-            "wholeSchoolHr()"
+            "pointsCorrector()"
           ],
           "handler": "updateTransaction",
           "controller": "points.controller"
         },
         {
-          "method": "DELETE",
-          "path": "/api/transactions/:id",
+          "method": "POST",
+          "path": "/api/transactions/:id/remove",
+          "middleware": [
+            "authMiddleware",
+            "pointsCorrector()"
+          ],
+          "handler": "removeTransaction",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/points/changes",
           "middleware": [
             "authMiddleware",
             "wholeSchoolHr()"
           ],
-          "handler": "deleteTransaction",
+          "handler": "listTransactionChanges",
           "controller": "points.controller"
         },
         {
@@ -5519,13 +5529,15 @@ export const ARCHITECTURE: Architecture = {
         "notifications.service",
         "points.logic",
         "pointsStandings.service",
-        "staffAccess.service"
+        "staffAccess.service",
+        "userNames.service"
       ],
       "controllers": [],
       "tables": [
         "PointsEarningRule",
         "PointsRewardItem",
         "PointsTransaction",
+        "PointsTransactionChange",
         "RewardRedemption",
         "Teacher",
         "TeacherRewardGoal",
@@ -6673,6 +6685,7 @@ export const ARCHITECTURE: Architecture = {
     "PointsEarningRule",
     "PointsRewardItem",
     "PointsTransaction",
+    "PointsTransactionChange",
     "Position",
     "ProfitSharePublication",
     "PurchaseRequest",

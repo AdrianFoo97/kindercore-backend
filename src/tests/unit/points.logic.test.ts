@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
-  COST_MAX, GRANT_MAX, LEDGER_KINDS, RULE_MAX, RULE_MIN, isAdjustment, isEarned, kindForAdjustment, totalBalance,
+  COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RULE_MAX, RULE_MIN, isAdjustment, isEarned, kindForAdjustment, replayBalances,
+  totalBalance,
 } from '../../services/points.logic.js';
 
 // The points ledger's rules (points-rewards.md BR-PTS-9, 35; ADR 0037): which rows count as "earned", which HR may correct,
-// what kind a manual grant or deduction is saved as, and how a person's balance is totalled for the Malaysian month.
+// what kind a manual grant or deduction is saved as, how a person's balance is totalled for the Malaysian month, and how
+// the running balances are worked out again after a correction (BR-PTS-8).
 
 describe('Points ledger — kinds of row', () => {
   it('knows exactly five kinds of ledger row: earned, redeemed, deducted, refunded and lapsed', () => {
@@ -55,5 +57,47 @@ describe('Points ledger — totalling a balance', () => {
 
   it('gives all zeros for someone with no ledger rows', () => {
     expect(totalBalance([], '2026-03')).toEqual({ current: 0, earnedThisMonth: 0, lifetimeEarned: 0 });
+  });
+});
+
+describe('Points ledger — running balances after a correction (BR-PTS-8)', () => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 11, 5, 9, minute));
+  const row = (id: string, delta: number, balanceAfter: number, date: string, minute = 0) => ({ id, delta, balanceAfter, date, createdAt: at(minute) });
+
+  it('works the running balance out in date order, and by when each row was written on the same day — whatever order the rows come in', () => {
+    const rows = [
+      row('dec-10', 5, 0, '2026-12-10'),
+      row('dec-03-later', 20, 0, '2026-12-03', 30),
+      row('nov-28', 100, 0, '2026-11-28'),
+      row('dec-03-first', -10, 0, '2026-12-03', 1),
+    ];
+    expect(replayBalances(rows)).toEqual([
+      { id: 'nov-28', balanceAfter: 100 },
+      { id: 'dec-03-first', balanceAfter: 90 },
+      { id: 'dec-03-later', balanceAfter: 110 },
+      { id: 'dec-10', balanceAfter: 115 },
+    ]);
+  });
+
+  it('returns only the rows whose stored running balance is now wrong — the rows before the change stay as they are', () => {
+    // A 30-point grant on the 3rd was corrected to 20: the row before it is still right; it and the one after are 10 out.
+    const rows = [row('g1', 50, 50, '2026-12-01'), row('g2', 20, 80, '2026-12-03'), row('g3', 10, 90, '2026-12-04')];
+    expect(replayBalances(rows)).toEqual([{ id: 'g2', balanceAfter: 70 }, { id: 'g3', balanceAfter: 80 }]);
+    expect(replayBalances([row('g1', 50, 50, '2026-12-01'), row('g2', 30, 80, '2026-12-03')])).toEqual([]);
+  });
+
+  it('has nothing to change for an empty ledger — after the only grant is removed', () => {
+    expect(replayBalances([])).toEqual([]);
+  });
+
+  it('leaves the rows it is given exactly as they were, order included', () => {
+    const rows = [row('b', 5, 0, '2026-12-10'), row('a', 7, 0, '2026-12-01')];
+    const copy = structuredClone(rows);
+    replayBalances(rows);
+    expect(rows).toEqual(copy);
+  });
+
+  it('takes a reason of up to 500 characters for a correction, a removal or a cancellation', () => {
+    expect(REASON_MAX).toBe(500);
   });
 });

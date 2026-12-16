@@ -76,7 +76,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_REQUEST_UPDATE', category: 'About you', label: 'Your item requests', description: 'Something you asked to be bought is approved, bought or turned down.', audience: PERSONAL },
   { kind: 'MY_REPORT_UPDATE', category: 'About you', label: 'Your reports', description: 'An incident or facility issue you reported changes status.', audience: PERSONAL },
   { kind: 'MY_APPRAISAL_READY', category: 'About you', label: 'Your appraisal', description: 'Your appraisal is signed off and waiting for you to confirm.', audience: PERSONAL },
-  { kind: 'MY_POINTS', category: 'About you', label: 'Your points', description: 'You’re granted points, or points are taken off.', audience: PERSONAL },
+  { kind: 'MY_POINTS', category: 'About you', label: 'Your points', description: 'You’re granted points, points are taken off, or one of these is corrected.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
@@ -233,6 +233,27 @@ export function myPointsDeductedMessage(p: { teacherId: string; amount: number; 
     kind: 'MY_POINTS',
     title: `${p.amount} point${p.amount === 1 ? '' : 's'} taken off`,
     body: clip(p.label, 300),
+    link: teacherPage(p.teacherId, 'rewards'),
+  };
+}
+
+/**
+ * A grant or deduction was corrected or removed: what it was, what it is now, and why (BR-PTS-36). `after` is null when
+ * it was removed.
+ */
+export function myPointsCorrectedMessage(p: {
+  teacherId: string; label: string; before: number; after: number | null; reason: string;
+}): NotificationMessage {
+  const what = p.before < 0 ? 'deduction' : 'grant';
+  const pts = (n: number) => `${Math.abs(n)} point${Math.abs(n) === 1 ? '' : 's'}`;
+  const title = p.after === null ? `A ${what} of ${pts(p.before)} was removed`
+    // Only the reason shown to them changed — the amount didn't.
+    : p.after === p.before ? `The reason for a ${what} of ${pts(p.before)} was corrected`
+    : `A ${what} was corrected from ${pts(p.before)} to ${pts(p.after)}`;
+  return {
+    kind: 'MY_POINTS',
+    title: clip(title, 191),
+    body: clip(`${p.label}: ${p.reason}`, 300),
     link: teacherPage(p.teacherId, 'rewards'),
   };
 }

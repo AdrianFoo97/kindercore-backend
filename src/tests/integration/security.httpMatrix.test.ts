@@ -70,6 +70,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // Every earning rule and reward, live or not (Settings): whole-school HR and admins. Staff read only the live ones.
   { what: 'Every earning rule, retired ones included', path: '/api/points/manage/rules', allowed: ['hr', 'admin'] },
   { what: 'Every reward, retired ones included', path: '/api/points/manage/rewards', allowed: ['hr', 'admin'] },
+  // The correction log — every grant corrected or removed, why and by whom (BR-PTS-36): not even the person themselves.
+  { what: 'One person’s points correction log', path: `/api/teachers/${OWNER}/points/changes`, allowed: ['hr', 'admin'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },

@@ -3,7 +3,7 @@
 - **Status:** **Agreed (2026-12-16), not built.** The feature was built in v1.158.0 (October 2026) and held back from the
   staff app since (FB-102). The user answered the open questions on 2026-12-16 (§12.1); the rest are BA defaults the user
   hasn't been asked about, marked **"default, not asked"** so they can be overturned. Still open (§12): Q6 needs the school's
-  accountant **before production**; Q11 doesn't block the build.
+  accountant **before production**; Q11 doesn't block the build. Q17 was answered on 2026-12-16: the goal ("Saving for") is removed (BR-PTS-76).
 - **Owner (business):** the school's owner, with whole-school HR
 - **Last updated:** 2026-12-16
 
@@ -12,7 +12,7 @@
 >   cash, and never feed the appraisal, the pay tier or profit sharing (ADR 0006, 0007; the user's "honest money" rule).
 > - **Points only come from a grant someone makes by hand.** Nothing earns points automatically (ADR 0006).
 > - **Nobody grants points to themselves — admins included.**
-> - **Only the staff member spends their own points.** Nobody redeems, sets a goal or marks points seen for someone else.
+> - **Only the staff member spends their own points.** Nobody redeems or marks points seen for someone else.
 > - **A balance never goes below zero.**
 > - **A reward someone has redeemed is never quietly lost.** It stays on HR's list until it's delivered or cancelled with a
 >   reason (BR-PTS-24, 25).
@@ -25,8 +25,8 @@ User, 2026-12-16: "now i want the points, chartboard feature available, make it 
 **How it works.** Someone with the "Grant points" function grants points to a staff member in their team for something worth
 recognising, picking from a list of earning rules (e.g. "Perfect monthly attendance, 30 pts") or typing a reason. Staff
 collect points, see them on the Rewards page, and redeem them for rewards from the school's catalogue (vouchers, a health
-screening, an extra leave day). Whole-school HR is told of each redemption and delivers it. A monthly **Leaderboard** shows
-the top 5 for the month and the viewer's own place.
+screening, an extra leave day). Whole-school HR is told of each redemption and delivers it. A **Leaderboard** shows the top
+5 and the viewer's own place, for **This month** or **All time** (every point granted since the start).
 
 **Why.** Keeping staff is a real problem in ECE, where pay is low and burnout is high (`DOMAIN.md` §4). Small, frequent
 recognition costs little and tells staff the school notices good work. **Goal:** staff are recognised every month. Measures:
@@ -37,7 +37,7 @@ recognition costs little and tells staff the school notices good work. **Goal:**
 ## 2. Actors
 | Actor | What they do here |
 |---|---|
-| **Staff member** (any signed-in staff with a staff record) | Sees their balance, history, the earning rules and the catalogue; redeems rewards; pins one reward as a goal; views the Leaderboard. The only one who spends their points |
+| **Staff member** (any signed-in staff with a staff record) | Sees their balance, history, the earning rules and the catalogue; redeems rewards; views the Leaderboard. The only one who spends their points |
 | **Grant points** (access function, scope: the people below them in the reporting line) | Grants and deducts points for someone in their team; views their team's points (read-only) |
 | **Whole-school HR** (HR module + "Whole-school HR") | Views everyone's points; is told of each redemption; moves redemptions to Pending and Delivered, or cancels them; keeps the earning rules and the catalogue (Settings → Points & rewards). With "Grant points" too: grants for everyone, corrects or removes grants |
 | **Admin** | Everything above, for everyone, except anything on their own balance or redemptions |
@@ -46,9 +46,11 @@ Who may do what is set by access roles in Settings, never by job title (ADR 0002
 
 ## 3. Scope
 **In:** earning rules; reward catalogue with an RM value per reward; the "Grant points" function; grants, deductions,
-corrections and removals (logged); balance and history; redeeming (owner only); a goal; redemption states, cancelling;
-HR's redemptions list and its notification; points lapsing on the Last Working Day; the Leaderboard (top 5 + own place);
-two Home tiles (§15); notifications to staff on a grant, deduction, correction, delivery and cancellation.
+corrections and removals (logged); balance and history; redeeming (owner only); redemption states, cancelling;
+HR's redemptions list and its notification; points lapsing on the Last Working Day; the Leaderboard (top 5 + own place,
+This month and All time);
+the Rewards page's layout: active rewards above the tabs All rewards, Past rewards and Point history (§6.7);
+a Rewards tile on Home and a Leaderboard tab in the tab bar (§15); notifications to staff on a grant, deduction, correction, delivery and cancellation.
 
 **Released together (BR-PTS-38):** the staff pages, the screen to grant points and HR's redemptions list.
 
@@ -77,8 +79,10 @@ removed** (UC-PTS-5), not deducted, so the Leaderboard is right. Errors: refused
 refused once the person's Last Working Day has passed.
 
 ### UC-PTS-2 Redeem a reward
-Actor: the staff member, for themselves only. Main flow: Rewards → Redeem rewards → a reward → Redeem → confirm. The cost
-comes off at once; the reward shows "In wallet" with a redemption code; whole-school HR is notified. Errors: not enough
+Actor: the staff member, for themselves only. Main flow: Rewards → All rewards (the catalogue, BR-PTS-65) → a reward →
+Redeem → confirm. The cost comes off at once; the redemption shows in the active rewards section under the balance card as
+"Requested" ("In wallet") with a redemption code (BR-PTS-64); whole-school HR is notified. *Changed 2026-12-16: the
+catalogue is on the All rewards tab, no longer behind a "Redeem rewards" button (BR-PTS-71).* Errors: not enough
 points; out of stock or no longer offered; someone other than the owner (a manager, HR, an admin, the Settings preview).
 
 ### UC-PTS-3 Deliver a reward
@@ -97,8 +101,11 @@ grant → change the amount or remove it → reason → save. The change is logg
 balances are worked out again; the person is told. Errors: the balance would go below zero; the row is a redemption.
 
 ### UC-PTS-6 View the Leaderboard
-Actor: any staff member. Main flow: Home → Leaderboard → This month (default) or Last month → the top 5, the biggest
-climbers, the team total and their own place. The page says who is included.
+Actor: any staff member. Main flow: the Ranking tab → the Leaderboard on **This month** (default) → the top 3 on a podium
+(BR-PTS-56) and the top 5 by points granted this month, the biggest climbers, the team total against last month, and their own place with its movement. The page says who is
+included. Alternative: pick **All time** → the top 5 by every point granted since the start and their own place, with no
+movement or climbers; the team card shows the all-time total of the people on the board today, with no comparison
+(BR-PTS-52 to 54). Last month can't be picked (*changed 2026-12-16*).
 
 ### UC-PTS-7 Someone leaves
 Actor: whole-school HR. Precondition: the person has a Last Working Day. Main flow: HR's redemptions list flags the person's
@@ -122,8 +129,8 @@ Changed rules keep their number; a replaced rule is struck through (README conve
 | BR-PTS-9 | The balance shows: current points, points earned this month (Malaysia time) and points earned in total. *Clarified 2026-12-16:* "earned" counts grants only (as corrected). Deductions, redemptions, cancellations and lapses change only the current balance. | As built; clarified by default, not asked |
 | BR-PTS-31 | "Grant points" is an access function in the HR module, given to people through access roles in Settings → Access roles. | User (2026-12-16, Q5) |
 | BR-PTS-32 | At release, the built-in Team Lead, HR Manager, HR Director and Principal roles hold "Grant points", and every school-built role holding the HR module is given it once, so nobody who can grant today loses it. Admins always may. The school may then give it to, or take it from, any role. | Default, not asked (same approach as ADR 0034) |
-| BR-PTS-33 | Only the staff member themselves may redeem, set or clear their goal, or mark their points seen. Managers in their reporting line, whole-school HR and admins may view their balance, history, goal and redemptions, read-only. | User (2026-12-16) |
-| BR-PTS-34 | Settings → Points & rewards "Preview teacher view" is view-only: Redeem and the goal controls are shown but can't be used, with the reason ("Only the staff member can redeem"). | User (2026-12-16) |
+| BR-PTS-33 | *Changed 2026-12-16 (goal removed, BR-PTS-76).* Only the staff member themselves may redeem, or mark their points seen. Managers in their reporting line, whole-school HR and admins may view their balance, history and redemptions, read-only. | User (2026-12-16) |
+| BR-PTS-34 | Settings → Points & rewards "Preview teacher view" is view-only: Redeem is shown but can't be used, with the reason ("Only the staff member can redeem"). | User (2026-12-16) |
 | BR-PTS-35 | A **deduction** is its own kind of history row ("Deduction"), with a reason (required). It lowers the current balance only: it never changes the Leaderboard or the "earned" figures. The staff member is notified, with the reason. Same people as for a grant (BR-PTS-4, 5). | Default, not asked (2026-12-16) |
 | BR-PTS-36 | Every correction or removal of a grant is logged: who, when, the amount before and after (or "removed"), and the reason. The log can't be changed. Whole-school HR and admins may read it. The staff member is notified of the change, with the reason. | Default, not asked (2026-12-16) |
 
@@ -144,7 +151,7 @@ Changed rules keep their number; a replaced rule is struck through (README conve
 | BR-PTS-14 | *Changed 2026-12-16.* A redemption moves Redeemed ("In wallet") → Pending → Delivered, forward only, or to **Cancelled** from In wallet or Pending (BR-PTS-25). Delivered and Cancelled are final. Only whole-school HR and admins move it. The staff member is notified when it's Delivered. | ADR 0006; as built; Cancelled: user (2026-12-16, Q8) |
 | BR-PTS-15 | Each redemption gets a redemption code (e.g. RDM-261216-A1B2). The name, icon, cost and RM value are copied onto it, so changing or deleting the reward later doesn't change it. | As built; RM value: default, not asked |
 | BR-PTS-16 | ~~When a reward's name contains "voucher" or "merch", the app makes up a "voucher code".~~ **Removed 2026-12-16**, replaced by BR-PTS-40. | — |
-| BR-PTS-17 | *Changed 2026-12-16.* A staff member may pin one active reward as their goal; Rewards shows their progress towards it. Only they may change or clear it (BR-PTS-33). | As built; owner only: user (2026-12-16) |
+| BR-PTS-17 | ~~A staff member may pin one active reward as their goal; Rewards shows their progress towards it. Only they may change or clear it (BR-PTS-33).~~ **Removed 2026-12-16, user** ("remove the save for, no need the set goal feature, remove it"; BR-PTS-76). | As built; owner only: user (2026-12-16) |
 | BR-PTS-24 | Every whole-school HR staff member (except the one who redeemed) is notified of each new redemption. Whole-school HR has one list of redemptions, with everything not yet delivered first, oldest first. | Default, not asked (2026-12-16, Q1) |
 | BR-PTS-25 | Whole-school HR may **cancel** a redemption that is In wallet or Pending, with a reason (required). Its cost goes back to the balance as a "Redemption cancelled" row; that row isn't a grant (no Leaderboard, no "earned"). The staff member is notified, with the reason. | User (2026-12-16, Q8) |
 | BR-PTS-39 | Nobody moves or cancels their own redemption, admins included. | Default, not asked (2026-12-16; as for grants, BR-PTS-5) |
@@ -160,24 +167,63 @@ Changed rules keep their number; a replaced rule is struck through (README conve
 ### 6.5 Leaderboard
 | ID | Rule | Source |
 |---|---|---|
-| BR-PTS-18 | *Changed 2026-12-16.* The Leaderboard ranks staff by the points **granted** to them in one calendar month (as corrected). Deductions, cancellations and lapses don't count. It shows This month or Last month. | As built; deductions: default, not asked |
-| BR-PTS-19 | *Changed 2026-12-16.* On it: staff whose position is one of the first three steps of their department's career path, **never a position in a Management department**. Not on it: staff in positions outside a career path, staff with no position, and Management. Someone who leaves stays on the months they worked, then drops off. | As built; Management: default, not asked (2026-12-16, Q3) |
+| BR-PTS-18 | *Changed 2026-12-16 (twice).* The Leaderboard has **two periods: This month (the default) and All time**. This month ranks staff by the points **granted** to them in the current Malaysian calendar month; All time by every point granted to them since the start (BR-PTS-52). Both count grants only, as corrected: deductions, refunds from cancelled redemptions, lapses and spending don't count. **Last month can no longer be picked**; it is still worked out, only for This month's movement, climbers and team comparison (BR-PTS-45, 46). *Renamed 2026-12-16:* the second period is called **"All time"** (was "Overall"). | User (2026-12-16, Q13): "ranking should only show this month and overall (total since beginning)"; grants only: default, not asked; the word "All time": user (2026-12-16, asked directly) |
+| BR-PTS-19 | *Changed 2026-12-16.* On it: staff whose position is one of the first three steps of their department's career path, **never a position in a Management department**. Not on it: staff in positions outside a career path, staff with no position, and Management. On This month, someone who leaves stays on the month they worked in, then drops off. Who is on All time: BR-PTS-53. | As built; Management: default, not asked (2026-12-16, Q3) |
 | BR-PTS-20 | ~~Every staff member sees each listed colleague's name, points, rank and movement, down to 0 points.~~ **Replaced 2026-12-16** by BR-PTS-42 to 47. | — |
 | BR-PTS-21 | The Leaderboard shows no money and changes nothing else: no pay, appraisal, tier, bonus or profit-sharing effect. | As built; user's honest-money rule |
 | BR-PTS-22 | *Agreed 2026-12-16.* Months are Malaysian calendar months, for the Leaderboard as for grants and the balance. (Fixes the build, which uses the server's UTC clock: §14 item 4.) | Default, not asked (2026-12-16); DOMAIN: Malaysia time |
-| BR-PTS-42 | The list shows the **top 5**: staff on the board with more than 0 points that month whose rank is 5 or better. When people tie at 5th, all of them are listed. Staff with 0 points are never listed. | User (2026-12-16, Q2); ties at 5th: default, not asked |
-| BR-PTS-43 | **Equal points share a rank**, and the next rank skips (50, 40, 40, 30 → 1st, 2nd, 2nd, 4th). People sharing a rank are listed in name order. | User (2026-12-16, Q2); skipping: default, not asked |
-| BR-PTS-44 | **Your own place** shows under the list when you're not in the top 5: your rank and points. With 0 points it reads "No points yet this month" (no rank). If you aren't on the board at all, it says so instead (BR-PTS-47). | User (2026-12-16, Q2); 0-point wording: default, not asked |
-| BR-PTS-45 | **No medals or movement at 0.** Medals mark ranks 1 to 3. Movement compares with the month before; for anyone listed other than you, only a rise or "New" (joined that month) is shown, never a drop. Your own row shows your own movement, up or down, when you have more than 0 points. | User (2026-12-16, Q2) |
-| BR-PTS-46 | The page also shows up to three biggest climbers (a higher rank than the month before and more than 0 points this month) and the **team total**: the points granted that month to the people on the board, against the month before. | As built; team total on the board's people only: default, not asked |
-| BR-PTS-47 | The page says who is included ("Staff in the first three steps of each career path. Management isn't included."). The tile and the page are open to every staff member, including those not on the board. | Default, not asked (2026-12-16, Q3) |
+| BR-PTS-42 | *Changed 2026-12-16 (both periods).* The list shows the **top 5**: staff on the board with more than 0 points in the period shown (this month, or all time) whose rank is 5 or better. When people tie at 5th, all of them are listed. Staff with 0 points are never listed. | User (2026-12-16, Q2); ties at 5th: default, not asked; same for All time: default, not asked (Q13) |
+| BR-PTS-43 | **Equal points share a rank**, and the next rank skips (50, 40, 40, 30 → 1st, 2nd, 2nd, 4th). People sharing a rank are listed in name order. Same on both periods. | User (2026-12-16, Q2); skipping: default, not asked |
+| BR-PTS-44 | *Changed 2026-12-16 (both periods).* **Your own place** shows under the list when you're not in the top 5: your rank and points. With 0 points it reads "No points yet this month" on This month and "No points yet" on All time (no rank). If you aren't on the board at all, it says so instead (BR-PTS-47). | User (2026-12-16, Q2); 0-point wording: default, not asked |
+| BR-PTS-45 | *Changed 2026-12-16 (This month only).* **No medals or movement at 0.** Medals mark ranks 1 to 3 on both periods. **Movement shows on This month only**, compared with last month's board; for anyone listed other than you, only a rise or "New" (joined that month) is shown, never a drop. Your own row shows your own movement, up or down, when you have more than 0 points. All time shows no movement (BR-PTS-54). | User (2026-12-16, Q2); This month only: default, not asked (Q13) |
+| BR-PTS-56 | **The top 3 are shown on a podium at the top of the Leaderboard**, arranged 3-1-2 (2nd on the left, 1st in the middle, 3rd on the right), as in the first staff app. How it looks, and how it shows shared ranks (BR-PTS-43) and fewer than three people with points (BR-PTS-42), is left to the design. On both periods. | User (2026-12-16, Q14); both periods: default, not asked; details: designer |
+| BR-PTS-46 | *Changed 2026-12-16 (This month only).* This month also shows up to three biggest climbers (a higher rank than on last month's board and more than 0 points this month) and the **team total**: the points granted this month to the people on the board, against last month's total for last month's board. All time: BR-PTS-54. | As built; team total on the board's people only: default, not asked |
+| BR-PTS-47 | The page says who is included ("Staff in the first three steps of each career path. Management isn't included."). The Leaderboard tab and the page are open to every staff member, including those not on the board. | Default, not asked (2026-12-16, Q3) |
 | BR-PTS-48 | There is **one school-wide board**. Revisit when a second branch has its own manager granting points. | Default, not asked (2026-12-16, Q4) |
-| BR-PTS-49 | The Leaderboard names staff by their display name, as the rest of the staff app does. | Default, not asked (2026-12-16) |
+| BR-PTS-49 | *Changed 2026-12-16.* The Leaderboard shows each person's **display name** (the name they set on My Profile) as the main name, with their **real (full) name smaller below it**, on the podium, in the list and in your own place. With no display name, or one that matches the real name, it shows just the one name. | Display name: default, not asked (2026-12-16); real name below: user (2026-12-16): "show the name they set as main name, and a small one below them is their real name"; one name when there's no difference: default, not asked |
+| BR-PTS-57 | Each person on the Leaderboard shows with **their profile photo** (the one they set on My Profile): on the podium, in the list and in your own place. A person with no photo shows their initial on their colour. *Changed 2026-12-16:* staff can't choose to keep their photo off the board; there is no switch and no opt-out. | User (2026-12-16, Q15): "the leaderboard should use their profile picture"; "they cannot choose, must show the profile picture" |
+| BR-PTS-58 | A staff member may load a colleague's photo **only when that colleague is shown to them on the Leaderboard** (podium, list or their own place), on a period they may open. Anyone else's photo can't be loaded, also not by asking the server directly, and a photo link that was given to one person doesn't work for anyone else. | Default, not asked (2026-12-16); ADR 0038 (board photos by a viewer-bound signed link) |
+| BR-PTS-60 | Someone who has left (their Last Working Day has passed) but is still on This month's board shows their **initial on their colour, never their photo**. | Default, not asked (2026-12-16); ADR 0038 |
+| BR-PTS-59 | *Changed 2026-12-16.* My Profile tells staff, next to their photo, that it shows on the Ranking. It is information only, not a choice: there is no switch (BR-PTS-57). | Notice: default, not asked (2026-12-16); no choice: user (2026-12-16, Q15); PDPA notice ⚠ |
+| BR-PTS-52 | A person's **All time** points are every point **granted** to them since the first grant recorded (as corrected; a removed grant counts nothing), whatever position they held at the time. It is the same figure as "points earned in total" on their Rewards page (BR-PTS-9). Deductions, refunds, lapses and spending don't lower it. | User (2026-12-16, Q13); grants only and any-position: default, not asked |
+| BR-PTS-53 | **Who is on All time:** the people who are on the board today (BR-PTS-19: first three career steps, never Management). Someone who has left (their Last Working Day has passed), or who has since moved off the board (promoted past the third step, into Management or out of a career path), isn't ranked on All time; their points stay in their own history. | Default, not asked (2026-12-16, Q13) |
+| BR-PTS-54 | **All time shows no movement, no "New" and no climbers**, because there is no earlier period to compare with. Its team card shows the all-time total (BR-PTS-52) of the people on the board today, with no comparison. | Default, not asked (2026-12-16, Q13) |
 
 ### 6.6 Release
 | ID | Rule | Source |
 |---|---|---|
-| BR-PTS-38 | Rewards and the Leaderboard reach staff only together with the screen to grant (and deduct, correct, remove) points and whole-school HR's redemptions list, with its notification (BR-PTS-24). | Default, not asked (2026-12-16, Q1) |
+| BR-PTS-38 | Rewards and the Leaderboard (the Rewards tile and the Leaderboard tab included) reach staff only together with the screen to grant (and deduct, correct, remove) points and whole-school HR's redemptions list, with its notification (BR-PTS-24). | Default, not asked (2026-12-16, Q1) |
+
+### 6.7 The Rewards page (added 2026-12-16)
+User, 2026-12-16: "in the rewards can show [All Rewards | Passed Rewards | Point History] below show active rewards". Shown
+three layouts, the user chose the second: "just like 2 but below only show active or pending". **Corrected by the user the
+same day:** "All rewards" is **only the catalogue** of rewards to redeem or save up for; the **active redemptions sit in their
+own section under the balance card and above the switch**, always visible whatever tab is chosen, and not shown when there
+are none. "Passed" is read as "Past".
+
+The page, top to bottom: **balance card → active rewards → [All rewards | Past rewards | Point history] → the chosen tab.**
+
+The staff words for a redemption's state (as built): Redeemed ("In wallet") shows as **"Requested"**, Pending as **"Being
+arranged"**, Delivered as **"Received"**, and Cancelled as **"Cancelled"** (once cancelling is built).
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-PTS-61 | The Rewards page shows, top to bottom: (1) the **balance card** (BR-PTS-9, with "How to earn"); (2) the **active rewards** section (BR-PTS-63, 64), when there are any; (3) a **three-way switch: "All rewards", "Past rewards", "Point history"**, in that order; (4) the chosen tab. All three tabs always show and can always be picked, also when a tab has nothing in it. The sections "My rewards" / "Rewards redeemed" and "Activity" are replaced. | User (2026-12-16, layout 2, corrected the same day); tabs always shown: house rule (never hide a control) |
+| BR-PTS-62 | Rewards **opens on All rewards** every time (it doesn't remember the last tab), except when opened from a notification (BR-PTS-68). Back from a reward or a redemption returns to Rewards **on the tab it was opened from**. | All rewards first: user (layout 2); opens on it every time: default, not asked (2026-12-16); back: house rule (back goes to where you came from) |
+| BR-PTS-63 | A redemption is **active** while it is Redeemed ("Requested") or Pending ("Being arranged"). It is **past** once it is Delivered ("Received") or Cancelled. An active one shows in the active rewards section; a past one on Past rewards; never both. It moves the moment whole-school HR marks it Delivered or cancels it. | User (2026-12-16): "only show active or pending"; states: BR-PTS-14 |
+| BR-PTS-64 | The **active rewards** section sits between the balance card and the switch and **shows whatever tab is chosen**. It lists every active redemption, newest redeemed first, each with its name, the day it was redeemed, the points spent and its state word; each opens that redemption's page. **With no active redemptions the section isn't shown at all** (no heading, no empty card), so the switch sits right under the balance card. | User (2026-12-16, correction); order newest first: as built |
+| BR-PTS-65 | **All rewards** is **only the catalogue**: every active reward, in three groups, "can redeem" (in stock and within the balance), "save up for" (in stock, more than the balance, with how many more points are needed) and "sold out", cheapest first in each group. It never lists a redemption. A reward opens its own page, where the owner redeems (BR-PTS-13). ~~"Saving for" (the goal, BR-PTS-17), when one is set, shows at the top of All rewards, above the groups.~~ Goal part **Removed 2026-12-16, user** ("remove the save for, no need the set goal feature, remove it"; BR-PTS-76). The "save up for" group, which shows how many more points each reward needs, stays. | Catalogue only: user (2026-12-16, correction); groups and order: as built (the Redeem rewards page) |
+| BR-PTS-71 | The catalogue is on All rewards only. The balance card no longer has a "Redeem rewards" (or "See rewards") button, and there is no separate list page for the catalogue. Each reward's own page stays. | Default, not asked (2026-12-16): the button would open the same list the tab already shows |
+| BR-PTS-66 | **Past rewards** shows every past redemption, **newest first by the day it was received or cancelled**. Each shows its name, its state word ("Received" or "Cancelled") with that day, and the points spent. A **cancelled** one also shows that its points came back (for example "350 pts returned"); its own page shows HR's reason (BR-PTS-25). Who delivered or cancelled it isn't shown on staff pages. Points only, never an RM figure (BR-PTS-30). | Cancelled on Past: agreed reading of the user's layout 2 (2026-12-16); refund and reason shown: default, not asked (BR-PTS-25 already tells the person the reason); who isn't shown: as planned by the architect (FB-102 server plan, B9) |
+| BR-PTS-67 | **Point history** shows every row of the person's points history, newest first: grants (their reason), "Deduction", "Redeemed", "Redemption cancelled" and "Points lapsed", each with its day and its points (+ or −). The whole history can be reached, not only the latest rows. | User (2026-12-16, layout 2: "grants, deductions, spends"); every kind and the whole history: default, not asked (the Activity section today shows 5 with "Show all") |
+| BR-PTS-68 | *Changed 2026-12-16.* A notification opens what it is about: a grant, a deduction, or a correction or removal of a grant opens Rewards on **Point history**; a delivered or cancelled redemption opens **that reward's own page** (where a delivered reward's voucher code and instructions, or a cancelled one's reason, are). Back from either goes to where the person came from. | Default, not asked (2026-12-16); the reward's own page: designer's spec, adopted (it holds what the person needs) |
+| BR-PTS-72 | A **removed grant leaves no row** in the person's Point history: the row goes, and the balance and running balances are worked out again (BR-PTS-8). The person learns of it from the notification, with the reason (BR-PTS-36); the correction log keeps it for whole-school HR and admins. | As built; default, not asked (2026-12-16): a mistaken grant shouldn't stay in the person's history, and they've been told |
+| BR-PTS-73 | A **corrected grant** shows only its **current amount** in Point history, to the staff member and to a manager in their reporting line. Only whole-school HR and admins may see what it was before (the correction log, BR-PTS-36). The person learns of the change from the notification, with the reason. | Default, not asked (2026-12-16); as planned by the architect (FB-102 server plan, B8) |
+| BR-PTS-74 | ~~Redeeming the goal reward doesn't clear the goal. It stays pinned until the person changes or clears it, and "Saving for" shows the progress again from the new balance.~~ **Removed 2026-12-16, user** ("remove the save for, no need the set goal feature, remove it"; BR-PTS-76). | — |
+| BR-PTS-75 | **Past rewards are kept for ever**, delivered and cancelled alike: nothing drops off Past rewards after a time. They go only if the school's records are deleted under its retention rules (§8). | Default, not asked (2026-12-16); designer's default |
+| BR-PTS-76 | **There is no reward goal.** Staff can't pin a reward as a goal: no "Set as goal" (or clear) on a reward's page, no "Saving for" card or progress, and no "Goal" mark in the catalogue, for the owner or anyone viewing. Goals saved before release are deleted at release; they aren't kept or shown. | Removed: user (2026-12-16, answering Q17): "remove the save for, no need the set goal feature, remove it"; deleting saved goals: default, not asked (nothing uses them; PDPA keep only what's needed ⚠) |
+| BR-PTS-69 | **Empty states.** No active redemptions: no active rewards section (BR-PTS-64). No active rewards in the catalogue: All rewards says there are no rewards yet. Past rewards with none: it says there are no past rewards yet. Point history with none: it says there are no points yet. The active section and each tab load, and show a load error with Retry, on their own. Exact words: the designer's. | Default, not asked (2026-12-16); catalogue and history wording: as built |
+| BR-PTS-70 | **Someone else's Rewards** (a manager in the reporting line, whole-school HR, an admin, or the Settings preview "Preview teacher view") shows the **same layout with the same content**, including the person's active rewards section, read-only, under the view-only band (BR-PTS-33, 34). It opens on All rewards. Redeem is off with the reason; catalogue rewards still open. A delivered reward's **voucher code and instructions show only to the owner**. | View-only: user (2026-12-16, BR-PTS-33, 34); same layout: default, not asked; voucher for the owner only: as planned by the architect (FB-102 server plan, B9) |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules | Tested? |
@@ -193,15 +239,15 @@ Changed rules keep their number; a replaced rule is struck through (README conve
 | AC-PTS-9 | Given too few points, or a reward that's out of stock or inactive, when they redeem, then it's refused and nothing comes off. | 13 | Yes |
 | AC-PTS-10 | Given Redeem is tapped twice at the same moment, then the cost comes off once. | 13 | Yes |
 | AC-PTS-11 | Given a redemption, HR moves it to Pending then Delivered; moving back is refused; on Delivered the staff member is notified. | 14 | Yes, notification not checked |
-| AC-PTS-12 | *Changed 2026-12-16.* Given grants in this month and last, when a staff member opens the Leaderboard, then staff are ranked by this month's granted points. | 18 | **No** |
+| AC-PTS-12 | *Changed 2026-12-16 (twice).* Given grants in this month and last, when a staff member opens the Leaderboard, then it opens on This month, staff are ranked by this month's granted points, and the only periods offered are This month and All time (no Last month). | 18 | **No** |
 | AC-PTS-13 | Given staff in positions beyond the first three career steps, outside a career path, with no position, or in a Management department, then they aren't on the Leaderboard. | 19 | Partly (`orgStructure.logic.test.ts` covers the steps) |
 | AC-PTS-14 | Given it's 7 am Malaysia time on 1 January, when a staff member opens the Leaderboard, then "This month" is January. | 22 | **No; fails today** |
 | AC-PTS-17 | Given a staff member with the HR module but not "Grant points", when they try to grant points to someone in their team, then it's refused (and no grant control is offered). | 4, 31 | No (new) |
 | AC-PTS-18 | Given an admin who also has a staff record, when they grant points to themselves, then it's refused. | 5 | No (new; fails today) |
 | AC-PTS-19 | Given a staff member holding "Grant points" and whole-school HR, when they grant to someone outside their reporting line, then it's accepted. | 4 | No (new) |
 | AC-PTS-20 | Given the release, then the built-in Team Lead, HR Manager, HR Director and Principal roles hold "Grant points", and a school-built role that held the HR module before release holds it once; a role made after release doesn't get it by itself. | 32 | No (new) |
-| AC-PTS-21 | Given a manager in the staff member's reporting line, whole-school HR or an admin, when they try to redeem, set or clear a goal, or mark points seen for that staff member, then it's refused; they can still view the balance, history, goal and redemptions. | 33 | No (new; fails today) |
-| AC-PTS-22 | Given Settings → Points & rewards → Preview teacher view, then Redeem and the goal controls can't be used and the reason shows. | 34 | No (new) |
+| AC-PTS-21 | Given a manager in the staff member's reporting line, whole-school HR or an admin, when they try to redeem, or mark points seen for that staff member, then it's refused; they can still view the balance, history and redemptions. *Changed 2026-12-16: goal removed.* | 33 | No (new; fails today) |
+| AC-PTS-22 | Given Settings → Points & rewards → Preview teacher view, then Redeem can't be used and the reason shows. | 34 | No (new) |
 | AC-PTS-23 | Given 100 points, 40 of them granted this month, when a deduction of 10 is made with a reason, then the balance is 90, the history shows "Deduction" with the reason, this month's earned figure and Leaderboard points stay 40, and the staff member is notified with the reason. | 9, 18, 35 | No (new) |
 | AC-PTS-24 | Given a deduction or a correction or removal without a reason, then it's refused. | 8, 35 | No (new) |
 | AC-PTS-25 | Given a grant of 30, when whole-school HR corrects it to 20 with a reason, then the log records who, when, 30, 20 and the reason; the staff member is notified; the Leaderboard counts 20. | 8, 18, 36 | No (new) |
@@ -216,26 +262,64 @@ Changed rules keep their number; a replaced rule is struck through (README conve
 | AC-PTS-34 | Given someone whose Last Working Day has passed, when anyone grants them points, then it's refused. | 50 | No (new) |
 | AC-PTS-35 | Given the earning-rule form (add or edit), then the child-safety hint shows. | 27, 41 | No (new) |
 | AC-PTS-36 | Given nine staff on the board with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points this month, when anyone opens the Leaderboard, then the list shows six rows ranked 1st, 2nd, 2nd, 4th, 5th, 5th; the 10-point and 0-point staff aren't listed. | 42, 43 | No (new) |
-| AC-PTS-37 | Given the same month, when the 10-point staff member opens it, then their own place shows under the list as 7th with 10 points; when a 0-point staff member opens it, their place reads "No points yet this month", with no rank, medal or movement. | 44, 45 | No (new) |
-| AC-PTS-38 | Given a listed colleague who was 1st last month and is 3rd this month, then no drop shows on their row for others; when that colleague opens the Leaderboard, they see their own drop. | 45 | No (new) |
-| AC-PTS-39 | Given a staff member not on the board (outside a career path or in Management), when they open the Leaderboard from Home, then it opens, says who is included and that they aren't. | 44, 47 | No (new) |
+| AC-PTS-37 | Given the same month, when the 10-point staff member opens This month, then their own place shows under the list as 7th with 10 points; when a 0-point staff member opens it, their place reads "No points yet this month", with no rank, medal or movement. | 44, 45 | No (new) |
+| AC-PTS-38 | *Changed 2026-12-16.* Given a listed colleague who was 1st on last month's board and is 3rd this month, then on This month no drop shows on their row for others; when that colleague opens This month, they see their own drop (worked out from last month, though Last month can't be picked). | 18, 45 | No (new) |
+| AC-PTS-39 | Given a staff member not on the board (outside a career path or in Management), when they open the Leaderboard tab, then it opens, says who is included and that they aren't. | 44, 47 | No (new) |
 | AC-PTS-40 | Given points granted this month to staff on the board and to staff not on it, then the team total counts only those on the board. | 46 | No (new) |
-| AC-PTS-41 | Given a staff member with a display name, then the Leaderboard shows the display name. | 49 | No (new) |
+| AC-PTS-41 | *Changed 2026-12-16.* Given a staff member on the board with a display name that differs from their real name, then the Leaderboard shows the display name as the main name with the real name smaller below it, on the podium, in the list and in their own place. Given one with no display name, or a display name the same as their real name, then only one name shows. | 49 | No (new) |
 | AC-PTS-42 | Given the release on the test site, then whole-school HR can grant, deduct, correct and remove points and see, deliver and cancel redemptions from screens, before staff can reach Rewards or the Leaderboard. | 38 | No (release check) |
+| AC-PTS-45 | Given staff member A on the board was granted 30 in October and 20 this month, then had 10 deducted, a redemption of 15 and a cancelled redemption refunding 15, and B on the board was granted 40 this month only, when anyone opens All time, then A is 1st with 50 and B 2nd with 40; on This month, B is 1st with 40 and A 2nd with 20. A's All time figure equals A's "points earned in total" on Rewards. | 18, 52 | No (new) |
+| AC-PTS-46 | Given a grant of 30 later corrected to 20, and another grant removed, then All time counts 20 for the first and nothing for the removed one. | 8, 52 | No (new) |
+| AC-PTS-47 | Given a staff member with 200 points granted whose Last Working Day has passed, and another with 150 points granted who has since been promoted past the third career step (or into Management), when anyone opens All time, then neither is listed nor counted in the team total; each still sees their points in their own history. Given a staff member on the board today, part of whose points were granted while they were in a position not on the board, then all of them count on All time. | 52, 53 | No (new) |
+| AC-PTS-48 | Given All time, then no row (yours included) shows a rise, drop or "New", no climbers show, and the team card shows the all-time total of the people on the board today with no "vs" comparison; medals still mark ranks 1 to 3. | 45, 46, 54 | No (new) |
+| AC-PTS-49 | Given nine staff on the board with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points all time, when anyone opens All time, then six rows show, ranked 1st, 2nd, 2nd, 4th, 5th, 5th; the 10-point staff member sees their own place as 7th with 10 points; a 0-point staff member sees "No points yet", with no rank or medal; no 0-point colleague is listed. | 42, 43, 44 | No (new) |
+| AC-PTS-50 | Given it's 7 am Malaysia time on 1 January and points were granted in December, when a staff member opens the Leaderboard, then This month (January) shows no December points and All time still includes them. | 22, 52 | No (new) |
+| AC-PTS-52 | Given at least three staff on the board with points in the period shown, when anyone opens the Leaderboard (This month or All time), then the top 3 show on a podium at the top, 2nd on the left, 1st in the middle, 3rd on the right; nobody with 0 points is on the podium. Shared ranks and fewer than three people: as the design specifies. | 42, 43, 56 | No (new) |
+| AC-PTS-53 | Given staff on the board, A with a profile photo and B without, when anyone opens the Leaderboard, then A shows with A's photo and B with B's initial on B's colour, on the podium, in the list and in their own place. Given C is not shown to the viewer on any period they may open (not in the top 5, not themselves, or not on the board), when the viewer asks the server for C's photo, then it's refused. | 57, 58 | No (new) |
+| AC-PTS-54 | Given a staff member on My Profile, then next to their photo it says the photo shows on the Ranking. | 59 | No (new) |
+| AC-PTS-55 | Given a staff member with a profile photo whose Last Working Day has passed but who is still in This month's top 5, when anyone opens the Leaderboard, then they show with their initial on their colour, and asking the server for their photo is refused. | 58, 60 | No (new) |
+| AC-PTS-56 | Given a staff member with one active redemption, when they open Rewards from Home, then they see, top to bottom: the balance card, the active rewards section, the switch reading "All rewards", "Past rewards", "Point history" in that order, and the All rewards tab chosen. | 61, 62, 64 | No (new) |
+| AC-PTS-57 | Given redemptions A "Requested", B "Being arranged", C "Received" and D "Cancelled", when the staff member opens Rewards, then the active rewards section lists A and B (newest redeemed first) and not C or D; Past rewards lists C and D and not A or B; All rewards lists neither A, B, C nor D, only catalogue rewards. | 63, 64, 65, 66 | No (new) |
+| AC-PTS-58 | Given the active rewards section shows A and B, when the staff member picks Past rewards, and then Point history, then A and B still show above the switch on both tabs. | 64 | No (new) |
+| AC-PTS-59 | Given a staff member with no Requested or Being arranged redemptions (none at all, or only Received and Cancelled ones), when they open Rewards, then there is no active rewards section, no heading and no empty card for it, and the switch sits right under the balance card. | 64, 69 | No (new) |
+| AC-PTS-60 | Given B is "Being arranged", when whole-school HR marks it Delivered and the staff member opens Rewards again, then B is no longer in the active rewards section and shows on Past rewards as "Received" with that day. | 63, 66 | No (new) |
+| AC-PTS-61 | *Changed 2026-12-16 (goal removed).* Given 200 points and active rewards costing 150 (in stock), 300 (in stock) and 100 (sold out), when the staff member opens All rewards, then it shows "can redeem" with the 150 reward, "save up for" with the 300 reward showing 100 more to go, and "sold out" with the 100 reward, and no "Saving for" or goal. | 65, 76 | No (new) |
+| AC-PTS-62 | Given the Rewards page, then the balance card has "How to earn" and no "Redeem rewards" or "See rewards" button; opening a reward on All rewards opens its page, where the owner can redeem; Back from it returns to Rewards with All rewards chosen. | 13, 62, 71 | No (new) |
+| AC-PTS-63 | Given the staff member is on Past rewards and opens a received reward, when they go back, then Rewards shows with Past rewards chosen. | 62 | No (new) |
+| AC-PTS-64 | Given a 350-point redemption that whole-school HR cancelled with a reason, then on Past rewards it shows "Cancelled" with the day it was cancelled and that 350 pts were returned; its page shows the reason and not who cancelled it; Point history shows a "Redemption cancelled" row of +350; no RM figure shows anywhere. | 25, 30, 66, 67 | No (new) |
+| AC-PTS-65 | Given received rewards delivered on 3 December and 10 December (the earlier one redeemed later), when the staff member opens Past rewards, then the 10 December one is first. | 66 | No (new) |
+| AC-PTS-66 | Given a history of 12 rows including a grant, a deduction, a redemption, a redemption cancelled and points lapsed, when the staff member opens Point history, then all 12 can be seen, newest first, each with its word, day and + or − points. | 67 | No (new) |
+| AC-PTS-67 | Given a new staff member with no redemptions, no history, and a catalogue with active rewards, when they open Rewards, then there is no active rewards section, All rewards shows the catalogue, Past rewards says there are no past rewards yet, Point history says there are no points yet, and all three tabs can be picked. Given no active rewards in the catalogue, then All rewards says there are no rewards yet. | 61, 69 | No (new) |
+| AC-PTS-68 | *Changed 2026-12-16.* Given a notification of a grant (or a deduction, or a correction or removal of a grant), when the staff member opens it, then Rewards opens with Point history chosen; given a notification that a reward was delivered (or cancelled), then that reward's own page opens, showing its voucher code and instructions (or the cancel reason); Back returns to where they opened the notification. | 68 | No (new) |
+| AC-PTS-70 | Given a grant of 30 that whole-school HR removes with a reason, when the staff member opens Point history, then there is no row for it and the balance and running balances are 30 lower; they were notified with the reason; whole-school HR sees the removal in the correction log. | 8, 36, 72 | No (new) |
+| AC-PTS-71 | Given a grant of 30 corrected to 20, when the staff member, or a manager in their reporting line, opens Point history, then the row shows +20 and nothing shows the old 30; when whole-school HR or an admin looks, they may see it was 30. | 36, 73 | No (new) |
+| AC-PTS-72 | ~~Given a goal set on a 300-point reward and 350 points, when the staff member redeems that reward, then the goal is still that reward and "Saving for" shows 50 of 300 pts.~~ **Removed 2026-12-16, user** ("remove the save for, no need the set goal feature, remove it"; BR-PTS-76). | — | — |
+| AC-PTS-73 | Given a reward cancelled three years ago and one received three years ago, when the staff member opens Past rewards, then both are still listed. | 66, 75 | No (new) |
+| AC-PTS-74 | Given a staff member opens Rewards and a reward's page (as owner, viewer or Settings preview), then there is no "Saving for", no goal progress, no "Goal" mark and no control to set or clear a goal; asking the server to set a goal is refused. Given goals saved before release, then after release none is shown or kept. | 76 | No (new) |
+| AC-PTS-69 | Given whole-school HR (or a manager in the reporting line, an admin, or Settings → Preview teacher view) opens a staff member's Rewards, then the view-only band shows above the same layout: balance, that person's active rewards section (when they have any), the switch on All rewards; Redeem is off with the reason; a received reward with a voucher code shows no voucher code or instructions to them, but does to the owner. | 33, 34, 70 | No (new) |
 
-AC-PTS-15 and 16 are in §15. The tester adds every criterion marked "No" before release; AC-PTS-14, 18, 21 and 32 fail
+AC-PTS-15, 16, 43, 44 and 51 are in §15. The tester adds every criterion marked "No" before release; AC-PTS-14, 18, 21 and 32 fail
 on the build as it is today.
 
 ## 8. Data, privacy and audit
 - **Recorded:** each history row (grant, deduction, redemption, redemption cancelled, points lapsed) with who it's for,
   points, reason, note, who made it and its date; the correction log (BR-PTS-36); each redemption (reward copy with RM value,
-  cost, code, state, voucher code, instructions, cancel reason and who cancelled); each reward's RM value; each person's goal;
+  cost, code, state, voucher code, instructions, cancel reason and who cancelled); each reward's RM value; ~~each person's goal~~ (removed 2026-12-16, BR-PTS-76);
   when they last looked at their points.
 - **Who sees it:** a staff member sees their own; a manager with "Grant points" or the HR module sees their team's,
   read-only; whole-school HR and admins see everyone's. The RM values and the correction log: whole-school HR and admins only.
-- **The Leaderboard** shows the names and monthly points of the top 5 (and each viewer their own place) to all staff. That is
+- **The Leaderboard** shows the names and points (this month's, and every point since the start on All time) of the top 5 (and each viewer
+  their own place) to all staff. Leavers are never ranked on All time (BR-PTS-53). That is
   recognition data about named people shared with colleagues. Staff should be told about it in the staff privacy notice
   (PDPA 2010, notice and choice ⚠, to confirm with JPDP guidance). Showing only the top 5 keeps it small.
+- **Staff photos on the Leaderboard (BR-PTS-57 to 59).** A staff photo is personal data. Staff uploaded it on My Profile for
+  their own profile, not to be shown to colleagues, so showing it on the Leaderboard is a new use. Under the PDPA's notice
+  and choice principle ⚠ (PDPA 2010; to confirm with JPDP guidance) staff should be told before it's shown (BR-PTS-59). **The user decided
+  (2026-12-16, Q15) that staff can't opt out**, so there is notice but no choice: whether that meets the PDPA's choice
+  duty for staff photos (for example, covered by the staff privacy notice or the employment terms) is ⚠ **to confirm with
+  JPDP guidance** before production. Because there's no opt-out, **the school's staff privacy notice should say that staff
+  photos show on the Ranking** (PDPA notice principle ⚠; the school's own action, §14 item 13). Each viewer may load only
+  the photos of people the Leaderboard shows them, and never a leaver's photo (BR-PTS-58, 60; ADR 0038).
 - **Audit:** who granted, deducted, cancelled and corrected is recorded; corrections keep the before and after.
 - **Keep for:** if rewards are a taxable benefit (Q6), the grant and redemption records with their RM values back the year's
   EA form, and tax records are commonly kept 7 years ⚠ (LHDN, to confirm with the accountant).
@@ -269,7 +353,6 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
 | HR moves the Last Working Day later, or clears it, before it's reached | Nothing has lapsed; the flag follows the new date (or goes) |
 | HR clears or moves a Last Working Day after the points lapsed | The "Points lapsed" row is removed and the balance comes back. *Default, not asked* |
 | Redeems on their Last Working Day | Allowed; the reward stays on HR's list after they've gone (BR-PTS-37) |
-| A reward is deleted after someone pinned it as a goal | The goal points at nothing; the goal card hides itself (as built) |
 | A reward is deleted after it was redeemed | The redemption keeps its own copy, RM value included (BR-PTS-15) |
 | A reward's RM value changes after it was redeemed | The redemption keeps the old value (BR-PTS-15) |
 | Joined mid-month | "New" on the board if listed; no movement (BR-PTS-45) |
@@ -283,6 +366,16 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
 | The only whole-school HR person redeems | They can't deliver or cancel their own (BR-PTS-39); an admin does |
 | "1 extra leave day" redeemed | HR records the day in the school's leave records outside KinderCore (no leave module) |
 | Leaderboard on the 1st before 8 am | Shows the new month (BR-PTS-22; a bug today) |
+| Someone wants to see last month's board | Not offered since 2026-12-16 (BR-PTS-18); last month only feeds This month's movement, climbers and team comparison |
+| All time favours long service: a new joiner may never reach the top 5 | Only the top 5 and your own place are shown, so being low isn't seen by others (BR-PTS-42, 44); This month stays the default, where everyone starts at 0 each month. *Default, not asked* |
+| A leaver with the most points ever | Not ranked on All time once their Last Working Day has passed (BR-PTS-53); their history is kept |
+| Promoted past the third career step, or into Management | Drops off both boards, All time included; all their points stay in their history (BR-PTS-53) |
+| Leaves and is later re-hired | If on the board again, All time counts every grant since the start, from before they left too (BR-PTS-52). *Default, not asked* |
+| Nobody on the board has ever been granted a point | The All time list is empty; each viewer sees "No points yet" (BR-PTS-44) |
+| A reward is redeemed and delivered the same day | It shows in the active rewards section until HR marks it Delivered, then only on Past rewards (BR-PTS-63) |
+| A staff member has many rewards waiting at once | All are listed in the active rewards section, above the switch, newest first (BR-PTS-64); how a long list is kept short is the designer's call. *Default, not asked* |
+| A redemption still waiting after the person's Last Working Day | Their points lapse (Point history shows "Points lapsed"); the redemption stays in the active rewards section, and on HR's list, until delivered or cancelled (BR-PTS-37, 64) |
+| A cancellation after the points lapsed | Point history shows the "Redemption cancelled" row; what happens to those returned points is the lapse piece's rule (architect's plan: a matching "Points lapsed" row). *Default, not asked* |
 
 ## 12. Open questions
 | # | Question | Options | Recommendation | Answer (date) |
@@ -297,12 +390,18 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
 | 2 | How much of the Leaderboard do staff see? | **User:** top 5 + your own place. Nobody else's 0 points or drop shown; equal points share a rank; no medals or movement at 0 | BR-PTS-42 to 45 |
 | 3 | Who is on it? | **Default, not asked:** never a Management department; the page says who is included | BR-PTS-19, 47 |
 | 4 | One board or per branch? | **Default, not asked:** one school-wide board | BR-PTS-48 |
-| 5 | Who may grant? | **User:** a new "Grant points" access function, scoped to the reporting line; nobody grants to themselves, admins included. **User:** only the owner redeems, sets or clears a goal, or marks points seen; managers and HR view; the Settings preview is view-only | BR-PTS-4, 5, 31 to 34 |
+| 5 | Who may grant? | **User:** a new "Grant points" access function, scoped to the reporting line; nobody grants to themselves, admins included. **User:** only the owner redeems, sets or clears a goal (goal removed 2026-12-16, Q17), or marks points seen; managers and HR view; the Settings preview is view-only | BR-PTS-4, 5, 31 to 34 |
 | 6 | Tax and HR records | **Default, not asked:** in kind only, never cash, RM value per reward. Accountant still to confirm (§12) | BR-PTS-26 |
 | 7 | Points when someone leaves | **Default, not asked:** lapse on the Last Working Day; undelivered rewards delivered first | BR-PTS-23, 37, 50 |
 | 8 | Cancel a redemption? | **User:** whole-school HR cancels an undelivered one with a reason; points back; staff told | BR-PTS-14, 25, 39 |
 | 9 | Made-up voucher codes | **Default, not asked:** none; HR types the code at delivery | BR-PTS-16 (removed), 40 |
 | 10 | Earning rules and child safety | **Default, not asked:** never reward the absence of incidents, complaints or sick days; hint on the form | BR-PTS-27, 41 |
+| 12 | Where do Rewards and the Leaderboard live? | **User, 2026-12-16 (first answer): Home tiles only**, both in "Pay & growth". **User, 2026-12-16 (changed): "make leaderboard in a tab".** The Leaderboard is a tab in the tab bar; Rewards stays a Home tile. **Default, not asked:** no Leaderboard tile on Home, so there's one way in (the designer is confirming). **User, 2026-12-16 (asked directly): the tab is labelled "Ranking"** ("Leaderboard" doesn't fit a fifth of the tab bar at 360 to 375 px); the page title stays "Leaderboard". Designer's call, following it: the desktop Navbar's staff link also reads "Ranking" | BR-PTS-28 to 30, 51, 55 |
+| 13 | Which periods does the Leaderboard show? | **Before (as built, kept when the doc was agreed earlier on 2026-12-16):** This month and Last month. **User, 2026-12-16 (changed):** "ranking should only show this month and overall (total since beginning)". Last month can't be picked; it still feeds This month's comparisons. **User, 2026-12-16 (asked directly):** the period is called **"All time"**, not "Overall". **Default, not asked:** All time counts grants only (as corrected), like the month board; it ranks the people on the board today, never leavers or those who've moved off it; no movement or climbers on All time, and its team card is today's board's all-time total with no comparison; top 5 + own place, shared ranks and no one else's 0 unchanged for both | BR-PTS-18, 19, 42 to 46, 52 to 54 |
+| 14 | How are the top places shown? | **Before:** a ranked list with medals for 1st to 3rd (as built). **User, 2026-12-16:** the top 3 on a **podium at the top**, arranged 3-1-2, as the first staff app had. Details left to the design (the designer is speccing it). **Default, not asked:** on both periods | BR-PTS-56 |
+| 15 | Photos on the Leaderboard? | **Before:** names only; nobody could see another staff member's photo. **User, 2026-12-16:** "the leaderboard should use their profile picture"; no photo shows the initial on the person's colour. **Default, not asked:** a photo loads only for people shown to you on the board (pending the architect's ADR); My Profile tells staff it shows on the Ranking. **Asked 2026-12-16, "May staff keep their photo off the Leaderboard?"** (options: notice only, or notice plus a switch; the BA recommended the switch). **User, 2026-12-16:** "they cannot choose, must show the profile picture": no switch, no opt-out; the My Profile notice is information only | BR-PTS-57 to 59 |
+| 16 | Which name shows on the Leaderboard? | **Before (default, not asked):** the display name only. **User, 2026-12-16:** "show the name they set as main name, and a small one below them is their real name". **Default, not asked:** with no display name, or one that matches the real name, just the one name | BR-PTS-49 |
+| 17 | Where does "Saving for" (the goal) sit on the new Rewards page? | Options were: top of All rewards (BA's recommendation), above the switch, or inside the balance card (the designer's spec). **User, 2026-12-16:** "remove the save for, no need the set goal feature, remove it". The goal is removed altogether: no setting a goal, no "Saving for", no progress, no "Goal" mark | BR-PTS-17 (removed), 65, 74 (removed), 76 |
 | — | Earlier working defaults | **Default, not asked:** deductions their own kind, off the board, staff told with the reason; corrections logged; display names; Malaysian months | BR-PTS-22, 35, 36, 49 |
 
 ## 13. Implementation notes (for developers)
@@ -313,7 +412,10 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
   - "Grant points": a new entry in `constants/accessRoles.ts` `ACCESS_FUNCTIONS` (HR module) and on the built-in roles
     (BR-PTS-31, 32); the grant route checks it instead of the HR module alone. Self-grant check: `grantPoints` lets admins
     grant to themselves today (`isOwnTeacher && !isAdminRole`) — BR-PTS-5.
-  - Owner only (BR-PTS-33): `redeem`, `goal` (PUT, DELETE) and `points/seen` use `selfOrTeam()` today, so managers, HR and
+  - Goal removed (BR-PTS-76, 2026-12-16): the `goal` routes (PUT, DELETE), `TeacherRewardGoal` (`teacherRewardGoals` in
+    `db/schema.ts`), the `goal` in the points reply and every goal control and card on the staff pages go; the architect
+    plans it.
+  - Owner only (BR-PTS-33): `redeem`, ~~`goal` (PUT, DELETE)~~ and `points/seen` use `selfOrTeam()` today, so managers, HR and
     admins can act for someone. The Settings preview links to the first staff member's live Rewards page
     (`PointsRewardsSettingsPage.tsx`, "Preview teacher view") — BR-PTS-34.
   - Ledger kinds: `PointsTransaction.kind` is `earned | redeemed`; deductions are negative `earned` rows today. New kinds are
@@ -329,6 +431,11 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
     server, not only on screen (others' drops and 0s must not be sent); names by `teachers.name`, not `displayName`; "team
     total" adds every staff member's points; `entryTiers()` in `services/orgStructure.logic.ts` doesn't skip Management
     departments; `LEADERBOARD_ENTRY_TIERS = 3`.
+  - Periods (BR-PTS-18, 52 to 54, changed 2026-12-16): the in-progress build (`services/pointsStandings.service.ts`,
+    `points.controller.ts` `?period=current|previous`; `TeacherLeaderboardPage.tsx` segments "This month" / "Last month")
+    offers Last month. It needs an All time period instead, ranked on the same figure as `lifetimeEarned` in
+    `points.logic.ts`, with today's board as the people; the previous month is still needed for This month's movement,
+    climbers and team comparison. The All time reply carries no movement, "New" or climbers.
   - Lapse (BR-PTS-23): needs a daily job or a check when the Last Working Day passes.
   - Notifications: only grant and delivery exist (`notifyOwner`).
 - **Not called by any screen on `dev`:** `grantPoints`, `updateTransaction`, `deleteTransaction`, `markPointsSeen`, and the
@@ -340,50 +447,85 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
 - Staff pages: `TeacherRewardsPage`, `TeacherRedeemCatalogPage`, `TeacherRewardDetailsPage`, `TeacherRedeemedRewardPage`,
   `TeacherEarnPointsPage`, `TeacherLeaderboardPage`; routes in `App.tsx` (`/teachers/:id/rewards…`, `/leaderboard`). Settings:
   `pages/settings/PointsRewardsSettingsPage.tsx`, `PointsRewardsAddPage.tsx` (earning-rule form, BR-PTS-41).
-- Entry points: no link to Rewards or the Leaderboard on `dev`. `TeacherMobileNav.tsx` `TABS` leaves them out, and stays
-  that way (§15). `teacherNavMatch` lights a 'rewards' / 'leaderboard' tab that doesn't exist, and `TeacherTopBar.tsx`
-  `MAIN_PAGES` still treats both as tabs, so neither has a back chevron. Both need changing for BR-PTS-29. The tiles go in
-  `pages/teacherHome/QuickActions.tsx` (group 'hr', "Pay & growth").
+- Entry points: no link to Rewards or the Leaderboard on `dev`. `TeacherMobileNav.tsx` `TABS` leaves them out; the
+  Leaderboard joins `TABS` (BR-PTS-28), Rewards doesn't (§15). `teacherNavMatch` lights a 'rewards' / 'leaderboard' tab, and
+  `TeacherTopBar.tsx` `MAIN_PAGES` treats both as tabs, so neither has a back chevron: right for the Leaderboard, wrong for
+  Rewards (BR-PTS-29). The Rewards tile goes in `pages/teacherHome/QuickActions.tsx` (group 'hr', "Pay & growth"). The tab
+  stays hidden until release, like the pages (BR-PTS-38).
 - Tests: `kindercore-backend/src/tests/integration/hr.points.test.ts`; none for the Leaderboard.
+- **Rewards page layout (BR-PTS-61 to 76, added 2026-12-16):** `pages/TeacherRewardsPage.tsx` today shows balance → Saving
+  for → My rewards (all redemptions, any state) → Activity (latest 5, "Show all"). It needs: the active section (states
+  `redeemed` and `pending`) above a three-way switch; All rewards = the grouped catalogue now on
+  `pages/TeacherRedeemCatalogPage.tsx` (that list page and the balance card's "Redeem rewards" button go; the reward page
+  `/rewards/catalog/:rewardId` stays); Past rewards = `delivered` and `cancelled` (`RewardRedemption.status` in
+  `db/schema.ts` has no `cancelled` yet; added by B7 of the architect's server plan); Point history = the Activity list in
+  full. Past rewards sorts by the day received or cancelled: `deliveredAt` / `cancelledAt` from B7 (old delivered rows
+  backfilled from `updatedAt`); `listMyRewards` sorts by `redeemedDate` today. `STAFF_REWARD_STATUS` in
+  `constants/pointsMeta.ts` needs a "Cancelled" word. The chosen tab must survive Back (BR-PTS-62), e.g. in the URL. Points
+  notifications all link to `teacherPage(id, 'rewards')` in `services/notifications.logic.ts`; BR-PTS-68 needs points
+  changes to link to `rewards?view=history` and a delivered or cancelled reward to `rewards/my/:id` (the designer's spec). `TeacherTopBar.tsx` titles `rewards/catalog` pages.
 
 ## 14. Before release
 | # | Item | Kind | Blocks release? |
 |---|---|---|---|
 | 1 | Screen to grant, deduct, correct and remove points | Missing screen | **Yes** (BR-PTS-38) |
 | 2 | Redemptions list for whole-school HR (deliver, cancel, leaving flag) and the redemption notification | Missing screen + notification | **Yes** (BR-PTS-24, 37, 38) |
-| 3 | Leaderboard: top 5 + own place, shared ranks, no others' drops or 0s, sent that way by the server | Decided (Q2) | **Yes** |
+| 3 | Leaderboard: top 5 + own place, shared ranks, no others' drops or 0s, sent that way by the server; periods This month and All time, no Last month | Decided (Q2, Q13) | **Yes** |
 | 4 | Leaderboard uses the server clock (UTC) | Bug (BR-PTS-22) | Yes, fix with the release |
 | 5 | Management departments on the Leaderboard | Decided (Q3) | **Yes** |
 | 6 | Correction log | Decided (BR-PTS-36) | Yes |
 | 7 | "Grant points" function; admins can't self-grant; owner-only spending; view-only preview | Decided (Q5) | **Yes** |
 | 8 | Made-up voucher codes stopped and cleared on undelivered redemptions | Decided (Q9) | Yes |
 | 9 | Tax treatment of rewards (Q6) | Regulatory ⚠ | **Before production** |
-| 10 | Two Home tiles (§15) | Decided | **Yes** |
+| 10 | Rewards tile on Home and Leaderboard tab (§15) | Decided | **Yes** |
 | 11 | The catalogue on the test and production databases may be empty, and existing rewards need an RM value; HR sets up rules and rewards first | Set-up | Before staff see it |
 | 12 | Scheme terms (no cash value, lapse on leaving) written into the staff handbook or a notice, so staff know in advance; the staff privacy notice mentions the Leaderboard | School's own action, outside the app | Before production (recommended) |
+| 13 | Staff photos on the Leaderboard: who may load whose photo (ADR 0038, BR-PTS-58, 60), the My Profile notice (BR-PTS-59; no opt-out, Q15); the staff privacy notice mentions photos; PDPA with no choice ⚠ to confirm with JPDP (§8) | Decided (Q15); ADR in progress; PDPA ⚠ | **Yes**; PDPA check before production |
+| 14 | Rewards page layout: active rewards above the switch, All rewards / Past rewards / Point history (§6.7); "Cancelled" on Past rewards needs cancelling built (B7) | Decided (user, 2026-12-16); Q17 open, doesn't block | **Yes** (with the staff pages) |
 
 ## 15. Where Rewards and the Leaderboard live (decided)
-**User, 2026-12-16 (through the main session): Home tiles only.** Rewards and the Leaderboard are **two tiles in Home's
-"Pay & growth" group**. The tab bar stays Home, Timetable, Notices and Guides.
+**User, 2026-12-16 (changed the same day): "make leaderboard in a tab".** The Leaderboard is a **tab in the staff app's tab
+bar**, next to Home, Timetable, Notices and Guides. **Rewards stays a tile in Home's "Pay & growth" group.** This replaces the
+first answer, "Home tiles only", for the Leaderboard. **Default, not asked:** the Leaderboard has no Home tile, so the tab is the
+one way in (the designer is confirming). Both still reach staff only at release (BR-PTS-38).
+
+**User, 2026-12-16 (asked directly): the tab is labelled "Ranking".** "Leaderboard" doesn't fit a fifth of the tab bar on a
+360 to 375 px phone. The page and its top-bar title stay "Leaderboard". In this document "the Leaderboard tab" means the tab
+labelled "Ranking".
 
 | ID | Rule | Source |
 |---|---|---|
-| BR-PTS-28 | Rewards and the Leaderboard each open from their own tile in Home's "Pay & growth" group. Neither is a tab. Both tiles show for every staff member (BR-PTS-47). | User (2026-12-16) |
-| BR-PTS-29 | Both are pages opened from Home. They have a back chevron to where the person came from, and Home stays lit in the tab bar while they're open, as for My pay. | User (2026-12-16); house rule (back goes to where you came from) |
-| BR-PTS-30 | Neither tile, nor the pages behind them, shows an RM figure. The Leaderboard isn't reached from My pay. *(Whether a reward's own description may name its face value: Q11.)* | BR-PTS-21; honest-money rule |
+| BR-PTS-55 | The Leaderboard's tab in the staff app's tab bar is labelled **"Ranking"**. The page and its top-bar title read "Leaderboard". The staff link in the desktop Navbar also reads "Ranking" (with "Leaderboard" there, a full admin + staff Navbar folds into ☰ at 1440 px). | Tab label: user (2026-12-16, Q12); Navbar label: designer's call, following the user's label |
+| BR-PTS-28 | Rewards opens from its own tile in Home's "Pay & growth" group; it isn't a tab. The Leaderboard is a tab in the tab bar. The Rewards tile and the Leaderboard tab show for every staff member (BR-PTS-47). | User (2026-12-16, changed the same day) |
+| BR-PTS-29 | Rewards is a page opened from Home: it has a back chevron to where the person came from, and Home stays lit in the tab bar while it's open, as for My pay. The Leaderboard behaves like the other tabs: its own tab is lit while it's open, and it has no back chevron. | User (2026-12-16); house rule (back goes to where you came from) |
+| BR-PTS-30 | Neither the Rewards tile, the Leaderboard tab, nor the pages behind them shows an RM figure. The Leaderboard isn't reached from My pay. *(Whether a reward's own description may name its face value: Q11.)* | BR-PTS-21; honest-money rule |
+| BR-PTS-51 | Home has no Leaderboard tile. The tab is the one way in. | Default, not asked (2026-12-16); the designer is confirming |
 
 | ID | Given / When / Then | Rules |
 |---|---|---|
-| AC-PTS-15 | Given a signed-in staff member on Home, then "Pay & growth" shows a Rewards tile and a Leaderboard tile, and the tab bar shows only Home, Timetable, Notices and Guides. | 28 |
-| AC-PTS-16 | Given they open Rewards or the Leaderboard from Home, then Home stays lit in the tab bar and Back returns to Home. | 29 |
+| AC-PTS-15 | *Changed 2026-12-16.* Given a signed-in staff member after release, then the tab bar shows Home, Timetable, Notices, Guides (when they have the Operation module) and **Ranking**; "Pay & growth" on Home shows a Rewards tile and no Leaderboard tile. | 28, 51, 55 |
+| AC-PTS-16 | Given they open Rewards from Home, then Home stays lit in the tab bar and Back returns to Home. | 29 |
+| AC-PTS-43 | *Changed 2026-12-16.* Given they tap the Ranking tab, then the page opens titled "Leaderboard", with the Ranking tab lit and no back chevron. | 29, 55 |
+| AC-PTS-44 | Given the screen to grant points or HR's redemptions list isn't released yet, then staff see no Ranking tab and no Rewards tile. | 38 |
+| AC-PTS-51 | Given a signed-in staff member on a desktop screen after release, then the Navbar's link to the Leaderboard reads "Ranking", and a full admin + staff Navbar at 1440 px doesn't fold into ☰. | 55 |
 
-For the designer: "Pay & growth" then has five tiles (My pay, My appraisal, My training, Rewards, Leaderboard). That's one
-more than its four per row, so it wraps to a second row on a phone. The layout is the designer's call. The old note "no peer
-comparison or leaderboards" was about the Pay pages. It doesn't conflict as long as the Leaderboard never shows money and
-isn't reached from Pay (BR-PTS-30).
+For the designer: "Pay & growth" then has four tiles (My pay, My appraisal, My training, Rewards), one row on a phone. The
+tab bar has five tabs for staff with the Operation module and four without. Where the Leaderboard sits in the bar is the
+designer's call. The old note "no peer comparison or leaderboards" was about the Pay pages. It doesn't conflict as long as
+the Leaderboard never shows money and isn't reached from Pay (BR-PTS-30).
 
 ## Change log
 | Date | Change |
 |---|---|
 | 2026-12-16 | Written from the code (as built, v1.158.0 to v1.237.0) when the user asked to release it. Rules BR-PTS-1 to 22 as built, 23 to 27 proposed; AC-PTS-1 to 14; open questions 1 to 10; release problems §14. Same day: the user chose **Home tiles only** for Rewards and the Leaderboard (§15, BR-PTS-28 to 30, AC-PTS-15, 16). The tab bar doesn't change. |
 | 2026-12-16 | **Agreed.** User's answers: Q2 top 5 + own place; Q5 a "Grant points" function, no self-grants for anyone, only the owner spends, view-only preview; Q8 HR cancels undelivered redemptions. The BA's recommendations for Q1, Q3, Q4, Q6, Q7, Q9, Q10 and the working defaults adopted as defaults, not asked. Changed BR-PTS-2, 4, 5, 8, 9, 11, 13 to 15, 17 to 19, 22; removed BR-PTS-16, replaced BR-PTS-20; BR-PTS-23 to 27 agreed; new BR-PTS-31 to 50. AC-PTS-1, 2, 4, 5, 7, 12, 13 changed; new AC-PTS-17 to 42. Open: Q6 (accountant, before production), new Q11 (RM face value on staff screens). |
+| 2026-12-16 | **Leaderboard moved to a tab.** User: "make leaderboard in a tab"; Rewards stays a Home tile. Replaces "Home tiles only" for the Leaderboard. Changed §3, UC-PTS-6, BR-PTS-28 to 30, 38 (names the tile and tab), 47, AC-PTS-15, 16, 39, §12.1 (new row 12), §13, §14 item 10, §15. New BR-PTS-51 (no Home Leaderboard tile; default, not asked), AC-PTS-43, 44. |
+| 2026-12-16 | **Leaderboard periods: This month and Overall** (Q13). User: "ranking should only show this month and overall (total since beginning)"; replaces This month / Last month. Last month can't be picked but still feeds This month's comparisons. Defaults, not asked: Overall counts grants only; ranks today's board, never leavers; no movement, "New" or climbers on Overall; team card is the all-time total with no comparison. Changed §1, §3, UC-PTS-6, BR-PTS-18, 19, 42, 44 to 46, AC-PTS-12, 37, 38, §8, §11, §12.1 (new row 13), §13, §14 item 3. New BR-PTS-52 to 54, AC-PTS-45 to 50. |
+| 2026-12-16 | **Tab label and podium.** User (asked directly): the tab is labelled **"Ranking"**; the page title stays "Leaderboard"; the desktop Navbar's staff link also reads "Ranking" (designer's call). User: the **top 3 on a podium** at the top, 3-1-2, details left to the design (Q14). Changed UC-PTS-6, AC-PTS-15, 43, 44, §12.1 rows 12 and 14, §15. New BR-PTS-55, 56, AC-PTS-51, 52. |
+| 2026-12-16 | **Profile photos on the Leaderboard.** User: "the leaderboard should use their profile picture"; no photo shows the initial on the person's colour. Defaults, not asked: a photo loads only for people shown to you on the board (architect's ADR pending); My Profile tells staff. New open Q15 (opt-out or notice only). Changed Status, §8, §12, §12.1 (row 15), §14. New BR-PTS-57 to 59, AC-PTS-53, 54. |
+| 2026-12-16 | **Q15 answered.** User: "they cannot choose, must show the profile picture". No switch, no opt-out; the My Profile notice is information only. Closed Q15 (§12 to §12.1 row 15); changed Status, BR-PTS-57, 59, §8 (PDPA with no choice ⚠, to confirm with JPDP), §14 item 13. |
+| 2026-12-16 | **Names on the Leaderboard.** User: "show the name they set as main name, and a small one below them is their real name". Default, not asked: one name when there's no display name or it matches the real name. Changed BR-PTS-49, AC-PTS-41; §12.1 new row 16. |
+| 2026-12-16 | **ADR 0038 (board photos by a viewer-bound signed link).** BR-PTS-58 cites it (and a photo link works only for the person it was given to). New BR-PTS-60 (a leaver still on This month's board shows their initial, never their photo; default, not asked), AC-PTS-55. §8: the staff privacy notice should mention photos on the Ranking (PDPA notice ⚠). §14 item 13 cites the ADR. |
+| 2026-12-16 | **Rewards page layout.** User: "in the rewards can show [All Rewards \| Passed Rewards \| Point History] below show active rewards"; chose layout 2, "just like 2 but below only show active or pending"; **corrected the same day**: All rewards is only the catalogue; active (Requested or Being arranged) redemptions sit in their own section under the balance card and above the switch, on every tab, hidden when there are none. Past rewards = Received and Cancelled; Point history = the whole ledger. Defaults, not asked: opens on All rewards every time; Back returns to the tab you came from; notifications open the tab they're about; no "Redeem rewards" button or separate catalogue list page; a cancelled reward shows the points returned and, on its page, HR's reason; the same layout, read-only, for anyone else viewing (voucher code for the owner only). New §6.7, BR-PTS-61 to 71, AC-PTS-56 to 69, open Q17 (where "Saving for" sits). Changed Status, UC-PTS-2, §11, §13, §14 (item 14). |
+| 2026-12-16 | **"Overall" renamed "All time".** User (asked directly): the Leaderboard's second period is called "All time". Renamed throughout (§1, UC-PTS-6, BR-PTS-18, 19, 42, 44 to 46, 52 to 54, AC-PTS-12, 45 to 50, 52, §8, §11, §12.1 row 13, §13, §14, GLOSSARY, BACKLOG); the user's own quotes and earlier change-log rows keep their words. **Designer's questions on the Rewards page, answered as defaults, not asked:** Past rewards newest first by the day it ended (already BR-PTS-66); a removed grant leaves no row in the person's history (BR-PTS-72, as built); staff and managers see only a corrected grant's current amount (BR-PTS-73); redeeming the goal reward doesn't clear the goal (BR-PTS-74, as built); past rewards are kept for ever (BR-PTS-75). **BR-PTS-68 changed** to the designer's links: a delivered or cancelled reward's notification opens that reward's own page, not Past rewards. New AC-PTS-70 to 73; changed AC-PTS-68. Q17 stays open. |
+| 2026-12-16 | **Reward goal removed (Q17 answered).** User: "remove the save for, no need the set goal feature, remove it". No setting a goal, no "Saving for" card or progress, no "Goal" mark. Removed BR-PTS-17, 74, AC-PTS-72 and the goal part of BR-PTS-65; changed the Status, Non-negotiables, §2, §3, BR-PTS-33, 34, 69, 70, AC-PTS-21, 22, 61, 67, 69, §8, §11 (two goal rows dropped), §12 (Q17 to §12.1), §13. New BR-PTS-76 (default, not asked: goals saved before release are deleted), AC-PTS-74. The catalogue's "save up for" group stays. |

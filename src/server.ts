@@ -780,6 +780,23 @@ async function runMigrations() {
       INDEX \`idx_pt_teacher\` (\`teacherId\`),
       INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`)
     )`,
+    // The correction log (BR-PTS-36): append-only, written with the change it records.
+    `CREATE TABLE IF NOT EXISTS \`PointsTransactionChange\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`transactionId\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`action\` ENUM('corrected','removed') NOT NULL,
+      \`oldDelta\` INT NOT NULL,
+      \`newDelta\` INT NULL,
+      \`oldLabel\` VARCHAR(191) NOT NULL,
+      \`newLabel\` VARCHAR(191) NULL,
+      \`reason\` VARCHAR(500) NOT NULL,
+      \`changedByUserId\` VARCHAR(36) NULL,
+      \`changedByName\` VARCHAR(191) NULL,
+      \`changedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`PointsTransactionChange_teacher_idx\` (\`teacherId\`, \`changedAt\`)
+    )`,
     // status enum is deliberately only 'redeemed'|'pending'|'delivered' —
     // see points.controller.ts; don't widen this to a stale 5-state enum.
     `CREATE TABLE IF NOT EXISTS \`RewardRedemption\` (

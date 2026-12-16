@@ -35,3 +35,23 @@ export function totalBalance(rows: { kind: string; delta: number; date: string }
   }
   return { current, earnedThisMonth, lifetimeEarned };
 }
+
+/** The longest reason a correction, removal or cancellation may carry. */
+export const REASON_MAX = 500;
+
+/**
+ * Each row's running balance worked out again after a grant is corrected or removed (BR-PTS-8): the ledger in order — by
+ * date, then when the row was written — and only the rows whose stored figure is now wrong.
+ */
+export function replayBalances(
+  rows: { id: string; delta: number; balanceAfter: number; date: string; createdAt: Date }[],
+): { id: string; balanceAfter: number }[] {
+  const ordered = [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.getTime() - b.createdAt.getTime());
+  const changed: { id: string; balanceAfter: number }[] = [];
+  let running = 0;
+  for (const r of ordered) {
+    running += r.delta;
+    if (r.balanceAfter !== running) changed.push({ id: r.id, balanceAfter: running });
+  }
+  return changed;
+}

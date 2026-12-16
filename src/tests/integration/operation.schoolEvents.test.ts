@@ -496,6 +496,36 @@ describe('School events — two managers at once', () => {
     expect(await bells()).toEqual([]);
   });
 
+  it('answers 409 with the event as it is now — not 400 — to a Confirm from an older copy when another manager has already confirmed it, and tells nobody twice', async () => {
+    const id = await add();
+    const { version } = await row(id);
+    ok(await confirm(id, 'pia'));
+    const sentBefore = await bells();
+    const r = await confirm(id, 'pat', version);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body).toMatchObject({
+      message: 'Someone else changed this event while you were editing.', updatedByName: PIA.name,
+      event: { id, status: 'CONFIRMED', version: version + 1 },
+    });
+    expect(await row(id)).toMatchObject({ status: 'CONFIRMED', version: version + 1 });
+    expect((await history(id)).filter(h => h.kind === 'CONFIRMED')).toHaveLength(1);
+    expect(await bells()).toEqual(sentBefore);
+  });
+
+  it('answers 409 with the event as it is now — not 400 — to a save from an older copy when another manager has cancelled it, and changes nothing', async () => {
+    const id = await confirmedEvent();
+    const { version } = await row(id);
+    ok(await cancel(id, 'Hall booked', 'pia'));
+    const r = await edit(id, { place: 'Gym' }, 'pat', version);
+    expect(r.status, JSON.stringify(r.body)).toBe(409);
+    expect(r.body).toMatchObject({
+      message: 'Someone else changed this event while you were editing.', updatedByName: PIA.name,
+      event: { id, status: 'CANCELLED', place: 'Hall', version: version + 1 },
+    });
+    expect(await row(id)).toMatchObject({ status: 'CANCELLED', place: 'Hall', reason: 'Hall booked', version: version + 1 });
+    expect((await history(id)).map(h => h.kind)).not.toContain('CHANGED');
+  });
+
   it('answers 404 to anything done to an event someone deleted', async () => {
     const id = await add();
     ok(await remove(id, 'pia'));
@@ -528,8 +558,7 @@ describe('School events — two managers at once', () => {
       const body = { ...(await formOf(id)), firstDay: '2027-01-09', lastDay: '2027-01-09', version: (await row(id)).version };
       const [m, c] = await Promise.all([call('pat', 'PATCH', `${API}/${id}`, body), cancel(id, 'Hall booked', 'admin')]);
       expect(c.status, `round ${round}: ${JSON.stringify(c.body)}`).toBe(204);
-      expect([204, 400, 409], `round ${round}: ${JSON.stringify(m.body)}`).toContain(m.status);
-      if (m.status === 400) expect(m.body.message).toBe('This event was cancelled.');
+      expect([204, 409], `round ${round}: ${JSON.stringify(m.body)}`).toContain(m.status);
       expect(await row(id)).toMatchObject({ status: 'CANCELLED', reason: 'Hall booked' });
       const kinds = (await history(id)).map(h => h.kind);
       // Sent at the same moment, the two lines may share a time — counted, not ordered.

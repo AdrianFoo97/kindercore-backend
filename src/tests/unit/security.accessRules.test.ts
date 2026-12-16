@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -110,9 +110,15 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/teachers/:teacherId/pay-pools')).toEqual(['selfOrTeamPay()']);
   });
 
-  it('only “Grant points” holders grant or take off points (for their team, never their own), only whole-school HR edits the ledger; a teacher\'s points are read by them or their team HR, but spent — redeem, goal, seen — only by them (BR-PTS-33)', () => {
+  it('only “Grant points” holders grant or take off points (for their team, never their own), only whole-school HR with “Grant points” corrects or removes one and only whole-school HR reads the correction log; a teacher\'s points are read by them or their team HR, but spent — redeem, goal, seen — only by them (BR-PTS-8, 33, 36)', () => {
     expect(gateOf('POST', '/api/teachers/:teacherId/points/grant')).toEqual(['pointsGranter()']);
-    expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['pointsCorrector()']);
+    expect(gateOf('POST', '/api/transactions/:id/remove')).toEqual(['pointsCorrector()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/points/changes')).toEqual(['wholeSchoolHr()']);
+    // No way left to delete a ledger row outright — a removal carries its reason; and nothing else corrects points unnoticed.
+    expect(endpoints.some(e => e.method === 'DELETE' && e.path === '/api/transactions/:id')).toBe(false);
+    expect(endpoints.filter(e => e.middleware.includes('pointsCorrector()')).map(key).sort())
+      .toEqual(['PATCH /api/transactions/:id', 'POST /api/transactions/:id/remove']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/rewards')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points/standings')).toEqual(['selfOrTeam()']);

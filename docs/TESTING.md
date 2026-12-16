@@ -359,8 +359,25 @@ route's `pointsGranter()` before `grantPoints` — the self-grant refusal lives 
 `pointsProblem`, `pointsRewardsAddPage`). `hr.points`'s `ledgerRow` makes a negative row without a redemption `deducted`, as the app
 does. The Leaderboard has its own paragraph below. Not tested yet: the one-time "Grant
 points" for school-built HR roles (BR-PTS-32, AC-PTS-20 middle clause) — not built, by ADR 0037 only if such roles exist; a deduction
-without a reason (AC-PTS-24 — `label` is required by the schema, but the audit log isn't built); AC-PTS-25, 26 (corrections log,
-whole-school HR correcting their own grant).
+without a reason (AC-PTS-24, first clause — `label` is required by the grant schema; no test sends an empty one).
+
+Points release — correcting or removing a grant, and the correction log (BR-PTS-8, 36; AC-PTS-24 to 26; ADR 0037): backend
+`points.logic` (unit: `replayBalances` — date then `createdAt` order, only the rows now wrong, an empty ledger, the input untouched;
+`REASON_MAX`), `notifications.logic` (`myPointsCorrectedMessage`: removed grant / deduction, from X to Y with no minus sign,
+reason-only, "1 point", a long reason clipped), `hr.points` (every edit and removal now goes as HR with a reason, through the shared
+`edit` / `remove` helpers — a refusal test that sends no reason would pass on the missing reason, not the rule it names),
+`hr.pointsCorrections` (handlers on the real database, clock faked to mid-December: a missing, blank or 501-character reason refused
+with nothing logged, exactly 500 taken; 30 → 20 logged with who / when / both amounts / labels / reason, notified, and 20 in
+`earnedThisMonth` and `standingsFor`; a removal logged as "removed"; a reason-only change notified, a note-only change logged but not
+notified, an unchanged save neither; no log row for any refusal; a removal racing a redeem six times — never below zero; two
+removals of one row → 200 + 404, one log row; the log newest first, one person only, no ids; a nameless account logged with
+`changedByName: null` and no "@" anywhere), `security.pointsCorrect` (over HTTP: `pointsCorrector()` passes the HR Manager and an
+admin, refuses whole-school HR without "Grant points", a Team Lead for his own team and a teacher; own points refused for HR and an
+admin on the staff list (AC-PTS-26); a leaver refused; the old DELETE answers 404; the log for whole-school HR and admins only),
+`security.accessRules` (PATCH and POST `/remove` pinned to `pointsCorrector()` and nothing else on it; no DELETE route; the log
+on `wholeSchoolHr()`), `security.defaultTeacher` (both in MANAGER_ACTIONS), `security.httpMatrix` (the log: HR and admin — not the
+person themselves). Frontend: `notificationGroups` ("points updates"). The two race tests fail without `lockTeacherLedger` in
+`changeAdjustment` — proven. Not tested: the HR screens that correct, remove and show the log (not built yet).
 
 Points release — only the owner spends (BR-PTS-13, 17, 33, AC-PTS-21; ADR 0037): `security.pointsSpend` (over HTTP: a Team Lead, an
 HR Manager and an admin are each refused redeem, set goal, clear goal and seen on a team member's points, with nothing changed, and can
@@ -385,7 +402,8 @@ code by the server only — the redeemed reward's page shows whatever code it's 
 server sends none); the start-up clean-up compares under the column's case-insensitive collation, so an HR-typed code that
 matched a made-up one but for letter case would be cleared too (no test — not a realistic code).
 
-Points release — the Leaderboard and Home's tiles (BR-PTS-18, 19, 22, 28, 42 to 49; AC-PTS-12 to 16, 36 to 41; ADR 0037): backend
+Points release — the Leaderboard, the Ranking tab and the Rewards tile (BR-PTS-18, 19, 22, 28, 29, 42 to 49, 51; AC-PTS-12 to 16, 36 to 41,
+43; ADR 0037): backend
 `pointsStandings.logic` (unit: shared and skipped ranks, ties at 5th, your own place, 0 points, movement — rises for all, your drop
 only to you and never when `viewerIsSelf` is false, none for "New" or from 0 — last month's own board with a leaver, climbers, the
 team total over the board's people, `monthBefore` / `monthBounds`), `hr.pointsStandings` (over HTTP with the clock faked to
@@ -394,8 +412,14 @@ career path, no position and Management are off; display names; a leaver on the 
 else's 0 or drop; a manager sees no drop on their report's row; the gate), `startup.pointsKinds` (its scratch database drops
 `PointsTransaction_kind_date_idx` to look like the release before; the index is there after three starts), `security.accessRules`
 (the standings route stays `selfOrTeam()`). Frontend: `leaderboardPage`, `segmentedControl` (44 on a phone, 36 wider — set
-`window.innerWidth` before rendering, as `useIsMobile` reads it when it mounts), `staffHomeEntryPoints` (Rewards and Leaderboard for
-everyone, no count; nine tiles), `teacherNavigation` (AC-PTS-16: Home lit and a back chevron on the Leaderboard and Rewards). The team
+`window.innerWidth` before rendering, as `useIsMobile` reads it when it mounts; `leaderboardPage` also re-taps Ranking — This month
+again and one `scrollTo({ top: 0 })` on the box that scrolls, watched on `HTMLElement.prototype` from before the first draw),
+`staffHomeEntryPoints` (Rewards for everyone, no count, no Leaderboard tile; eight tiles), `teacherNavigation` (AC-PTS-16: Home lit and
+a back chevron on Rewards; AC-PTS-43: your own board lights Ranking with no chevron, a colleague's or `?preview=1` lights none and has
+one), `teacherTabBar` (the five tabs; `focusNow` only on a re-tap; every tab opens your own pages from a colleague's),
+`navbarStaffLinks` (Ranking between Notices and Guides, lit only on your own board), `rewardsViewer` (`isPreview` /
+`isOwnRewardsView`, `?preview=0` included). Not tested: AC-PTS-44 — the tab and the Rewards tile show on dev now; hiding them until
+release isn't built yet. The team
 total compares each month over its own board (a leaver counts in last month's; a newcomer doesn't) — pinned in the logic and HTTP
 tests. Not tested: whether "Next up" on Home ends above the tab bar at
 390 × 844 (layout — no jsdom layout, and the check needs a signed-in teacher with a timetable published today on the dev app).

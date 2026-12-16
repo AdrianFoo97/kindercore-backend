@@ -132,6 +132,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: 100, label: 'Helped me out' }],
     ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: -100, label: 'Took my stickers' }],
     ['PATCH', '/api/redemptions/any', { status: 'delivered' }],
+    // Correcting or removing anyone's grant — whole-school HR with “Grant points” only (BR-PTS-8).
+    ['PATCH', '/api/transactions/any', { amount: 1, reason: 'Entered wrongly' }],
+    ['POST', '/api/transactions/any/remove', { reason: 'Entered wrongly' }],
     // Spending a colleague's points — only the person themselves may (BR-PTS-33).
     ['POST', `/api/teachers/${COLLEAGUE}/rewards/redeem`, { rewardId: 'any' }],
     ['PUT', `/api/teachers/${COLLEAGUE}/points/goal`, { rewardId: 'any' }],

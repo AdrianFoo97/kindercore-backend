@@ -3,14 +3,14 @@ import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
   listRewards, listAllRewards, createReward, updateReward, deleteReward,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
-  updateTransaction, deleteTransaction,
+  updateTransaction, removeTransaction, listTransactionChanges,
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption,
   setGoal, clearGoal,
   getStandings,
 } from '../controllers/points.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { ownTeacher, pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { ownTeacher, pointsCorrector, pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
 export const pointsRouter = Router();
 
@@ -36,10 +36,13 @@ pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, sel
 pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.
 pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, ownTeacher(), asyncHandler(markPointsSeen));
-// Edit / delete a manual grant. Redemption-linked rows are rejected
-// (they mirror the redemption record).
-pointsRouter.patch('/transactions/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateTransaction));
-pointsRouter.delete('/transactions/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteTransaction));
+// Correct or remove a grant or deduction, with a reason, logged (BR-PTS-8, 36): Whole-school HR with "Grant points" —
+// never on their own points (the controller). Redemption, refund and lapse rows are refused.
+pointsRouter.patch('/transactions/:id', authMiddleware, pointsCorrector(), asyncHandler(updateTransaction));
+// A POST to an action path, as it carries the reason (a DELETE body may not survive a proxy).
+pointsRouter.post('/transactions/:id/remove', authMiddleware, pointsCorrector(), asyncHandler(removeTransaction));
+// The correction log: Whole-school HR and admins (BR-PTS-36).
+pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSchoolHr(), asyncHandler(listTransactionChanges));
 pointsRouter.put('/teachers/:teacherId/points/goal', authMiddleware, ownTeacher(), asyncHandler(setGoal));
 pointsRouter.delete('/teachers/:teacherId/points/goal', authMiddleware, ownTeacher(), asyncHandler(clearGoal));
 

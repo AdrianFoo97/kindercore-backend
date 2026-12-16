@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -89,9 +89,46 @@ describe('Notifications — what each one says and where it opens', () => {
       .toEqual({ kind: 'MY_POINTS', title: '5 points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards' });
   });
 
-  it('names the points notification “Your points” in Settings → Notifications, covering grants and points taken off', () => {
+  it('tells someone a grant or a deduction was removed — how many points it was — with what it was for and why, opening their Rewards page', () => {
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: null, reason: 'Given to the wrong person' }))
+      .toEqual({ kind: 'MY_POINTS', title: 'A grant of 30 points was removed', body: 'Great parent feedback: Given to the wrong person', link: '/teachers/t1/rewards' });
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: null, reason: 'It was a public holiday' }))
+      .toEqual({ kind: 'MY_POINTS', title: 'A deduction of 10 points was removed', body: 'Late for duty: It was a public holiday', link: '/teachers/t1/rewards' });
+  });
+
+  it('tells someone a grant or a deduction was corrected from one amount to another, never with a minus sign', () => {
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: 20, reason: 'Counted the trip twice' }).title)
+      .toBe('A grant was corrected from 30 points to 20 points');
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: -5, reason: 'Only five minutes late' }).title)
+      .toBe('A deduction was corrected from 10 points to 5 points');
+  });
+
+  it('says only the reason was corrected when the amount stayed the same', () => {
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Helped at Sports Day', before: 30, after: 30, reason: 'It was Sports Day, not the concert' }))
+      .toEqual({ kind: 'MY_POINTS', title: 'The reason for a grant of 30 points was corrected', body: 'Helped at Sports Day: It was Sports Day, not the concert', link: '/teachers/t1/rewards' });
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late twice', before: -10, after: -10, reason: 'Typo' }).title)
+      .toBe('The reason for a deduction of 10 points was corrected');
+  });
+
+  it('says “1 point”, not “1 points”, in every kind of correction', () => {
+    const say = (before: number, after: number | null) => myPointsCorrectedMessage({ teacherId: 't1', label: 'x', before, after, reason: 'y' }).title;
+    expect(say(1, null)).toBe('A grant of 1 point was removed');
+    expect(say(-1, null)).toBe('A deduction of 1 point was removed');
+    expect(say(2, 1)).toBe('A grant was corrected from 2 points to 1 point');
+    expect(say(1, 2)).toBe('A grant was corrected from 1 point to 2 points');
+    expect(say(-1, -1)).toBe('The reason for a deduction of 1 point was corrected');
+  });
+
+  it('shortens a long reason to fit the notification, ending it with “…”', () => {
+    const { body } = myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: 20, reason: 'x'.repeat(500) });
+    expect(body).toHaveLength(300);
+    expect(body!.startsWith('Great parent feedback: xxx')).toBe(true);
+    expect(body!.endsWith('x…')).toBe(true);
+  });
+
+  it('names the points notification “Your points” in Settings → Notifications, covering grants, points taken off and corrections', () => {
     expect(NOTIFICATION_EVENTS.find(e => e.kind === 'MY_POINTS')).toMatchObject({
-      label: 'Your points', description: 'You’re granted points, or points are taken off.', category: 'About you',
+      label: 'Your points', description: 'You’re granted points, points are taken off, or one of these is corrected.', category: 'About you',
     });
   });
 

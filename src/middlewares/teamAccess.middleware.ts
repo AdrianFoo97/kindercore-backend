@@ -15,7 +15,8 @@ import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, staffScop
 //    school-wide HR desks (recruitment, new staff, onboarding, rewards);
 //  • "See pay & salaries" (HR_SEE_PAY) = pay, for whoever you can see;
 //  • "Grant points" (HR_POINTS_GRANT) = grant or deduct points for whoever you
-//    can see — never your own, admins included (pointsGranter).
+//    can see — never your own, admins included (pointsGranter); with
+//    Whole-school HR too, correct or remove a grant (pointsCorrector).
 // Admins pass everything else; a teacher always reaches their own record.
 // Assigned per access role in Settings — never by job title.
 
@@ -134,6 +135,19 @@ export function pointsGranter(param = 'teacherId') {
     const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
     if (!inStaffScope(scope, req.params[param])) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
     next();
+  };
+}
+
+/**
+ * Correct or remove a grant or deduction (BR-PTS-8): Whole-school HR holding "Grant points"; admins. The row names
+ * whose points they are, so "never your own" is the controller's.
+ */
+export function pointsCorrector() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isAdminRole(req.user?.role)) { next(); return; }
+    const { modules, views } = await resolveGrants(req.user!.id);
+    if (modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW) && views.has(POINTS_GRANT_VIEW)) { next(); return; }
+    res.status(403).json({ message: 'Correcting points is for whole-school HR with “Grant points”.' });
   };
 }
 

@@ -475,6 +475,24 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
+// Every correction or removal of a grant or deduction, append-only: written in the same transaction as the change,
+// never updated or deleted (BR-PTS-36). `newDelta` / `newLabel` are null when the row was removed.
+export const pointsTransactionChanges = mysqlTable('PointsTransactionChange', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  transactionId: varchar('transactionId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  action: mysqlEnum('action', ['corrected', 'removed']).notNull(),
+  oldDelta: int('oldDelta').notNull(),
+  newDelta: int('newDelta'),
+  oldLabel: varchar('oldLabel', { length: 191 }).notNull(),
+  newLabel: varchar('newLabel', { length: 191 }),
+  reason: varchar('reason', { length: 500 }).notNull(),
+  changedByUserId: varchar('changedByUserId', { length: 36 }),
+  /** Their name at the time; null when their account has no name — never their email (a screen shows it). */
+  changedByName: varchar('changedByName', { length: 191 }),
+  changedAt: datetime('changedAt', { mode: 'date', fsp: 3 }).notNull(),
+});
+
 // Per-teacher claimed rewards ("My rewards"). Lifecycle:
 //   redeemed → pending → delivered (terminal).
 // 'redeemed' = sits in teacher's account; 'pending' = teacher applied
