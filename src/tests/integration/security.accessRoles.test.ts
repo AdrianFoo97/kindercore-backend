@@ -41,7 +41,7 @@ describe('Access roles — built-in and your own', () => {
     await db.insert(users).values(await activeUser({ id: 'u-dir', email: 'dir@kindertech.test', role: 'USER', authRoleId: 'builtin:HR_DIRECTOR' }));
     const g = await resolveGrants('u-dir');
     expect([...g.modules]).toEqual(['HR']);
-    expect([...g.views].sort()).toEqual(['HR_NOTICES_POST', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
+    expect([...g.views].sort()).toEqual(['HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
   });
 
   it('refuses to change or delete a built-in role', async () => {
@@ -82,7 +82,7 @@ describe('Access roles — built-in and your own', () => {
     expect((await call(setUserAuthRoles, { authRoleIds: ['builtin:HR_DIRECTOR', 'builtin:FINANCE_MANAGER'] }, { id: 'u-p' })).statusCode).toBe(200);
     const g = await resolveGrants('u-p');
     expect([...g.modules].sort()).toEqual(['ANALYSIS', 'FINANCE', 'HR']);
-    expect([...g.views].sort()).toEqual(['ANALYSIS_PROFIT_PUBLISH', 'HR_NOTICES_POST', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
+    expect([...g.views].sort()).toEqual(['ANALYSIS_PROFIT_PUBLISH', 'HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
     // Taking one role off keeps the other; [] removes them all.
     await call(setUserAuthRoles, { authRoleIds: ['builtin:FINANCE_MANAGER'] }, { id: 'u-p' });
     expect((await resolveGrants('u-p')).modules.has('HR')).toBe(false);
@@ -97,5 +97,15 @@ describe('Access roles — built-in and your own', () => {
     expect((await call(deleteAuthRole, {}, { id: role.id })).statusCode).toBe(409);
     const list = (await call(listAuthRoles)).body as any[];
     expect(list.find(r => r.id === 'builtin:ANALYST').peopleCount).toBe(1);
+  });
+
+  it('gives “Grant points” to the built-in Team Lead, HR Manager, HR Director and Principal only — a role the school makes with HR doesn’t get it by itself', async () => {
+    const hr = (await call(createAuthRole, { name: 'HR Clerk' })).body;
+    await call(setAuthRoleModules, { modules: ['HR'] }, { id: hr.id });
+    const list = (await call(listAuthRoles)).body as any[];
+    const granters = list.filter(r => (r.views as string[]).includes('HR_POINTS_GRANT')).map(r => r.id).sort();
+    expect(granters).toEqual(['builtin:HR_DIRECTOR', 'builtin:HR_MANAGER', 'builtin:PRINCIPAL', 'builtin:TEAM_LEAD']);
+    // …and a school-built role may be given it in Settings, like any function.
+    expect((await call(setAuthRoleViews, { views: ['HR_POINTS_GRANT'] }, { id: hr.id })).statusCode).toBe(200);
   });
 });

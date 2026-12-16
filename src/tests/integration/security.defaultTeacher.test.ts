@@ -18,6 +18,8 @@ const PASSWORD = 'Default-Teacher-42';
 const ME = { userId: 'u-dee', teacherId: 't-dee', email: 'dee@kindertech.test' };
 const GUIDE = 'g-dropoff';
 const MISSION = 'm-routines';
+/** Another teacher at the same level — a default teacher can't give them points or take any off. */
+const COLLEAGUE = 't-cara';
 
 let server: LiveServer;
 let dee: Caller;
@@ -28,7 +30,10 @@ beforeAll(async () => {
   await db.insert(authRoles).values({ id: 'role-teacher', name: 'Teacher', createdAt: NOW, updatedAt: NOW });
   await db.insert(authRoleModules).values({ id: 'arm-teacher-op', authRoleId: 'role-teacher', module: 'OPERATION', createdAt: NOW });
   await db.insert(positions).values({ positionId: 'EI', name: 'Junior EI', authRoleId: 'role-teacher', createdAt: NOW, updatedAt: NOW });
-  await db.insert(teachers).values({ id: ME.teacherId, name: 'Dee Default', color: '#7c3aed', positionId: 'EI', createdAt: NOW, updatedAt: NOW });
+  await db.insert(teachers).values([
+    { id: ME.teacherId, name: 'Dee Default', color: '#7c3aed', positionId: 'EI', createdAt: NOW, updatedAt: NOW },
+    { id: COLLEAGUE, name: 'Cara Colleague', color: '#2563eb', positionId: 'EI', createdAt: NOW, updatedAt: NOW },
+  ]);
   await db.insert(users).values({
     id: ME.userId, email: ME.email, name: 'Dee Default', passwordHash: await bcrypt.hash(PASSWORD, 4),
     role: 'USER', activated: true, teacherId: ME.teacherId, createdAt: NOW, updatedAt: NOW,
@@ -123,7 +128,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/facility-issues'],
     ['PATCH', '/api/facility-issues/any/status', { status: 'DONE' }],
     // Points, rewards, appraisals, quests — HR's decisions about people (including themselves).
-    ['POST', `/api/teachers/${ME.teacherId}/points/grant`, { amount: 100, reason: 'self' }],
+    ['POST', `/api/teachers/${ME.teacherId}/points/grant`, { amount: 100, label: 'self' }],
+    ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: 100, label: 'Helped me out' }],
+    ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: -100, label: 'Took my stickers' }],
     ['PATCH', '/api/redemptions/any', { status: 'delivered' }],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
     // Rewriting a new joiner's own onboarding steps — even their own.

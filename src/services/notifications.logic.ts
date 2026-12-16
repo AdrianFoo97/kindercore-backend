@@ -76,7 +76,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_REQUEST_UPDATE', category: 'About you', label: 'Your item requests', description: 'Something you asked to be bought is approved, bought or turned down.', audience: PERSONAL },
   { kind: 'MY_REPORT_UPDATE', category: 'About you', label: 'Your reports', description: 'An incident or facility issue you reported changes status.', audience: PERSONAL },
   { kind: 'MY_APPRAISAL_READY', category: 'About you', label: 'Your appraisal', description: 'Your appraisal is signed off and waiting for you to confirm.', audience: PERSONAL },
-  { kind: 'MY_POINTS', category: 'About you', label: 'Points you receive', description: 'You’re granted points.', audience: PERSONAL },
+  { kind: 'MY_POINTS', category: 'About you', label: 'Your points', description: 'You’re granted points, or points are taken off.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
@@ -222,6 +222,16 @@ export function myPointsMessage(p: { teacherId: string; amount: number; label: s
   return {
     kind: 'MY_POINTS',
     title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
+    body: clip(p.label, 300),
+    link: teacherPage(p.teacherId, 'rewards'),
+  };
+}
+
+/** A deduction tells the person how many points came off and why (BR-PTS-35). `amount` is the positive count. */
+export function myPointsDeductedMessage(p: { teacherId: string; amount: number; label: string }): NotificationMessage {
+  return {
+    kind: 'MY_POINTS',
+    title: `${p.amount} point${p.amount === 1 ? '' : 's'} taken off`,
     body: clip(p.label, 300),
     link: teacherPage(p.teacherId, 'rewards'),
   };

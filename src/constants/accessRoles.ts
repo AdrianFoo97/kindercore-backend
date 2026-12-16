@@ -36,6 +36,9 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'Publish a month’s profit-sharing pool so staff see it on Pay, or take it back with a reason. Staff see no month until it’s published.' },
   { key: 'HR_SEE_PAY', module: MODULES.HR, label: 'See pay & salaries',
     description: 'Salaries, allowances, pay settings and payroll for the staff they can see. Without it, HRMS shows no pay at all.' },
+  // User, 2026-12-16 (ADR 0037; points-rewards BR-PTS-31): granting points is its own function, checked by pointsGranter().
+  { key: 'HR_POINTS_GRANT', module: MODULES.HR, label: 'Grant points',
+    description: 'Give points to — or take points off — the people below them in the reporting line (every staff member, with Whole-school HR). Never to themselves.' },
   // An HR function (user, 2026-12-01; ADR 0019): it comes with the HR module, which also opens their team's staff records.
   { key: 'HR_NOTICES_POST', module: MODULES.HR, label: 'Post staff notices',
     description: 'Post notices to staff (everyone, or chosen branches / departments), ask them to confirm, see who has read them, and edit, withdraw or delete any notice. Comes with the HR module.' },
@@ -43,6 +46,8 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
 export const ACCESS_FUNCTION_KEYS = ACCESS_FUNCTIONS.map(f => f.key);
 /** Plan the timetable (BR-PLAN-47): every planner gate checks this function, never the Tools module. */
 export const PLAN_TIMETABLE_VIEW = 'OPERATION_TIMETABLE_PLAN';
+/** Grant or deduct points (BR-PTS-31): checked by pointsGranter(), never the HR module alone. */
+export const POINTS_GRANT_VIEW = 'HR_POINTS_GRANT';
 
 /**
  * A function that brings others with it (ADR 0026): planning school events includes tracking them. One level only, in
@@ -92,11 +97,11 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
   role('FRONT_DESK_OFFICER', 'Admissions & Students', 'Front Desk Officer',
     'Students: records, enrolment, onboarding and attendance.', [MODULES.STUDENTS]),
   role('TEAM_LEAD', 'HRMS', 'Team Lead',
-    'HRMS for the people under them in the reporting line — their records, appraisals, training and points. No pay.', [MODULES.HR]),
+    'HRMS for the people under them in the reporting line — their records, appraisals, training and granting points. No pay.', [MODULES.HR], [POINTS_GRANT_VIEW]),
   role('HR_MANAGER', 'HRMS', 'HR Manager',
-    'All of HRMS for every staff member — recruitment, staff records, appraisals, points, staff notices. No pay.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_NOTICES_POST']),
+    'All of HRMS for every staff member — recruitment, staff records, appraisals, granting points, staff notices. No pay.', [MODULES.HR], ['HR_SEE_ALL_STAFF', POINTS_GRANT_VIEW, 'HR_NOTICES_POST']),
   role('HR_DIRECTOR', 'HRMS', 'HR Director',
-    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY', 'HR_NOTICES_POST']),
+    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY', POINTS_GRANT_VIEW, 'HR_NOTICES_POST']),
   role('ACCOUNTS_EXECUTIVE', 'Finance', 'Accounts Executive',
     'Finance: operating costs.', [MODULES.FINANCE]),
   role('FINANCE_MANAGER', 'Finance', 'Finance Manager',

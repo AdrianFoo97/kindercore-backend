@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction } from 'express';
 import { MODULES } from '../constants/authModules.js';
-import { PLAN_TIMETABLE_VIEW } from '../constants/accessRoles.js';
+import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW } from '../constants/accessRoles.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
 import { db } from '../db/client.js';
 import { teachers } from '../db/schema.js';
@@ -13,8 +13,10 @@ import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, staffScop
 //    (a Team Lead);
 //  • "Whole-school HR" (HR_SEE_ALL_STAFF) = every staff member, plus the
 //    school-wide HR desks (recruitment, new staff, onboarding, rewards);
-//  • "See pay & salaries" (HR_SEE_PAY) = pay, for whoever you can see.
-// Admins pass everything; a teacher always reaches their own record.
+//  • "See pay & salaries" (HR_SEE_PAY) = pay, for whoever you can see;
+//  • "Grant points" (HR_POINTS_GRANT) = grant or deduct points for whoever you
+//    can see — never your own, admins included (pointsGranter).
+// Admins pass everything else; a teacher always reaches their own record.
 // Assigned per access role in Settings — never by job title.
 
 const NO_PAY = 'Pay isn’t part of your access.';
@@ -101,6 +103,24 @@ export function plannerOrHr() {
     const { modules, views } = await resolveGrants(req.user!.id);
     if (views.has(PLAN_TIMETABLE_VIEW) || modules.has(MODULES.HR)) { next(); return; }
     res.status(403).json({ message: 'Forbidden: module not permitted' });
+  };
+}
+
+/**
+ * Grant or deduct someone's points (BR-PTS-31, 32; ADR 0037): the "Grant points" function, for the people in your team
+ * (everyone, with Whole-school HR); admins for anyone. Never your own points — admins included.
+ */
+export function pointsGranter(param = 'teacherId') {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isOwnTeacher(req, param)) { res.status(403).json({ message: 'You can’t grant points to yourself.' }); return; }
+    if (isAdminRole(req.user?.role)) { next(); return; }
+    const grants = await resolveGrants(req.user!.id);
+    if (!grants.modules.has(MODULES.HR) || !grants.views.has(POINTS_GRANT_VIEW)) {
+      res.status(403).json({ message: 'Granting points isn’t part of your access.' }); return;
+    }
+    const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
+    if (!inStaffScope(scope, req.params[param])) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
+    next();
   };
 }
 

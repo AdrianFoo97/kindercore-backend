@@ -766,7 +766,7 @@ async function runMigrations() {
     `CREATE TABLE IF NOT EXISTS \`PointsTransaction\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`teacherId\` VARCHAR(36) NOT NULL,
-      \`kind\` ENUM('earned','redeemed') NOT NULL,
+      \`kind\` ENUM('earned','redeemed','deducted','refunded','lapsed') NOT NULL,
       \`label\` VARCHAR(191) NOT NULL,
       \`delta\` INT NOT NULL,
       \`balanceAfter\` INT NOT NULL,
@@ -1740,6 +1740,22 @@ async function runMigrations() {
         await conn.execute(`ALTER TABLE \`${table}\` MODIFY \`${column}\` ${type}`);
         console.log(`[migrate] ${table}.${column} gained ${value}`);
       }
+    }
+
+    // Points ledger kinds (ADR 0037): a deduction, a refund and a lapse are their own kinds, never "earned". Append
+    // the values (metadata-only), then move deductions saved before this as negative "earned" rows — every start, so
+    // a start that stopped between the two steps still finishes the move.
+    {
+      const [rows] = await conn.execute<any[]>(
+        "SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PointsTransaction' AND COLUMN_NAME = 'kind'");
+      const current = String(rows[0]?.t ?? '');
+      if (current && !current.includes("'lapsed'")) {
+        await conn.execute("ALTER TABLE `PointsTransaction` MODIFY `kind` ENUM('earned','redeemed','deducted','refunded','lapsed') NOT NULL");
+        console.log('[migrate] PointsTransaction.kind gained deducted, refunded, lapsed');
+      }
+      const [moved] = await conn.execute<any>(
+        "UPDATE `PointsTransaction` SET `kind` = 'deducted' WHERE `kind` = 'earned' AND `delta` < 0 AND `redemptionId` IS NULL");
+      if (moved?.affectedRows) console.log(`[migrate] ${moved.affectedRows} points deduction(s) no longer counted as earned`);
     }
 
     // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every

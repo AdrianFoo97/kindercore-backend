@@ -10,7 +10,7 @@ import {
 } from '../controllers/points.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { selfOrTeam, teamMember, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
 export const pointsRouter = Router();
 
@@ -29,7 +29,7 @@ pointsRouter.delete('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyn
 pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
 pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, selfOrTeam(), asyncHandler(listTransactions));
-pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, teamMember(), asyncHandler(grantPoints));
+pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.
 pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, selfOrTeam(), asyncHandler(markPointsSeen));
 // Edit / delete a manual grant. Redemption-linked rows are rejected

@@ -3037,7 +3037,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/grant",
           "middleware": [
             "authMiddleware",
-            "teamMember()"
+            "pointsGranter()"
           ],
           "handler": "grantPoints",
           "controller": "points.controller"
@@ -5497,7 +5497,9 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "notifications.logic",
         "notifications.service",
-        "orgStructure.logic"
+        "orgStructure.logic",
+        "points.logic",
+        "staffAccess.service"
       ],
       "controllers": [],
       "tables": [
@@ -6187,6 +6189,12 @@ export const ARCHITECTURE: Architecture = {
         "OperatingCostCategoryGroup",
         "OperatingCostImportRule"
       ]
+    },
+    {
+      "id": "points.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "poolMath.service",

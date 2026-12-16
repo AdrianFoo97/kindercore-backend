@@ -5,6 +5,7 @@ import {
   users, teachers, positions, authRoles, authRoleModules, authRoleViews, rewardRedemptions, pointsTransactions,
 } from '../../db/schema.js';
 import { selfOrModule, requireAnyModule } from '../../middlewares/auth.middleware.js';
+import { pointsGranter } from '../../middlewares/teamAccess.middleware.js';
 import { getTeachers, updateTeacher } from '../../controllers/planner.controller.js';
 import { grantPoints, getRedemption } from '../../controllers/points.controller.js';
 import { resetTables } from './testDb.js';
@@ -43,6 +44,7 @@ beforeEach(async () => {
   await db.insert(authRoleViews).values([
     { id: 'arv-office-all', authRoleId: office, view: 'HR_SEE_ALL_STAFF', createdAt: NOW },
     { id: 'arv-office-pay', authRoleId: office, view: 'HR_SEE_PAY', createdAt: NOW },
+    { id: 'arv-office-grant', authRoleId: office, view: 'HR_POINTS_GRANT', createdAt: NOW },
   ]);
 });
 afterAll(async () => {
@@ -210,17 +212,26 @@ describe('Security — staff list and pay fields', () => {
 });
 
 describe('Security — points and rewards', () => {
-  it('stops HR staff granting points to their own teacher account', async () => {
+  /** A grant as its route runs it: the "Grant points" gate (pointsGranter), then the handler if the gate lets it through. */
+  async function grantViaRoute(user: ReturnType<typeof as>, teacherId: string, body: object) {
     const r = res();
-    await grantPoints(reqWith({ user: BOTH, params: { teacherId: 't-2' }, body: { amount: 500, label: 'Bonus' } }), r);
+    const q = reqWith({ user, params: { teacherId }, body });
+    const next = nextSpy();
+    await pointsGranter()(q, r, next);
+    if (next.called) await grantPoints(q, r);
+    return r;
+  }
+
+  it('stops HR staff granting points to their own teacher account', async () => {
+    const r = await grantViaRoute(BOTH, 't-2', { amount: 500, label: 'Bonus' });
     expect(r.statusCode).toBe(403);
+    expect(r.body.message).toBe('You can’t grant points to yourself.');
     expect((await db.select().from(pointsTransactions)).length).toBe(0);
   });
 
   it('still lets HR staff grant points to someone else', async () => {
-    const r = res();
-    await grantPoints(reqWith({ user: BOTH, params: { teacherId: 't-1' }, body: { amount: 50, label: 'Helped at open day' } }), r);
-    expect(r.statusCode).not.toBe(403);
+    const r = await grantViaRoute(BOTH, 't-1', { amount: 50, label: 'Helped at open day' });
+    expect(r.statusCode).toBe(201);
     expect((await db.select().from(pointsTransactions)).length).toBe(1);
   });
 

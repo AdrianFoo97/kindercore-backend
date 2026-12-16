@@ -867,7 +867,7 @@ CREATE TABLE `PointsRewardItem` (
 CREATE TABLE `PointsTransaction` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
-  `kind` enum('earned','redeemed') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('earned','redeemed','deducted','refunded','lapsed') COLLATE utf8mb4_unicode_ci NOT NULL,
   `label` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `delta` int NOT NULL,
   `balanceAfter` int NOT NULL,

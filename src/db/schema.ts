@@ -463,7 +463,7 @@ export const pointsRewardItems = mysqlTable('PointsRewardItem', {
 export const pointsTransactions = mysqlTable('PointsTransaction', {
   id: varchar('id', { length: 36 }).primaryKey(),
   teacherId: varchar('teacherId', { length: 36 }).notNull(),
-  kind: mysqlEnum('kind', ['earned', 'redeemed']).notNull(),
+  kind: mysqlEnum('kind', ['earned', 'redeemed', 'deducted', 'refunded', 'lapsed']).notNull(), // = LEDGER_KINDS (points.logic.ts); only 'earned' is a grant
   label: varchar('label', { length: 191 }).notNull(),
   delta: int('delta').notNull(),
   balanceAfter: int('balanceAfter').notNull(),

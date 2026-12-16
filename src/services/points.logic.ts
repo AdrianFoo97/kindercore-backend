@@ -1,0 +1,37 @@
+// Points ledger rules (requirements/points-rewards.md; ADR 0037) — the one copy of what each kind of
+// ledger row means, the amount limits, and how a balance is totalled.
+
+/** Every kind of ledger row. Only `earned` is a grant; the rest only move the current balance (BR-PTS-9). */
+export const LEDGER_KINDS = ['earned', 'redeemed', 'deducted', 'refunded', 'lapsed'] as const;
+export type LedgerKind = typeof LEDGER_KINDS[number];
+
+/** The most points one grant or deduction may move, either way (refused above this, never clamped). */
+export const GRANT_MAX = 10_000;
+/** An earning rule's amount: a positive grant template. */
+export const RULE_MIN = 1;
+export const RULE_MAX = 10_000;
+/** A reward's cost in points. */
+export const COST_MAX = 100_000;
+
+/** A manual adjustment is a grant when it adds points and a deduction when it takes them (BR-PTS-35). */
+export const kindForAdjustment = (amount: number): LedgerKind => (amount < 0 ? 'deducted' : 'earned');
+
+/** A manual grant or deduction — the only rows HR may correct or remove (a redemption, refund or lapse never). */
+export const isAdjustment = (kind: string): boolean => kind === 'earned' || kind === 'deducted';
+
+/** True for the rows that count as points earned — on the board, this month's and the lifetime total. */
+export const isEarned = (kind: string): boolean => kind === 'earned';
+
+export interface BalanceTotals { current: number; earnedThisMonth: number; lifetimeEarned: number }
+
+/** Totals a person's ledger. `month` is the Malaysian month 'YYYY-MM'; rows carry Malaysian dates. */
+export function totalBalance(rows: { kind: string; delta: number; date: string }[], month: string): BalanceTotals {
+  let current = 0, earnedThisMonth = 0, lifetimeEarned = 0;
+  for (const r of rows) {
+    current += r.delta;
+    if (!isEarned(r.kind)) continue;
+    lifetimeEarned += r.delta;
+    if (r.date.slice(0, 7) === month) earnedThisMonth += r.delta;
+  }
+  return { current, earnedThisMonth, lifetimeEarned };
+}

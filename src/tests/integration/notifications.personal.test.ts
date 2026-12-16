@@ -83,6 +83,20 @@ describe('Notifications — about you', () => {
     expect(await inbox(OMAR.id)).toEqual([]);
   });
 
+  it('tells a teacher when points are taken off, with the reason — and nobody else', async () => {
+    await grantPoints(reqWith({ user: ADMIN, params: { teacherId: 't-tina' }, body: { amount: 50, label: 'Great parent feedback' } }), res());
+    const r = res();
+    await grantPoints(reqWith({ user: ADMIN, params: { teacherId: 't-tina' }, body: { amount: -5, label: 'Granted twice by mistake' } }), r);
+    expect(r.statusCode).toBe(201);
+    const told = (await db.select().from(notifications).where(eq(notifications.userId, TINA.id)))
+      .map(n => ({ kind: n.kind, title: n.title, body: n.body, link: n.link }));
+    expect(told).toEqual(expect.arrayContaining([
+      { kind: 'MY_POINTS', title: '5 points taken off', body: 'Granted twice by mistake', link: '/teachers/t-tina/rewards' },
+    ]));
+    expect(told).toHaveLength(2); // the grant, then the deduction
+    expect(await inbox(OMAR.id)).toEqual([]);
+  });
+
   it('respects a teacher switching one off', async () => {
     await db.insert(notificationMutes).values({ id: 'm1', userId: TINA.id, kind: 'MY_POINTS', createdAt: NOW });
     await grantPoints(reqWith({ user: ADMIN, params: { teacherId: 't-tina' }, body: { amount: 5, label: 'Thanks' } }), res());

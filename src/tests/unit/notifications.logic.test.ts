@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -80,6 +80,19 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(myAppraisalMessage({ id: 'a1', formName: 'Monthly' }).link).toBe('/appraisals/a1');
     expect(myPointsMessage({ teacherId: 't1', amount: 1, label: 'Helped out' }).title).toBe('You received 1 point');
     expect(myRewardMessage({ teacherId: 't1', label: 'Lunch voucher' })).toMatchObject({ title: 'Reward delivered: Lunch voucher', link: '/teachers/t1/rewards' });
+  });
+
+  it('tells someone how many points were taken off — “1 point” or “5 points” — with the reason, opening their Rewards page', () => {
+    expect(myPointsDeductedMessage({ teacherId: 't1', amount: 1, label: 'Late for duty' }))
+      .toEqual({ kind: 'MY_POINTS', title: '1 point taken off', body: 'Late for duty', link: '/teachers/t1/rewards' });
+    expect(myPointsDeductedMessage({ teacherId: 't1', amount: 5, label: 'Grant made by mistake' }))
+      .toEqual({ kind: 'MY_POINTS', title: '5 points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards' });
+  });
+
+  it('names the points notification “Your points” in Settings → Notifications, covering grants and points taken off', () => {
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'MY_POINTS')).toMatchObject({
+      label: 'Your points', description: 'You’re granted points, or points are taken off.', category: 'About you',
+    });
   });
 
   it('lists only the events someone’s roles give, naming every role that gives each', () => {

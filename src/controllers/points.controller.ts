@@ -3,14 +3,18 @@ import { randomUUID } from 'crypto';
 import { asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { isAdminRole, isOwnTeacher, resolveGrants } from '../middlewares/auth.middleware.js';
+import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactions,
   rewardRedemptions, teacherRewardGoals, teachers, positions,
 } from '../db/schema.js';
 import { entryTiers } from '../services/orgStructure.logic.js';
 import { notifyOwner } from '../services/notifications.service.js';
-import { myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
+import { myPointsDeductedMessage, myPointsMessage, myRewardMessage } from '../services/notifications.logic.js';
+import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
+import {
+  COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, totalBalance, type BalanceTotals,
+} from '../services/points.logic.js';
 import { patchOf } from '../validators/patchOf.js';
 
 /** The leaderboard compares staff on the first few career steps only (seniors aren't in the same race). */
@@ -24,27 +28,16 @@ const LEADERBOARD_ENTRY_TIERS = 3;
 
 // The kindergarten's calendar day (Malaysia, UTC+8) — a grant at 7am on the
 // 1st belongs to the new month, not the old one as a UTC date would say.
-const todayISO = () => new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const todayISO = () => malaysiaDate(new Date());
 
 type Executor = Pick<typeof db, 'select'>;
 
 // Balance is derived from the ledger — small per-teacher row counts make
 // summing in JS fine and keeps a single source of truth.
-async function computeBalance(teacherId: string, exec: Executor = db): Promise<{
-  current: number; earnedThisMonth: number; lifetimeEarned: number;
-}> {
+async function computeBalance(teacherId: string, exec: Executor = db): Promise<BalanceTotals> {
   const rows = await exec.select().from(pointsTransactions)
     .where(eq(pointsTransactions.teacherId, teacherId));
-  const month = todayISO().slice(0, 7); // YYYY-MM
-  let current = 0, earnedThisMonth = 0, lifetimeEarned = 0;
-  for (const r of rows) {
-    current += r.delta;
-    if (r.delta > 0) {
-      lifetimeEarned += r.delta;
-      if (r.date.slice(0, 7) === month) earnedThisMonth += r.delta;
-    }
-  }
-  return { current, earnedThisMonth, lifetimeEarned };
+  return totalBalance(rows, todayISO().slice(0, 7));
 }
 
 // Lock the teacher's row for the rest of the transaction, so two balance
@@ -73,7 +66,7 @@ const ruleSchema = z.object({
   icon: z.string().min(1).max(40),
   label: z.string().min(1).max(191),
   description: z.string().max(2000).nullable().optional(),
-  amount: z.number().int(),
+  amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
   category: z.string().min(1).max(20).optional(),
   active: z.boolean().optional(),
 });
@@ -141,7 +134,7 @@ const rewardSchema = z.object({
   icon: z.string().min(1).max(40),
   label: z.string().min(1).max(191),
   sub: z.string().max(191).nullable().optional(),
-  cost: z.number().int().min(0),
+  cost: z.number().int().min(0).max(COST_MAX),
   stock: z.enum(['in', 'limited', 'out']).optional(),
   category: z.string().min(1).max(20).optional(),
   active: z.boolean().optional(),
@@ -362,10 +355,11 @@ export async function listTransactions(req: Request, res: Response): Promise<voi
   res.json(rows);
 }
 
-// Manual supervisor grant / adjustment. `amount` may be negative for a
-// correction. This is the only inflow path.
+// Manual supervisor grant / adjustment. A negative `amount` is a deduction — its own ledger kind, never counted as
+// earned (BR-PTS-35). This is the only inflow path.
+const adjustmentAmount = z.number().int().min(-GRANT_MAX).max(GRANT_MAX).refine(n => n !== 0, 'Amount cannot be zero');
 const grantSchema = z.object({
-  amount: z.number().int().refine(n => n !== 0, 'Amount cannot be zero'),
+  amount: adjustmentAmount,
   label: z.string().min(1).max(191),
   ruleId: z.string().max(36).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
@@ -373,13 +367,15 @@ const grantSchema = z.object({
 
 export async function grantPoints(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
-  // Points are a supervisor grant — HR staff who are also teachers can't
-  // grant to their own account (route already requires HR or Admin).
-  if (isOwnTeacher(req) && !isAdminRole(req.user?.role)) {
-    res.status(403).json({ message: 'You can’t grant points to yourself' });
+  // Who may grant, and never to themselves, is the route's pointsGranter() (BR-PTS-31, 32).
+  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt })
+    .from(teachers).where(eq(teachers.id, teacherId));
+  if (!person) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  // No grants or deductions once their Last Working Day has passed (BR-PTS-50).
+  if (hasLeft(person.resignedAt)) {
+    res.status(403).json({ message: `${person.name} has left, so their points can’t change.` });
     return;
   }
-  if (!(await ensureTeacher(teacherId, res))) return;
   const parsed = grantSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
@@ -395,7 +391,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
     await tx.insert(pointsTransactions).values({
       id,
       teacherId,
-      kind: 'earned',
+      kind: kindForAdjustment(parsed.data.amount),
       label: parsed.data.label,
       delta: parsed.data.amount,
       balanceAfter,
@@ -413,9 +409,10 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
     return;
   }
   const [created] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
-  if (parsed.data.amount > 0) {
-    await notifyOwner(tid => myPointsMessage({ teacherId: tid, amount: parsed.data.amount, label: parsed.data.label }), { teacherId }, { actorUserId: req.user?.id ?? null });
-  }
+  const { amount, label } = parsed.data;
+  await notifyOwner(tid => (amount > 0
+    ? myPointsMessage({ teacherId: tid, amount, label })
+    : myPointsDeductedMessage({ teacherId: tid, amount: -amount, label })), { teacherId }, { actorUserId: req.user?.id ?? null });
   res.status(201).json(created);
 }
 
@@ -440,11 +437,11 @@ async function recomputeBalanceAfter(teacherId: string): Promise<number> {
   return running;
 }
 
-// Edit a manual grant (kind='earned'). Redemption-linked rows are
+// Edit a manual grant or deduction. Redemption-linked rows are
 // rejected — those mirror the RewardRedemption record and should
 // only change via the redemption flow.
 const updateTxSchema = z.object({
-  amount: z.number().int().refine(n => n !== 0, 'Amount cannot be zero').optional(),
+  amount: adjustmentAmount.optional(),
   label: z.string().min(1).max(191).optional(),
   note: z.string().max(2000).nullable().optional(),
 });
@@ -458,8 +455,15 @@ export async function updateTransaction(req: Request, res: Response): Promise<vo
   }
   const [existing] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
   if (!existing) { res.status(404).json({ message: 'Transaction not found' }); return; }
-  if (existing.redemptionId) {
-    res.status(400).json({ message: 'Redemption transactions cannot be edited here.' });
+  if (existing.redemptionId || !isAdjustment(existing.kind)) {
+    res.status(400).json({ message: 'Only a grant or a deduction can be corrected here.' });
+    return;
+  }
+  // The row's kind follows its sign, so an edit can't turn a grant into a deduction or back — remove it and add a new one.
+  if (parsed.data.amount !== undefined && kindForAdjustment(parsed.data.amount) !== existing.kind) {
+    res.status(400).json({ message: existing.kind === 'deducted'
+      ? 'A deduction stays a deduction. Remove it and grant points instead.'
+      : 'A grant stays a grant. Remove it and make a deduction instead.' });
     return;
   }
 
@@ -491,13 +495,13 @@ export async function updateTransaction(req: Request, res: Response): Promise<vo
   res.json(updated);
 }
 
-// Delete a manual grant. Redemption-linked rows are rejected.
+// Delete a manual grant or deduction. Redemption, refund and lapse rows are rejected.
 export async function deleteTransaction(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
   const [existing] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
   if (!existing) { res.status(404).json({ message: 'Transaction not found' }); return; }
-  if (existing.redemptionId) {
-    res.status(400).json({ message: 'Redemption transactions cannot be deleted here.' });
+  if (existing.redemptionId || !isAdjustment(existing.kind)) {
+    res.status(400).json({ message: 'Only a grant or a deduction can be removed here.' });
     return;
   }
 

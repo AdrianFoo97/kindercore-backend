@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -110,8 +110,8 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/teachers/:teacherId/pay-pools')).toEqual(['selfOrTeamPay()']);
   });
 
-  it('HR grants points to their team, only whole-school HR edits the ledger; a teacher\'s own points are theirs or their team HR\'s', () => {
-    expect(gateOf('POST', '/api/teachers/:teacherId/points/grant')).toEqual(['teamMember()']);
+  it('only “Grant points” holders grant or take off points (for their team, never their own), only whole-school HR edits the ledger; a teacher\'s own points are theirs or their team HR\'s', () => {
+    expect(gateOf('POST', '/api/teachers/:teacherId/points/grant')).toEqual(['pointsGranter()']);
     expect(gateOf('PATCH', '/api/transactions/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('POST', '/api/teachers/:teacherId/rewards/redeem')).toEqual(['selfOrTeam()']);
