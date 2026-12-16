@@ -63,7 +63,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -350,3 +350,15 @@ lines)). Not tested: a `QuickActions` group with no tiles drawing nothing — ne
 three tiles); the spacing (24 px margins, the 15 px School news title — CSS, no layout in jsdom); the "Required" tag's colours; the heading
 line wrapping on a phone. `school-events.md` BR-EV-26 still places Coming up "before Next up" — the user's new order puts Next up first;
 the test follows the user, and the requirement needs the business analyst's update.
+
+Points release — ledger kinds, limits, "Grant points" (points-rewards.md BR-PTS-4, 5, 31, 35, 50; ADR 0037; backend: `points.logic`
+unit, `hr.points`, `security.pointsGrant` (over HTTP: Team Lead, a school-built HR role without the function, the function without
+HR, HR Manager, an admin on the staff list, a leaver), `security.accessRoles`, `security.accessRules`, `security.ownership` (runs the
+route's `pointsGranter()` before `grantPoints` — the self-grant refusal lives in the gate now, not the handler),
+`security.defaultTeacher`, `notifications.logic` / `notifications.personal` (the deduction bell), `startup.pointsKinds`; frontend:
+`pointsProblem`, `pointsRewardsAddPage`). `hr.points`'s `ledgerRow` makes a negative row without a redemption `deducted`, as the app
+does. Not tested yet: the Leaderboard leaving deductions out (`getStandings` filters `kind = 'earned'`, but it still works its month
+on the server's local clock — AC-PTS-14 — and needs positions on a career path; it comes with the board piece); the one-time "Grant
+points" for school-built HR roles (BR-PTS-32, AC-PTS-20 middle clause) — not built, by ADR 0037 only if such roles exist; a deduction
+without a reason (AC-PTS-24 — `label` is required by the schema, but the audit log isn't built); AC-PTS-25, 26 (corrections log,
+whole-school HR correcting their own grant).

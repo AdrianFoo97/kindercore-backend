@@ -119,7 +119,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
-| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006) | HR Points tab, teacher Rewards |
+| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006; balance changes under `lockTeacherLedger`) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (hidden until FB-102). No grant or redemptions screen on `dev` yet (ADR 0037) |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
@@ -408,5 +408,7 @@ All AI goes through `services/ai/` — **never a provider SDK from a feature**.
 - **Adding a provider:** an adapter implementing `AiClient` + one `PROVIDERS` entry.
 - Check AI output in code before using it (`parse` + `passes`); tests use `useAiForTests(...)` fakes.
 
-### Points, rewards and pay — decisions 0006, 0007
+### Points, rewards and pay — decisions 0006, 0007, 0037
 Points only by manual grant; redemptions `redeemed → pending → delivered`. Pay screens show real RM only, worked out on the server.
+Releasing them (FB-102, ADR 0037, not built): a "Grant points" function, owner-only spending, own ledger kinds for deductions
+and refunds, a cancel state, and HR screens rebuilt on `dev`.
