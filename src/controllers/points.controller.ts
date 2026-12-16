@@ -209,12 +209,12 @@ export async function deleteReward(req: Request, res: Response): Promise<void> {
 }
 
 // ── The Leaderboard (points-rewards.md §6.5; ADR 0037) ───────────────────────
-// This or last Malaysian month, as the person at :teacherId sees it. The rules live in pointsStandings.logic; only
+// This Malaysian month or all time, as the person at :teacherId sees it. The rules live in pointsStandings.logic; only
 // the top 5, the person’s own place and rises are sent. A drop shows only when the person themselves is looking.
 export async function getStandings(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
-  const period = req.query.period === 'previous' ? 'previous' : 'current';
+  const period = req.query.period === 'all' ? 'all' : 'current';
   res.json(await standingsFor(teacherId, period, req.user?.teacherId === teacherId));
 }
 

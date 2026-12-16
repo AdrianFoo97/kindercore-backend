@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import { departments, pointsTransactions, positions, teachers, users } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
@@ -6,8 +7,9 @@ import { signIn, startLiveServer, type Caller, type LiveServer } from './liveSer
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 // The Leaderboard over real HTTP, through the real login (`GET /api/teachers/:id/points/standings`; points-rewards.md
-// §6.5, BR-PTS-18, 19, 22, 42 to 49; AC-PTS-12 to 14, 40, 41; ADR 0037). The clock is faked: mid-December 2026 in
-// Malaysia, then 7 am on 1 January 2027.
+// §6.5, BR-PTS-18, 19, 22, 42 to 49, 52 to 54; AC-PTS-12 to 14, 40, 41, 45, 48 to 50; ADR 0037). Two periods: This month
+// (the default) and All time (`?period=all`). The clock is faked: mid-December 2026 in Malaysia, then 7 am on 1 January 2027.
+// More All time cases (leavers, promotions, the Rewards total) with a fixed `now`: hr.pointsStandingsAllTime.
 //
 // Academic's career path: A1, A2, A3 (on the board), A4 (beyond the first three steps), STAFF (outside the path).
 // Management: M1. December (this month) and November (last month):
@@ -111,11 +113,60 @@ describe('The Leaderboard — who is on it and how they rank', () => {
       .toEqual([['t-ann', 'Annie'], ['t-ben', 'Ben Lim'], ['t-cal', 'Cal Ng']]);
   });
 
-  it('keeps someone who left on the months they worked, and off the months after', async () => {
-    const november = await board(as.ann, 't-ann', 'previous');
-    expect(november.body.period).toMatchObject({ start: '2026-11-01', end: '2026-11-30', label: 'November 2026', kind: 'previous' });
-    expect(listed(november.body.rows)).toEqual(['1 Ben Lim 90', '2 Lea Leaver 60']);
-    expect(JSON.stringify((await board(as.ann, 't-ann')).body)).not.toContain('t-left');
+  it('sends each listed person’s real name with their display name (AC-PTS-41)', async () => {
+    const r = await board(as.ben, 't-ben');
+    expect(r.body.rows.map((x: { displayName: string; realName: string }) => [x.displayName, x.realName]))
+      .toEqual([['Annie', 'Ann Tan'], ['Ben Lim', 'Ben Lim'], ['Cal Ng', 'Cal Ng']]);
+  });
+
+  it('keeps someone who left on last month’s board for the comparison, and off This month and All time', async () => {
+    // Lea's 60 in November is in the team comparison (see above); she is on neither board shown in December.
+    for (const period of ['', 'all']) expect(JSON.stringify((await board(as.ann, 't-ann', period)).body), period).not.toContain('t-left');
+  });
+
+  it('offers only This month and All time — Last month, or any other period asked for, answers with This month (AC-PTS-12)', async () => {
+    const thisMonth = (await board(as.ann, 't-ann')).body;
+    for (const period of ['previous', 'last', 'ALL', 'overall', 'current']) {
+      const r = await board(as.ann, 't-ann', period);
+      expect(r.status, period).toBe(200);
+      expect(r.body, period).toEqual(thisMonth);
+    }
+    expect(thisMonth.period.kind).toBe('current');
+  });
+});
+
+describe('The Leaderboard — All time', () => {
+  it('ranks today’s board by every point ever granted — grants only — with no start date, no movement, no climbers and no comparison (AC-PTS-45, 48)', async () => {
+    const r = await board(as.ann, 't-ann', 'all');
+    expect(r.status).toBe(200);
+    expect(r.body.period).toEqual({ start: null, end: '2026-12-15', label: 'All time', kind: 'all' });
+    // Ben: November's 90 + December's 40. Annie: 50 granted, her deduction, refund, lapse and spend not counted.
+    expect(listed(r.body.rows)).toEqual(['1 Ben Lim 130', '2 Annie 50', '3 Cal Ng 30']);
+    expect(r.body.rows.map((x: { movement: unknown; isNew: unknown }) => [x.movement, x.isNew])).toEqual([[null, false], [null, false], [null, false]]);
+    expect(r.body.climbers).toEqual([]);
+    // Today's board only: Lea (left) and the four off the board with 500 each are in neither the list nor the total.
+    expect(r.body.team).toEqual({ totalPts: 210, vsPrevious: null });
+  });
+
+  it('shows no drop on All time even to the person themselves (AC-PTS-48)', async () => {
+    // Ben dropped from 1st in November to 2nd this month: his own This month row says so; All time doesn't compare.
+    expect((await board(as.ben, 't-ben')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBe(-1);
+    const all = await board(as.ben, 't-ben', 'all');
+    expect(all.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben')).toMatchObject({ rank: 1, pts: 130, isMe: true, movement: null });
+  });
+
+  it('gives someone on the board with 0 points ever their own place with no rank, and tells someone off the board so (AC-PTS-49, 47)', async () => {
+    const dee = await board(as.dee, 't-dee', 'all');
+    expect(dee.body).toMatchObject({ onBoard: true, me: { teacherId: 't-dee', rank: 0, pts: 0, movement: null } });
+    expect(JSON.stringify((await board(as.ann, 't-ann', 'all')).body)).not.toContain('t-dee');
+    const sue = await board(as.sue, 't-sup', 'all');
+    expect(sue.body).toMatchObject({ onBoard: false, me: null });
+  });
+
+  it('lets only the person, or HR for someone in their team, open All time too (selfOrTeam)', async () => {
+    expect((await board(as.otto, 't-ben', 'all')).status).toBe(403);
+    expect((await board(as.lead, 't-ann', 'all')).status).toBe(403);
+    expect((await board(as.lead, 't-ben', 'all')).status).toBe(200);
   });
 });
 
@@ -151,17 +202,21 @@ describe('The Leaderboard — what each person is sent', () => {
 });
 
 describe('The Leaderboard — Malaysian months', () => {
-  it('at 7 am on 1 January in Malaysia, “This month” is January and “Last month” is December (AC-PTS-14)', async () => {
-    await db.insert(pointsTransactions).values(grant('t-cal', '2027-01-01', 70));
+  it('at 7 am on 1 January in Malaysia, “This month” is January without December’s points, and All time still has them (AC-PTS-14, 50)', async () => {
+    const jan = grant('t-cal', '2027-01-01', 70);
+    await db.insert(pointsTransactions).values(jan);
     await at(NEW_YEAR_7AM);
     try {
       const january = await board(as.ann, 't-ann');
       expect(january.body.period).toEqual({ start: '2027-01-01', end: '2027-01-31', label: 'January 2027', kind: 'current' });
       expect(listed(january.body.rows)).toEqual(['1 Cal Ng 70']);
-      const december = await board(as.ann, 't-ann', 'previous');
-      expect(december.body.period.label).toBe('December 2026');
-      expect(listed(december.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+      // January compares with December's own board: 70 against December's 120.
+      expect(january.body.team).toEqual({ totalPts: 70, vsPrevious: -50 });
+      const allTime = await board(as.ann, 't-ann', 'all');
+      expect(allTime.body.period).toEqual({ start: null, end: '2027-01-01', label: 'All time', kind: 'all' });
+      expect(listed(allTime.body.rows)).toEqual(['1 Ben Lim 130', '2 Cal Ng 100', '3 Annie 50']);
     } finally {
+      await db.delete(pointsTransactions).where(eq(pointsTransactions.id, jan.id));
       await at(MID_DECEMBER);
     }
   });

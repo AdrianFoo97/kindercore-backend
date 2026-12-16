@@ -9,7 +9,10 @@ export const BOARD_CLIMBERS = 3;
 
 export interface BoardPerson {
   teacherId: string;
+  /** The name they set on My Profile, or their real name when they set none (BR-PTS-49). */
   displayName: string;
+  /** Their real (full) name — shown smaller under a display name that differs. */
+  realName: string;
   color: string;
   /** Joined in the month being shown: "New", no movement. */
   isNew: boolean;
@@ -18,6 +21,7 @@ export interface BoardPerson {
 export interface BoardRow {
   teacherId: string;
   displayName: string;
+  realName: string;
   color: string;
   pts: number;
   rank: number;
@@ -37,8 +41,9 @@ export interface Standings {
   me: BoardRow | null;
   /** Whether the viewer is on the board at all (BR-PTS-47: the page says so when they aren't). */
   onBoard: boolean;
-  climbers: { teacherId: string; displayName: string; color: string; movement: number }[];
-  team: { totalPts: number; vsPrevious: number };
+  climbers: { teacherId: string; displayName: string; realName: string; color: string; movement: number }[];
+  /** `vsPrevious` is null on a board with nothing to compare with (All time). */
+  team: { totalPts: number; vsPrevious: number | null };
 }
 
 /**
@@ -59,18 +64,20 @@ export function rankByPoints(people: BoardPerson[], pts: Map<string, number>): M
 }
 
 /**
- * The board for one month: `people` and `pts` are who was on it and their points granted that month; `prevPeople` and
+ * The board for one period: `people` and `pts` are who is on it and their points granted in it; `prevPeople` and
  * `prevPts` the same for the month before — its own board, so a move compares with the ranks people saw then (someone
- * who left, or moved past the first three steps, is still counted there). `viewerId` is whose place to show. The caller
- * decides who is on each board (BR-PTS-19).
+ * who left, or moved past the first three steps, is still counted there). `prevPeople` null = nothing to compare with
+ * (All time, BR-PTS-54): no movement, no "New", no climbers, no team comparison. `viewerId` is whose place to show.
+ * The caller decides who is on each board (BR-PTS-19, 53).
  */
 export function buildStandings(
-  people: BoardPerson[], pts: Map<string, number>, prevPeople: BoardPerson[], prevPts: Map<string, number>, viewerId: string,
+  people: BoardPerson[], pts: Map<string, number>, prevPeople: BoardPerson[] | null, prevPts: Map<string, number>, viewerId: string,
   /** The person whose board it is is the one looking — only then does their own row show a drop (BR-PTS-45). */
   viewerIsSelf: boolean,
 ): Standings {
   const ranks = rankByPoints(people, pts);
-  const prevRanks = rankByPoints(prevPeople, prevPts);
+  const compare = prevPeople !== null;
+  const prevRanks = rankByPoints(prevPeople ?? [], prevPts);
   const byName = (a: BoardRow, b: BoardRow) => a.rank - b.rank || a.displayName.localeCompare(b.displayName);
 
   const rowFor = (p: BoardPerson): BoardRow => {
@@ -78,10 +85,11 @@ export function buildStandings(
     const before = prevRanks.get(p.teacherId);
     const isMe = p.teacherId === viewerId;
     // Movement only between two months with points: no comparison for "new", and none from or to 0 (BR-PTS-45).
-    const moved = !p.isNew && rank > 0 && before !== undefined ? before - rank : null;
+    const isNew = compare && p.isNew;
+    const moved = !isNew && rank > 0 && before !== undefined ? before - rank : null;
     return {
-      teacherId: p.teacherId, displayName: p.displayName, color: p.color, pts: pts.get(p.teacherId) ?? 0, rank,
-      isNew: p.isNew, movement: moved === null || moved === 0 ? null : moved > 0 || (isMe && viewerIsSelf) ? moved : null, isMe,
+      teacherId: p.teacherId, displayName: p.displayName, realName: p.realName, color: p.color, pts: pts.get(p.teacherId) ?? 0, rank,
+      isNew, movement: moved === null || moved === 0 ? null : moved > 0 || (isMe && viewerIsSelf) ? moved : null, isMe,
     };
   };
 
@@ -93,7 +101,7 @@ export function buildStandings(
     .filter(r => r.movement !== null && r.movement > 0)
     .sort((a, b) => b.movement! - a.movement! || byName(a, b))
     .slice(0, BOARD_CLIMBERS)
-    .map(r => ({ teacherId: r.teacherId, displayName: r.displayName, color: r.color, movement: r.movement! }));
+    .map(r => ({ teacherId: r.teacherId, displayName: r.displayName, realName: r.realName, color: r.color, movement: r.movement! }));
 
   // Each month's total over its own board, so the comparison matches the total last month's board showed.
   const total = (ps: BoardPerson[], m: Map<string, number>) => ps.reduce((s, p) => s + (m.get(p.teacherId) ?? 0), 0);
@@ -104,7 +112,7 @@ export function buildStandings(
     me: mine && !rows.some(r => r.isMe) ? mine : null,
     onBoard: !!mine,
     climbers,
-    team: { totalPts, vsPrevious: totalPts - total(prevPeople, prevPts) },
+    team: { totalPts, vsPrevious: prevPeople ? totalPts - total(prevPeople, prevPts) : null },
   };
 }
 

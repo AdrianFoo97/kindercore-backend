@@ -137,6 +137,18 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
     expect((await standingsFor('t-mia', 'current', true)).rows.find(x => x.teacherId === 't-mia')?.pts).toBe(20);
   });
 
+  it('counts a grant corrected from 30 to 20 as 20 on the All time Leaderboard, and a removed grant as nothing (AC-PTS-46)', async () => {
+    // Both granted in October, so only All time can show them.
+    await row('g1', 30, 'Sports Day', 't-mia', '2026-10-05');
+    await row('g2', 25, 'Open Day', 't-mia', '2026-10-06');
+    const mia = async () => (await standingsFor('t-mia', 'all', true)).rows.find(x => x.teacherId === 't-mia')?.pts;
+    expect(await mia()).toBe(55);
+    expect((await edit('g1', { amount: 20, reason: REASON })).statusCode).toBe(200);
+    expect((await remove('g2')).statusCode).toBe(200);
+    expect(await mia()).toBe(20);
+    expect((await points()).lifetimeEarned).toBe(20);
+  });
+
   it('logs a removed grant as “removed”, with nothing after it, takes it off the balance and tells the person why', async () => {
     await row('g1', 50, 'First week');
     await row('g2', 30);

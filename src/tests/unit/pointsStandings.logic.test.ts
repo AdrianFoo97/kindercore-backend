@@ -3,11 +3,12 @@ import {
   BOARD_CLIMBERS, BOARD_TOP, buildStandings, monthBefore, monthBounds, rankByPoints, type BoardPerson,
 } from '../../services/pointsStandings.logic.js';
 
-// The Leaderboard's rules on their own (points-rewards.md §6.5, BR-PTS-42 to 46; AC-PTS-36 to 38, 40; ADR 0037). The board
-// never shames: only the top 5 with points, the viewer's own place, rises and "New" — never anyone else's 0 or drop.
+// The Leaderboard's rules on their own (points-rewards.md §6.5, BR-PTS-42 to 46, 49, 54; AC-PTS-36 to 38, 40, 48, 49; ADR 0037).
+// The board never shames: only the top 5 with points, the viewer's own place, rises and "New" — never anyone else's 0 or
+// drop. All time (no earlier board to compare with) has no movement, "New", climbers or team comparison.
 
-const person = (teacherId: string, displayName = teacherId, isNew = false): BoardPerson =>
-  ({ teacherId, displayName, color: `#${teacherId.padEnd(6, '0').slice(0, 6)}`, isNew });
+const person = (teacherId: string, displayName = teacherId, isNew = false, realName = `${teacherId} Real`): BoardPerson =>
+  ({ teacherId, displayName, realName, color: `#${teacherId.padEnd(6, '0').slice(0, 6)}`, isNew });
 const pts = (entries: Record<string, number>) => new Map(Object.entries(entries));
 /** Each listed row as 'rank name pts'. */
 const listed = (rows: { rank: number; displayName: string; pts: number }[]) => rows.map(r => `${r.rank} ${r.displayName} ${r.pts}`);
@@ -101,16 +102,16 @@ describe('Leaderboard — movement', () => {
 });
 
 describe('Leaderboard — climbers and the team total', () => {
-  it('shows at most three climbers, rises only, the biggest first and name order on a tie, each with their colour', () => {
+  it('shows at most three climbers, rises only, the biggest first and name order on a tie, each with their colour and real name', () => {
     const people = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay'].map(n => person(n));
     // Last month: Fay 1st … Ann 6th. This month reversed, so Ann +5, Ben +3, Cal +1, Dee −1, Eve −3, Fay −5.
     const last = pts({ Fay: 60, Eve: 50, Dee: 40, Cal: 30, Ben: 20, Ann: 10 });
     const now = pts({ Ann: 60, Ben: 50, Cal: 40, Dee: 30, Eve: 20, Fay: 10 });
     const s = buildStandings(people, now, people, last, 'Fay', true);
     expect(s.climbers).toEqual([
-      { teacherId: 'Ann', displayName: 'Ann', color: '#Ann000', movement: 5 },
-      { teacherId: 'Ben', displayName: 'Ben', color: '#Ben000', movement: 3 },
-      { teacherId: 'Cal', displayName: 'Cal', color: '#Cal000', movement: 1 },
+      { teacherId: 'Ann', displayName: 'Ann', realName: 'Ann Real', color: '#Ann000', movement: 5 },
+      { teacherId: 'Ben', displayName: 'Ben', realName: 'Ben Real', color: '#Ben000', movement: 3 },
+      { teacherId: 'Cal', displayName: 'Cal', realName: 'Cal Real', color: '#Cal000', movement: 1 },
     ]);
     expect(BOARD_CLIMBERS).toBe(3);
 
@@ -133,6 +134,49 @@ describe('Leaderboard — climbers and the team total', () => {
     // This month 30 + 20 + 40 = 90. Last month's board: 10 + 15 + Gone's 60 = 85 — Nia's 100 was before she was on it.
     const s = buildStandings(thisBoard, pts({ Ann: 30, Ben: 20, Nia: 40 }), lastBoard, pts({ Ann: 10, Ben: 15, Gone: 60, Nia: 100 }), 'Ann', true);
     expect(s.team).toEqual({ totalPts: 90, vsPrevious: 5 });
+  });
+});
+
+describe('Leaderboard — All time (nothing to compare with)', () => {
+  // All time: the caller passes no earlier board (null). Last month's figures, if any are passed, change nothing.
+  const THREE = [person('Ann'), person('Ben', 'Ben', true), person('Cal')];
+  const EVER = pts({ Cal: 500, Ben: 400, Ann: 300 });
+
+  it('shows no rise, drop or “New” on any row on All time, the viewer’s own included, and no climbers (AC-PTS-48)', () => {
+    // Ben joined this month and Ann led last month; on All time neither is marked, and Ann sees no drop of her own.
+    const s = buildStandings(THREE, EVER, null, pts({ Ann: 90, Ben: 10, Cal: 5 }), 'Ann', true);
+    expect(s.rows.map(r => [r.teacherId, r.rank, r.isNew, r.movement])).toEqual([
+      ['Cal', 1, false, null], ['Ben', 2, false, null], ['Ann', 3, false, null],
+    ]);
+    expect(s.climbers).toEqual([]);
+  });
+
+  it('gives the All time team card the total of the people on the board, with no comparison and nobody off the board (AC-PTS-48)', () => {
+    const s = buildStandings(THREE, pts({ Cal: 500, Ben: 400, Ann: 300, Boss: 9000 }), null, pts({ Ann: 999 }), 'Ann', true);
+    expect(s.team).toEqual({ totalPts: 1200, vsPrevious: null });
+  });
+
+  it('lists six of nine staff with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points all time — the 10-point one is 7th in their own place, a 0-point one has no rank (AC-PTS-49)', () => {
+    const s = buildStandings(NINE, NINE_PTS, null, pts({}), 'Gus', true);
+    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30', '5 Eve 20', '5 Fay 20']);
+    expect(s.me).toMatchObject({ teacherId: 'Gus', rank: 7, pts: 10, movement: null });
+    const zero = buildStandings(NINE, NINE_PTS, null, pts({}), 'Hal', true);
+    expect(zero.me).toMatchObject({ teacherId: 'Hal', rank: 0, pts: 0, movement: null, isNew: false });
+    expect(zero.rows.some(r => r.pts === 0)).toBe(false);
+  });
+
+  it('carries each person’s real name beside their display name, on the list and in their own place', () => {
+    const people = [person('Ann', 'Annie', false, 'Ann Tan'), person('Ben', 'Ben Lim', false, 'Ben Lim'), person('Gus', 'Gus', false, 'Gus Goh')];
+    const s = buildStandings(people, pts({ Ann: 50, Ben: 40, Gus: 0 }), null, pts({}), 'Gus', true);
+    expect(s.rows.map(r => [r.displayName, r.realName])).toEqual([['Annie', 'Ann Tan'], ['Ben Lim', 'Ben Lim']]);
+    expect(s.me).toMatchObject({ displayName: 'Gus', realName: 'Gus Goh' });
+  });
+
+  it('still marks “New” and compares the team total on This month, even when last month’s board was empty', () => {
+    // The same people with an empty last-month board (not null): Ben is still “New”, and the team compares with 0.
+    const s = buildStandings(THREE, EVER, [], pts({}), 'Ann', true);
+    expect(s.rows.find(r => r.teacherId === 'Ben')?.isNew).toBe(true);
+    expect(s.team).toEqual({ totalPts: 1200, vsPrevious: 1200 });
   });
 });
 

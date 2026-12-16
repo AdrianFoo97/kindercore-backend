@@ -423,3 +423,21 @@ release isn't built yet. The team
 total compares each month over its own board (a leaver counts in last month's; a newcomer doesn't) — pinned in the logic and HTTP
 tests. Not tested: whether "Next up" on Home ends above the tab bar at
 390 × 844 (layout — no jsdom layout, and the check needs a signed-in teacher with a timetable published today on the dev app).
+
+Leaderboard v2 — This month and All time, the podium, two names (BR-PTS-18, 19, 42 to 46, 49, 52 to 54, 56; AC-PTS-12, 45 to 50,
+52): `pointsStandings.logic` (unit: `prevPeople = null` is All time — no movement, "New", climbers or `vsPrevious`; an empty `[]`
+last month still compares; AC-PTS-49 on All time; `realName` on rows, own place and climbers), `hr.pointsStandings` (over HTTP:
+`?period=all`, its `period` `{ start: null, end: today }`; "previous", made-up or upper-case periods answer exactly This month;
+`realName`; the gate on All time; 7 am on 1 January: January without December, All time with it), `hr.pointsStandingsAllTime`
+(new — `standingsFor(…, now)` with a fixed `now`, no faked clock: AC-PTS-45 incl. All time = Rewards `lifetimeEarned`, AC-PTS-47
+a passed last working day / promoted past step 3 / Management left out of list and total but kept in their own totals, a leaver
+whose last day is today still on until midnight Malaysia time, AC-PTS-50), `hr.pointsCorrections` (AC-PTS-46: a corrected grant
+at its new amount and a removed one at nothing on All time). Frontend: `leaderboardPage` (rewritten — podium read by `ol > li`
+in DOM order with `style.gridColumn` for the 2-1-3 slots; text compared as read out, skipping `aria-hidden`, since avatar
+initials and rank digits are hidden; ties, 1 and 2 people, a podium tie spilling into the rows; names shown once when equal
+ignoring case and spaces; All time gated on `period.kind`, also when the data carries movement or climbers; `aria-busy` while
+the other period loads; the owner's climber "You"), `staffAvatar` (`staffAvatarColor`: picked colour kept, `#94a3b8` in any
+case / empty / null → the hashed colour, pinned to the values Home always had; the circle, ring and `initialLift`),
+`teacherHomeAvatarColor` (Home's own avatar: picked colour, hashed for the grey default, grey until `planner-teachers` loads —
+the identity card mocked to print the colour it gets). Not tested: the My Profile "All staff see your photo" line and staff
+photos (later pieces); the podium's look (sizes and rings are pinned, layout isn't — no jsdom layout).
