@@ -2,7 +2,7 @@
 
 - **Status:** Accepted. The user decided how a saved timetable opens on 2026-12-17. The rest follows the agreed requirement
   (`requirements/operations-planner.md` BR-PLAN-60 to 68, BR-PLAN-71's chip note, and the publish / schedule part of
-  BR-PLAN-63). **Planned, not built** (FB-106 first slice). **Partly amends 0011** (its load / whole-week replace clause).
+  BR-PLAN-63). **Built 2026-12-17** (FB-106 first slice; backend `009a61c`, frontend `941f5c3`). **Partly amends 0011** (its load / whole-week replace clause).
   Follows 0004, 0010 and 0034.
 - **Recorded:** 2026-12-17
 
@@ -54,8 +54,9 @@ written refused to load it. The user decided it **opens**, with those blocks kep
   - **Saving.** An unknown id is refused with a 400, never dropped silently. A deleted position's id is pruned on the next
     save.
   - **Its own endpoints:** `GET` / `PUT /api/planner/staff-to-plan`, behind `requireView('OPERATION_TIMETABLE_PLAN')`.
-    - It stays out of `SETTING_KEY_ACCESS`, so `PATCH /api/settings/:key` stays admin-only for it.
-    - The page's staff numbers are counts from `GROUP BY`. It sends no staff rows and no pay columns, and never reuses
+    - It stays out of `SETTING_KEY_ACCESS`, so `PATCH /api/settings/:key` stays admin-only for it, and `GET /api/settings`
+      leaves it out (`settings.controller.ts`), so it reaches only planners.
+    - The page's staff numbers are counts of current staff per position, worked out on the server (`staffToPlanView`). It sends no staff rows and no pay columns, and never reuses
       `GET /api/salary/positions`.
 - **What the browser gets** is `GET /api/planner/staff` (planner-only):
   - `plannedIds`, real staff only;

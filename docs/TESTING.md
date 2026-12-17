@@ -96,6 +96,16 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Proving a test can fail** edits app code: reverse it at once, and after any interrupted run compare the edited line by hand — a
   killed run leaves its edit behind (2026-12-07: a 404 left as a 400).
 - AI is never called for real in tests — `useAiForTests(...)` fakes.
+- **Locked reads use `.for('update')`, never `.for('share')`.** Drizzle writes `FOR SHARE`, which MySQL (dev, these tests) accepts and
+  MariaDB (test, production) refuses with a 1064 — so it passes every test here and breaks on the test site (2026-12-17: notice
+  confirmations, event and planner saves). `mariadbLocks.test.ts` reads the backend source for it.
+- **Two people at the same moment** is tested with `Promise.all` of two real handler calls (each gets its own pool connection), in a
+  loop of a few rounds that resets the tables each time — one round can pass by luck of timing. Assert exactly one winner, the
+  loser's exact refusal (never a 500) and the rows left (`hr.points`, `hr.staffJoins`, `hr.appraisalTemplates`).
+- **A save that must be all-or-nothing** is proven by making the database refuse its last write: add a `CHECK` constraint in the test
+  (`ALTER TABLE … ADD CONSTRAINT test_… CHECK (…)`), expect the call to throw and every table's row count unchanged, and drop the
+  constraint in `finally` (`hr.appraisalTemplates` — a new appraisal form). Name it `test_…` so a leftover is obvious; the next run's
+  global setup rebuilds the database anyway.
 - **Frontend: what jsdom doesn't do is played by hand.** No IntersectionObserver (a list's load-more sentinel) and no real
   scroll position: fake them in the file (`noticeBoardLength.test.tsx` — `reachEnd()` fires the sentinel, `scrollTop` kept per
   element) and restore what you replaced in `afterAll`. Address changes made with `setSearchParams` / `navigate` are router
@@ -122,9 +132,14 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
   create / drop it, and devDependencies (vitest) must be installed on the server.
 
 ## Coverage gaps (still untested)
+Appraisal forms (who a form is for, ADR 0040): scheduling and one-off appraisals reading only LIVE forms' positions isn't re-tested
+against a retired form's kept list (`appraisalSchedules` checks a position only when a schedule is added; `createRun` doesn't — out of
+scope, FB-107). The editor's Make live path that saves a changed draft first and then opens the tab to fix isn't rendered (the
+"Not made live" answer is).
 Appraisal eligibility (`eligibilityFromAppraisal`), student withdraw / reactivate / enrolment periods, the RFID scan itself
 (beyond the key), the public job application + resume upload, and the candidates pipeline.
-The database driver is tested on MySQL 8 only — test and production run MariaDB, which no test reaches. The cold-cache
+The database driver is tested on MySQL 8 only — test and production run MariaDB, which no test reaches. MySQL-only SQL is caught only
+where it's known: `.for('share')` (`mariadbLocks.test.ts`, a source check — a hand-written `FOR SHARE` in raw SQL isn't caught). The cold-cache
 `allowPublicKeyRetrieval` failure isn't an automated test (it needs MySQL restarted with nothing logged in); it was proven by hand
 on 2026-12-15 (mysql2 3.26.7: refused without the flag, connected with it).
 Task categories: the `/settings/timetable/tasks` → Task categories redirect (`App.tsx` route — the settings entry's `alsoAt` is tested, the

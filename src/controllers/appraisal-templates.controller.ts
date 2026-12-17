@@ -27,12 +27,16 @@ const templateSchema = z.object({
   })).min(1, 'Add who assesses it').max(MAX_STAGES),
 });
 
-const createSchema = z.object({
-  name: z.string().trim().min(1, 'Give the form a name').max(191),
-  description: z.string().trim().max(2000).nullable().optional(),
-});
+const positionIdsSchema = z.array(z.string().max(10)).max(50);
+const positionsSchema = z.object({ positionIds: positionIdsSchema });
 
-const positionsSchema = z.object({ positionIds: z.array(z.string().max(10)).max(50) });
+// A new form: just a name (the usual chain, no sections) — or, from the editor, its whole content and who it's for,
+// saved in one go so a refused or failed save never leaves a form behind (BR-AF-7).
+const createSchema = templateSchema.extend({
+  sections: appraisalSectionsSchema.optional(),
+  stages: templateSchema.shape.stages.optional(),
+  positionIds: positionIdsSchema.optional(),
+});
 
 const validationError = (res: Response, error: z.ZodError) =>
   res.status(400).json({ message: error.issues[0]?.message ?? 'Validation error', errors: error.issues });
@@ -54,14 +58,18 @@ export async function getAppraisalTemplate(req: Request, res: Response): Promise
   await sendTemplate(res, req.params.id);
 }
 
-/** A new form starts as a draft with the usual chain (assess → sign off → acknowledge) and no sections. */
+/** A new form starts as a draft — by default with the usual chain (assess → sign off → acknowledge) and no sections. */
 export async function createAppraisalTemplate(req: Request, res: Response): Promise<void> {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) { validationError(res, parsed.error); return; }
-  const id = await createTemplate({
-    name: parsed.data.name, description: parsed.data.description || null,
-    frequency: 'MONTHLY', missingPolicy: 'REQUIRE_ALL', sections: [], stages: STARTER_STAGES,
-  });
+  const { positionIds = [], ...rest } = parsed.data;
+  // (Non-strict TS reads every zod field as optional; the schema has required them.)
+  const input = { ...rest, description: rest.description || null, sections: rest.sections ?? [], stages: rest.stages ?? STARTER_STAGES } as TemplateInput;
+  if ((await unknownPositionIds([...input.stages.flatMap(s => s.positionIds), ...positionIds])).length) {
+    res.status(400).json({ message: 'A position no longer exists — pick again.' });
+    return;
+  }
+  const id = await createTemplate(input, positionIds);
   await sendTemplate(res, id, 201);
 }
 
@@ -120,10 +128,7 @@ export async function setAppraisalTemplatePositions(req: Request, res: Response)
   }
   const result = await setFamilyPositions(req.params.familyId, parsed.data.positionIds);
   if (result === 'not-found') { res.status(404).json(NOT_FOUND); return; }
-  if (typeof result === 'object') {
-    const t = result.taken[0];
-    res.status(409).json({ message: `That position already uses "${t.templateName}". Take it off there first.`, taken: result.taken });
-    return;
-  }
+  if (result === 'retired') { res.status(409).json({ message: 'A retired form keeps who it was for — edit it as a new version to change that.' }); return; }
+  if (typeof result === 'object') { res.status(409).json({ message: result.message, taken: result.taken }); return; }
   res.json({ positionIds: [...new Set(parsed.data.positionIds)] });
 }

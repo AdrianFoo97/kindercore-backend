@@ -5961,6 +5961,12 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "appraisalForms.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "appraisalLegacy.service",
       "services": [],
       "controllers": [],

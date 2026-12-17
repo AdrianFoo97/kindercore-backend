@@ -75,7 +75,7 @@
 - **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
 
-## Production hosting (Hostinger) — two traps
+## Production hosting (Hostinger) — three traps
 - Production sits behind **Hostinger's CDN**: any URL ending in a file extension (`.jpg`, `.png`…) is answered as a static file,
   and its CORS preflight drops credentials — so signed-in requests to it fail. **Never end a private / signed-in API route with a
   file extension** (serve by id / stem). When something works locally but not on production, compare `curl -i` with and without
@@ -84,6 +84,11 @@
   `PRIVATE_UPLOAD_ROOT` (private files) and `UPLOAD_ROOT` (public, e.g. bug-report images — must be set to its own folder outside
   the build, never the same as the private one). Start-up logs a `[STORAGE]` warning when an upload folder is inside the app.
   Position badges are stored in the database (`StoredImage`).
+- **`information_schema` hides constraints from the app's DB user** (MariaDB, shared hosting). `TABLE_CONSTRAINTS` and
+  `KEY_COLUMN_USAGE` return 0 rows, not even `PRIMARY`, yet the constraints are there: `ALTER TABLE ScheduleBlock DROP FOREIGN
+  KEY ScheduleBlock_teacherId_fkey` succeeded on 2026-12-17. **A start-up migration finds a constraint or key from `SHOW CREATE
+  TABLE`** (as `teacherForeignKeysIn` in `db/migrationSql.logic.ts` does), never from those views; an empty answer there proves
+  nothing. `COLUMNS` and `TABLES` lookups do work on production.
 
 ## Special cases
 - **Attendance scanner (`POST /api/attendance/scan`)** — `readerOrStaffMiddleware`: the RFID reader's `X-Reader-Key` or a

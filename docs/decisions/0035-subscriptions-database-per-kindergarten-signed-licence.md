@@ -249,7 +249,7 @@ What the code is today (checked 2026-12-14):
 ### 5. Hosting
 - **Steps 1 to 3 stay on Hostinger**, one deployment per customer (§6). Before signing customer 2, check on the user's
   plan: how many Node.js apps and MySQL databases it allows, subdomains and their TLS, and whether the CDN can be kept off
-  the API host. The two traps in `SECURITY.md` apply to every customer deployment (no file extension at the end of a
+  the API host. The production hosting traps in `SECURITY.md` apply to every customer deployment (no file extension at the end of a
   signed-in API route; uploads outside the build folder — one folder per customer).
 - **Step 4 moves to a VPS** (Hostinger's or another; Malaysia or Singapore region — check the PDPA position, R2 in the
   requirement) with nginx: wildcard DNS `*.<customer domain>`, a wildcard certificate (Let's Encrypt by DNS challenge —

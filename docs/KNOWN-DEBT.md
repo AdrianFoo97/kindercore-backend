@@ -68,14 +68,20 @@ The dev database (checked 2026-11-30), and so the test `schema.sql` dumped from 
 `Student.leadId` / `packageId` (`RESTRICT`). `server.ts` creates none, so a database it built has none. The same action then
 behaves differently per environment: on dev and in the tests, deleting a task or subject blanks those working-copy blocks; on a
 database without the keys, the blocks keep an id that no longer exists (the entry above). Production wasn't checked.
-**Fix direction:** decide one way (create them in `server.ts`, or drop them), check production's
-`information_schema.REFERENTIAL_CONSTRAINTS` read-only, and re-dump `schema.sql`. Until then, don't rely on them: BR-PLAN-34
-(`plannedWhere`) must give the same answer with or without them, and new references are checked in the service (decision 0017).
+**Fix direction:** decide one way (create them in `server.ts`, or drop them), check production read-only with
+`SHOW CREATE TABLE` (its `information_schema` lists no constraints — `SECURITY.md`), and re-dump `schema.sql`. Until then,
+don't rely on them: BR-PLAN-34 (`plannedWhere`) must give the same answer with or without them, and new references are
+checked in the service (decision 0017).
 **The other way round:** production had a key that dev doesn't, `ScheduleBlock_teacherId_fkey` (→ `Teacher`). It rejected
-every placeholder block (the Auto-plan 500), and start-up now drops it (FB-106 task 0, being built; `ARCHITECTURE.md` §9).
-`database/setup_full.sql` (line 202) and `database/setup_planner.sql` (line 56) still create it, so a database built from them
-gets it back until its first start. **Fix direction:** delete those two lines, or retire the legacy `setup_*.sql` files if
-nothing uses them.
+every placeholder block (the Auto-plan 500). It was dropped on production on 2026-12-17, start-up now drops it wherever it is
+(FB-106 task 0, `ARCHITECTURE.md` §9), and `database/setup_*.sql` no longer create it.
+
+### The Database Design page probably shows no foreign keys on production
+Admin → Database Design (`controllers/db-schema.controller.ts`, lines 145–158) reads single-column unique keys from
+`information_schema.STATISTICS` and foreign keys from `KEY_COLUMN_USAGE`. On production `KEY_COLUMN_USAGE` returns nothing for
+the app's DB user (`SECURITY.md`), so the page probably shows no foreign keys there (and possibly no unique marks). Display only:
+nothing acts on it. **Fix direction:** if it matters, read each table's `SHOW CREATE TABLE` instead (one copy with
+`teacherForeignKeysIn`, `db/migrationSql.logic.ts`); check what production actually shows first.
 
 ### `planner.controller.ts` is about 970 lines
 It holds teachers, classes, subjects, tasks, blocks and saved timetables (the staff-record field rules moved out to
@@ -98,9 +104,20 @@ silently undo each other's work. It was rare with one planner, but decision 0034
 Manager a planner. **Fix direction:** send the week's fingerprint (`workingCopyMatch.logic.ts` `weekFingerprint`) with each whole-week write and
 answer 409 "Someone else changed this week — reload" when it no longer matches.
 
+### Appraisal forms' locked position reads lock the whole `AppraisalAssignment` table
+`AppraisalAssignment` has no index on `templateFamilyId`. It has only the primary key and the `positionId` and `teacherId`
+indexes (checked 2026-12-17 in `server.ts`, `src/tests/integration/schema.sql` and the dev DB; `database/setup_*.sql` don't
+create the table). So `familyPositionIds(…, lock = true)` in `appraisalTemplates.service.ts` (`… WHERE templateFamilyId = ?
+FOR UPDATE`) scans the table and locks every row. Make live (`activateTemplate`), changing a form's positions
+(`setFamilyPositions`) and deleting a draft (`deleteDraft`) therefore run one at a time across the whole kindergarten, not
+per form. This is still correct (ADR 0040's lock order holds); it is only coarser than that record's "small and short". Low
+priority: the table holds a few rows per form.
+**Fix direction:** add `KEY AppraisalAssignment_family_idx (templateFamilyId)` to the `CREATE TABLE` in `server.ts`, plus an
+`ALTER TABLE … ADD INDEX` start-up step for existing databases (next to the other `ADD INDEX` steps), and the index in
+`schema.ts`. Re-dump `schema.sql` and run `npm run arch:gen`. Then remove this entry and the note in ADR 0040.
+
 ### Who is planned: what FB-106's first slice leaves for later
-*Written ahead of the build (2026-12-17), when the slice of ADR 0039 lands. Check it against the code then.* The slice takes
-leavers and unticked staff out of the Planner, and refuses publish / schedule while a timetable holds them. These still wait:
+*Checked against the built slice, 2026-12-17 (backend `009a61c`, frontend `941f5c3`).* The slice takes leavers and unticked staff out of the Planner, and refuses publish / schedule while a timetable holds them. These still wait:
 - **The planners' last-day notification** (BR-PLAN-71's notice, AC-PLAN-87). Build it **with BR-PLAN-70** (HR told how many
   planned blocks a Last Working Day or a position change touches). Both need "where is this person planned", which should be
   one copy: add a `'teacher'` kind to `services/planner/plannedWhere.logic.ts`, matching `teacherId` and

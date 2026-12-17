@@ -1,17 +1,21 @@
 import { randomUUID } from 'crypto';
 import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
+import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import {
   appraisalAssignments, appraisalCriteria, appraisalCriterionPoints, appraisalSections, appraisalStagePositions, appraisalStages, appraisalTemplates, positions,
 } from '../db/schema.js';
 import { checkStages, checkTemplate, type InputType, type MissingPolicy, type StageKind } from './appraisalScoring.service.js';
+import { clashGroups, clashProblem, clashRefusal, type LiveHolder } from './appraisalForms.logic.js';
 
 // Appraisal templates (Settings → HR & Payroll → Appraisal templates).
 // A template family is one appraisal form over time: at most one ACTIVE
 // version (used for new appraisals) and at most one DRAFT (being edited).
 // Live versions are never edited in place — "Edit" copies them into a new
 // draft, so finished appraisals keep the exact version they were scored on.
-// Which positions use a form is set per family, so it carries across versions.
+// Which positions use a form is set per family, so it carries across versions. Only a family with a LIVE version
+// holds its positions (appraisal-forms.md BR-AF-2; ADR 0040): drafts may share a position with anything, retired forms
+// keep their list as a record and hold nothing. Checked at Make live and when a live form's positions change.
 
 /** MANUAL = no schedule: started by hand when needed. */
 export type Frequency = 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'MANUAL';
@@ -85,13 +89,51 @@ async function sectionsOf(exec: Exec, templateId: string) {
   }));
 }
 
-async function familyPositionIds(exec: Exec, familyId: string): Promise<string[]> {
-  const rows = await exec.select({ positionId: appraisalAssignments.positionId }).from(appraisalAssignments)
+/** A family's positions. With `lock`, read locked — the latest list, held until the transaction ends (a locked check's
+ *  inputs are read locked; the first lock taken in each write, so links → templates is the one lock order). */
+async function familyPositionIds(exec: Exec, familyId: string, lock = false): Promise<string[]> {
+  const query = exec.select({ positionId: appraisalAssignments.positionId }).from(appraisalAssignments)
     .where(and(eq(appraisalAssignments.templateFamilyId, familyId), isNotNull(appraisalAssignments.positionId)));
-  return rows.map(r => r.positionId!);
+  return (lock ? await query.for('update') : await query).map(r => r.positionId!);
+}
+
+/** A family's id, read outside any transaction (it never changes) — so a transaction's first read can be a locked one. */
+async function familyOf(id: string): Promise<string | null> {
+  const [t] = await db.select({ familyId: appraisalTemplates.familyId }).from(appraisalTemplates).where(eq(appraisalTemplates.id, id));
+  return t?.familyId ?? null;
 }
 
 export const NO_POSITIONS = 'Pick who it’s for — at least one position.';
+
+/** Every position, in the position list's order — the order clash messages name them in. */
+async function positionsInOrder(exec: Exec): Promise<{ id: string; name: string }[]> {
+  return exec.select({ id: positions.positionId, name: positions.name }).from(positions).orderBy(asc(positions.sortOrder), asc(positions.positionId));
+}
+
+/**
+ * Which of these positions another LIVE form holds, with that form's name. With `lock` (Make live, a live form's
+ * positions): the positions' links — this family's too — are locked first, then the holders' statuses read locked, so
+ * two forms going live with the same position at once can't both pass (lock order: links, then templates).
+ */
+async function heldByLiveForms(exec: Exec, familyId: string, positionIds: string[], lock = false): Promise<LiveHolder[]> {
+  const wanted = [...new Set(positionIds)];
+  if (!wanted.length) return [];
+  const linksQuery = exec.select({ familyId: appraisalAssignments.templateFamilyId, positionId: appraisalAssignments.positionId })
+    .from(appraisalAssignments).where(inArray(appraisalAssignments.positionId, wanted));
+  const links = (lock ? await linksQuery.for('update') : await linksQuery).filter(l => l.familyId !== familyId);
+  const others = [...new Set(links.map(l => l.familyId))];
+  if (!others.length) return [];
+  // FOR UPDATE, not FOR SHARE: MariaDB (production) has no FOR SHARE.
+  const liveQuery = exec.select({ familyId: appraisalTemplates.familyId, name: appraisalTemplates.name }).from(appraisalTemplates)
+    .where(and(inArray(appraisalTemplates.familyId, others), eq(appraisalTemplates.status, 'ACTIVE'), eq(appraisalTemplates.isLegacy, false)));
+  const nameOf = new Map((lock ? await liveQuery.for('update') : await liveQuery).map(t => [t.familyId, t.name]));
+  return links.filter(l => nameOf.has(l.familyId)).map(l => ({ positionId: l.positionId!, templateName: nameOf.get(l.familyId)! }));
+}
+
+/** The Basics problems for positions another live form holds — one per form (the Make-live refusal's words too). */
+async function clashWords(exec: Exec, taken: LiveHolder[]): Promise<string[]> {
+  return taken.length ? clashGroups(taken, await positionsInOrder(exec)).map(clashProblem) : [];
+}
 
 /** A form is for staff in some position — without one, nobody would be appraised with it. */
 const checkPositions = (positionIds: string[]) => (positionIds.length ? [] : [NO_POSITIONS]);
@@ -99,8 +141,10 @@ const checkPositions = (positionIds: string[]) => (positionIds.length ? [] : [NO
 /** Everything that stops a template going live, in plain words. */
 export function templateProblems(t: {
   missingPolicy: MissingPolicy; sections: Awaited<ReturnType<typeof sectionsOf>>; stages: Awaited<ReturnType<typeof stagesOf>>; positionIds: string[];
+  /** Positions another live form holds (clashWords). */
+  clashes: string[];
 }): string[] {
-  return [...checkPositions(t.positionIds), ...checkTemplate(t), ...checkStages(t.stages)];
+  return [...checkPositions(t.positionIds), ...t.clashes, ...checkTemplate(t), ...checkStages(t.stages)];
 }
 
 /** One template version in full, with what stops it going live and its family's other versions. */
@@ -112,14 +156,15 @@ export async function loadTemplate(id: string, exec: Exec = db) {
     exec.select({ id: appraisalTemplates.id, status: appraisalTemplates.status, version: appraisalTemplates.version })
       .from(appraisalTemplates).where(eq(appraisalTemplates.familyId, t.familyId)),
   ]);
+  const clashes = await clashWords(exec, await heldByLiveForms(exec, t.familyId, positionIds));
   return {
     id: t.id, familyId: t.familyId, name: t.name, description: t.description, frequency: t.frequency,
     status: t.status, version: t.version, missingPolicy: t.missingPolicy, updatedAt: t.updatedAt,
     sections, stages, positionIds,
-    problems: templateProblems({ missingPolicy: t.missingPolicy, sections, stages, positionIds }),
+    problems: templateProblems({ missingPolicy: t.missingPolicy, sections, stages, positionIds, clashes }),
     // The same problems, by the editor step they belong to, so each step can show its own.
     problemsByArea: {
-      basics: checkPositions(positionIds),
+      basics: [...checkPositions(positionIds), ...clashes],
       scoring: checkTemplate({ missingPolicy: t.missingPolicy, sections }),
       approval: checkStages(stages),
     },
@@ -207,18 +252,36 @@ async function writeContents(tx: Tx, templateId: string, input: Pick<TemplateInp
   }
 }
 
-/** A new form, as version 1 draft. */
-export async function createTemplate(input: TemplateInput): Promise<string> {
+/**
+ * A new form, as version 1 draft — with its content and who it's for in one go, so a refused or failed save never
+ * leaves a form behind (BR-AF-7). A new form isn't live, so its positions are never checked against other forms.
+ */
+export async function createTemplate(input: TemplateInput, positionIds: string[] = []): Promise<string> {
   const id = randomUUID();
   const now = new Date();
-  await db.transaction(async tx => {
+  // Retried on a deadlock (its link insert can wait behind a Make live's locks) — nothing is kept from a rolled-back try.
+  await retryOnDeadlock(() => db.transaction(async tx => {
     await tx.insert(appraisalTemplates).values({
       id, familyId: id, name: input.name, description: input.description, frequency: input.frequency,
       missingPolicy: input.missingPolicy, status: 'DRAFT', version: 1, isLegacy: false, createdAt: now, updatedAt: now,
     });
     await writeContents(tx, id, input);
-  });
+    await insertFamilyPositions(tx, id, positionIds); // a new family has no links to replace
+  }));
   return id;
+}
+
+async function insertFamilyPositions(tx: Tx, familyId: string, positionIds: string[]) {
+  const wanted = [...new Set(positionIds)];
+  if (!wanted.length) return;
+  const now = new Date();
+  await tx.insert(appraisalAssignments).values(wanted.map(positionId => ({ id: randomUUID(), templateFamilyId: familyId, positionId, teacherId: null, createdAt: now })));
+}
+
+/** Replace a family's positions with these. */
+async function writeFamilyPositions(tx: Tx, familyId: string, positionIds: string[]) {
+  await tx.delete(appraisalAssignments).where(and(eq(appraisalAssignments.templateFamilyId, familyId), isNotNull(appraisalAssignments.positionId)));
+  await insertFamilyPositions(tx, familyId, positionIds);
 }
 
 type WriteResult = 'ok' | 'not-found' | 'not-draft';
@@ -266,21 +329,31 @@ export async function startNewVersion(id: string): Promise<string | null> {
   });
 }
 
-/** Put a draft live (if nothing is wrong with it); the form's previous live version retires. */
+/**
+ * Put a draft live (if nothing is wrong with it); the form's previous live version retires. Refused while another live
+ * form holds one of its positions (BR-AF-4) — checked locked, so two forms can't both go live with the same position.
+ */
 export async function activateTemplate(id: string): Promise<WriteResult | { problems: string[] }> {
-  return db.transaction(async tx => {
+  const familyId = await familyOf(id);
+  if (!familyId) return 'not-found';
+  return retryOnDeadlock(() => db.transaction(async tx => {
+    // Only locked reads until the template is locked — so this checks the latest positions, and the content read after
+    // the lock is the latest too (a plain read would fix the transaction's snapshot early). Lock order: this form's
+    // links, the positions' links, the live holders, then the template — as everywhere that changes positions.
+    const positionIds = await familyPositionIds(tx, familyId, true);
+    const taken = await heldByLiveForms(tx, familyId, positionIds, true);
     const t = await lockTemplate(tx, id);
     if (!t) return 'not-found';
     if (t.status !== 'DRAFT') return 'not-draft';
-    const [sections, stages, positionIds] = await Promise.all([sectionsOf(tx, id), stagesOf(tx, id), familyPositionIds(tx, t.familyId)]);
-    const problems = templateProblems({ missingPolicy: t.missingPolicy, sections, stages, positionIds });
+    const [sections, stages, clashes] = await Promise.all([sectionsOf(tx, id), stagesOf(tx, id), clashWords(tx, taken)]);
+    const problems = templateProblems({ missingPolicy: t.missingPolicy, sections, stages, positionIds, clashes });
     if (problems.length) return { problems };
     const now = new Date();
     await tx.update(appraisalTemplates).set({ status: 'RETIRED', updatedAt: now })
       .where(and(eq(appraisalTemplates.familyId, t.familyId), eq(appraisalTemplates.status, 'ACTIVE')));
     await tx.update(appraisalTemplates).set({ status: 'ACTIVE', updatedAt: now }).where(eq(appraisalTemplates.id, id));
-    return 'ok';
-  });
+    return 'ok' as const;
+  }));
 }
 
 /** Stop using a live form for new appraisals (finished ones keep it). */
@@ -296,7 +369,10 @@ export async function retireTemplate(id: string): Promise<WriteResult> {
 
 /** Throw away a draft. A form that was only ever this draft also loses its positions. */
 export async function deleteDraft(id: string): Promise<WriteResult> {
-  return db.transaction(async tx => {
+  const familyId = await familyOf(id);
+  if (!familyId) return 'not-found';
+  return retryOnDeadlock(() => db.transaction(async tx => {
+    await familyPositionIds(tx, familyId, true); // the same lock order as Make live: links, then the template
     const t = await lockTemplate(tx, id);
     if (!t) return 'not-found';
     if (t.status !== 'DRAFT') return 'not-draft';
@@ -304,43 +380,32 @@ export async function deleteDraft(id: string): Promise<WriteResult> {
     await tx.delete(appraisalTemplates).where(eq(appraisalTemplates.id, id));
     const [other] = await tx.select({ id: appraisalTemplates.id }).from(appraisalTemplates).where(eq(appraisalTemplates.familyId, t.familyId));
     if (!other) await tx.delete(appraisalAssignments).where(eq(appraisalAssignments.templateFamilyId, t.familyId));
-    return 'ok';
-  });
+    return 'ok' as const;
+  }));
 }
 
 /**
- * Which positions use this form. A position can use only one form at a time:
- * if another form still in use (live or draft) has it, nothing changes and
- * that form's name comes back. Leftovers on fully retired forms are moved.
+ * Which positions use this form. A draft-only form may list any position (BR-AF-1). A form with a live version (or
+ * its next draft — positions are per form) is refused a position another live form holds, with words naming it
+ * (BR-AF-2, 5). Only this form's own links change: a retired form keeps its list as a record (ADR 0040).
  */
-export async function setFamilyPositions(familyId: string, positionIds: string[]): Promise<'not-found' | { taken: { positionId: string; templateName: string }[] } | 'ok'> {
-  const wanted = [...new Set(positionIds)];
-  return db.transaction(async tx => {
-    const family = await tx.select().from(appraisalTemplates).where(and(eq(appraisalTemplates.familyId, familyId), eq(appraisalTemplates.isLegacy, false)));
-    if (!family.length) return 'not-found';
-    const elsewhere = wanted.length
-      ? await tx.select().from(appraisalAssignments).where(and(inArray(appraisalAssignments.positionId, wanted), ne(appraisalAssignments.templateFamilyId, familyId)))
-      : [];
-    const otherFamilies = elsewhere.length
-      ? await tx.select().from(appraisalTemplates).where(inArray(appraisalTemplates.familyId, [...new Set(elsewhere.map(e => e.templateFamilyId))]))
-      : [];
-    const inUse = (fid: string) => otherFamilies.some(t => t.familyId === fid && t.status !== 'RETIRED');
-    const nameOf = (fid: string) => {
-      const vs = otherFamilies.filter(t => t.familyId === fid);
-      return (vs.find(v => v.status === 'ACTIVE') ?? vs.find(v => v.status === 'DRAFT') ?? vs[0])?.name ?? 'another form';
-    };
-    const taken = elsewhere.filter(e => inUse(e.templateFamilyId)).map(e => ({ positionId: e.positionId!, templateName: nameOf(e.templateFamilyId) }));
-    if (taken.length) return { taken };
-
-    const stale = elsewhere.map(e => e.id);
-    if (stale.length) await tx.delete(appraisalAssignments).where(inArray(appraisalAssignments.id, stale));
-    await tx.delete(appraisalAssignments).where(and(eq(appraisalAssignments.templateFamilyId, familyId), isNotNull(appraisalAssignments.positionId)));
-    if (wanted.length) {
-      const now = new Date();
-      await tx.insert(appraisalAssignments).values(wanted.map(positionId => ({ id: randomUUID(), templateFamilyId: familyId, positionId, teacherId: null, createdAt: now })));
+export async function setFamilyPositions(familyId: string, positionIds: string[]): Promise<'not-found' | 'retired' | { taken: LiveHolder[]; message: string } | 'ok'> {
+  return retryOnDeadlock(() => db.transaction(async tx => {
+    // Every input read locked, in the one lock order (this form's links, the positions' links, the live holders, then
+    // this form's versions) — so a form going live meanwhile can't let a clash through.
+    await familyPositionIds(tx, familyId, true);
+    const taken = await heldByLiveForms(tx, familyId, positionIds, true);
+    const family = await tx.select({ status: appraisalTemplates.status }).from(appraisalTemplates)
+      .where(and(eq(appraisalTemplates.familyId, familyId), eq(appraisalTemplates.isLegacy, false))).for('update');
+    if (!family.length) return 'not-found' as const;
+    // A retired form keeps its list as a record of who it was for (BR-AF-9).
+    if (!family.some(t => t.status === 'ACTIVE' || t.status === 'DRAFT')) return 'retired' as const;
+    if (family.some(t => t.status === 'ACTIVE') && taken.length) {
+      return { taken, message: clashRefusal(clashGroups(taken, await positionsInOrder(tx))[0]) };
     }
-    return 'ok';
-  });
+    await writeFamilyPositions(tx, familyId, positionIds);
+    return 'ok' as const;
+  }));
 }
 
 /**

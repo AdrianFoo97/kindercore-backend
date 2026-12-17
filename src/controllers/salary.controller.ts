@@ -90,7 +90,8 @@ export async function deleteDepartment(req: Request, res: Response): Promise<voi
 // ── Positions ────────────────────────────────────────────────────────────────
 
 export async function getPositions(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(positions).orderBy(positions.sortOrder);
+  // positionId breaks ties, so lists and messages name positions in one order (appraisal clash words match the server).
+  const rows = await db.select().from(positions).orderBy(positions.sortOrder, positions.positionId);
   res.json(rows);
 }
 
