@@ -124,8 +124,12 @@ Every test added, renamed or removed — in either project — updates the catal
 Developer → Test Catalog shows **Run all / Run this file** (whole files, live pending → running → passed / failed) **only when the
 backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin/test-runner*` answer 404 and the controls hide.
 **Never set it on production.** Set it in the test server's `.env` (not in git) and local dev.
-- The same flag gates **Settings → Test** (wipe leads / students / candidates, seed dummy data): their endpoints carry
-  `testEnvOnly` (`middlewares/testEnv.middleware.ts`). Any new wipe / seed endpoint must use it (`security.testTools.test.ts`).
+- The same flag gates **Settings → Test** (wipe leads / students / candidates, seed dummy leads / candidates / points): their
+  endpoints carry `testEnvOnly` (`middlewares/testEnv.middleware.ts`). Any new wipe / seed endpoint must use it and be added to
+  the pinned list in `security.testTools.test.ts`. A test that calls one over HTTP turns the flag on with
+  `vi.stubEnv('TEST_RUNNER_ENABLED', 'true')` (the live server runs in the test's process) and `vi.unstubAllEnvs()` after
+  (`hr.pointsDummy`). A seed that marks its own rows (dummy points: `createdBy` `dummy-data@kindercore.test`, codes `DMY-`)
+  is tested for leaving real rows — and their ids — exactly as they were.
 - Runs the backend suite on the server (`services/testRunner.service.ts`), one run at a time, 5-minute cap. Frontend tests
   can't run there.
 - Uses `TEST_DATABASE_URL`, or `DATABASE_URL` + `_test`; refuses any DB not ending in `_test`. The DB user must be able to
@@ -192,6 +196,11 @@ only once they are); a new event when the stage list is empty (only possible out
 repair); the `SchoolEvent_stageId_idx` index (not asserted by the start-up test). The managers' notes leak sweep reads every staff
 endpoint that carries events (board, Past notices, unread count, Coming up, the event page — as staff and as a manager's `?view=staff`
 — and the bell list); a new staff endpoint that returns events must be added to it (`operation.schoolEventsYearPlan`).
+
+Dummy points (Settings → Test, FB-102; backend: `pointsDummy.logic`, `hr.pointsDummy`, `security.testTools`; frontend:
+`testToolsSeedPoints`, `settingsNav`). Two seeds at once are tested; a seed racing a *real* grant or redemption at the same moment
+(both take the Teacher row locks) isn't, nor the deadlock retry being forced. The 10:00 Malaysian time given to earlier days' rows
+isn't asserted (only the order of today's rows after real ones, through the running balances).
 
 Talent matrix (appraisal-analysis.md Part B; backend: `talentMatrix.logic`, `hr.talentMatrix`, the three `security.httpMatrix` rows (one asks
 for a month and two forms) and its team-lead test; frontend: `talentMatrix`, `talentMatrixSettingsPage`, `talentMatrixFormPage`, `useWarnOnUnload`, `talentMatrixView`, `talentMatrixStaffApp`,

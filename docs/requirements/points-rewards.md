@@ -5,7 +5,7 @@
   hasn't been asked about, marked **"default, not asked"** so they can be overturned. Still open (§12): Q6 needs the school's
   accountant **before production**; Q11 doesn't block the build. Q17 was answered on 2026-12-16: the goal ("Saving for") is removed (BR-PTS-76).
 - **Owner (business):** the school's owner, with whole-school HR
-- **Last updated:** 2026-12-16
+- **Last updated:** 2026-12-17
 
 > **Non-negotiables**
 > - **Points are recognition, not pay.** They're never added into a pay total, never shown on My pay, never paid out in
@@ -225,6 +225,19 @@ arranged"**, Delivered as **"Received"**, and Cancelled as **"Cancelled"** (once
 | BR-PTS-69 | **Empty states.** No active redemptions: no active rewards section (BR-PTS-64). No active rewards in the catalogue: All rewards says there are no rewards yet. Past rewards with none: it says there are no past rewards yet. Point history with none: it says there are no points yet. The active section and each tab load, and show a load error with Retry, on their own. Exact words: the designer's. | Default, not asked (2026-12-16); catalogue and history wording: as built |
 | BR-PTS-70 | **Someone else's Rewards** (a manager in the reporting line, whole-school HR, an admin, or the Settings preview "Preview teacher view") shows the **same layout with the same content**, including the person's active rewards section, read-only, under the view-only band (BR-PTS-33, 34). It opens on All rewards. Redeem is off with the reason; catalogue rewards still open. A delivered reward's **voucher code and instructions show only to the owner**. | View-only: user (2026-12-16, BR-PTS-33, 34); same layout: default, not asked; voucher for the owner only: as planned by the architect (FB-102 server plan, B9) |
 
+### 6.8 Dummy points for testing (added 2026-12-17, as built)
+A test tool, Settings → Test tools → **"Seed dummy points"**, fills the points history with made-up rows so the Leaderboard
+and the Rewards pages can be tried with data. It's never part of the school's real points.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-PTS-77 | Only an **admin** may seed dummy points, and only where the test tools are switched on (the development and test sites). **Never on production.** | As built (2026-12-17) |
+| BR-PTS-78 | Seeding **replaces earlier dummy rows only**. Dummy rows are marked as dummy; real grants, deductions and redemptions are never changed or removed. | As built (2026-12-17) |
+| BR-PTS-79 | Seeding gives **every staff member who hasn't left** grants dated last month and this month (Malaysian dates). About **one in six** also gets a deduction, only when their points cover it. Each person gets **up to 4 redemptions**, in the states Redeemed, Pending and Delivered, only of rewards their points can pay for. | As built (2026-12-17) |
+| BR-PTS-80 | If a **real** spend had used dummy points that the new seed no longer gives, seeding adds an **"Opening points"** grant before that person's first row, so no running balance goes below zero (BR-PTS-3). | As built (2026-12-17) |
+| BR-PTS-81 | Seeding on the same Malaysian day gives the **same set of dummy rows**; a new day may give a different set. | As built (2026-12-17) |
+| BR-PTS-82 | With no current staff, seeding is refused: "No current staff to give points to. Add staff first." With no rewards on offer, it seeds the grants and notes that no redemptions were made. | As built (2026-12-17) |
+
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules | Tested? |
 |---|---|---|---|
@@ -297,6 +310,10 @@ arranged"**, Delivered as **"Received"**, and Cancelled as **"Cancelled"** (once
 | AC-PTS-73 | Given a reward cancelled three years ago and one received three years ago, when the staff member opens Past rewards, then both are still listed. | 66, 75 | No (new) |
 | AC-PTS-74 | Given a staff member opens Rewards and a reward's page (as owner, viewer or Settings preview), then there is no "Saving for", no goal progress, no "Goal" mark and no control to set or clear a goal; asking the server to set a goal is refused. Given goals saved before release, then after release none is shown or kept. | 76 | No (new) |
 | AC-PTS-69 | Given whole-school HR (or a manager in the reporting line, an admin, or Settings → Preview teacher view) opens a staff member's Rewards, then the view-only band shows above the same layout: balance, that person's active rewards section (when they have any), the switch on All rewards; Redeem is off with the reason; a received reward with a voucher code shows no voucher code or instructions to them, but does to the owner. | 33, 34, 70 | No (new) |
+| AC-PTS-75 | Given the test tools are off (production), or the user isn't an admin, when someone asks to seed dummy points, then it's refused and nothing changes. | 77 | Tester to confirm |
+| AC-PTS-76 | Given a staff member with real grants and an earlier dummy seed, when an admin seeds dummy points again, then the real rows are unchanged, the old dummy rows are gone, and no running balance is below zero (an "Opening points" grant is added where a real spend needs it). | 78, 80, 3 | Tester to confirm |
+| AC-PTS-77 | Given current staff and rewards on offer, when an admin seeds twice on the same Malaysian day, then both runs give the same rows: grants last month and this month for everyone who hasn't left, no deduction or redemption that the person's points don't cover, and at most 4 redemptions each. | 79, 81 | Tester to confirm |
+| AC-PTS-78 | Given no current staff, when an admin seeds, then it's refused with "No current staff to give points to. Add staff first."; given staff but no rewards on offer, then grants are seeded and the result notes that no redemptions were made. | 82 | Tester to confirm |
 
 AC-PTS-15, 16, 43, 44 and 51 are in §15. The tester adds every criterion marked "No" before release; AC-PTS-14, 18, 21 and 32 fail
 on the build as it is today.
@@ -453,6 +470,9 @@ expensive reward; "Redemption tracking" is "Coming soon" (FB-103).
   Rewards (BR-PTS-29). The Rewards tile goes in `pages/teacherHome/QuickActions.tsx` (group 'hr', "Pay & growth"). The tab
   stays hidden until release, like the pages (BR-PTS-38).
 - Tests: `kindercore-backend/src/tests/integration/hr.points.test.ts`; none for the Leaderboard.
+- Dummy points (§6.8, BR-PTS-77 to 82): `POST /api/points/seed-dummy`; `src/services/pointsDummy.logic.ts` and
+  `pointsDummy.service.ts`; the button is on `kindercore-frontend/src/pages/TestToolsPage.tsx`. Gated like the other test
+  tools: `authMiddleware`, `adminMiddleware`, `testEnvOnly` in `routes/points.routes.ts` (never on production).
 - **Rewards page layout (BR-PTS-61 to 76, added 2026-12-16):** `pages/TeacherRewardsPage.tsx` today shows balance → Saving
   for → My rewards (all redemptions, any state) → Activity (latest 5, "Show all"). It needs: the active section (states
   `redeemed` and `pending`) above a three-way switch; All rewards = the grouped catalogue now on
@@ -530,3 +550,4 @@ the Leaderboard never shows money and isn't reached from Pay (BR-PTS-30).
 | 2026-12-16 | **"Overall" renamed "All time".** User (asked directly): the Leaderboard's second period is called "All time". Renamed throughout (§1, UC-PTS-6, BR-PTS-18, 19, 42, 44 to 46, 52 to 54, AC-PTS-12, 45 to 50, 52, §8, §11, §12.1 row 13, §13, §14, GLOSSARY, BACKLOG); the user's own quotes and earlier change-log rows keep their words. **Designer's questions on the Rewards page, answered as defaults, not asked:** Past rewards newest first by the day it ended (already BR-PTS-66); a removed grant leaves no row in the person's history (BR-PTS-72, as built); staff and managers see only a corrected grant's current amount (BR-PTS-73); redeeming the goal reward doesn't clear the goal (BR-PTS-74, as built); past rewards are kept for ever (BR-PTS-75). **BR-PTS-68 changed** to the designer's links: a delivered or cancelled reward's notification opens that reward's own page, not Past rewards. New AC-PTS-70 to 73; changed AC-PTS-68. Q17 stays open. |
 | 2026-12-16 | **Reward goal removed (Q17 answered).** User: "remove the save for, no need the set goal feature, remove it". No setting a goal, no "Saving for" card or progress, no "Goal" mark. Removed BR-PTS-17, 74, AC-PTS-72 and the goal part of BR-PTS-65; changed the Status, Non-negotiables, §2, §3, BR-PTS-33, 34, 69, 70, AC-PTS-21, 22, 61, 67, 69, §8, §11 (two goal rows dropped), §12 (Q17 to §12.1), §13. New BR-PTS-76 (default, not asked: goals saved before release are deleted), AC-PTS-74. The catalogue's "save up for" group stays. |
 | 2026-12-16 | **Wording fix.** The podium order is 2-1-3 (2nd left, 1st middle, 3rd right), as its own description and the built page say; "3-1-2" was a slip. Changed BR-PTS-56, §12.1 row 14 and BACKLOG FB-102. No rule changed. |
+| 2026-12-17 | **As built: "Seed dummy points" test tool** (Settings → Test tools; admin only, dev and test sites only). Replaces earlier dummy rows only; grants last month and this month for everyone who hasn't left, a covered deduction for about one in six, up to 4 affordable redemptions (Redeemed, Pending, Delivered); an "Opening points" grant where a real spend would otherwise go below zero; the same set on the same day. New §6.8, BR-PTS-77 to 82, AC-PTS-75 to 78; §13 note. Built and reviewed, not yet committed. |

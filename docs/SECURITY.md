@@ -102,7 +102,8 @@
   (the scan: reader key or staff), so the link is never safer than that gate. Never the public `/uploads` folder. A
   browser never needs a link: it fetches with the session (`fetchPrivateFile`).
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
-  production; new wipe / seed endpoints must use `testEnvOnly` (see `TESTING.md`).
+  production; new wipe / seed endpoints must use `testEnvOnly` and be added to the pinned list in
+  `src/tests/unit/security.testTools.test.ts` (see `TESTING.md`).
 
 ## Proof (tests that must keep passing)
 - `security.httpSweep.test.ts` calls EVERY route on the real app as nobody (must 401) and as a no-module teacher aimed at a

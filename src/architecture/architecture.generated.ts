@@ -2955,6 +2955,17 @@ export const ARCHITECTURE: Architecture = {
       "mount": "/api",
       "endpoints": [
         {
+          "method": "POST",
+          "path": "/api/points/seed-dummy",
+          "middleware": [
+            "authMiddleware",
+            "adminMiddleware",
+            "testEnvOnly"
+          ],
+          "handler": "seedDummyPoints",
+          "controller": "pointsDummy.controller"
+        },
+        {
           "method": "GET",
           "path": "/api/points/manage/rules",
           "middleware": [
@@ -5569,6 +5580,15 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsDummy.controller",
+      "services": [
+        "pointsDummy.logic",
+        "pointsDummy.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "profilePhoto.controller",
       "services": [
         "profilePhoto.service"
@@ -6258,6 +6278,25 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "pointsDummy.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsDummy.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsEarningRule",
+        "PointsRewardItem",
+        "PointsTransaction",
+        "PointsTransactionChange",
+        "RewardRedemption",
+        "Teacher"
+      ]
     },
     {
       "id": "pointsStandings.logic",

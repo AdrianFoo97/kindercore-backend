@@ -30,6 +30,7 @@ describe('Security — delete-everything and dummy-data tools', () => {
       'POST /api/candidates/reset-all',
       'POST /api/candidates/seed-dummy',
       'POST /api/leads/seed-dummy',
+      'POST /api/points/seed-dummy',
     ]);
     const unguarded = toolEndpoints.filter(e => !e.middleware.includes('testEnvOnly')).map(e => `${e.method} ${e.path}`);
     expect(unguarded, 'Add testEnvOnly to these routes').toEqual([]);

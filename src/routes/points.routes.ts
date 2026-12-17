@@ -7,14 +7,18 @@ import {
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption,
   getStandings,
 } from '../controllers/points.controller.js';
-import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ownTeacher, pointsCorrector, pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
+import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
 
 export const pointsRouter = Router();
 
 // Earning rules and the reward catalogue. Staff read the live ones; Settings reads every one, live or not, through the
 // Whole-school HR "manage" routes and changes them there (ADR 0037).
+// Settings → Test → Dummy points (dev and the test site only — never production).
+pointsRouter.post('/points/seed-dummy', authMiddleware, adminMiddleware, testEnvOnly, asyncHandler(seedDummyPoints));
 pointsRouter.get('/points/manage/rules', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRules));
 pointsRouter.get('/points/manage/rewards', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRewards));
 pointsRouter.get('/points/rules', authMiddleware, asyncHandler(listRules));
