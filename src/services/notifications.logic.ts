@@ -82,7 +82,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
-  { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered or approved.', audience: PERSONAL },
+  { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved or cancelled.', audience: PERSONAL },
 ];
 export const NOTIFICATION_KINDS = NOTIFICATION_EVENTS.map(e => e.kind);
 
@@ -258,12 +258,23 @@ export function myPointsCorrectedMessage(p: {
   };
 }
 
-export function myRewardMessage(r: { teacherId: string; label: string }): NotificationMessage {
+/** A reward is delivered: opens its own page, where the voucher code and instructions are (BR-PTS-68). */
+export function myRewardMessage(r: { teacherId: string; redemptionId: string; label: string }): NotificationMessage {
   return {
     kind: 'MY_REWARD_DELIVERED',
     title: clip(`Reward delivered: ${r.label}`, 191),
     body: null,
-    link: teacherPage(r.teacherId, 'rewards'),
+    link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
+  };
+}
+
+/** HR cancelled a reward: its points are back, and why (BR-PTS-25). Same setting as a delivered one; opens its own page, where the reason is (BR-PTS-68). */
+export function myRewardCancelledMessage(r: { teacherId: string; redemptionId: string; label: string; points: number; reason: string }): NotificationMessage {
+  return {
+    kind: 'MY_REWARD_DELIVERED',
+    title: clip(`Reward cancelled: ${r.label} — ${r.points} point${r.points === 1 ? '' : 's'} back`, 191),
+    body: clip(r.reason, 300),
+    link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
   };
 }
 

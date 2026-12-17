@@ -135,6 +135,22 @@ priority: the table holds a few rows per form.
   date passes someone's last day. Until then, a scheduled timetable still goes live with a leaver on it. The release note
   should say so.
 
+### Points release: what FB-102's cancel piece (B7) leaves for later
+*Checked against the B7 build, 2026-12-17 (uncommitted then).* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
+made Delivered and Cancelled final. These still wait; remove each line when it's built:
+- **HR's bell for a new redemption** (`REWARD_REDEEMED`). ADR 0037 says Whole-school HR is told of each new redemption. It
+  isn't sent yet, so that the bell has a page to open: it comes with HR's redemptions page (B11).
+- **Staff get two names their screens don't show.** `ownView` (`controllers/points.controller.ts`) takes out the user ids
+  and blanks the voucher for anyone but the owner, and for a cancelled reward. It still sends `deliveredByName`,
+  `cancelledByName` and `deliveredAt`, and no staff page reads them (checked 2026-12-17). **Fix:** B9's `staffRedemptionView`
+  takes them out of staff answers.
+- **`points.controller.ts` is about 730 lines** (the clean-code limit is about 800). **Fix:** at B9, before the RM value adds
+  more, move the redemption handlers into `controllers/redemptions.controller.ts`.
+- **`RewardRedemption_status_idx` is `(status, redeemedDate)`.** That fits the open list. B11's Delivered and Cancelled views
+  sort by `deliveredAt` / `cancelledAt`, newest first, 50 at a time. **Fix:** at B11, decide whether the second column changes
+  or a second index is added. Either way, add a start-up `ALTER` in `server.ts`, update `schema.ts`, re-dump `schema.sql` and
+  run `npm run arch:gen`.
+
 ### `POST /api/planner/blocks/copy-week` is unused and checks almost nothing
 The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2026-12-17). The endpoint copies a whole
 week without the planner rules. ADR 0039 adds only the "not planned" refusal to it. **Fix direction:** retire the

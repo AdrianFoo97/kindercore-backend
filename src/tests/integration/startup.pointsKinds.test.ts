@@ -18,6 +18,8 @@ import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 //     already there;
 //   • the reward goal table, and every goal saved in it, is dropped on the first start (BR-PTS-76, AC-PTS-74); later
 //     starts run without it.
+//   • a redemption can be cancelled (B7): its status gains 'cancelled' once, the who / when / why columns and the status
+//     index are added, and a reward delivered before then takes its last change as its delivery day (AC-PTS-83).
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -84,6 +86,16 @@ beforeAll(async () => {
     \`teacherId\` VARCHAR(36) NOT NULL, \`rewardId\` VARCHAR(36) NOT NULL, \`setAt\` VARCHAR(10) NOT NULL,
     \`updatedAt\` DATETIME(3) NOT NULL, PRIMARY KEY (\`teacherId\`))`);
   await conn.query('INSERT INTO `TeacherRewardGoal` VALUES (?, ?, ?, ?)', ['t-tina', 'r-1', '2026-01-02', NOW]);
+  // …and with redemptions that can't be cancelled and keep no who or when (B7): three states, no stamps, no status index.
+  await conn.query(`ALTER TABLE \`RewardRedemption\` DROP INDEX \`RewardRedemption_status_idx\`, ${
+    ['cancelReason', 'cancelledAt', 'cancelledByName', 'cancelledByUserId', 'deliveredAt', 'deliveredByName', 'deliveredByUserId']
+      .map(c => `DROP COLUMN \`${c}\``).join(', ')}`);
+  await conn.query("ALTER TABLE `RewardRedemption` MODIFY `status` ENUM('redeemed','pending','delivered') NOT NULL DEFAULT 'redeemed'");
+  for (const [id, status, lastChange] of [['old-delivered', 'delivered', '2026-12-03T02:15:00.000Z'], ['old-pending', 'pending', '2026-12-04T02:15:00.000Z']]) {
+    await conn.query(
+      'INSERT INTO `RewardRedemption` (`id`, `teacherId`, `rewardId`, `label`, `icon`, `pointsSpent`, `status`, `redemptionCode`, `redeemedDate`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, 80, ?, ?, ?, ?, ?)',
+      [id, 't-tina', 'r-1', 'Lunch voucher', 'gift', status, `RDM-${id}`, '2026-12-01', NOW, new Date(lastChange)]);
+  }
 }, 120_000);
 
 afterAll(async () => {
@@ -100,11 +112,37 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     expect(log).toContain('[migrate] 1 points deduction(s) no longer counted as earned');
   }, STARTS);
 
+  it('lets a reward be cancelled and keeps who and when, and dates a reward delivered before then by its last change — a reward not delivered gets no delivery day (AC-PTS-83)', async () => {
+    // The first start (above) ran on redemptions with three states and no stamps.
+    const statusType = await rows<{ t: string }>(
+      "SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'RewardRedemption' AND COLUMN_NAME = 'status'", [DB]);
+    expect(statusType[0].t).toBe("enum('redeemed','pending','delivered','cancelled')");
+    const cols = (await rows<{ c: string }>(
+      "SELECT `COLUMN_NAME` AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'RewardRedemption'", [DB])).map(r => r.c);
+    expect(cols).toEqual(expect.arrayContaining(['cancelReason', 'cancelledAt', 'cancelledByName', 'cancelledByUserId', 'deliveredAt', 'deliveredByName', 'deliveredByUserId']));
+    const idx = await rows<{ c: string }>(
+      "SELECT `COLUMN_NAME` AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'RewardRedemption' AND INDEX_NAME = 'RewardRedemption_status_idx' ORDER BY `SEQ_IN_INDEX`", [DB]);
+    expect(idx.map(r => r.c)).toEqual(['status', 'redeemedDate']);
+    const dated = await rows<{ id: string; status: string; deliveredAt: Date | null; deliveredByName: string | null }>(
+      "SELECT `id`, `status`, `deliveredAt`, `deliveredByName` FROM `RewardRedemption` WHERE `id` LIKE 'old-%' ORDER BY `id`");
+    expect(dated).toEqual([
+      { id: 'old-delivered', status: 'delivered', deliveredAt: new Date('2026-12-03T02:15:00.000Z'), deliveredByName: null },
+      { id: 'old-pending', status: 'pending', deliveredAt: null, deliveredByName: null },
+    ]);
+    expect(startLogs[0]).toContain('[migrate] RewardRedemption.status gained cancelled');
+    expect(startLogs[0]).toContain('[migrate] 1 delivered reward(s) given their delivery date');
+    // A cancelled reward can be saved now.
+    await conn.query("UPDATE `RewardRedemption` SET `status` = 'cancelled' WHERE `id` = 'old-pending'");
+    // Out of the way of the later starts' checks on every redemption.
+    await conn.query("DELETE FROM `RewardRedemption` WHERE `id` LIKE 'old-%'");
+  });
+
   it('on a later start, leaves the kinds as they are but still moves a negative “earned” row left behind', async () => {
     await row('e-late', 'earned', -7);
     const log = await startServer();
     expect(await kindType()).toBe("enum('earned','redeemed','deducted','refunded','lapsed')");
     expect(log).not.toContain('PointsTransaction.kind gained');
+    expect(log).not.toContain('RewardRedemption.status gained');
     expect(await ledger()).toEqual([
       'a-grant earned 50', 'b-deduction deducted -10', 'c-spend redeemed -30', 'd-tied earned -5', 'e-late deducted -7',
     ]);

@@ -797,8 +797,8 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`PointsTransactionChange_teacher_idx\` (\`teacherId\`, \`changedAt\`)
     )`,
-    // status enum is deliberately only 'redeemed'|'pending'|'delivered' —
-    // see points.controller.ts; don't widen this to a stale 5-state enum.
+    // Redeemed (in wallet) → Pending → Delivered, or Cancelled from the first two; Delivered and Cancelled are final
+    // (BR-PTS-14, 25). Who delivered or cancelled it, and when, are kept with it.
     `CREATE TABLE IF NOT EXISTS \`RewardRedemption\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`teacherId\` VARCHAR(36) NOT NULL,
@@ -806,15 +806,23 @@ async function runMigrations() {
       \`label\` VARCHAR(191) NOT NULL,
       \`icon\` VARCHAR(40) NOT NULL,
       \`pointsSpent\` INT NOT NULL,
-      \`status\` ENUM('redeemed','pending','delivered') NOT NULL DEFAULT 'redeemed',
+      \`status\` ENUM('redeemed','pending','delivered','cancelled') NOT NULL DEFAULT 'redeemed',
       \`voucherCode\` VARCHAR(60) NULL,
       \`redemptionCode\` VARCHAR(40) NOT NULL,
       \`instructions\` TEXT NULL,
       \`redeemedDate\` VARCHAR(10) NOT NULL,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
+      \`cancelReason\` VARCHAR(500) NULL,
+      \`cancelledAt\` DATETIME(3) NULL,
+      \`cancelledByName\` VARCHAR(191) NULL,
+      \`cancelledByUserId\` VARCHAR(36) NULL,
+      \`deliveredAt\` DATETIME(3) NULL,
+      \`deliveredByName\` VARCHAR(191) NULL,
+      \`deliveredByUserId\` VARCHAR(36) NULL,
       PRIMARY KEY (\`id\`),
-      INDEX \`idx_rr_teacher\` (\`teacherId\`)
+      INDEX \`idx_rr_teacher\` (\`teacherId\`),
+      INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`)
     )`,
     // Free-text bug reports — any signed-in user can submit one (currently
     // only exposed from the teacher mobile app's Settings page), an admin
@@ -1381,6 +1389,15 @@ async function runMigrations() {
     `ALTER TABLE \`ScheduleBlock\` ADD INDEX \`ScheduleBlock_weekDate_branchId_idx\` (\`weekDate\`, \`branchId\`)`,
     // The Leaderboard sums one month of grants per person: an index range read, not a scan of the whole ledger (ADR 0037).
     `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`)`,
+    // A cancelled or delivered reward keeps who did it and when (BR-PTS-14, 25); HR's list reads by status (B11).
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`cancelReason\` VARCHAR(500) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`cancelledAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`cancelledByName\` VARCHAR(191) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`cancelledByUserId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredByName\` VARCHAR(191) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredByUserId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
     `ALTER TABLE \`Classroom\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
@@ -1774,6 +1791,8 @@ async function runMigrations() {
     for (const [table, column, value, type] of [
       ['StaffNoticeCategory', 'builtIn', 'EVENTS', "ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL"],
       ['StaffNoticeSeen', 'itemKind', 'EVENT', "ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL"],
+      // A reward can be cancelled (BR-PTS-25).
+      ['RewardRedemption', 'status', 'cancelled', "ENUM('redeemed','pending','delivered','cancelled') NOT NULL DEFAULT 'redeemed'"],
     ] as const) {
       const [rows] = await conn.execute<any[]>(
         'SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, column]);
@@ -1811,6 +1830,10 @@ async function runMigrations() {
       if (cleared?.affectedRows || unsaid?.affectedRows) {
         console.log(`[migrate] made-up voucher codes cleared on ${cleared?.affectedRows ?? 0} redemption(s), stock instructions on ${unsaid?.affectedRows ?? 0}`);
       }
+      // Rewards delivered before the date was kept: their last change is when they were delivered (forward only).
+      const [dated] = await conn.execute<any>(
+        "UPDATE `RewardRedemption` SET `deliveredAt` = `updatedAt` WHERE `status` = 'delivered' AND `deliveredAt` IS NULL");
+      if (dated?.affectedRows) console.log(`[migrate] ${dated.affectedRows} delivered reward(s) given their delivery date`);
     }
 
     // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every

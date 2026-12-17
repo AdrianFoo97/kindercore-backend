@@ -472,6 +472,25 @@ code by the server only — the redeemed reward's page shows whatever code it's 
 server sends none); the start-up clean-up compares under the column's case-insensitive collation, so an HR-typed code that
 matched a made-up one but for letter case would be cleared too (no test — not a realistic code).
 
+Points release — moving and cancelling a redemption (B7; BR-PTS-14, 25, 39, 40, 83 to 89; AC-PTS-11, 28 to 30, 64, 68, 79 to 86):
+backend `hr.pointsRedemptions` (handlers on the real database, clock faked to mid-December: the cancel with its refund row, balance,
+earned figures and both Leaderboard periods; a muted owner still refunded; the refund dated by the Malaysian day; reason none / blank /
+501 refused, 500 accepted; Delivered and Cancelled final with who and when in the 409; same-state 409 and backwards 400; never one's
+own, admins included; a nameless HR account stored as no name, never an email; two cancels at once refund once and a deliver racing a
+cancel ends with one outcome — the frozen clock gives a spend and its refund the same `createdAt`, so the file orders same-moment rows
+by kind), `security.pointsRead` (over HTTP: who may cancel, own refused, the voucher cleared and sent to nobody, no `…ByUserId` in any
+answer; its em-dash test now types the instructions while delivering — a delivered reward can't be edited), `startup.pointsKinds`
+(its scratch database drops the seven new columns and the status index and narrows the enum: first start widens, adds and backfills
+`deliveredAt` from `updatedAt`), `notifications.logic` / `notifications.personal` (cancel and delivered bells link to
+`rewards/my/:id`), `hr.points` (moves now go as HR — `updateRedemption` reads `req.user`), `hr.pointsDummy` / `pointsDummy.logic`
+(four states; the cancelled one's refund; needs a fourth staff member — the file's three can't reach it), `security.defaultTeacher`
+(cancel in MANAGER_ACTIONS). Frontend: `rewardPages` "A cancelled reward" (dates built in the current year so `fmtDay` drops the
+year; colours compared as `rgb(…)`), `notificationGroups` (the "updates on your rewards" noun, `subjectOf` stopping at " — "),
+`notificationRefresh`. Not tested: Past rewards (AC-PTS-57 to 66 tab parts — not built); HR's cancel dialog / delivery list (no HR
+screen yet, AC-PTS-42); opening the cancel / delivered notification on the device (the link is tested, not the tap); the viewer's
+sight of the reason (Q18 open). The deliver-vs-cancel race staggers the deliver 0–15 ms over 12 rounds: with no lag the deliver
+always finished first and the test didn't notice `updateRedemption` losing its row lock; the lag is what makes it catch that.
+
 Points release — the Leaderboard, the Ranking tab and the Rewards tile (BR-PTS-18, 19, 22, 28, 29, 42 to 49, 51; AC-PTS-12 to 16, 36 to 41,
 43; ADR 0037): backend
 `pointsStandings.logic` (unit: shared and skipped ranks, ties at 5th, your own place, 0 points, movement — rises for all, your drop

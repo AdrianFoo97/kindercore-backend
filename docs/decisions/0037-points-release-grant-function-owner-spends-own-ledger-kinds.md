@@ -1,7 +1,7 @@
 # 0037. Releasing points: a "Grant points" function on the reporting line; only the owner spends; deductions and refunds are their own ledger kinds; HR may cancel an undelivered redemption; a top-5 Malaysian-month board; HR screens rebuilt, not revived
 
 - **Status:** Accepted (the user's decisions of 2026-12-16 for FB-102, relayed by the main session; `requirements/points-rewards.md`
-  still Draft when recorded; **not built**). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
+  still Draft when recorded; **not built** when recorded — being built in pieces since, see the note of 2026-12-17). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
   **0002** (a function, never a job title), **0003** (team = reporting line), **0009** (start-up migrations), **0019** (an HR
   function opens HRMS for the holder's team).
 - **Recorded:** 2026-12-16
@@ -9,6 +9,10 @@
   (`points-rewards.md` BR-PTS-76): its two routes are gone and a guarded start-up step in `server.ts` drops the
   `TeacherRewardGoal` table, so goals saved before release are deleted. Owner-only spending below now covers **redeem and mark
   seen**; the decision itself is unchanged. Mentions of the goal below are kept as they were recorded.
+- **Note, 2026-12-17:** HR's cancel is built (`POST /api/redemptions/:id/cancel`, Whole-school HR, never one's own). It
+  takes the person's ledger lock, then the redemption's row, and clears the voucher code. The person is told through the
+  existing "Your rewards" setting (`MY_REWARD_DELIVERED`, now "delivered, approved or cancelled"), not a new kind. Whole-school
+  HR's bell for a new redemption is **not sent yet**: it waits for HR's redemptions page (`KNOWN-DEBT.md`).
 
 ## Context
 Points, rewards and the Leaderboard were built in v1.158.0 and hidden from staff since. To release them, a review on

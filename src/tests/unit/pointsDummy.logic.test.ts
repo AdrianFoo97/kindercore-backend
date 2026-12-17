@@ -90,14 +90,14 @@ describe('Dummy points — redemptions', () => {
   const people = ['t-a', 't-b', 't-c', 't-d', 't-e', 't-f'];
   const balances = new Map([['t-a', 1000], ['t-b', 500], ['t-c', 0], ['t-d', 40], ['t-e', 200], ['t-f', 300]]);
 
-  it('makes at most four, for the people with the most points, each the cheapest reward they can afford, their states taking turns', () => {
+  it('makes at most four, for the people with the most points, each the cheapest reward they can afford, one in each state: in the wallet, pending, delivered and cancelled', () => {
     // 0.5 every time: two 5-point grants a month each (+20), no deductions.
     const { redemptions } = plan({ people, balances, rewards: [reward('big', 100), reward('small', 50), reward('huge', 10_000)], rand: always(0.5) });
     expect(redemptions.map(r => [r.teacherId, r.reward.id, r.status, r.date])).toEqual([
       ['t-a', 'small', 'redeemed', '2026-06-15'],
       ['t-b', 'small', 'pending', '2026-06-15'],
       ['t-f', 'small', 'delivered', '2026-06-15'],
-      ['t-e', 'small', 'redeemed', '2026-06-15'],
+      ['t-e', 'small', 'cancelled', '2026-06-15'],
     ]);
   });
 
@@ -120,7 +120,7 @@ describe('Dummy points — redemptions', () => {
       const p = plan({ people: ['t-a', 't-b', 't-c'], balances: start, rewards: [reward('a', 15), reward('b', 40)], rand: seededRandom(seed) });
       for (const id of ['t-a', 't-b', 't-c']) {
         const end = start.get(id)! + p.grants.filter(g => g.teacherId === id).reduce((s, g) => s + g.delta, 0)
-          - p.redemptions.filter(r => r.teacherId === id).reduce((s, r) => s + r.reward.cost, 0);
+          - p.redemptions.filter(r => r.teacherId === id && r.status !== 'cancelled').reduce((s, r) => s + r.reward.cost, 0);
         expect(end, `seed ${seed}, ${id}`).toBeGreaterThanOrEqual(0);
       }
     }

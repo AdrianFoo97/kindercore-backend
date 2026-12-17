@@ -3191,6 +3191,16 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "updateRedemption",
           "controller": "points.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/redemptions/:id/cancel",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "cancelRedemption",
+          "controller": "points.controller"
         }
       ]
     },

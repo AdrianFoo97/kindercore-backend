@@ -7,7 +7,7 @@ import {
 } from '../db/schema.js';
 import { replayBalances } from './points.logic.js';
 import {
-  DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, OPENING_LABEL, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts,
+  DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, OPENING_LABEL, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts,
   type LedgerRow,
 } from './pointsDummy.logic.js';
 import { hasLeft, malaysiaDate } from './staffAccess.service.js';
@@ -110,11 +110,21 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
         pointsSpent: r.reward.cost, status: r.status, voucherCode: null,
         redemptionCode: `${DUMMY_CODE_PREFIX}${r.date.replace(/-/g, '').slice(2)}-${id.slice(0, 4).toUpperCase()}`,
         instructions: null, redeemedDate: r.date, createdAt: at, updatedAt: at,
+        ...(r.status === 'delivered' ? { deliveredAt: at, deliveredByName: DUMMY_BY_NAME } : {}),
+        ...(r.status === 'cancelled' ? { cancelledAt: at, cancelledByName: DUMMY_BY_NAME, cancelReason: DUMMY_CANCEL_REASON } : {}),
       });
       ledger.push({
         id: randomUUID(), teacherId: r.teacherId, kind: 'redeemed', label: r.reward.label, delta: -r.reward.cost,
         balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY, createdAt: at,
       });
+      // A cancelled one: its cost back, as HR's cancel writes it (BR-PTS-25).
+      if (r.status === 'cancelled') {
+        ledger.push({
+          id: randomUUID(), teacherId: r.teacherId, kind: 'refunded', label: r.reward.label, delta: r.reward.cost,
+          balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY,
+          createdAt: writtenAt(r.date),
+        });
+      }
     }
     if (redemptions.length) await tx.insert(rewardRedemptions).values(redemptions);
     if (ledger.length) await tx.insert(pointsTransactions).values(ledger);

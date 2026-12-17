@@ -4,7 +4,7 @@ import {
   listRewards, listAllRewards, createReward, updateReward, deleteReward,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
   updateTransaction, removeTransaction, listTransactionChanges,
-  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption,
+  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption,
   getStandings,
 } from '../controllers/points.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
@@ -55,3 +55,5 @@ pointsRouter.get('/redemptions', authMiddleware, wholeSchoolHr(), asyncHandler(l
 // One redemption, by id or code: whoever may read the person's rewards (the controller checks, 404 for anyone else).
 pointsRouter.get('/redemptions/:id', authMiddleware, asyncHandler(getRedemption));
 pointsRouter.patch('/redemptions/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateRedemption));
+// Cancel a reward that's in the wallet or pending, with a reason; its cost comes back (BR-PTS-25). Never one's own.
+pointsRouter.post('/redemptions/:id/cancel', authMiddleware, wholeSchoolHr(), asyncHandler(cancelRedemption));

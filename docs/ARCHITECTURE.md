@@ -121,7 +121,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
-| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006; balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`). No grant or redemptions screen on `dev` yet (ADR 0037) |
+| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006; balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`). No grant or redemptions screen on `dev` yet (ADR 0037) |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
@@ -192,10 +192,11 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'stages'` (the stage list), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 | `['talent-matrix', …]` | Talent matrix (`api/appraisalAnalysis.ts`): `'grid', forms, period` — forms = the ids joined, `'first'` when not chosen, `'none'` when none ticked (HRMS → Appraisal analysis, `talentMatrixKey(forms, period)`) and `'setting'` (Settings → Talent matrix, `MATRIX_SETTING_KEY`). Both settings pages (the main page and each form's tags page) share `'setting'`; a save puts the returned view into it and invalidates `TALENT_MATRIX_GRID_KEY` (`['talent-matrix', 'grid']`), so the grid follows; the setting is never in `['settings']` |
 
-A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three; the dummy-points seed
-(Settings → Test tools) touches everyone, so it invalidates every key starting `points-`. A change to a teacher,
-subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit Teacher, Settings → Timetable, the
-Planner's Details menu).
+A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three; a cancelled reward
+touches `points-redemptions`, `points-teacher` and `points-tx` (its cost comes back — the `MY_REWARD_DELIVERED` bell
+refreshes all three); the dummy-points seed (Settings → Test tools) touches everyone, so it invalidates every key starting
+`points-`. A change to a teacher, subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit
+Teacher, Settings → Timetable, the Planner's Details menu).
 
 **How fresh a screen keeps itself** (built 2026-12-15). The defaults (`main.tsx`) are: fresh for 30 s, no refetch on
 return, no timer. A screen that shows what other people or devices change opts in only through the shared tiers in the
@@ -445,6 +446,11 @@ All AI goes through `services/ai/` — **never a provider SDK from a feature**.
 - Check AI output in code before using it (`parse` + `passes`); tests use `useAiForTests(...)` fakes.
 
 ### Points, rewards and pay — decisions 0006, 0007, 0037
-Points only by manual grant; redemptions `redeemed → pending → delivered`. Pay screens show real RM only, worked out on the server.
-Releasing them (FB-102, ADR 0037, not built): a "Grant points" function, owner-only spending, own ledger kinds for deductions
-and refunds, a cancel state, and HR screens rebuilt on `dev`.
+Points only by manual grant (the "Grant points" function); only `earned` counts as earned — deductions and refunds are their
+own ledger kinds (`LEDGER_KINDS`, `services/points.logic.ts`). Redemptions go `redeemed → pending → delivered`, or `cancelled`
+from the first two by Whole-school HR with a reason (`POST /api/redemptions/:id/cancel`), which writes the `refunded` row in
+the same transaction. Delivered and Cancelled are final: another move gets 409 with who did it and when. A redemption keeps
+who delivered or cancelled it as a name (`nameOf`, never the email) plus their user id, and the id never leaves the server
+(`withoutUserIds` in `points.controller.ts`). Pay screens show real RM only, worked out on the server.
+Releasing them (FB-102, ADR 0037) is being built in pieces on `dev`; still to come are the HR screens (grant points,
+rewards to deliver) with the endpoints behind them, and HR's bell for a new redemption.

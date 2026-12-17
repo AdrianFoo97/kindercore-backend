@@ -23,7 +23,10 @@ const DEDUCTION_CHANCE = 1 / 6;
 export const OPENING_LABEL = 'Opening points';
 /** The most redemptions made, one each for the people with the most points; their states take turns. */
 const REDEMPTIONS = 4;
-const REDEMPTION_STATES = ['redeemed', 'pending', 'delivered'] as const;
+const REDEMPTION_STATES = ['redeemed', 'pending', 'delivered', 'cancelled'] as const;
+/** Said on a dummy cancelled redemption — its reason and who cancelled it. */
+export const DUMMY_CANCEL_REASON = 'Dummy data — cancelled to show how it looks.';
+export const DUMMY_BY_NAME = 'Dummy data';
 
 export interface DummyRule { id: string | null; label: string; amount: number }
 export interface DummyReward { id: string; label: string; icon: string; cost: number }
@@ -109,8 +112,10 @@ export function planDummyPoints(p: {
     if (redemptions.length >= REDEMPTIONS) break;
     const reward = cheapestFirst.find(r => r.cost <= balance.get(teacherId)!);
     if (!reward) continue;
-    redemptions.push({ teacherId, reward, date: p.today, status: REDEMPTION_STATES[redemptions.length % REDEMPTION_STATES.length] });
-    balance.set(teacherId, balance.get(teacherId)! - reward.cost);
+    const status = REDEMPTION_STATES[redemptions.length % REDEMPTION_STATES.length];
+    redemptions.push({ teacherId, reward, date: p.today, status });
+    // A cancelled one's cost came back (a refund row right after it).
+    if (status !== 'cancelled') balance.set(teacherId, balance.get(teacherId)! - reward.cost);
   }
   return { grants, redemptions };
 }

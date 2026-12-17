@@ -7,7 +7,7 @@ import {
 } from '../../db/schema.js';
 import { approvePurchase, createPurchaseRequest, markPurchaseNotBuying } from '../../controllers/purchase-requests.controller.js';
 import { addIncidentLog, createIncident } from '../../controllers/incidents.controller.js';
-import { grantPoints, updateRedemption } from '../../controllers/points.controller.js';
+import { cancelRedemption, grantPoints, updateRedemption } from '../../controllers/points.controller.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';
 import { activeUser } from '../fixtures/users.js';
@@ -78,9 +78,26 @@ describe('Notifications — about you', () => {
     await updateRedemption(reqWith({ user: ADMIN, params: { id: 'rd-1' }, body: { status: 'delivered' } }), res());
     expect(await inbox(TINA.id)).toEqual(expect.arrayContaining([
       { kind: 'MY_POINTS', title: 'You received 50 points', link: '/teachers/t-tina/rewards' },
-      { kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', link: '/teachers/t-tina/rewards' },
+      { kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', link: '/teachers/t-tina/rewards/my/rd-1' },
     ]));
     expect(await inbox(OMAR.id)).toEqual([]);
+  });
+
+  it('tells a teacher their reward was cancelled, how many points came back and why, opening that reward — and nobody else', async () => {
+    await db.insert(rewardRedemptions).values({
+      id: 'rd-2', teacherId: 't-tina', rewardId: 'rw-1', label: 'Lunch voucher', icon: 'gift', pointsSpent: 10, status: 'pending',
+      redemptionCode: 'DEF', redeemedDate: '2026-01-02', createdAt: NOW, updatedAt: NOW,
+    });
+    const r = res();
+    await cancelRedemption(reqWith({ user: ADMIN, params: { id: 'rd-2' }, body: { reason: 'The café has closed' } }), r);
+    expect(r.statusCode).toBe(200);
+    const told = (await db.select().from(notifications).where(eq(notifications.userId, TINA.id)))
+      .map(n => ({ kind: n.kind, title: n.title, body: n.body, link: n.link }));
+    expect(told).toEqual([{
+      kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Lunch voucher — 10 points back', body: 'The café has closed', link: '/teachers/t-tina/rewards/my/rd-2',
+    }]);
+    expect(await inbox(OMAR.id)).toEqual([]);
+    expect(await inbox(ADMIN.id)).toEqual([]);
   });
 
   it('tells a teacher when points are taken off, with the reason — and nobody else', async () => {

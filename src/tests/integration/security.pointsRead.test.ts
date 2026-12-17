@@ -13,7 +13,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // person, an admin, or HR for someone in their team — anyone else gets the same 404 as a missing one, so a code
 // can't be probed. A voucher code can be spent, so only its owner is sent it; HR's delivery list keeps it. The person
 // sees why they got points, not who granted them or HR's note. Staff read only the live rules and rewards; Settings
-// reads every one through the whole-school HR "manage" lists.
+// reads every one through the whole-school HR "manage" lists. A cancelled reward's code is cleared and sent to nobody,
+// and whose account delivered or cancelled a reward never leaves the server (BR-PTS-25, 85; B7).
 //
 //   Lee Lead (t-lead, built-in Team Lead)  ← Mia Member (t-member, display name "Mimi")
 //   Otto Outsider (t-out, a teacher in nobody's team, no display name), Nia New (t-new, no sign-in yet),
@@ -162,10 +163,92 @@ describe('Redeeming, and HR’s notes on a reward', () => {
 
   it('keeps an em dash HR types in a reward’s instructions exactly as typed', async () => {
     const typed = 'Show this code at the staff lounge café — any weekday before 5 pm.';
-    expect((await hope.call('PATCH', `/api/redemptions/${MIA_REWARD.id}`, { instructions: typed })).status).toBe(200);
+    // HR types it as they deliver it — a delivered reward is final (BR-PTS-14).
+    await db.update(rewardRedemptions).set({ status: 'pending', instructions: null }).where(eq(rewardRedemptions.id, MIA_REWARD.id));
+    expect((await hope.call('PATCH', `/api/redemptions/${MIA_REWARD.id}`, { status: 'delivered', instructions: typed })).status).toBe(200);
     expect((await mia.call('GET', `/api/redemptions/${MIA_REWARD.id}`)).body.instructions).toBe(typed);
     const [saved] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, MIA_REWARD.id));
     expect(saved.instructions).toBe(typed);
+  });
+});
+
+describe('Cancelling a reward, and who did it (BR-PTS-25, 39, 85; AC-PTS-30, 81)', () => {
+  /** A reward of Mia's not yet delivered, paid for in her ledger. */
+  async function pending(id: string, extra: Partial<typeof rewardRedemptions.$inferInsert> = {}) {
+    await db.insert(rewardRedemptions).values({
+      id, teacherId: 't-member', rewardId: 'r-coffee', label: 'Coffee voucher', icon: 'mug', pointsSpent: 80, status: 'pending',
+      redemptionCode: `RDM-261215-${id.slice(-4).toUpperCase()}`, redeemedDate: '2026-01-05', createdAt: NOW, updatedAt: NOW, ...extra,
+    });
+    await db.insert(pointsTransactions).values({
+      id: `spend-${id}`, teacherId: 't-member', kind: 'redeemed', label: 'Coffee voucher', delta: -80, balanceAfter: 420,
+      date: '2026-01-05', redemptionId: id, createdAt: new Date(NOW.getTime() + 1),
+    });
+  }
+
+  it('lets an HR Manager or an admin cancel a colleague’s reward, and refuses a Team Lead or the person themselves', async () => {
+    await pending('rd-p1');
+    await pending('rd-p2');
+    const WHOLE_SCHOOL = { status: 403, body: { message: 'That’s for whole-school HR.' } };
+    expect(await lead.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'x' })).toEqual(WHOLE_SCHOOL);
+    expect(await mia.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'x' })).toEqual(WHOLE_SCHOOL);
+    expect((await hope.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'Out of stock' })).status).toBe(200);
+    expect((await ada.call('POST', '/api/redemptions/rd-p2/cancel', { reason: 'Out of stock' })).status).toBe(200);
+    const statuses = (await db.select().from(rewardRedemptions)).filter(r => r.id.startsWith('rd-p')).map(r => r.status);
+    expect(statuses).toEqual(['cancelled', 'cancelled']);
+  });
+
+  it('refuses an HR Manager cancelling or moving a reward they redeemed themselves, over the app (AC-PTS-30)', async () => {
+    await db.insert(pointsTransactions).values({ id: 'tx-hope', teacherId: 't-hope', kind: 'earned', label: 'Great term', delta: 100, balanceAfter: 100, date: '2026-01-02', createdAt: NOW });
+    const mine = await hope.call('POST', '/api/teachers/t-hope/rewards/redeem', { rewardId: 'r-coffee' });
+    expect(mine.status).toBe(201);
+    const OWN = { status: 403, body: { message: 'You can’t deliver or cancel your own reward — someone else in HR does.' } };
+    expect(await hope.call('POST', `/api/redemptions/${mine.body.id}/cancel`, { reason: 'Changed my mind' })).toEqual(OWN);
+    expect(await hope.call('PATCH', `/api/redemptions/${mine.body.id}`, { status: 'delivered' })).toEqual(OWN);
+  });
+
+  it('clears a cancelled reward’s voucher code and never sends it — not to its owner, not to HR, in the reward or any list (AC-PTS-81)', async () => {
+    await pending('rd-p1');
+    expect((await hope.call('PATCH', '/api/redemptions/rd-p1', { voucherCode: 'KC-VOID-0001', instructions: 'Show it at the counter.' })).status).toBe(200);
+    expect((await mia.call('GET', '/api/redemptions/rd-p1')).body.voucherCode).toBe('KC-VOID-0001'); // hers, while it's live
+    expect((await hope.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'Out of stock' })).body.voucherCode).toBeNull();
+    for (const [name, who] of [['owner', mia], ['HR Manager', hope], ['admin', ada]] as const) {
+      expect((await who.call('GET', '/api/redemptions/rd-p1')).body.voucherCode, name).toBeNull();
+      const list = (await who.call('GET', '/api/teachers/t-member/rewards')).body as { id: string; voucherCode: string | null }[];
+      expect(list.find(r => r.id === 'rd-p1')?.voucherCode, name).toBeNull();
+    }
+    const desk = (await hope.call('GET', '/api/redemptions')).body as { id: string; voucherCode: string | null }[];
+    expect(desk.find(r => r.id === 'rd-p1')?.voucherCode).toBeNull();
+    expect(JSON.stringify(await mia.call('GET', '/api/teachers/t-member/rewards'))).not.toContain('KC-VOID-0001');
+  });
+
+  it('never sends its owner the voucher code of a cancelled reward, even one still stored with it', async () => {
+    await pending('rd-p1', { status: 'cancelled', voucherCode: 'KC-OLD-0001', cancelReason: 'Out of stock', cancelledAt: NOW, cancelledByName: 'Hope HR' });
+    expect((await mia.call('GET', '/api/redemptions/rd-p1')).body).toMatchObject({ status: 'cancelled', voucherCode: null, cancelReason: 'Out of stock' });
+    const list = (await mia.call('GET', '/api/teachers/t-member/rewards')).body as { id: string; voucherCode: string | null }[];
+    expect(list.find(r => r.id === 'rd-p1')?.voucherCode).toBeNull();
+  });
+
+  it('never sends whose account delivered or cancelled a reward — not in any reward, list or answer, to anyone', async () => {
+    await pending('rd-p1');
+    await pending('rd-p2');
+    const answers: unknown[] = [
+      (await hope.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'Out of stock' })).body,
+      (await ada.call('PATCH', '/api/redemptions/rd-p2', { status: 'delivered' })).body,
+      (await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).body,
+      (await hope.call('GET', '/api/redemptions')).body,
+    ];
+    for (const who of [mia, lead, hope, ada]) {
+      answers.push((await who.call('GET', '/api/teachers/t-member/rewards')).body);
+      for (const id of ['rd-p1', 'rd-p2']) answers.push((await who.call('GET', `/api/redemptions/${id}`)).body);
+    }
+    const [stored1, stored2] = [await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, 'rd-p1')), await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, 'rd-p2'))];
+    expect([stored1[0].cancelledByUserId, stored2[0].deliveredByUserId]).toEqual(['u-hope', 'u-ada']); // kept on the server
+    for (const body of answers) {
+      const text = JSON.stringify(body);
+      expect(text).not.toContain('ByUserId');
+      expect(text).not.toContain('u-hope');
+      expect(text).not.toContain('u-ada');
+    }
   });
 });
 

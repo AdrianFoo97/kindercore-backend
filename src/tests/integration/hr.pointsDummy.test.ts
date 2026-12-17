@@ -6,7 +6,7 @@ import {
 } from '../../db/schema.js';
 import { grantPoints, redeemReward } from '../../controllers/points.controller.js';
 import { replaceDummyPoints } from '../../services/pointsDummy.service.js';
-import { DUMMY_CREATED_BY, OPENING_LABEL, dummyPointsMessage } from '../../services/pointsDummy.logic.js';
+import { DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CREATED_BY, OPENING_LABEL, dummyPointsMessage } from '../../services/pointsDummy.logic.js';
 import { replayBalances } from '../../services/points.logic.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { resetTables } from './testDb.js';
@@ -115,6 +115,14 @@ async function expectLedgersSound() {
   for (const red of redemptions) {
     const row = paid.find(r => r.redemptionId === red.id)!;
     expect([row.teacherId, row.delta]).toEqual([red.teacherId, -red.pointsSpent]);
+  }
+  // Every cancelled dummy redemption has the one refund that gave its points back, and every dummy refund its cancel.
+  const refunds = rows.filter(r => r.kind === 'refunded' && r.createdBy === DUMMY_CREATED_BY);
+  const cancelled = redemptions.filter(r => r.status === 'cancelled');
+  expect(refunds.map(r => r.redemptionId).sort()).toEqual(cancelled.map(r => r.id).sort());
+  for (const red of cancelled) {
+    const row = refunds.find(r => r.redemptionId === red.id)!;
+    expect([row.teacherId, row.delta]).toEqual([red.teacherId, red.pointsSpent]);
   }
 }
 
@@ -263,6 +271,49 @@ describe('Seed dummy points — what a run writes', () => {
     await seed();
     expect((await db.select().from(pointsTransactionChanges)).map(c => c.id)).toEqual(['change-of-real']);
     expect((await ledgerRows()).map(r => r.id)).not.toContain('old-dummy');
+  });
+});
+
+describe('Seed dummy points — one redemption in each state (BR-PTS-14, 25)', () => {
+  it('makes four redemptions — in the wallet, pending, delivered and cancelled — the cancelled one with its points back and why, and stamped the way HR’s screens show', async () => {
+    await db.insert(teachers).values(teacher('t-4'));
+    for (const id of ['t-1', 't-2', 't-3', 't-4']) await realGrant(id, 100);
+    expect((await seed()).body).toMatchObject({ redemptions: 4 });
+    const reds = await dummyRedemptions();
+    expect(reds.map(r => r.status).sort()).toEqual(['cancelled', 'delivered', 'pending', 'redeemed']);
+    const of = (status: string) => reds.find(r => r.status === status)!;
+    const stamps = (r: typeof reds[number]) => ({
+      cancelReason: r.cancelReason, cancelledByName: r.cancelledByName, cancelledByUserId: r.cancelledByUserId, cancelled: r.cancelledAt !== null,
+      deliveredByName: r.deliveredByName, deliveredByUserId: r.deliveredByUserId, delivered: r.deliveredAt !== null, voucherCode: r.voucherCode,
+    });
+    const none = { cancelReason: null, cancelledByName: null, cancelledByUserId: null, cancelled: false, deliveredByName: null, deliveredByUserId: null, delivered: false, voucherCode: null };
+    expect(stamps(of('redeemed'))).toEqual(none);
+    expect(stamps(of('pending'))).toEqual(none);
+    expect(stamps(of('delivered'))).toEqual({ ...none, deliveredByName: DUMMY_BY_NAME, delivered: true });
+    expect(of('delivered').deliveredAt).toEqual(of('delivered').createdAt);
+    expect(stamps(of('cancelled'))).toEqual({ ...none, cancelReason: DUMMY_CANCEL_REASON, cancelledByName: DUMMY_BY_NAME, cancelled: true });
+
+    // The cancelled one: spent, then given back right after — so that person's balance is as if they'd never redeemed.
+    const c = of('cancelled');
+    const theirs = (await ledgerRows()).filter(r => r.teacherId === c.teacherId)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.getTime() - b.createdAt.getTime());
+    const [spent, back] = theirs.slice(-2);
+    expect([spent.kind, spent.delta, spent.redemptionId]).toEqual(['redeemed', -c.pointsSpent, c.id]);
+    expect([back.kind, back.delta, back.redemptionId, back.label]).toEqual(['refunded', c.pointsSpent, c.id, c.label]);
+    expect(back.balanceAfter).toBe(spent.balanceAfter + c.pointsSpent);
+    expect(back.balanceAfter).toBe(theirs.reduce((s, r) => s + r.delta, 0));
+    expect(back.balanceAfter - c.pointsSpent).toBeGreaterThanOrEqual(0);
+    // Everyone else's cost stays spent.
+    for (const status of ['redeemed', 'pending', 'delivered']) {
+      const r = of(status);
+      expect((await ledgerRows()).filter(x => x.redemptionId === r.id).map(x => x.kind), status).toEqual(['redeemed']);
+    }
+    await expectLedgersSound();
+
+    // A second run takes the refund away with its cancelled redemption — never a refund left behind.
+    await seed();
+    expect((await ledgerRows()).some(r => r.id === back.id)).toBe(false);
+    await expectLedgersSound();
   });
 });
 

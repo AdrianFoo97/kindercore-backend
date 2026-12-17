@@ -995,15 +995,23 @@ CREATE TABLE `RewardRedemption` (
   `label` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `icon` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `pointsSpent` int NOT NULL,
-  `status` enum('redeemed','pending','delivered') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'redeemed',
+  `status` enum('redeemed','pending','delivered','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'redeemed',
   `voucherCode` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `redemptionCode` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `instructions` text COLLATE utf8mb4_unicode_ci,
   `redeemedDate` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `cancelReason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cancelledAt` datetime(3) DEFAULT NULL,
+  `cancelledByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cancelledByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deliveredAt` datetime(3) DEFAULT NULL,
+  `deliveredByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `deliveredByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_rr_teacher` (`teacherId`)
+  KEY `idx_rr_teacher` (`teacherId`),
+  KEY `RewardRedemption_status_idx` (`status`,`redeemedDate`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

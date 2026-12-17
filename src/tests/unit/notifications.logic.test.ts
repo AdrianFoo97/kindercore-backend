@@ -3,7 +3,7 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -79,7 +79,33 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(myReportMessage({ teacherId: 't1', what: 'incident', place: 'Playground', status: 'PARENT_INFORMED' }).link).toBe('/teachers/t1/incidents');
     expect(myAppraisalMessage({ id: 'a1', formName: 'Monthly' }).link).toBe('/appraisals/a1');
     expect(myPointsMessage({ teacherId: 't1', amount: 1, label: 'Helped out' }).title).toBe('You received 1 point');
-    expect(myRewardMessage({ teacherId: 't1', label: 'Lunch voucher' })).toMatchObject({ title: 'Reward delivered: Lunch voucher', link: '/teachers/t1/rewards' });
+    expect(myRewardMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher' }))
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', body: null, link: '/teachers/t1/rewards/my/rd-1' });
+  });
+
+  it('tells someone their reward was cancelled and how many points came back — “1 point” or “350 points” — with HR’s reason, opening that reward’s page', () => {
+    expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher', points: 350, reason: 'The café has closed' }))
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Lunch voucher — 350 points back', body: 'The café has closed', link: '/teachers/t1/rewards/my/rd-1' });
+    expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-2', label: 'Sticker', points: 1, reason: 'Out of stock' }).title)
+      .toBe('Reward cancelled: Sticker — 1 point back');
+  });
+
+  it('keeps a reward notification’s link whole when the redemption id has characters a web address can’t hold', () => {
+    expect(myRewardMessage({ teacherId: 't1', redemptionId: 'a/b c', label: 'x' }).link).toBe('/teachers/t1/rewards/my/a%2Fb%20c');
+    expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'a/b c', label: 'x', points: 5, reason: 'y' }).link).toBe('/teachers/t1/rewards/my/a%2Fb%20c');
+  });
+
+  it('shortens a long cancel reason and reward name to fit the notification, ending the reason with “…”', () => {
+    const { body, title } = myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'L'.repeat(300), points: 5, reason: 'x'.repeat(500) });
+    expect(body).toHaveLength(300);
+    expect(body!.endsWith('x…')).toBe(true);
+    expect(title.length).toBeLessThanOrEqual(191);
+  });
+
+  it('names the rewards notification “Your rewards” in Settings → Notifications, covering a reward delivered, approved or cancelled', () => {
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'MY_REWARD_DELIVERED')).toMatchObject({
+      label: 'Your rewards', description: 'A reward you redeemed is delivered, approved or cancelled.', category: 'About you',
+    });
   });
 
   it('tells someone how many points were taken off — “1 point” or “5 points” — with the reason, opening their Rewards page', () => {

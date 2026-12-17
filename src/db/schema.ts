@@ -493,11 +493,11 @@ export const pointsTransactionChanges = mysqlTable('PointsTransactionChange', {
   changedAt: datetime('changedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
-// Per-teacher claimed rewards ("My rewards"). Lifecycle:
-//   redeemed → pending → delivered (terminal).
+// Per-teacher claimed rewards ("My rewards"). Lifecycle (BR-PTS-14, 25):
+//   redeemed → pending → delivered, or → cancelled from redeemed / pending. Delivered and cancelled are final.
 // 'redeemed' = sits in teacher's account; 'pending' = teacher applied
 // to use it, awaiting HR; 'delivered' = HR delivered the item or
-// approved the application — terminal regardless of teacher use.
+// approved the application; 'cancelled' = HR cancelled it and its cost came back as a 'refunded' ledger row.
 export const rewardRedemptions = mysqlTable('RewardRedemption', {
   id: varchar('id', { length: 36 }).primaryKey(),
   teacherId: varchar('teacherId', { length: 36 }).notNull(),
@@ -505,7 +505,7 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   label: varchar('label', { length: 191 }).notNull(),
   icon: varchar('icon', { length: 40 }).notNull(),
   pointsSpent: int('pointsSpent').notNull(),
-  status: mysqlEnum('status', ['redeemed', 'pending', 'delivered'])
+  status: mysqlEnum('status', ['redeemed', 'pending', 'delivered', 'cancelled'])
     .notNull().default('redeemed'),
   voucherCode: varchar('voucherCode', { length: 60 }),
   redemptionCode: varchar('redemptionCode', { length: 40 }).notNull(),
@@ -513,7 +513,19 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   redeemedDate: varchar('redeemedDate', { length: 10 }).notNull(), // YYYY-MM-DD
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
-});
+  /** Why HR cancelled it (required to cancel — BR-PTS-25). */
+  cancelReason: varchar('cancelReason', { length: 500 }),
+  cancelledAt: datetime('cancelledAt', { mode: 'date', fsp: 3 }),
+  /** Their name at the time; null when their account has no name — never their email. */
+  cancelledByName: varchar('cancelledByName', { length: 191 }),
+  cancelledByUserId: varchar('cancelledByUserId', { length: 36 }),
+  deliveredAt: datetime('deliveredAt', { mode: 'date', fsp: 3 }),
+  /** Their name at the time; null when their account has no name — never their email. */
+  deliveredByName: varchar('deliveredByName', { length: 191 }),
+  deliveredByUserId: varchar('deliveredByUserId', { length: 36 }),
+}, (t) => [
+  index('RewardRedemption_status_idx').on(t.status, t.redeemedDate),
+]);
 
 export const teachers = mysqlTable('Teacher', {
   id: varchar('id', { length: 36 }).primaryKey(),

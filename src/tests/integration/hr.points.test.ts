@@ -163,7 +163,7 @@ describe('HR — correcting the points ledger', () => {
 describe('HR — fulfilling a redemption', () => {
   async function setStatus(id: string, status: string) {
     const r = res();
-    await updateRedemption(reqWith({ params: { id }, body: { status } }), r);
+    await updateRedemption(reqWith({ params: { id }, body: { status }, user: HR }), r);
     return r;
   }
 
@@ -174,12 +174,14 @@ describe('HR — fulfilling a redemption', () => {
     expect((await setStatus(id, 'delivered')).body.status).toBe('delivered');
   });
 
-  it('refuses to move a redemption backwards once it has moved on', async () => {
+  it('refuses to move a redemption backwards once it has moved on, and anywhere at all once it is delivered', async () => {
     await grant(100);
     const { id } = (await redeem('r-coffee')).body;
-    await setStatus(id, 'delivered');
+    await setStatus(id, 'pending');
     expect((await setStatus(id, 'redeemed')).statusCode).toBe(400);
-    expect((await setStatus(id, 'pending')).statusCode).toBe(400);
+    await setStatus(id, 'delivered');
+    expect((await setStatus(id, 'redeemed')).statusCode).toBe(409);
+    expect((await setStatus(id, 'pending')).statusCode).toBe(409);
     const [row] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
     expect(row.status).toBe('delivered');
   });
