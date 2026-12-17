@@ -136,15 +136,16 @@ priority: the table holds a few rows per form.
   should say so.
 
 ### Points release: what FB-102's cancel piece (B7) leaves for later
-*Checked against the B7 build, 2026-12-17 (uncommitted then).* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
+*Checked against the B7 build, 2026-12-17 (uncommitted then), and again after B8 and the Rewards tabs the same day.* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
 made Delivered and Cancelled final. These still wait; remove each line when it's built:
 - **HR's bell for a new redemption** (`REWARD_REDEEMED`). ADR 0037 says Whole-school HR is told of each new redemption. It
   isn't sent yet, so that the bell has a page to open: it comes with HR's redemptions page (B11).
 - **Staff get two names their screens don't show.** `ownView` (`controllers/points.controller.ts`) takes out the user ids
-  and blanks the voucher for anyone but the owner, and for a cancelled reward. It still sends `deliveredByName`,
-  `cancelledByName` and `deliveredAt`, and no staff page reads them (checked 2026-12-17). **Fix:** B9's `staffRedemptionView`
-  takes them out of staff answers.
-- **`points.controller.ts` is about 730 lines** (the clean-code limit is about 800). **Fix:** at B9, before the RM value adds
+  and blanks the voucher for anyone but the owner, and for a cancelled reward. It still sends `deliveredByName` and
+  `cancelledByName`, and no staff page reads them (checked 2026-12-17). **Fix:** B9's `staffRedemptionView` takes them out
+  of staff answers. It must **keep `deliveredAt` and `cancelledAt`**: Past rewards shows and sorts by them since the tabs
+  piece (`deliveredDay`, `endedAt` in the frontend's `pages/rewards/rewardsUi.tsx`).
+- **`points.controller.ts` is about 750 lines** after B8 (the clean-code limit is about 800). **Fix:** at B9, before the RM value adds
   more, move the redemption handlers into `controllers/redemptions.controller.ts`.
 - **`RewardRedemption_status_idx` is `(status, redeemedDate)`.** That fits the open list. B11's Delivered and Cancelled views
   sort by `deliveredAt` / `cancelledAt`, newest first, 50 at a time. **Fix:** at B11, decide whether the second column changes

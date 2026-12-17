@@ -315,6 +315,19 @@ describe('Seed dummy points — one redemption in each state (BR-PTS-14, 25)', (
     expect((await ledgerRows()).some(r => r.id === back.id)).toBe(false);
     await expectLedgersSound();
   });
+
+  it('names “Dummy data” as who wrote every dummy history row — grants, redemptions and the refund — and leaves real rows’ writer as it was', async () => {
+    await db.insert(teachers).values(teacher('t-4'));
+    for (const id of ['t-1', 't-2', 't-3', 't-4']) await realGrant(id, 100);
+    await seed();
+    const rows = await dummyRows();
+    expect([...new Set(rows.map(r => r.kind))]).toEqual(expect.arrayContaining(['earned', 'redeemed', 'refunded']));
+    expect([...new Set(rows.map(r => r.createdByName))]).toEqual([DUMMY_BY_NAME]);
+    // HR's account here has no User row, so its real grants carry no name — the seed doesn't touch them.
+    const real = (await ledgerRows()).filter(r => r.createdBy !== DUMMY_CREATED_BY);
+    expect(real).toHaveLength(4);
+    expect(real.map(r => r.createdByName)).toEqual([null, null, null, null]);
+  });
 });
 
 describe('Seed dummy points — a balance never goes below zero (BR-PTS-3)', () => {
@@ -334,7 +347,7 @@ describe('Seed dummy points — a balance never goes below zero (BR-PTS-3)', () 
     const openings = (await ledgerRows()).filter(r => r.label === OPENING_LABEL);
     expect(openings).toHaveLength(1);
     expect(openings[0]).toMatchObject({
-      teacherId: 't-1', kind: 'earned', delta: 60, createdBy: DUMMY_CREATED_BY, date: first.date,
+      teacherId: 't-1', kind: 'earned', delta: 60, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, date: first.date,
       createdAt: new Date(first.createdAt.getTime() - 1),
     });
     expect((await ledgerRows()).map(r => r.id)).toEqual(expect.arrayContaining([deduction.id]));

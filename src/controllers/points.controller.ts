@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
@@ -14,9 +14,9 @@ import {
   myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myRewardCancelledMessage, myRewardMessage,
 } from '../services/notifications.logic.js';
 import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
-import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
+import { isWholeSchoolHr, mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import {
-  COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN, isAdjustment, kindForAdjustment, replayBalances, totalBalance,
+  COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, kindForAdjustment, replayBalances, totalBalance,
   type BalanceTotals,
 } from '../services/points.logic.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -253,15 +253,30 @@ export async function markPointsSeen(req: Request, res: Response): Promise<void>
   res.json({ pointsLastSeenAt: now });
 }
 
+// A history row as it's sent: who wrote it by name only — the email (createdBy) is never sent.
+const { createdBy: _writerEmail, ...ledgerColumns } = getTableColumns(pointsTransactions);
+
 export async function listTransactions(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
-  const rows = await db.select().from(pointsTransactions)
+  const rows = await db.select(ledgerColumns).from(pointsTransactions)
     .where(eq(pointsTransactions.teacherId, teacherId))
     .orderBy(desc(pointsTransactions.date), desc(pointsTransactions.createdAt));
-  // The person sees the reason, not who granted it or HR's internal note (ADR 0037); HR reading a team member's
-  // history keeps both.
-  res.json(isOwnTeacher(req) ? rows.map(r => ({ ...r, note: null, createdBy: null })) : rows);
+  // The person sees the reason, not who wrote it, HR's internal note or what a corrected row said before (ADR 0037,
+  // BR-PTS-73).
+  if (isOwnTeacher(req)) { res.json(rows.map(r => ({ ...r, note: null, createdByName: null, was: null }))); return; }
+  // A manager in the line keeps who and the note; what a corrected row said before is whole-school HR's and admins'
+  // only, like the correction log it comes from (BR-PTS-36).
+  const was = (await isWholeSchoolHr(req))
+    ? firstVersions(await db.select({
+      transactionId: pointsTransactionChanges.transactionId,
+      oldDelta: pointsTransactionChanges.oldDelta,
+      oldLabel: pointsTransactionChanges.oldLabel,
+    }).from(pointsTransactionChanges)
+      .where(and(eq(pointsTransactionChanges.teacherId, teacherId), eq(pointsTransactionChanges.action, 'corrected')))
+      .orderBy(asc(pointsTransactionChanges.changedAt)), rows)
+    : new Map();
+  res.json(rows.map(r => ({ ...r, was: was.get(r.id) ?? null })));
 }
 
 // Manual supervisor grant / adjustment. A negative `amount` is a deduction — its own ledger kind, never counted as
@@ -292,6 +307,8 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
   }
   const now = new Date();
   const id = randomUUID();
+  // A name or nothing — never their email: HR's history shows it.
+  const createdByName = (await nameOf(req.user!.id, '')) || null;
   const ok = await db.transaction(async (tx) => {
     await lockTeacherLedger(tx, teacherId);
     const { current } = await computeBalance(teacherId, tx);
@@ -309,6 +326,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
       redemptionId: null,
       note: parsed.data.note ?? null,
       createdBy: req.user?.email ?? null,
+      createdByName,
       createdAt: now,
     });
     return true;
@@ -317,7 +335,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Adjustment would make the balance negative' });
     return;
   }
-  const [created] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, id));
+  const [created] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, id));
   const { amount, label } = parsed.data;
   await notifyOwner(tid => (amount > 0
     ? myPointsMessage({ teacherId: tid, amount, label })
@@ -438,7 +456,7 @@ export async function updateTransaction(req: Request, res: Response): Promise<vo
   const result = await changeAdjustment(req, req.params.id, edit, reason);
   if ('status' in result) { res.status(result.status).json({ message: result.message }); return; }
   if (result.changed) await notifyCorrection(req, result, reason);
-  const [updated] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.id, req.params.id));
+  const [updated] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, req.params.id));
   res.json(updated);
 }
 
@@ -564,6 +582,8 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   const redemptionId = randomUUID();
   // No voucher code or instructions yet: HR types the real ones when it's delivered (BR-PTS-40).
   const redemptionCode = `RDM-${today.replace(/-/g, '').slice(2)}-${redemptionId.slice(0, 4).toUpperCase()}`;
+  // The person themselves wrote this row (only the owner redeems): a name or nothing, never their email.
+  const createdByName = (await nameOf(req.user!.id, '')) || null;
 
   const ok = await db.transaction(async (tx) => {
     await lockTeacherLedger(tx, teacherId);
@@ -598,6 +618,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       redemptionId,
       note: null,
       createdBy: req.user?.email ?? null,
+      createdByName,
       createdAt: now,
     });
     return true;
@@ -716,6 +737,7 @@ export async function cancelRedemption(req: Request, res: Response): Promise<voi
       redemptionId: id,
       note: null,
       createdBy: req.user?.email ?? null,
+      createdByName: cancelledByName,
       createdAt: now,
     });
     return { label: r.label, points: r.pointsSpent };

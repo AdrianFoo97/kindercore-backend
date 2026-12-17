@@ -94,7 +94,7 @@ See ADR 0009.
 |---|---|---|
 | **Session** | `services/session.service.ts`, `middlewares/auth.middleware.ts`, `middlewares/csrf.middleware.ts` | httpOnly cookie `kc_session`; the account is re-read on every request (ADR 0001) |
 | **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002). Planning the timetable is a function (`PLAN_TIMETABLE_VIEW`), not the Tools module (ADR 0034) |
-| **Team scope** | `services/appraisalScoring.service.ts` `teamOf()`, `services/performanceScope.service.ts` `staffScopeFor()`, `middlewares/teamAccess.middleware.ts` | Team = everyone below you in the reporting line (ADR 0003) |
+| **Team scope** | `services/appraisalScoring.service.ts` `teamOf()`, `services/performanceScope.service.ts` `staffScopeFor()`, `middlewares/teamAccess.middleware.ts` | Team = everyone below you in the reporting line (ADR 0003). A part of a reply that only whole-school HR and admins get asks `isWholeSchoolHr(req)` — the one test behind the `wholeSchoolHr()` gate |
 | **Access log** | `middlewares/accessLog.middleware.ts`, `services/accessLog.service.ts` | Every read of pay, finance, appraisal or applicant records |
 | **Security proof** | `src/tests/securityPolicy.ts`, `security.httpSweep` / `httpMatrix` / `defaultTeacher` tests | Every route is called as nobody and as a no-module teacher (ADR 0005) |
 | **Notifications** | `services/notifications.logic.ts` (events, wording, audience), `services/notifications.service.ts` (send, mutes) | One function per event; people can mute any event |
@@ -121,7 +121,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
-| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006; balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`). No grant or redemptions screen on `dev` yet (ADR 0037) |
+| Points ledger | `controllers/points.controller.ts` (manual grant only — ADR 0006; balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption). Ledger kinds and sums, the balance replay and what a corrected row first said: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`). No grant or redemptions screen on `dev` yet (ADR 0037) |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
@@ -175,7 +175,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | Key | Data |
 |---|---|
 | `['points-teacher', teacherId]` | Balance |
-| `['points-tx', teacherId]` | Points ledger (teacher) |
+| `['points-tx', teacherId]` | A person's Point history (the ledger) — fetched only when Rewards → Point history is opened |
 | `['points-redemptions', teacherId]` | A teacher's redemptions |
 | `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
 | `['points-standings', teacherId, period]` | Leaderboard |
@@ -451,6 +451,13 @@ own ledger kinds (`LEDGER_KINDS`, `services/points.logic.ts`). Redemptions go `r
 from the first two by Whole-school HR with a reason (`POST /api/redemptions/:id/cancel`), which writes the `refunded` row in
 the same transaction. Delivered and Cancelled are final: another move gets 409 with who did it and when. A redemption keeps
 who delivered or cancelled it as a name (`nameOf`, never the email) plus their user id, and the id never leaves the server
-(`withoutUserIds` in `points.controller.ts`). Pay screens show real RM only, worked out on the server.
+(`withoutUserIds` in `points.controller.ts`). A ledger row likewise keeps who wrote it as a name (`createdByName`: the
+granter, the owner for a redemption, the canceller for a refund, none for a lapse); `createdBy` (their email) stays in the table and is
+never sent (`ledgerColumns`). Point history (`GET /api/teachers/:id/points/transactions`) gives the person no name, note or
+`was`; a manager in the line gets the name and note; whole-school HR and admins also get `was`, what a corrected grant first
+said (`firstVersions`; BR-PTS-73). The staff Rewards page is three views in the address, `?view=all|past|history`
+(`parseView`, frontend `pages/rewards/rewardsViewer.ts`); the catalogue is on All rewards (`RewardCatalogList`) and the old
+`/teachers/:id/rewards/catalog` address redirects there; the bells for a grant, a deduction and a correction or removal open Point history
+(`POINT_HISTORY`, `notifications.logic.ts`). Pay screens show real RM only, worked out on the server.
 Releasing them (FB-102, ADR 0037) is being built in pieces on `dev`; still to come are the HR screens (grant points,
 rewards to deliver) with the endpoints behind them, and HR's bell for a new redemption.

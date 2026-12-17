@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
+import { DUMMY_BY_NAME, DUMMY_CREATED_BY } from '../../services/pointsDummy.logic.js';
 
 // The points ledger's new kinds, on the real server start-up (points-rewards.md BR-PTS-35; ADR 0037): `src/server.ts`
 // run as the app runs it, against a scratch database shaped like the release before — the ledger knows only “earned”
@@ -20,6 +21,9 @@ import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 //     starts run without it.
 //   • a redemption can be cancelled (B7): its status gains 'cancelled' once, the who / when / why columns and the status
 //     index are added, and a reward delivered before then takes its last change as its delivery day (AC-PTS-83).
+//   • who wrote each history row is kept by name (B8): the column is added once, and every start names the rows still
+//     without one from the account behind their email — dummy rows "Dummy data"; no account or no name stays empty; a
+//     name already there is never changed.
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -58,12 +62,20 @@ const rows = async <T>(sql: string, args: unknown[] = []) => (await conn.query(s
 const kindType = async () => (await rows<{ t: string }>(
   "SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'PointsTransaction' AND COLUMN_NAME = 'kind'", [DB],
 ))[0]?.t;
-/** Each ledger row as 'id kind delta'. */
-const ledger = async () => (await rows<{ id: string; kind: string; delta: number }>('SELECT `id`, `kind`, `delta` FROM `PointsTransaction` ORDER BY `id`'))
+/** Each ledger row as 'id kind delta' — the kinds' rows only (the 'w-' rows are the writer-name backfill's). */
+const ledger = async () => (await rows<{ id: string; kind: string; delta: number }>("SELECT `id`, `kind`, `delta` FROM `PointsTransaction` WHERE `id` NOT LIKE 'w-%' ORDER BY `id`"))
   .map(r => `${r.id} ${r.kind} ${r.delta}`);
 const row = (id: string, kind: string, delta: number, redemptionId: string | null = null) => conn.query(
   'INSERT INTO `PointsTransaction` (`id`, `teacherId`, `kind`, `label`, `delta`, `balanceAfter`, `date`, `redemptionId`, `createdAt`) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)',
   [id, 't-tina', kind, id, delta, '2026-01-05', redemptionId, NOW]);
+/** A 10-point grant to Tina written by `email` (B8's backfill reads who wrote it from this). */
+const writtenBy = (id: string, email: string | null) => conn.query(
+  'INSERT INTO `PointsTransaction` (`id`, `teacherId`, `kind`, `label`, `delta`, `balanceAfter`, `date`, `createdBy`, `createdAt`) VALUES (?, ?, ?, ?, 10, 0, ?, ?, ?)',
+  [id, 't-tina', 'earned', id, '2026-01-05', email, NOW]);
+/** Each writer-name row as [id, createdBy, createdByName]. */
+const writers = async () => (await rows<{ id: string; createdBy: string | null; createdByName: string | null }>(
+  "SELECT `id`, `createdBy`, `createdByName` FROM `PointsTransaction` WHERE `id` LIKE 'w-%' ORDER BY `id`"))
+  .map(r => [r.id, r.createdBy, r.createdByName]);
 
 beforeAll(async () => {
   const server = new URL(TEST_DATABASE_URL);
@@ -96,6 +108,19 @@ beforeAll(async () => {
       'INSERT INTO `RewardRedemption` (`id`, `teacherId`, `rewardId`, `label`, `icon`, `pointsSpent`, `status`, `redemptionCode`, `redeemedDate`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, 80, ?, ?, ?, ?, ?)',
       [id, 't-tina', 'r-1', 'Lunch voucher', 'gift', status, `RDM-${id}`, '2026-12-01', NOW, new Date(lastChange)]);
   }
+  // …and with history rows that keep who wrote them by email only (B8): no name column. Their writers' accounts: one
+  // named, one with no name, one whose name is only spaces; and an email with no account at all.
+  await conn.query('ALTER TABLE `PointsTransaction` DROP COLUMN `createdByName`');
+  for (const [id, email, name] of [['u-hope', 'hope@kindertech.test', 'Hope HR'], ['u-blank', 'blank@kindertech.test', ''], ['u-spaces', 'spaces@kindertech.test', '   ']]) {
+    await conn.query('INSERT INTO `User` (`id`, `email`, `name`, `passwordHash`, `updatedAt`) VALUES (?, ?, ?, ?, ?)', [id, email, name, 'x', NOW]);
+  }
+  await writtenBy('w-1-hope', 'hope@kindertech.test');
+  await writtenBy('w-2-hope', 'hope@kindertech.test');
+  await writtenBy('w-3-blank', 'blank@kindertech.test');
+  await writtenBy('w-4-spaces', 'spaces@kindertech.test');
+  await writtenBy('w-5-gone', 'gone@kindertech.test');
+  await writtenBy('w-6-dummy', DUMMY_CREATED_BY);
+  await writtenBy('w-7-nobody', null); // e.g. a lapse: nobody wrote it
 }, 120_000);
 
 afterAll(async () => {
@@ -135,6 +160,27 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     await conn.query("UPDATE `RewardRedemption` SET `status` = 'cancelled' WHERE `id` = 'old-pending'");
     // Out of the way of the later starts' checks on every redemption.
     await conn.query("DELETE FROM `RewardRedemption` WHERE `id` LIKE 'old-%'");
+  });
+
+  it('names who wrote each history row on the first start — from their account by email, “Dummy data” for dummy rows — and leaves it empty for an account with no name or no account at all, never the email', async () => {
+    const col = await rows<{ t: string; n: string }>(
+      "SELECT `COLUMN_TYPE` AS t, `IS_NULLABLE` AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'PointsTransaction' AND COLUMN_NAME = 'createdByName'", [DB]);
+    expect(col).toEqual([{ t: 'varchar(191)', n: 'YES' }]);
+    expect(await writers()).toEqual([
+      ['w-1-hope', 'hope@kindertech.test', 'Hope HR'],
+      ['w-2-hope', 'hope@kindertech.test', 'Hope HR'],
+      ['w-3-blank', 'blank@kindertech.test', null],
+      ['w-4-spaces', 'spaces@kindertech.test', null],
+      ['w-5-gone', 'gone@kindertech.test', null],
+      ['w-6-dummy', DUMMY_CREATED_BY, DUMMY_BY_NAME],
+      ['w-7-nobody', null, null],
+    ]);
+    expect(startLogs[0]).toContain('[migrate] 2 points history row(s) given who wrote them, by name');
+    // For the later starts: Hope is renamed (her named rows must keep the name they have), writes a new row, and the
+    // nameless account gets a name.
+    await conn.query("UPDATE `User` SET `name` = 'Hope Harris' WHERE `id` = 'u-hope'");
+    await conn.query("UPDATE `User` SET `name` = 'Bea Blank' WHERE `id` = 'u-blank'");
+    await conn.query("INSERT INTO `PointsTransaction` (`id`, `teacherId`, `kind`, `label`, `delta`, `balanceAfter`, `date`, `createdBy`, `createdAt`) VALUES ('w-8-hope-new', 't-tina', 'earned', 'w-8', 10, 0, '2026-01-06', 'hope@kindertech.test', ?)", [NOW]);
   });
 
   it('on a later start, leaves the kinds as they are but still moves a negative “earned” row left behind', async () => {
@@ -191,5 +237,21 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     expect(goalTable[0].n).toBe(0);
     const dropped = '[migrate] Dropped TeacherRewardGoal (reward goal removed, BR-PTS-76)';
     expect(startLogs.map(log => log.includes(dropped))).toEqual([true, false, false]);
+  });
+
+  it('on later starts, names only rows still without a name — a name already there is never changed — and once all are named it changes and logs nothing', async () => {
+    // Before the second start Hope was renamed and wrote w-8; the nameless account got a name.
+    expect(await writers()).toEqual([
+      ['w-1-hope', 'hope@kindertech.test', 'Hope HR'],
+      ['w-2-hope', 'hope@kindertech.test', 'Hope HR'],
+      ['w-3-blank', 'blank@kindertech.test', 'Bea Blank'],
+      ['w-4-spaces', 'spaces@kindertech.test', null],
+      ['w-5-gone', 'gone@kindertech.test', null],
+      ['w-6-dummy', DUMMY_CREATED_BY, DUMMY_BY_NAME],
+      ['w-7-nobody', null, null],
+      ['w-8-hope-new', 'hope@kindertech.test', 'Hope Harris'],
+    ]);
+    const named = startLogs.map(log => log.match(/\[migrate\] (\d+) points history row\(s\) given who wrote them, by name/)?.[1] ?? null);
+    expect(named).toEqual(['2', '2', null]);
   });
 });

@@ -71,14 +71,15 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(mayReceive('MY_POINTS', [], true, false)).toBe(false);
   });
 
-  it('opens your own requests, reports, appraisal and rewards', () => {
+  it('opens your own requests, reports, appraisal and rewards — points you were given on Rewards’ Point history', () => {
     expect(myRequestMessage({ teacherId: 't1', item: 'Glue', quantity: 2, outcome: 'NOT_BUYING', reason: 'We have some' }))
       .toEqual({ kind: 'MY_REQUEST_UPDATE', title: 'Not buying: Glue × 2', body: 'We have some', link: '/teachers/t1/purchases' });
     expect(myReportMessage({ teacherId: 't1', what: 'facility', place: 'Door · Toilet', status: 'RESOLVED' }))
       .toMatchObject({ title: 'Your facility issue: Resolved', link: '/teachers/t1/facilities' });
     expect(myReportMessage({ teacherId: 't1', what: 'incident', place: 'Playground', status: 'PARENT_INFORMED' }).link).toBe('/teachers/t1/incidents');
     expect(myAppraisalMessage({ id: 'a1', formName: 'Monthly' }).link).toBe('/appraisals/a1');
-    expect(myPointsMessage({ teacherId: 't1', amount: 1, label: 'Helped out' }).title).toBe('You received 1 point');
+    expect(myPointsMessage({ teacherId: 't1', amount: 1, label: 'Helped out' }))
+      .toEqual({ kind: 'MY_POINTS', title: 'You received 1 point', body: 'Helped out', link: '/teachers/t1/rewards?view=history' });
     expect(myRewardMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher' }))
       .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', body: null, link: '/teachers/t1/rewards/my/rd-1' });
   });
@@ -108,18 +109,18 @@ describe('Notifications — what each one says and where it opens', () => {
     });
   });
 
-  it('tells someone how many points were taken off — “1 point” or “5 points” — with the reason, opening their Rewards page', () => {
+  it('tells someone how many points were taken off — “1 point” or “5 points” — with the reason, opening Rewards on Point history', () => {
     expect(myPointsDeductedMessage({ teacherId: 't1', amount: 1, label: 'Late for duty' }))
-      .toEqual({ kind: 'MY_POINTS', title: '1 point taken off', body: 'Late for duty', link: '/teachers/t1/rewards' });
+      .toEqual({ kind: 'MY_POINTS', title: '1 point taken off', body: 'Late for duty', link: '/teachers/t1/rewards?view=history' });
     expect(myPointsDeductedMessage({ teacherId: 't1', amount: 5, label: 'Grant made by mistake' }))
-      .toEqual({ kind: 'MY_POINTS', title: '5 points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards' });
+      .toEqual({ kind: 'MY_POINTS', title: '5 points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards?view=history' });
   });
 
-  it('tells someone a grant or a deduction was removed — how many points it was — with what it was for and why, opening their Rewards page', () => {
+  it('tells someone a grant or a deduction was removed — how many points it was — with what it was for and why, opening Rewards on Point history', () => {
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: null, reason: 'Given to the wrong person' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'A grant of 30 points was removed', body: 'Great parent feedback: Given to the wrong person', link: '/teachers/t1/rewards' });
+      .toEqual({ kind: 'MY_POINTS', title: 'A grant of 30 points was removed', body: 'Great parent feedback: Given to the wrong person', link: '/teachers/t1/rewards?view=history' });
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: null, reason: 'It was a public holiday' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'A deduction of 10 points was removed', body: 'Late for duty: It was a public holiday', link: '/teachers/t1/rewards' });
+      .toEqual({ kind: 'MY_POINTS', title: 'A deduction of 10 points was removed', body: 'Late for duty: It was a public holiday', link: '/teachers/t1/rewards?view=history' });
   });
 
   it('tells someone a grant or a deduction was corrected from one amount to another, never with a minus sign', () => {
@@ -127,11 +128,12 @@ describe('Notifications — what each one says and where it opens', () => {
       .toBe('A grant was corrected from 30 points to 20 points');
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: -5, reason: 'Only five minutes late' }).title)
       .toBe('A deduction was corrected from 10 points to 5 points');
+    expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'x', before: 30, after: 20, reason: 'y' }).link).toBe('/teachers/t1/rewards?view=history');
   });
 
   it('says only the reason was corrected when the amount stayed the same', () => {
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Helped at Sports Day', before: 30, after: 30, reason: 'It was Sports Day, not the concert' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'The reason for a grant of 30 points was corrected', body: 'Helped at Sports Day: It was Sports Day, not the concert', link: '/teachers/t1/rewards' });
+      .toEqual({ kind: 'MY_POINTS', title: 'The reason for a grant of 30 points was corrected', body: 'Helped at Sports Day: It was Sports Day, not the concert', link: '/teachers/t1/rewards?view=history' });
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late twice', before: -10, after: -10, reason: 'Typo' }).title)
       .toBe('The reason for a deduction of 10 points was corrected');
   });

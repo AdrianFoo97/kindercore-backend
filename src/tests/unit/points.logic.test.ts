@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RULE_MAX, RULE_MIN, isAdjustment, isEarned, kindForAdjustment, replayBalances,
-  totalBalance,
+  COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isEarned, kindForAdjustment,
+  replayBalances, totalBalance,
 } from '../../services/points.logic.js';
 
 // The points ledger's rules (points-rewards.md BR-PTS-9, 35; ADR 0037): which rows count as "earned", which HR may correct,
@@ -99,5 +99,55 @@ describe('Points ledger — running balances after a correction (BR-PTS-8)', () 
 
   it('takes a reason of up to 500 characters for a correction, a removal or a cancellation', () => {
     expect(REASON_MAX).toBe(500);
+  });
+});
+
+describe('Points ledger — what a corrected row said first (BR-PTS-73, AC-PTS-71)', () => {
+  /** A correction of `transactionId`, from what it said before. Passed oldest first, as the server reads them. */
+  const fix = (transactionId: string, oldDelta: number, oldLabel: string) => ({ transactionId, oldDelta, oldLabel });
+  const row = (id: string, delta: number, label: string) => ({ id, delta, label });
+
+  it('gives a grant of 30 corrected to 20 its first version — 30 with its old reason', () => {
+    const was = firstVersions([fix('tx-1', 30, 'Helped at sports day')], [row('tx-1', 20, 'Helped at sports day')]);
+    expect([...was]).toEqual([['tx-1', { delta: 30, label: 'Helped at sports day' }]]);
+  });
+
+  it('takes the earliest correction’s “before” when a row was corrected more than once — 30 → 20 → 25 was 30, not 20', () => {
+    const was = firstVersions(
+      [fix('tx-1', 30, 'Sports day'), fix('tx-1', 20, 'Sports day helper')],
+      [row('tx-1', 25, 'Sports day helper')],
+    );
+    expect(was.get('tx-1')).toEqual({ delta: 30, label: 'Sports day' });
+  });
+
+  it('gives no first version to a row corrected back to exactly what it first said — amount and reason', () => {
+    const was = firstVersions([fix('tx-1', 30, 'Sports day'), fix('tx-1', 20, 'Sports day')], [row('tx-1', 30, 'Sports day')]);
+    expect(was.has('tx-1')).toBe(false);
+  });
+
+  it('gives a first version when only the reason changed, or only the amount', () => {
+    const was = firstVersions(
+      [fix('tx-reason', 30, 'Sport day'), fix('tx-amount', 30, 'Sports day')],
+      [row('tx-reason', 30, 'Sports day'), row('tx-amount', 20, 'Sports day')],
+    );
+    expect(Object.fromEntries(was)).toEqual({
+      'tx-reason': { delta: 30, label: 'Sport day' },
+      'tx-amount': { delta: 30, label: 'Sports day' },
+    });
+  });
+
+  it('gives no first version to a row whose only correction was to HR’s note — its amount and reason are as they were', () => {
+    // A note-only change is logged with the same amount and reason before and after.
+    expect(firstVersions([fix('tx-1', 30, 'Sports day')], [row('tx-1', 30, 'Sports day')]).size).toBe(0);
+  });
+
+  it('ignores corrections of rows no longer listed (removed ones), and lists no row that was never corrected', () => {
+    const was = firstVersions([fix('tx-gone', 30, 'Removed later')], [row('tx-1', 20, 'Never corrected')]);
+    expect(was.size).toBe(0);
+  });
+
+  it('has nothing to show with no corrections, or with no rows', () => {
+    expect(firstVersions([], [row('tx-1', 20, 'Sports day')]).size).toBe(0);
+    expect(firstVersions([fix('tx-1', 30, 'Sports day')], []).size).toBe(0);
   });
 });

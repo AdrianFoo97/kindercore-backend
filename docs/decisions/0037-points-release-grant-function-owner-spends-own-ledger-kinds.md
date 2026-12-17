@@ -13,6 +13,12 @@
   takes the person's ledger lock, then the redemption's row, and clears the voucher code. The person is told through the
   existing "Your rewards" setting (`MY_REWARD_DELIVERED`, now "delivered, approved or cancelled"), not a new kind. Whole-school
   HR's bell for a new redemption is **not sent yet**: it waits for HR's redemptions page (`KNOWN-DEBT.md`).
+- **Note, 2026-12-17 (later):** "no granter email" is built for the points history, and goes further than staff: **no
+  one** is sent a ledger row's email. Each row keeps who wrote it as a name (`PointsTransaction.createdByName`, filled at
+  write; older rows named by a start-up backfill), and every reply that carries ledger rows sends `ledgerColumns`, which
+  leaves `createdBy` out. The person sees no name, note or earlier amount; a manager in their line sees the name and note;
+  only whole-school HR and admins see what a corrected grant first said (`was`, BR-PTS-73), as they alone read the
+  correction log. The decision itself is unchanged.
 
 ## Context
 Points, rewards and the Leaderboard were built in v1.158.0 and hidden from staff since. To release them, a review on

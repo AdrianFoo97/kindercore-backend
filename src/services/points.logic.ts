@@ -55,3 +55,26 @@ export function replayBalances(
   }
   return changed;
 }
+
+/** What a corrected grant or deduction said before its first correction. */
+export type FirstVersion = { delta: number; label: string };
+
+/**
+ * What each corrected row first said (BR-PTS-73), from its corrections oldest first: the first one's "before". A row
+ * that says the same again now has nothing to show, so it isn't in the map.
+ */
+export function firstVersions(
+  corrections: readonly { transactionId: string; oldDelta: number; oldLabel: string }[],
+  rows: readonly { id: string; delta: number; label: string }[],
+): Map<string, FirstVersion> {
+  const first = new Map<string, FirstVersion>();
+  for (const c of corrections) {
+    if (!first.has(c.transactionId)) first.set(c.transactionId, { delta: c.oldDelta, label: c.oldLabel });
+  }
+  const out = new Map<string, FirstVersion>();
+  for (const r of rows) {
+    const was = first.get(r.id);
+    if (was && (was.delta !== r.delta || was.label !== r.label)) out.set(r.id, was);
+  }
+  return out;
+}

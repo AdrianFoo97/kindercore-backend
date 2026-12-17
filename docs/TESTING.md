@@ -460,7 +460,7 @@ the code before the removal (the old pages fail all of them). Not tested: the dr
 Points release — what readers are sent, and the staff Rewards pages (BR-PTS-33, 34, 40, AC-PTS-21, 22, 32; ADR 0037):
 backend `security.pointsRead` (over HTTP: one redemption by id and by code — owner with the code, Team Lead in / out of their team,
 a colleague, HR Manager, admin; codes in the reward list only for the owner while HR's delivery list keeps them; the owner's history
-without `note` / `createdBy`; `name` = display name, else full name, also with no sign-in; live-only rules and rewards, the
+without `note` / `createdByName` / `was` (no `createdBy` sent to anyone, B8); `name` = display name, else full name, also with no sign-in; live-only rules and rewards, the
 `/points/manage/*` lists for whole-school HR; a redeem saves no code or instructions; an em dash HR types reads back intact),
 `startup.pointsKinds` (third start: the made-up codes and the stock line cleared on undelivered rewards only, an HR-typed code and
 a delivered reward kept — the made-up code is built in the test the way the old app built it), `security.httpMatrix` (the two manage
@@ -486,7 +486,7 @@ answer; its em-dash test now types the instructions while delivering — a deliv
 (four states; the cancelled one's refund; needs a fourth staff member — the file's three can't reach it), `security.defaultTeacher`
 (cancel in MANAGER_ACTIONS). Frontend: `rewardPages` "A cancelled reward" (dates built in the current year so `fmtDay` drops the
 year; colours compared as `rgb(…)`), `notificationGroups` (the "updates on your rewards" noun, `subjectOf` stopping at " — "),
-`notificationRefresh`. Not tested: Past rewards (AC-PTS-57 to 66 tab parts — not built); HR's cancel dialog / delivery list (no HR
+`notificationRefresh`. Past rewards is tested with the page's views (below); not tested: HR's cancel dialog / delivery list (no HR
 screen yet, AC-PTS-42); opening the cancel / delivered notification on the device (the link is tested, not the tap); the viewer's
 sight of the reason (Q18 open). The deliver-vs-cancel race staggers the deliver 0–15 ms over 12 rounds: with no lag the deliver
 always finished first and the test didn't notice `updateRedemption` losing its row lock; the lag is what makes it catch that.
@@ -512,6 +512,30 @@ release isn't built yet. The team
 total compares each month over its own board (a leaver counts in last month's; a newcomer doesn't) — pinned in the logic and HTTP
 tests. Not tested: whether "Next up" on Home ends above the tab bar at
 390 × 844 (layout — no jsdom layout, and the check needs a signed-in teacher with a timetable published today on the dev app).
+
+Who wrote each points history row (B8; BR-PTS-73, 90 to 92; AC-PTS-71, 87 to 90): backend `points.logic` (unit: `firstVersions` —
+the earliest correction wins, a row back at its first amount and reason or a note-only change has no `was`, removed rows ignored),
+`security.pointsRead` (over HTTP: the owner — also whole-school HR or an admin on their own record — gets `note`, `createdByName` and `was`
+as null; a Team Lead gets the name and note but `was: null`; the HR Manager and an admin also get `was` from real corrections (30 → 20,
+30 → 20 → 25 renamed, 30 → 20 → 30); no `createdBy` property in the list, grant or PATCH replies and no "@" anywhere; the stored name
+for a grant, a redemption, a refund and a nameless account; the "first" correction read by `changedAt`, with the later one stored
+first), `startup.pointsKinds` (its scratch database drops `createdByName` and gets `User` rows — named, empty, spaces-only — plus an
+unknown email, a dummy row and a row with no writer; the second start after a rename and a new row names only the new rows; the third
+logs nothing), `hr.pointsDummy` (every dummy row, the "Opening points" row included, is "Dummy data"). Its users now have names
+(`activeUser` defaults every name to "Ada Admin" — a file that reads who did something must set them). Proof of failure: not run for the
+B8 tests (the run that would break app code to prove them was stopped by the permission system, 2026-12-17) — the tests are pinned
+to exact values. Not tested: the HR screens that will show the name and `was` (not built); `isWholeSchoolHr` for a school-built HR role
+with Whole-school HR (only the built-in HR Manager is used).
+
+The staff Rewards page's views (BR-PTS-61 to 71, 75; AC-PTS-56 to 69, 73, 91 to 93; frontend `rewardPages`, `rewardPagesBack`,
+`rewardsViewer` (`parseView`), `teacherNavigation`; backend `notifications.logic` / `notifications.personal` for the `?view=history`
+link). `rewardPages` fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as `noticeBoardLength`) and renders the real
+`RewardCatalogRedirect`; Back is played with `navigate(-1)` from a link outside the page, and the address with its navigation type is
+printed (`here()`), so "adds no step" is REPLACE. The view-only band's name arrives with the points: wait for its text (`waitFor`),
+don't read it at first paint. Not tested: the phone layout (pill on line 2, the 44 px spacer, the 360 px desktop switch — no jsdom
+layout); the In progress spacer while the reward list loads; switching back to a view already loaded not refetching (its `ON_RETURN`
+tier refetches on every mount by design); the How to earn page's "No ways to earn points yet." empty state; opening a points
+notification on the device (the link is tested, not the tap).
 
 Leaderboard v2 — This month and All time, the podium, two names (BR-PTS-18, 19, 42 to 46, 49, 52 to 54, 56; AC-PTS-12, 45 to 50,
 52): `pointsStandings.logic` (unit: `prevPeople = null` is All time — no movement, "New", climbers or `vsPrevious`; an empty `[]`

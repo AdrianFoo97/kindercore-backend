@@ -77,7 +77,7 @@ describe('Notifications — about you', () => {
     });
     await updateRedemption(reqWith({ user: ADMIN, params: { id: 'rd-1' }, body: { status: 'delivered' } }), res());
     expect(await inbox(TINA.id)).toEqual(expect.arrayContaining([
-      { kind: 'MY_POINTS', title: 'You received 50 points', link: '/teachers/t-tina/rewards' },
+      { kind: 'MY_POINTS', title: 'You received 50 points', link: '/teachers/t-tina/rewards?view=history' },
       { kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', link: '/teachers/t-tina/rewards/my/rd-1' },
     ]));
     expect(await inbox(OMAR.id)).toEqual([]);
@@ -108,7 +108,7 @@ describe('Notifications — about you', () => {
     const told = (await db.select().from(notifications).where(eq(notifications.userId, TINA.id)))
       .map(n => ({ kind: n.kind, title: n.title, body: n.body, link: n.link }));
     expect(told).toEqual(expect.arrayContaining([
-      { kind: 'MY_POINTS', title: '5 points taken off', body: 'Granted twice by mistake', link: '/teachers/t-tina/rewards' },
+      { kind: 'MY_POINTS', title: '5 points taken off', body: 'Granted twice by mistake', link: '/teachers/t-tina/rewards?view=history' },
     ]));
     expect(told).toHaveLength(2); // the grant, then the deduction
     expect(await inbox(OMAR.id)).toEqual([]);

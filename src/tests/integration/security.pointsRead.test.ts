@@ -2,7 +2,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  notifications, pointsEarningRules, pointsRewardItems, pointsTransactions, rewardRedemptions, teachers, users,
+  notifications, pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardRedemptions, teachers,
+  users,
 } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -36,7 +37,9 @@ let hope: Caller;
 let ada: Caller;
 
 beforeAll(async () => {
-  await resetTables(rewardRedemptions, pointsTransactions, pointsRewardItems, pointsEarningRules, notifications, users, teachers);
+  await resetTables(
+    rewardRedemptions, pointsTransactionChanges, pointsTransactions, pointsRewardItems, pointsEarningRules, notifications, users, teachers,
+  );
   await db.insert(teachers).values([
     teacher('t-lead', 'Lee Lead'), teacher('t-member', 'Mia Member', 't-lead'), teacher('t-out', 'Otto Outsider'),
     teacher('t-new', 'Nia New'), teacher('t-hope', 'Hope HR'), teacher('t-ada', 'Ada Admin'),
@@ -50,11 +53,12 @@ beforeAll(async () => {
     { id: 'r-off', icon: 'gift', label: 'Retired prize', cost: 10, active: false, createdAt: NOW, updatedAt: NOW },
   ]);
   await db.insert(users).values([
-    await activeUser({ id: 'u-member', email: 'mia@kindertech.test', role: 'USER', teacherId: 't-member', displayName: 'Mimi' }),
-    await activeUser({ id: 'u-out', email: 'otto@kindertech.test', role: 'USER', teacherId: 't-out' }),
-    await activeUser({ id: 'u-lead', email: 'lead@kindertech.test', role: 'USER', teacherId: 't-lead', authRoleId: 'builtin:TEAM_LEAD' }),
-    await activeUser({ id: 'u-hope', email: 'hope@kindertech.test', role: 'USER', teacherId: 't-hope', authRoleId: 'builtin:HR_MANAGER' }),
-    await activeUser({ id: 'u-ada', email: 'ada@kindertech.test', role: 'ADMIN', teacherId: 't-ada' }),
+    await activeUser({ id: 'u-member', email: 'mia@kindertech.test', name: 'Mia Member', role: 'USER', teacherId: 't-member', displayName: 'Mimi' }),
+    // Otto's account has no name: who wrote his rows is "nobody named", never his email.
+    await activeUser({ id: 'u-out', email: 'otto@kindertech.test', name: '', role: 'USER', teacherId: 't-out' }),
+    await activeUser({ id: 'u-lead', email: 'lead@kindertech.test', name: 'Lee Lead', role: 'USER', teacherId: 't-lead', authRoleId: 'builtin:TEAM_LEAD' }),
+    await activeUser({ id: 'u-hope', email: 'hope@kindertech.test', name: 'Hope HR', role: 'USER', teacherId: 't-hope', authRoleId: 'builtin:HR_MANAGER' }),
+    await activeUser({ id: 'u-ada', email: 'ada@kindertech.test', name: 'Ada Admin', role: 'ADMIN', teacherId: 't-ada' }),
   ]);
   server = await startLiveServer();
   mia = await signIn(server.base, 'mia@kindertech.test', PASSWORD);
@@ -66,11 +70,11 @@ beforeAll(async () => {
 
 // Mia and Otto each have 500 points and one delivered reward with a voucher code; Mia's grant carries HR's note.
 beforeEach(async () => {
-  await resetTables(rewardRedemptions, pointsTransactions, notifications);
+  await resetTables(rewardRedemptions, pointsTransactionChanges, pointsTransactions, notifications);
   await db.insert(pointsTransactions).values([
     {
       id: 'tx-mia', teacherId: 't-member', kind: 'earned', label: 'Great term', delta: 500, balanceAfter: 500, date: '2026-01-02',
-      note: 'Late twice in December, still the best term', createdBy: 'hope@kindertech.test', createdAt: NOW,
+      note: 'Late twice in December, still the best term', createdBy: 'hope@kindertech.test', createdByName: 'Hope HR', createdAt: NOW,
     },
     { id: 'tx-otto', teacherId: 't-out', kind: 'earned', label: 'Great term', delta: 500, balanceAfter: 500, date: '2026-01-02', createdAt: NOW },
   ]);
@@ -132,15 +136,21 @@ describe('Someone’s reward list and points history', () => {
       .toEqual([['rd-mia', 'KC-LUNCH-9F4M'], ['rd-otto', 'OTTO-CODE-1']]);
   });
 
-  it('shows the person why they got points but not who granted them or HR’s note; HR and their manager see both', async () => {
+  it('shows the person why they got points but not who wrote the row, HR’s note or what it said before; their manager, HR and an admin see who by name and the note — nobody is sent the email', async () => {
     const own = await mia.call('GET', '/api/teachers/t-member/points/transactions');
     expect(own.status).toBe(200);
-    expect(own.body).toEqual([expect.objectContaining({ id: 'tx-mia', label: 'Great term', delta: 500, note: null, createdBy: null })]);
+    expect(own.body).toEqual([expect.objectContaining({
+      id: 'tx-mia', label: 'Great term', delta: 500, note: null, createdByName: null, was: null,
+    })]);
+    expect(own.body[0]).not.toHaveProperty('createdBy');
     for (const [name, who] of [['Team Lead', lead], ['HR Manager', hope], ['admin', ada]] as const) {
       const r = await who.call('GET', '/api/teachers/t-member/points/transactions');
+      expect(r.status, name).toBe(200);
       expect(r.body, name).toEqual([expect.objectContaining({
-        id: 'tx-mia', note: 'Late twice in December, still the best term', createdBy: 'hope@kindertech.test',
+        id: 'tx-mia', note: 'Late twice in December, still the best term', createdByName: 'Hope HR', was: null,
       })]);
+      expect(r.body[0], name).not.toHaveProperty('createdBy');
+      expect(JSON.stringify(r.body), name).not.toContain('hope@kindertech.test');
     }
   });
 
@@ -149,6 +159,133 @@ describe('Someone’s reward list and points history', () => {
     expect((await hope.call('GET', '/api/teachers/t-out/points')).body.name).toBe('Otto Outsider');
     expect((await hope.call('GET', '/api/teachers/t-new/points')).body.name).toBe('Nia New');
     expect((await mia.call('GET', '/api/teachers/t-member/points')).body.name).toBe('Mimi');
+  });
+});
+
+describe('Who wrote each history row, and what a corrected grant said first (BR-PTS-73; AC-PTS-71; B8)', () => {
+  type Row = { id: string; kind: string; label: string; delta: number; createdByName: string | null; note: string | null; was: unknown };
+  const history = async (who: Caller) => (await who.call('GET', '/api/teachers/t-member/points/transactions')).body as Row[];
+  const rowOf = async (who: Caller, id: string) => (await history(who)).find(r => r.id === id)!;
+
+  it('sends the grant and correction replies with who wrote the row by name — never the email, and no “was”', async () => {
+    const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
+    expect(grant.status).toBe(201);
+    expect(grant.body).toMatchObject({ delta: 30, label: 'Helped at sports day', createdByName: 'Hope HR' });
+    expect(grant.body).not.toHaveProperty('createdBy');
+    expect(grant.body).not.toHaveProperty('was');
+    const fix = await ada.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 20, reason: 'Only a half day' });
+    expect(fix.status).toBe(200);
+    // Who wrote the row stays the granter; the corrector is in the correction log.
+    expect(fix.body).toMatchObject({ delta: 20, createdByName: 'Hope HR' });
+    expect(fix.body).not.toHaveProperty('createdBy');
+    expect(fix.body).not.toHaveProperty('was');
+    expect(JSON.stringify([grant.body, fix.body])).not.toContain('@');
+  });
+
+  it('shows a grant of 30 corrected to 20 as +20 only to the person and their Team Lead, while HR and an admin may see it was 30 (AC-PTS-71)', async () => {
+    const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
+    expect((await hope.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 20, reason: 'Only a half day' })).status).toBe(200);
+    for (const [name, who] of [['the person', mia], ['Team Lead', lead]] as const) {
+      const row = await rowOf(who, grant.body.id);
+      expect(row, name).toMatchObject({ delta: 20, label: 'Helped at sports day', was: null });
+      expect(Object.values(row), name).not.toContain(30);
+      expect(Object.values(row), name).not.toContain(-30);
+    }
+    expect((await rowOf(lead, grant.body.id)).createdByName, 'the Team Lead still sees who').toBe('Hope HR');
+    for (const [name, who] of [['HR Manager', hope], ['admin', ada]] as const) {
+      const rows = await history(who);
+      expect(rows.find(r => r.id === grant.body.id), name).toMatchObject({ delta: 20, was: { delta: 30, label: 'Helped at sports day' } });
+      expect(rows.find(r => r.id === 'tx-mia')?.was, `${name}: a row never corrected`).toBeNull();
+    }
+  });
+
+  it('shows HR the first version of a row corrected twice — the earliest correction’s, whatever order the log was written in', async () => {
+    // tx-mia: 450 "Good term" → 480 "Great term" (1 Feb) → 500 "Great term" (1 Mar). The later change is stored first.
+    const change = (id: string, oldDelta: number, oldLabel: string, newDelta: number, changedAt: string) => ({
+      id, transactionId: 'tx-mia', teacherId: 't-member', action: 'corrected' as const, oldDelta, newDelta, oldLabel,
+      newLabel: 'Great term', reason: 'Typo', changedByName: 'Hope HR', changedAt: new Date(changedAt),
+    });
+    await db.insert(pointsTransactionChanges).values([
+      change('ch-a-later', 480, 'Great term', 500, '2026-03-01T02:00:00Z'),
+      change('ch-b-first', 450, 'Good term', 480, '2026-02-01T02:00:00Z'),
+    ]);
+    expect((await rowOf(hope, 'tx-mia')).was).toEqual({ delta: 450, label: 'Good term' });
+    expect((await rowOf(mia, 'tx-mia')).was).toBeNull();
+    expect((await rowOf(lead, 'tx-mia')).was).toBeNull();
+  });
+
+  it('shows HR and an admin a grant of 30 “Training” corrected to 20 and then 25 as +25 that was 30 “Training”, and the Team Lead +25 only (AC-PTS-90)', async () => {
+    const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Training' });
+    expect((await ada.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 20, reason: 'Half the session' })).status).toBe(200);
+    await new Promise(done => setTimeout(done, 5)); // the two log rows a few ms apart, so "first" is well defined
+    expect((await ada.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 25, label: 'Training (most of it)', reason: 'Left early' })).status).toBe(200);
+    for (const [name, who] of [['HR Manager', hope], ['admin', ada]] as const) {
+      expect(await rowOf(who, grant.body.id), name).toMatchObject({ delta: 25, was: { delta: 30, label: 'Training' } });
+    }
+    expect(await rowOf(lead, grant.body.id)).toMatchObject({ delta: 25, was: null });
+  });
+
+  it('shows whole-school HR and an admin nothing of who wrote, the note or a first version on their own history — they read it as its owner', async () => {
+    await db.insert(pointsTransactions).values([
+      { id: 'tx-hope-own', teacherId: 't-hope', kind: 'earned', label: 'Great term', delta: 40, balanceAfter: 40, date: '2026-01-02', note: 'From the principal', createdBy: 'ada@kindertech.test', createdByName: 'Ada Admin', createdAt: NOW },
+      { id: 'tx-ada-own', teacherId: 't-ada', kind: 'earned', label: 'Great term', delta: 40, balanceAfter: 40, date: '2026-01-02', note: 'From HR', createdBy: 'hope@kindertech.test', createdByName: 'Hope HR', createdAt: NOW },
+    ]);
+    await db.insert(pointsTransactionChanges).values(['tx-hope-own', 'tx-ada-own'].map((transactionId, i) => ({
+      id: `ch-own-${i}`, transactionId, teacherId: i === 0 ? 't-hope' : 't-ada', action: 'corrected' as const, oldDelta: 50, newDelta: 40,
+      oldLabel: 'Great term', newLabel: 'Great term', reason: 'Typo', changedByName: 'Someone', changedAt: NOW,
+    })));
+    for (const [name, who, teacherId] of [['HR Manager', hope, 't-hope'], ['admin', ada, 't-ada']] as const) {
+      const r = await who.call('GET', `/api/teachers/${teacherId}/points/transactions`);
+      expect(r.status, name).toBe(200);
+      expect(r.body, name).toEqual([expect.objectContaining({ delta: 40, note: null, createdByName: null, was: null })]);
+      expect(r.body[0], name).not.toHaveProperty('createdBy');
+    }
+  });
+
+  it('shows no “was” to HR for a row corrected back to exactly what it first said', async () => {
+    const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
+    await hope.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 20, reason: 'Only a half day' });
+    await new Promise(done => setTimeout(done, 5)); // the two log rows a few ms apart, so "first" is well defined
+    await hope.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 30, reason: 'It was a full day after all' });
+    expect(await db.select().from(pointsTransactionChanges)).toHaveLength(2);
+    expect((await rowOf(hope, grant.body.id))).toMatchObject({ delta: 30, was: null });
+  });
+
+  it('records the granter on a grant, the owner on a redemption and the canceller on its refund — by name, or nothing for an account with no name', async () => {
+    const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
+    const redeemed = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    expect(redeemed.status).toBe(201);
+    expect((await hope.call('POST', `/api/redemptions/${redeemed.body.id}/cancel`, { reason: 'Out of stock' })).status).toBe(200);
+    const ottoRedeemed = await otto.call('POST', '/api/teachers/t-out/rewards/redeem', { rewardId: 'r-coffee' });
+    expect(ottoRedeemed.status).toBe(201);
+    const stored = await db.select().from(pointsTransactions);
+    const by = (pick: (r: typeof stored[number]) => boolean) => {
+      const r = stored.find(pick)!;
+      return { createdBy: r.createdBy, createdByName: r.createdByName };
+    };
+    expect(by(r => r.id === grant.body.id)).toEqual({ createdBy: 'hope@kindertech.test', createdByName: 'Hope HR' });
+    expect(by(r => r.kind === 'redeemed' && r.redemptionId === redeemed.body.id))
+      .toEqual({ createdBy: 'mia@kindertech.test', createdByName: 'Mia Member' });
+    expect(by(r => r.kind === 'refunded' && r.redemptionId === redeemed.body.id))
+      .toEqual({ createdBy: 'hope@kindertech.test', createdByName: 'Hope HR' });
+    // Otto's account has no name: the email is kept for the record, but never put in the name.
+    expect(by(r => r.kind === 'redeemed' && r.redemptionId === ottoRedeemed.body.id))
+      .toEqual({ createdBy: 'otto@kindertech.test', createdByName: null });
+    expect((await hope.call('GET', '/api/teachers/t-out/points/transactions')).body
+      .find((r: Row) => r.kind === 'redeemed')).toMatchObject({ createdByName: null });
+  });
+
+  it('records nothing as who granted a row when the granter’s account has no name — never their email', async () => {
+    await db.update(users).set({ name: '' }).where(eq(users.id, 'u-hope'));
+    try {
+      const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
+      expect(grant.status).toBe(201);
+      expect(grant.body.createdByName).toBeNull();
+      expect((await rowOf(lead, grant.body.id)).createdByName).toBeNull();
+      expect(JSON.stringify(await history(ada))).not.toContain('@');
+    } finally {
+      await db.update(users).set({ name: 'Hope HR' }).where(eq(users.id, 'u-hope'));
+    }
   });
 });
 

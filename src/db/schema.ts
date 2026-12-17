@@ -471,7 +471,10 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   ruleId: varchar('ruleId', { length: 36 }),
   redemptionId: varchar('redemptionId', { length: 36 }),
   note: text('note'),
-  createdBy: varchar('createdBy', { length: 191 }),
+  createdBy: varchar('createdBy', { length: 191 }), // who wrote it, by email: kept for the record, never sent out
+  // Who wrote it, by name, kept at the time (B8): the granter, the owner for a redemption, the canceller for a refund;
+  // null for a lapse, or when they had no name. Never their email.
+  createdByName: varchar('createdByName', { length: 191 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 

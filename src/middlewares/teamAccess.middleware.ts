@@ -71,12 +71,17 @@ export function payrollAccess() {
   };
 }
 
+/** HR with Whole-school HR, or an admin: what wholeSchoolHr() lets through, for a part of a reply that only they get. */
+export async function isWholeSchoolHr(req: Request): Promise<boolean> {
+  if (isAdminRole(req.user?.role)) return true;
+  const { modules, views } = await resolveGrants(req.user!.id);
+  return modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW);
+}
+
 /** The school-wide HR desks (recruitment, new staff, onboarding, the reward workbench): HR with Whole-school HR. */
 export function wholeSchoolHr() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isAdminRole(req.user?.role)) { next(); return; }
-    const { modules, views } = await resolveGrants(req.user!.id);
-    if (modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW)) { next(); return; }
+    if (await isWholeSchoolHr(req)) { next(); return; }
     res.status(403).json({ message: 'That’s for whole-school HR.' });
   };
 }

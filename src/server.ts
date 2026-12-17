@@ -24,6 +24,7 @@ import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
 import { malaysiaDate } from './services/staffAccess.service.js';
+import { DUMMY_BY_NAME, DUMMY_CREATED_BY } from './services/pointsDummy.logic.js';
 import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 import { purgePersonalTasks } from './services/personalTasks.service.js';
@@ -775,6 +776,7 @@ async function runMigrations() {
       \`redemptionId\` VARCHAR(36) NULL,
       \`note\` TEXT NULL,
       \`createdBy\` VARCHAR(191) NULL,
+      \`createdByName\` VARCHAR(191) NULL,
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_pt_teacher\` (\`teacherId\`),
@@ -1397,6 +1399,8 @@ async function runMigrations() {
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredAt\` DATETIME(3) NULL`,
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredByName\` VARCHAR(191) NULL`,
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredByUserId\` VARCHAR(36) NULL`,
+    // Who wrote each history row, by name (B8) — HR's history shows it, never the email.
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByName\` VARCHAR(191) NULL AFTER \`createdBy\``,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
@@ -1834,6 +1838,25 @@ async function runMigrations() {
       const [dated] = await conn.execute<any>(
         "UPDATE `RewardRedemption` SET `deliveredAt` = `updatedAt` WHERE `status` = 'delivered' AND `deliveredAt` IS NULL");
       if (dated?.affectedRows) console.log(`[migrate] ${dated.affectedRows} delivered reward(s) given their delivery date`);
+
+      // History rows written before the name was kept: the name of the account behind the email, where it has one (B8).
+      // Looked up one email at a time, not joined, so the two tables' collations never have to match. Dummy rows
+      // take the dummy name. A row whose email has no account, or no name, stays without one.
+      await conn.execute(
+        'UPDATE `PointsTransaction` SET `createdByName` = ? WHERE `createdBy` = ? AND `createdByName` IS NULL',
+        [DUMMY_BY_NAME, DUMMY_CREATED_BY]);
+      const [unnamed] = await conn.execute<any[]>(
+        'SELECT DISTINCT `createdBy` AS email FROM `PointsTransaction` WHERE `createdByName` IS NULL AND `createdBy` IS NOT NULL');
+      let named = 0;
+      for (const { email } of unnamed) {
+        const [found] = await conn.execute<any[]>('SELECT `name` FROM `User` WHERE `email` = ? LIMIT 1', [email]);
+        const name = String(found[0]?.name ?? '').trim();
+        if (!name) continue;
+        const [set] = await conn.execute<any>(
+          'UPDATE `PointsTransaction` SET `createdByName` = ? WHERE `createdBy` = ? AND `createdByName` IS NULL', [name, email]);
+        named += set?.affectedRows ?? 0;
+      }
+      if (named) console.log(`[migrate] ${named} points history row(s) given who wrote them, by name`);
     }
 
     // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every

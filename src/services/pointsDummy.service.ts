@@ -93,12 +93,12 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       : new Date(`${date}T10:00:00+08:00`).getTime() + tick++);
     const ledger: (typeof pointsTransactions.$inferInsert)[] = openings.map(o => ({
       id: randomUUID(), teacherId: o.teacherId, kind: 'earned' as const, label: OPENING_LABEL, delta: o.amount, balanceAfter: 0,
-      date: o.date, ruleId: null, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdAt: o.createdAt,
+      date: o.date, ruleId: null, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: o.createdAt,
     }));
     for (const g of [...plan.grants].sort((a, b) => a.date.localeCompare(b.date))) {
       ledger.push({
         id: randomUUID(), teacherId: g.teacherId, kind: g.kind, label: g.label, delta: g.delta, balanceAfter: 0,
-        date: g.date, ruleId: g.ruleId, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdAt: writtenAt(g.date),
+        date: g.date, ruleId: g.ruleId, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: writtenAt(g.date),
       });
     }
     const redemptions: (typeof rewardRedemptions.$inferInsert)[] = [];
@@ -115,13 +115,13 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       });
       ledger.push({
         id: randomUUID(), teacherId: r.teacherId, kind: 'redeemed', label: r.reward.label, delta: -r.reward.cost,
-        balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY, createdAt: at,
+        balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: at,
       });
       // A cancelled one: its cost back, as HR's cancel writes it (BR-PTS-25).
       if (r.status === 'cancelled') {
         ledger.push({
           id: randomUUID(), teacherId: r.teacherId, kind: 'refunded', label: r.reward.label, delta: r.reward.cost,
-          balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY,
+          balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME,
           createdAt: writtenAt(r.date),
         });
       }

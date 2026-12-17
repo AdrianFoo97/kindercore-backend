@@ -218,12 +218,15 @@ export function myAppraisalMessage(a: { id: string; formName: string }): Notific
   };
 }
 
+/** Grants, deductions and their corrections open Rewards on Point history, where the row is (BR-PTS-68). */
+const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards?view=history');
+
 export function myPointsMessage(p: { teacherId: string; amount: number; label: string }): NotificationMessage {
   return {
     kind: 'MY_POINTS',
     title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
     body: clip(p.label, 300),
-    link: teacherPage(p.teacherId, 'rewards'),
+    link: POINT_HISTORY(p.teacherId),
   };
 }
 
@@ -233,7 +236,7 @@ export function myPointsDeductedMessage(p: { teacherId: string; amount: number; 
     kind: 'MY_POINTS',
     title: `${p.amount} point${p.amount === 1 ? '' : 's'} taken off`,
     body: clip(p.label, 300),
-    link: teacherPage(p.teacherId, 'rewards'),
+    link: POINT_HISTORY(p.teacherId),
   };
 }
 
@@ -254,7 +257,7 @@ export function myPointsCorrectedMessage(p: {
     kind: 'MY_POINTS',
     title: clip(title, 191),
     body: clip(`${p.label}: ${p.reason}`, 300),
-    link: teacherPage(p.teacherId, 'rewards'),
+    link: POINT_HISTORY(p.teacherId),
   };
 }
 

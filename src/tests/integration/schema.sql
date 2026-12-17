@@ -876,6 +876,7 @@ CREATE TABLE `PointsTransaction` (
   `redemptionId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `note` text COLLATE utf8mb4_unicode_ci,
   `createdBy` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_pt_teacher` (`teacherId`),

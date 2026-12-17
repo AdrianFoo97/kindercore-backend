@@ -66,6 +66,9 @@
 - **Staff timetable:** `GET /api/teachers/:id/timetable` (`selfOrLineManager`) sends that person's own blocks + working days / hours
   only. `GET /api/timetable/classes/:id` is open to **every signed-in user** — it may carry school data only (subjects, times,
   teacher names, class / branch hours), never anything personal or pay-related.
+- **"Who did it" leaves the server as a name, never an email.** Keep the name at the time (`(await nameOf(id, '')) || null`).
+  A table that also keeps the email or user id leaves them out of every reply: a column list without them (the points
+  history's `ledgerColumns`) or one strip function used by every reply (`withoutUserIds` for redemptions).
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
 - **`GET /api/settings` goes to every signed-in user** — a setting staff could use to work out their own appraisal standing
