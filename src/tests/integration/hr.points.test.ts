@@ -5,9 +5,10 @@ import {
   teachers, positions, pointsTransactionChanges, pointsTransactions, pointsRewardItems, pointsEarningRules, rewardRedemptions,
 } from '../../db/schema.js';
 import {
-  grantPoints, getTeacherPoints, redeemReward, updateTransaction, removeTransaction, updateRedemption,
+  grantPoints, getTeacherPoints, updateTransaction, removeTransaction,
   createRule, updateRule, createReward, updateReward,
 } from '../../controllers/points.controller.js';
+import { redeemReward, updateRedemption } from '../../controllers/redemptions.controller.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';
 import { positionRows, teacherRows } from '../fixtures/permissions.js';
@@ -270,7 +271,7 @@ describe('HR — points limits, refused rather than changed', () => {
   it('refuses a reward costing more than 100,000 points, and takes one costing 0 or exactly 100,000', async () => {
     const add = async (cost: number) => {
       const r = res();
-      await createReward(reqWith({ body: { icon: 'gift', label: `Reward ${cost}`, cost } }), r);
+      await createReward(reqWith({ body: { icon: 'gift', label: `Reward ${cost}`, cost, rmValue: '10.00' } }), r);
       return r;
     };
     expect((await add(100_001)).statusCode).toBe(400);

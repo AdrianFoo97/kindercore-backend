@@ -3151,7 +3151,7 @@ export const ARCHITECTURE: Architecture = {
             "selfOrTeam()"
           ],
           "handler": "listRedemptions",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         },
         {
           "method": "POST",
@@ -3161,7 +3161,7 @@ export const ARCHITECTURE: Architecture = {
             "ownTeacher()"
           ],
           "handler": "redeemReward",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         },
         {
           "method": "GET",
@@ -3171,7 +3171,7 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "listAllRedemptions",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         },
         {
           "method": "GET",
@@ -3180,7 +3180,7 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "getRedemption",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         },
         {
           "method": "PATCH",
@@ -3190,7 +3190,7 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "updateRedemption",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         },
         {
           "method": "POST",
@@ -3200,7 +3200,7 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "cancelRedemption",
-          "controller": "points.controller"
+          "controller": "redemptions.controller"
         }
       ]
     },
@@ -5584,7 +5584,6 @@ export const ARCHITECTURE: Architecture = {
         "PointsRewardItem",
         "PointsTransaction",
         "PointsTransactionChange",
-        "RewardRedemption",
         "Teacher",
         "User"
       ]
@@ -5597,6 +5596,18 @@ export const ARCHITECTURE: Architecture = {
       ],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "pointsShared",
+      "services": [
+        "points.logic",
+        "staffAccess.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "PointsTransaction",
+        "Teacher"
+      ]
     },
     {
       "id": "profilePhoto.controller",
@@ -5632,6 +5643,21 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "PurchaseRequest",
         "User"
+      ]
+    },
+    {
+      "id": "redemptions.controller",
+      "services": [
+        "notifications.logic",
+        "notifications.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "PointsRewardItem",
+        "PointsTransaction",
+        "RewardRedemption",
+        "Teacher"
       ]
     },
     {

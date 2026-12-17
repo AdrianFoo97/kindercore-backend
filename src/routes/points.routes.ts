@@ -3,10 +3,11 @@ import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
   listRewards, listAllRewards, createReward, updateReward, deleteReward,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
-  updateTransaction, removeTransaction, listTransactionChanges,
-  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption,
-  getStandings,
+  updateTransaction, removeTransaction, listTransactionChanges, getStandings,
 } from '../controllers/points.controller.js';
+import {
+  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption,
+} from '../controllers/redemptions.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { ownTeacher, pointsCorrector, pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';

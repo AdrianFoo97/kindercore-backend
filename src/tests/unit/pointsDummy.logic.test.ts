@@ -9,7 +9,7 @@ import {
 
 const always = (value: number) => () => value;
 const RULE: DummyRule = { id: 'rule-1', label: 'Tidy classroom', amount: 5 };
-const reward = (id: string, cost: number): DummyReward => ({ id, label: id, icon: 'gift', cost });
+const reward = (id: string, cost: number): DummyReward => ({ id, label: id, icon: 'gift', cost, rmValue: null });
 const plan = (over: Partial<Parameters<typeof planDummyPoints>[0]> = {}) => planDummyPoints({
   people: ['t-a'], rules: [RULE], rewards: [], balances: new Map(), today: '2026-06-15', rand: always(0.5), ...over,
 });

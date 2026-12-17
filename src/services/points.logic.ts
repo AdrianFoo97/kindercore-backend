@@ -78,3 +78,14 @@ export function firstVersions(
   }
   return out;
 }
+
+/** The largest RM value the column holds (DECIMAL(10,2)). No business cap is set (BR-PTS-26). */
+export const RM_VALUE_MAX = 99_999_999.99;
+
+/**
+ * Whether `text` is an RM value the server keeps (BR-PTS-26): RM 0.00 or more, at most 2 decimals, digits and one point
+ * only, up to RM_VALUE_MAX — so "15", "15.5" and "15.50" pass, "-1", "1,200", "RM15" and "1.234" don't.
+ */
+export function isRmValue(text: string): boolean {
+  return /^\d+(\.\d{1,2})?$/.test(text) && Number(text) <= RM_VALUE_MAX;
+}

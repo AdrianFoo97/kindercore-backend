@@ -5,20 +5,17 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
-  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions,
-  rewardRedemptions, teachers, users,
+  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, teachers, users,
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
+import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage } from '../services/notifications.logic.js';
+import { hasLeft } from '../services/staffAccess.service.js';
+import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 import {
-  myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myRewardCancelledMessage, myRewardMessage,
-} from '../services/notifications.logic.js';
-import { hasLeft, malaysiaDate } from '../services/staffAccess.service.js';
-import { isWholeSchoolHr, mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
-import {
-  COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, kindForAdjustment, replayBalances, totalBalance,
-  type BalanceTotals,
+  COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, replayBalances,
 } from '../services/points.logic.js';
+import { computeBalance, ensureTeacher, lockTeacherLedger, reasonField, todayISO, type Refusal } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
 import { patchOf } from '../validators/patchOf.js';
 
@@ -27,34 +24,6 @@ import { patchOf } from '../validators/patchOf.js';
 // (inflow) or a reward redemption (outflow); there is no auto-earn.
 // Earning rules are an admin-curated reference / grant-template list.
 // ─────────────────────────────────────────────────────────────────────────────
-
-// The kindergarten's calendar day (Malaysia, UTC+8) — a grant at 7am on the
-// 1st belongs to the new month, not the old one as a UTC date would say.
-const todayISO = () => malaysiaDate(new Date());
-
-type Executor = Pick<typeof db, 'select'>;
-
-// Balance is derived from the ledger — small per-teacher row counts make
-// summing in JS fine and keeps a single source of truth.
-async function computeBalance(teacherId: string, exec: Executor = db): Promise<BalanceTotals> {
-  const rows = await exec.select().from(pointsTransactions)
-    .where(eq(pointsTransactions.teacherId, teacherId));
-  return totalBalance(rows, todayISO().slice(0, 7));
-}
-
-// Lock the teacher's row for the rest of the transaction, so two balance
-// changes at once (a double-tapped Redeem, two HR grants) queue up instead
-// of both reading — and spending — the same balance.
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-async function lockTeacherLedger(tx: Tx, teacherId: string): Promise<void> {
-  await tx.select({ id: teachers.id }).from(teachers).where(eq(teachers.id, teacherId)).for('update');
-}
-
-async function ensureTeacher(teacherId: string, res: Response): Promise<boolean> {
-  const [t] = await db.select().from(teachers).where(eq(teachers.id, teacherId));
-  if (!t) { res.status(404).json({ message: 'Teacher not found' }); return false; }
-  return true;
-}
 
 // ── Earning rules (admin global CRUD) ────────────────────────────────────────
 
@@ -134,8 +103,11 @@ export async function deleteRule(req: Request, res: Response): Promise<void> {
 
 // ── Reward catalog (admin global CRUD) ───────────────────────────────────────
 
+// A reward as staff get it: everything but its RM value (BR-PTS-26, 30).
+const { rmValue: _rmValue, ...staffRewardColumns } = getTableColumns(pointsRewardItems);
+
 export async function listRewards(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(pointsRewardItems)
+  const rows = await db.select(staffRewardColumns).from(pointsRewardItems)
     .where(eq(pointsRewardItems.active, true))
     .orderBy(desc(pointsRewardItems.createdAt));
   res.json(rows);
@@ -156,9 +128,15 @@ const rewardSchema = z.object({
   category: z.string().min(1).max(20).optional(),
   active: z.boolean().optional(),
 });
+// The RM value as typed ("15", "15.5") or a number: kept as typed, refused when it isn't RM 0.00 or more with 2 decimals at most.
+const rmValueField = z.union([z.string(), z.number()]).transform(v => String(v).trim())
+  .refine(isRmValue, 'Give the RM value as RM 0.00 or more, with at most 2 decimals.');
+// A new reward needs one; an edit may leave it out (a reward made before B9 saves without one) but never clears it.
+const newRewardSchema = rewardSchema.extend({ rmValue: rmValueField });
+const rewardPatchSchema = patchOf(rewardSchema).extend({ rmValue: rmValueField.optional() });
 
 export async function createReward(req: Request, res: Response): Promise<void> {
-  const parsed = rewardSchema.safeParse(req.body);
+  const parsed = newRewardSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
@@ -171,6 +149,7 @@ export async function createReward(req: Request, res: Response): Promise<void> {
     label: parsed.data.label,
     sub: parsed.data.sub ?? null,
     cost: parsed.data.cost,
+    rmValue: parsed.data.rmValue,
     stock: parsed.data.stock ?? 'in',
     category: parsed.data.category ?? 'other',
     active: parsed.data.active ?? true,
@@ -183,7 +162,7 @@ export async function createReward(req: Request, res: Response): Promise<void> {
 
 export async function updateReward(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const parsed = patchOf(rewardSchema).safeParse(req.body);
+  const parsed = rewardPatchSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
@@ -195,6 +174,7 @@ export async function updateReward(req: Request, res: Response): Promise<void> {
     ...(parsed.data.label !== undefined ? { label: parsed.data.label } : {}),
     ...(parsed.data.sub !== undefined ? { sub: parsed.data.sub ?? null } : {}),
     ...(parsed.data.cost !== undefined ? { cost: parsed.data.cost } : {}),
+    ...(parsed.data.rmValue !== undefined ? { rmValue: parsed.data.rmValue } : {}),
     ...(parsed.data.stock !== undefined ? { stock: parsed.data.stock } : {}),
     ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
     ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
@@ -348,7 +328,6 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
 // change, its log row and every running balance it moves are one transaction under the person's ledger lock, so a
 // redeem at the same moment can't spend points the correction takes away.
 
-const reasonField = z.string({ error: 'Give a reason.' }).trim().min(1, 'Give a reason.').max(REASON_MAX);
 const updateTxSchema = z.object({
   amount: adjustmentAmount.optional(),
   label: z.string().min(1).max(191).optional(),
@@ -359,8 +338,6 @@ const removeTxSchema = z.object({ reason: reasonField });
 
 type LedgerRow = typeof pointsTransactions.$inferSelect;
 type Edit = { amount?: number; label?: string; note?: string | null };
-/** A refused change: its HTTP status and words, plus anything the screen needs to say what happened instead. */
-type Refusal = { status: number; message: string; extra?: Record<string, unknown> };
 type Changed = { before: LedgerRow; after: LedgerRow | null; changed: boolean };
 
 async function changeAdjustment(req: Request, id: string, edit: Edit | 'remove', reason: string): Promise<Refusal | Changed> {
@@ -491,261 +468,4 @@ export async function listTransactionChanges(req: Request, res: Response): Promi
     .where(eq(pointsTransactionChanges.teacherId, teacherId))
     .orderBy(desc(pointsTransactionChanges.changedAt));
   res.json(rows);
-}
-
-// ── Teacher: rewards / redemptions ───────────────────────────────────────────
-
-export async function listRedemptions(req: Request, res: Response): Promise<void> {
-  const { teacherId } = req.params;
-  if (!(await ensureTeacher(teacherId, res))) return;
-  const rows = await db.select().from(rewardRedemptions)
-    .where(eq(rewardRedemptions.teacherId, teacherId))
-    .orderBy(desc(rewardRedemptions.redeemedDate), desc(rewardRedemptions.createdAt));
-  res.json(rows.map(r => ownView(req, r)));
-}
-
-// Admin workbench — every redemption across all teachers, newest
-// first, each carrying the teacher's name so HR can fulfil without a
-// per-teacher drill-down.
-export async function listAllRedemptions(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select({
-    id: rewardRedemptions.id,
-    teacherId: rewardRedemptions.teacherId,
-    teacherName: teachers.name,
-    rewardId: rewardRedemptions.rewardId,
-    label: rewardRedemptions.label,
-    icon: rewardRedemptions.icon,
-    pointsSpent: rewardRedemptions.pointsSpent,
-    status: rewardRedemptions.status,
-    voucherCode: rewardRedemptions.voucherCode,
-    redemptionCode: rewardRedemptions.redemptionCode,
-    instructions: rewardRedemptions.instructions,
-    redeemedDate: rewardRedemptions.redeemedDate,
-  })
-    .from(rewardRedemptions)
-    .leftJoin(teachers, eq(rewardRedemptions.teacherId, teachers.id))
-    .orderBy(desc(rewardRedemptions.redeemedDate), desc(rewardRedemptions.createdAt));
-  res.json(rows);
-}
-
-// Lookup by internal id OR human redemption code (the teacher detail
-// page may navigate with either).
-export async function getRedemption(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const [byId] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
-  const row = byId
-    ?? (await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.redemptionCode, id)))[0];
-  // The same people who read the person's rewards list (selfOrTeam): themselves, admins, or HR for someone in their
-  // team. Anyone else gets the same 404 as a missing one, so a code can't be probed.
-  if (!row || !(await mayReadRecordOf(req, row.teacherId))) {
-    res.status(404).json({ message: 'Redemption not found' });
-    return;
-  }
-  res.json(ownView(req, row));
-}
-
-/**
- * A voucher code can be spent, so only its owner gets it here, and nobody once it's cancelled — a manager or HR
- * looking at the person's rewards sees the rest (BR-PTS-33; ADR 0037). HR's delivery list (`listAllRedemptions`, whole-school HR) keeps it: HR types it.
- * Whose account delivered or cancelled it never leaves the server here (the name may — B9 decides what staff see).
- */
-function ownView<T extends { teacherId: string; status: string; voucherCode: string | null; deliveredByUserId?: string | null; cancelledByUserId?: string | null }>(
-  req: Request, row: T,
-): Omit<T, 'deliveredByUserId' | 'cancelledByUserId'> {
-  const rest = withoutUserIds(row);
-  return row.teacherId === req.user?.teacherId && row.status !== 'cancelled' ? rest : { ...rest, voucherCode: null };
-}
-
-/** Whose account delivered or cancelled a reward stays on the server — HR's answers included. */
-function withoutUserIds<T extends { deliveredByUserId?: string | null; cancelledByUserId?: string | null }>(row: T): Omit<T, 'deliveredByUserId' | 'cancelledByUserId'> {
-  const { deliveredByUserId: _d, cancelledByUserId: _c, ...rest } = row;
-  return rest;
-}
-
-const redeemSchema = z.object({ rewardId: z.string().min(1).max(36) });
-
-export async function redeemReward(req: Request, res: Response): Promise<void> {
-  const { teacherId } = req.params;
-  if (!(await ensureTeacher(teacherId, res))) return;
-  const parsed = redeemSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const [item] = await db.select().from(pointsRewardItems)
-    .where(eq(pointsRewardItems.id, parsed.data.rewardId));
-  if (!item || !item.active) { res.status(404).json({ message: 'Reward not available' }); return; }
-  if (item.stock === 'out') { res.status(409).json({ message: 'Reward is out of stock' }); return; }
-
-  const now = new Date();
-  const today = todayISO();
-  const redemptionId = randomUUID();
-  // No voucher code or instructions yet: HR types the real ones when it's delivered (BR-PTS-40).
-  const redemptionCode = `RDM-${today.replace(/-/g, '').slice(2)}-${redemptionId.slice(0, 4).toUpperCase()}`;
-  // The person themselves wrote this row (only the owner redeems): a name or nothing, never their email.
-  const createdByName = (await nameOf(req.user!.id, '')) || null;
-
-  const ok = await db.transaction(async (tx) => {
-    await lockTeacherLedger(tx, teacherId);
-    const { current } = await computeBalance(teacherId, tx);
-    if (current < item.cost) return false;
-
-    await tx.insert(rewardRedemptions).values({
-      id: redemptionId,
-      teacherId,
-      rewardId: item.id,
-      label: item.label,
-      icon: item.icon,
-      pointsSpent: item.cost,
-      status: 'redeemed',
-      voucherCode: null,
-      redemptionCode,
-      instructions: null,
-      redeemedDate: today,
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    await tx.insert(pointsTransactions).values({
-      id: randomUUID(),
-      teacherId,
-      kind: 'redeemed',
-      label: item.label,
-      delta: -item.cost,
-      balanceAfter: current - item.cost,
-      date: today,
-      ruleId: null,
-      redemptionId,
-      note: null,
-      createdBy: req.user?.email ?? null,
-      createdByName,
-      createdAt: now,
-    });
-    return true;
-  });
-  if (!ok) { res.status(409).json({ message: 'Not enough points' }); return; }
-
-  const [created] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, redemptionId));
-  res.status(201).json(withoutUserIds(created));
-}
-
-// HR fulfilment — move a redemption forward and attach the real voucher code / instructions (BR-PTS-14, 40).
-const fulfilSchema = z.object({
-  status: z.enum(['redeemed', 'pending', 'delivered']).optional(),
-  voucherCode: z.string().max(60).nullable().optional(),
-  instructions: z.string().max(2000).nullable().optional(),
-});
-
-/** Nobody moves or cancels their own redemption, admins included (BR-PTS-39). */
-const OWN_REDEMPTION = 'You can’t deliver or cancel your own reward — someone else in HR does.';
-/** Forward only; Delivered and Cancelled are final (BR-PTS-14). */
-const STATUS_ORDER = ['redeemed', 'pending', 'delivered'] as const;
-const STATUS_WORD: Record<(typeof STATUS_ORDER)[number], string> = { redeemed: 'in the wallet', pending: 'pending', delivered: 'delivered' };
-
-const refuse = (status: number, message: string, extra?: Record<string, unknown>): Refusal => ({ status, message, ...(extra ? { extra } : {}) });
-
-export async function updateRedemption(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const parsed = fulfilSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const next = parsed.data.status;
-  // A name or nothing — never their email: staff screens may show it.
-  const deliveredByName = next === 'delivered' ? (await nameOf(req.user!.id, '')) || null : null;
-  // The row is locked while it moves, so a cancel at the same moment waits and then finds it delivered (or the reverse).
-  const outcome = await db.transaction(async (tx): Promise<Refusal | { delivered: boolean }> => {
-    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
-    if (!r) return refuse(404, 'Redemption not found');
-    if (r.teacherId === req.user?.teacherId) return refuse(403, OWN_REDEMPTION);
-    if (r.status === 'delivered') {
-      return refuse(409, 'This reward was already delivered.', { deliveredByName: r.deliveredByName, deliveredAt: r.deliveredAt });
-    }
-    if (r.status === 'cancelled') return refuse(409, 'This reward was cancelled.', { cancelledByName: r.cancelledByName, cancelledAt: r.cancelledAt });
-    if (next === r.status) return refuse(409, `This reward is already ${STATUS_WORD[next]}.`);
-    if (next !== undefined && STATUS_ORDER.indexOf(next) < STATUS_ORDER.indexOf(r.status)) {
-      return refuse(400, 'A redemption can only move forward (redeemed → pending → delivered).');
-    }
-    const now = new Date();
-    await tx.update(rewardRedemptions).set({
-      ...(next !== undefined ? { status: next } : {}),
-      ...(parsed.data.voucherCode !== undefined ? { voucherCode: parsed.data.voucherCode ?? null } : {}),
-      ...(parsed.data.instructions !== undefined ? { instructions: parsed.data.instructions ?? null } : {}),
-      ...(next === 'delivered' ? { deliveredAt: now, deliveredByName, deliveredByUserId: req.user!.id } : {}),
-      updatedAt: now,
-    }).where(eq(rewardRedemptions.id, id));
-    return { delivered: next === 'delivered' };
-  });
-  if ('status' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
-  const [updated] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
-  if (outcome.delivered) {
-    await notifyOwner(teacherId => myRewardMessage({ teacherId, redemptionId: id, label: updated.label }), { teacherId: updated.teacherId }, { actorUserId: req.user?.id ?? null });
-  }
-  res.json(withoutUserIds(updated));
-}
-
-const cancelSchema = z.object({ reason: reasonField });
-
-/**
- * Cancel a redemption that is In wallet or Pending (BR-PTS-25): whole-school HR, never their own (BR-PTS-39). The
- * cancel and its "Redemption cancelled" ledger row are one transaction under the person's ledger lock, then the
- * redemption's row lock (the order redeem and grants use), so two cancels at once refund once and a deliver at the same
- * moment leaves one outcome.
- */
-export async function cancelRedemption(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const parsed = cancelSchema.safeParse(req.body ?? {});
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const [found] = await db.select({ teacherId: rewardRedemptions.teacherId }).from(rewardRedemptions)
-    .where(eq(rewardRedemptions.id, id));
-  if (!found) { res.status(404).json({ message: 'Redemption not found' }); return; }
-  if (found.teacherId === req.user?.teacherId) { res.status(403).json({ message: OWN_REDEMPTION }); return; }
-  // A name or nothing — never their email: staff screens may show it.
-  const cancelledByName = (await nameOf(req.user!.id, '')) || null;
-  const reason = parsed.data.reason;
-
-  const outcome = await db.transaction(async (tx): Promise<Refusal | { label: string; points: number }> => {
-    await lockTeacherLedger(tx, found.teacherId);
-    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
-    if (!r) return refuse(404, 'Redemption not found');
-    if (r.status === 'delivered') {
-      return refuse(409, 'This reward was already delivered, so it can’t be cancelled.', { deliveredByName: r.deliveredByName, deliveredAt: r.deliveredAt });
-    }
-    if (r.status === 'cancelled') {
-      return refuse(409, 'This reward was already cancelled.', { cancelledByName: r.cancelledByName, cancelledAt: r.cancelledAt });
-    }
-    const now = new Date();
-    const { current } = await computeBalance(found.teacherId, tx);
-    await tx.update(rewardRedemptions).set({
-      // Its voucher code is void now — cleared, so it's never sent as if it could still be used.
-      status: 'cancelled', voucherCode: null, cancelReason: reason, cancelledAt: now, cancelledByName, cancelledByUserId: req.user!.id, updatedAt: now,
-    }).where(eq(rewardRedemptions.id, id));
-    // Its cost back, as its own kind — never a grant, so not "earned" and not on the board (BR-PTS-9, 25).
-    await tx.insert(pointsTransactions).values({
-      id: randomUUID(),
-      teacherId: found.teacherId,
-      kind: 'refunded',
-      label: r.label,
-      delta: r.pointsSpent,
-      balanceAfter: current + r.pointsSpent,
-      date: todayISO(),
-      ruleId: null,
-      redemptionId: id,
-      note: null,
-      createdBy: req.user?.email ?? null,
-      createdByName: cancelledByName,
-      createdAt: now,
-    });
-    return { label: r.label, points: r.pointsSpent };
-  });
-  if ('status' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
-
-  await notifyOwner(teacherId => myRewardCancelledMessage({ teacherId, redemptionId: id, label: outcome.label, points: outcome.points, reason }),
-    { teacherId: found.teacherId }, { actorUserId: req.user?.id ?? null });
-  const [updated] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
-  res.json(withoutUserIds(updated));
 }

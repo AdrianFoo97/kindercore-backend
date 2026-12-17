@@ -136,17 +136,12 @@ priority: the table holds a few rows per form.
   should say so.
 
 ### Points release: what FB-102's cancel piece (B7) leaves for later
-*Checked against the B7 build, 2026-12-17 (uncommitted then), and again after B8 and the Rewards tabs the same day.* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
-made Delivered and Cancelled final. These still wait; remove each line when it's built:
+*Checked against the B7 build, 2026-12-17 (uncommitted then), and again after B8, the Rewards tabs and B9 the same day.* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
+made Delivered and Cancelled final. B9 closed two items: staff answers no longer carry who delivered or cancelled
+(`staffRedemptionView`), and the redemption handlers moved to `controllers/redemptions.controller.ts`. These still wait;
+remove each line when it's built:
 - **HR's bell for a new redemption** (`REWARD_REDEEMED`). ADR 0037 says Whole-school HR is told of each new redemption. It
   isn't sent yet, so that the bell has a page to open: it comes with HR's redemptions page (B11).
-- **Staff get two names their screens don't show.** `ownView` (`controllers/points.controller.ts`) takes out the user ids
-  and blanks the voucher for anyone but the owner, and for a cancelled reward. It still sends `deliveredByName` and
-  `cancelledByName`, and no staff page reads them (checked 2026-12-17). **Fix:** B9's `staffRedemptionView` takes them out
-  of staff answers. It must **keep `deliveredAt` and `cancelledAt`**: Past rewards shows and sorts by them since the tabs
-  piece (`deliveredDay`, `endedAt` in the frontend's `pages/rewards/rewardsUi.tsx`).
-- **`points.controller.ts` is about 750 lines** after B8 (the clean-code limit is about 800). **Fix:** at B9, before the RM value adds
-  more, move the redemption handlers into `controllers/redemptions.controller.ts`.
 - **`RewardRedemption_status_idx` is `(status, redeemedDate)`.** That fits the open list. B11's Delivered and Cancelled views
   sort by `deliveredAt` / `cancelledAt`, newest first, 50 at a time. **Fix:** at B11, decide whether the second column changes
   or a second index is added. Either way, add a start-up `ALTER` in `server.ts`, update `schema.ts`, re-dump `schema.sql` and
@@ -179,13 +174,27 @@ The one copy of Malaysia time is `services/staffAccess.service.ts`: `MALAYSIA_OF
 2026-12-15, `malaysiaMonthStart` / `malaysiaMonthIndex` (the school news month total uses them). Other copies (checked
 2026-12-15):
 - `malaysiaHour` in `services/schoolEvents.logic.ts` adds 8 to the UTC hour.
-- `incidents.controller.ts`, `points.controller.ts` (`todayISO`) and `staff-joins.controller.ts` each work out today's date by
-  adding `8 * 60 * 60 * 1000`.
+- `incidents.controller.ts` and `staff-joins.controller.ts` each work out today's date by adding `8 * 60 * 60 * 1000`
+  (checked 2026-12-17; the points `todayISO`, now in `controllers/pointsShared.ts`, already uses `malaysiaDate`).
 - `appraisal.service.ts` and `appraisalSchedule.logic.ts` each have their own `MALAYSIA_UTC_OFFSET_MS`;
   `purchaseWeek.service.ts` has its own `MALAYSIA_OFFSET_MS` (beside `malaysiaDate`).
 
 **Fix direction:** when each file is next touched, use `malaysiaDate` (and export `MALAYSIA_OFFSET_MS` instead of a copy).
 Move `malaysiaHour` into `staffAccess.service.ts`, built on `MALAYSIA_OFFSET_MS`.
+
+### RM figures are formatted in many places
+The one copy is the frontend's `utils/money.ts` `formatMoney` ("RM 1,116.56", always two decimals; moved there from
+`pages/operations/pnl-import/format.ts` at FB-102 B9). Older copies (frontend, checked 2026-12-17):
+- **The same format, under another name:** `fmtPrice` in `PackagesPage.tsx`, `fmtRM` in `AnnualBonusPage.tsx` and
+  `ProfitSharingPage.tsx`, `rm` in `profitSharing/PublishMonthsPanel.tsx`. Near copies: `fmtRM` in
+  `purchases/purchaseDisplay.ts` and `formatPrice` in `PackageSettingsPage.tsx` (`toFixed(2)`, no thousands comma).
+- **Other looks** (whole ringgit, up to two decimals, a minus sign, compact "RM 1.2k"): `fmtRM` / `fmtRM0` / `fmtRMCompact` /
+  `fmtCurrency` / `rm` in about fifteen more files, among them `teachers/helpers.ts`, `operations/operating-costs/shared.ts`,
+  the `analysis/` pages, `TeacherCompensationPage.tsx`, the staff Pay pages, `settings/payRange.ts` and
+  `settings/SeniorityWagesCard.tsx`.
+
+**Fix direction:** when a page is next touched, swap a same-format copy for `formatMoney`. For another look, first decide
+whether the page should keep it; if so, add it to `utils/money.ts` as a named option rather than another local copy.
 
 ### School events borrow the notices' `Actor` type
 `services/schoolEventsWrite.service.ts` imports `Actor` (who is acting: account, name, staff record) from
@@ -224,6 +233,17 @@ On every settings page, the Settings side menu, the top menu and the browser's o
 
 **Fix direction:** move `App.tsx` to a data router (`createBrowserRouter`), then one shared "Leave without saving?" guard
 (`useBlocker` + `hooks/useWarnOnUnload.ts`) in place of each page's own copy. It touches every route, so plan it on its own.
+
+### The reward form's hints are read as part of the field's name
+In `kindercore-frontend/src/pages/settings/PointsRewardsAddPage.tsx`, `Field` puts its hint inside the `<label>`, so a screen
+reader names the input "Cost (points)What staff spend." **Fix direction:** when the form is next touched, keep only the label
+text in the `<label>` and tie the hint to the input with an id and `aria-describedby`.
+
+### The Settings rewards table scrolls sideways on phones
+In `kindercore-frontend/src/pages/settings/PointsRewardsSettingsPage.tsx`, under 768 px the rewards rows get
+`min-width: 720px` inside a sideways-scrolling card (the page's other tables 600 px), so Cost, Status and the edit / delete
+buttons are a swipe away. The phone-view convention prefers stacked cards. **Fix direction:** when the page is next touched,
+show each reward as a stacked card at phone width, from the designer's spec.
 
 ## Makes selling harder later (ADR 0035, parked)
 Each entry below is fine while the app serves one school, but each one makes ADR 0035 dearer to build. The rules that stop

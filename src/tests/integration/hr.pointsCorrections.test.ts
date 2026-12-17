@@ -6,8 +6,9 @@ import {
   rewardRedemptions, teachers, users,
 } from '../../db/schema.js';
 import {
-  getTeacherPoints, listTransactionChanges, redeemReward, removeTransaction, updateTransaction,
+  getTeacherPoints, listTransactionChanges, removeTransaction, updateTransaction,
 } from '../../controllers/points.controller.js';
+import { redeemReward } from '../../controllers/redemptions.controller.js';
 import { standingsFor } from '../../services/pointsStandings.service.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';

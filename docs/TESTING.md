@@ -527,6 +527,23 @@ B8 tests (the run that would break app code to prove them was stopped by the per
 to exact values. Not tested: the HR screens that will show the name and `was` (not built); `isWholeSchoolHr` for a school-built HR role
 with Whole-school HR (only the built-in HR Manager is used).
 
+A reward's RM value (B9; BR-PTS-11, 15, 26 a–g, 30, 70, 84; AC-PTS-31, 69, 94 to 98): backend `points.logic` (unit: `isRmValue`,
+`RM_VALUE_MAX`), `rmValue.parity` (the form's `rmValueProblem === null` against `isRmValue` over a fixed list and ~80,000 generated
+values; the two maxima — `isRmValue` doesn't trim, the route's schema does, so the list has no surrounding spaces and the HTTP test
+covers " 12.30 "), `security.pointsRmValue` (over HTTP: create / PATCH as typed, refusals name `rmValue` in `errors[].path` — the form
+relies on it; PATCH can't clear; an old reward saves without one; redeem copies the value or null and keeps it after HR changes the
+reward; no `rmValue`, `…ByName` or `…ByUserId` property in the catalogue, the rewards list, one reward or the redeem reply for the owner, a
+Team Lead, HR or an admin; the days still sent; voucher code and instructions to the owner only, never once cancelled (AC-PTS-69's
+server half); HR's replies and 409s keep the value and the names), `security.pointsRead` (a Team Lead gets `instructions: null`),
+`hr.pointsDummy` (the seed copies the value), `startup.pointsKinds` (the scratch database drops both `rmValue` columns: first start adds
+them, nullable, in place). Frontend: `rmValue` (`rmValueProblem` / `rmValueUnfinished` / `formatMoney`), `pointsRewardsAddPage` (grey /
+amber / red lines read through `aria-describedby`, colours as `rgb(…)`, the PATCH without `rmValue`, the server's words under the field,
+"Saving…"; field names start with the label — the hint is inside the `<label>`, so match `/^RM value/`), `pointsRewardsRmValueList`
+(fakes `useIsMobile`; `scrollIntoView` and `matchMedia` don't exist in jsdom — the "Show rewards" test sets both). Proved able to fail
+(2026-12-17) by breaking each guarded line in the app and restoring it. Not tested: the desktop two-column / phone one-column form grid
+and the phone value line's position (layout — no jsdom layout); the staff pages showing no RM figure (they get none from the server,
+which is what's pinned); the Settings preview as its own path (it reads the same staff endpoints as HR / an admin).
+
 The staff Rewards page's views (BR-PTS-61 to 71, 75; AC-PTS-56 to 69, 73, 91 to 93; frontend `rewardPages`, `rewardPagesBack`,
 `rewardsViewer` (`parseView`), `teacherNavigation`; backend `notifications.logic` / `notifications.personal` for the `?view=history`
 link). `rewardPages` fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as `noticeBoardLength`) and renders the real

@@ -24,6 +24,7 @@ import { DUMMY_BY_NAME, DUMMY_CREATED_BY } from '../../services/pointsDummy.logi
 //   • who wrote each history row is kept by name (B8): the column is added once, and every start names the rows still
 //     without one from the account behind their email — dummy rows "Dummy data"; no account or no name stays empty; a
 //     name already there is never changed.
+//   • a reward's RM value (B9): rewards and redemptions gain the column once, empty on what was saved before.
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -121,6 +122,11 @@ beforeAll(async () => {
   await writtenBy('w-5-gone', 'gone@kindertech.test');
   await writtenBy('w-6-dummy', DUMMY_CREATED_BY);
   await writtenBy('w-7-nobody', null); // e.g. a lapse: nobody wrote it
+  // …and with rewards and redemptions that have no RM value (B9): no column on either table, and a reward saved then.
+  await conn.query('ALTER TABLE `PointsRewardItem` DROP COLUMN `rmValue`');
+  await conn.query('ALTER TABLE `RewardRedemption` DROP COLUMN `rmValue`');
+  await conn.query('INSERT INTO `PointsRewardItem` (`id`, `icon`, `label`, `cost`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, 80, ?, ?)',
+    ['r-before', 'mug', 'Coffee voucher', NOW, NOW]);
 }, 120_000);
 
 afterAll(async () => {
@@ -181,6 +187,17 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     await conn.query("UPDATE `User` SET `name` = 'Hope Harris' WHERE `id` = 'u-hope'");
     await conn.query("UPDATE `User` SET `name` = 'Bea Blank' WHERE `id` = 'u-blank'");
     await conn.query("INSERT INTO `PointsTransaction` (`id`, `teacherId`, `kind`, `label`, `delta`, `balanceAfter`, `date`, `createdBy`, `createdAt`) VALUES ('w-8-hope-new', 't-tina', 'earned', 'w-8', 10, 0, '2026-01-06', 'hope@kindertech.test', ?)", [NOW]);
+  });
+
+  it('gives rewards and redemptions an RM value on the first start — empty on a reward saved before then — and the later starts run with it already there (BR-PTS-15, 26 c)', async () => {
+    // The first start (above) ran on tables without it; the later starts below must still start.
+    const col = (table: string) => rows<{ t: string; n: string; after: string }>(
+      `SELECT c.\`COLUMN_TYPE\` AS t, c.\`IS_NULLABLE\` AS n, p.\`COLUMN_NAME\` AS after FROM information_schema.COLUMNS c
+         JOIN information_schema.COLUMNS p ON p.\`TABLE_SCHEMA\` = c.\`TABLE_SCHEMA\` AND p.\`TABLE_NAME\` = c.\`TABLE_NAME\` AND p.\`ORDINAL_POSITION\` = c.\`ORDINAL_POSITION\` - 1
+       WHERE c.\`TABLE_SCHEMA\` = ? AND c.\`TABLE_NAME\` = ? AND c.\`COLUMN_NAME\` = 'rmValue'`, [DB, table]);
+    expect(await col('PointsRewardItem')).toEqual([{ t: 'decimal(10,2)', n: 'YES', after: 'cost' }]);
+    expect(await col('RewardRedemption')).toEqual([{ t: 'decimal(10,2)', n: 'YES', after: 'pointsSpent' }]);
+    expect(await rows("SELECT `id`, `rmValue` FROM `PointsRewardItem` WHERE `id` = 'r-before'")).toEqual([{ id: 'r-before', rmValue: null }]);
   });
 
   it('on a later start, leaves the kinds as they are but still moves a negative “earned” row left behind', async () => {

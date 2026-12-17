@@ -4,7 +4,8 @@ import { db, pool } from '../../db/client.js';
 import {
   notifications, pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardRedemptions, teachers, users,
 } from '../../db/schema.js';
-import { grantPoints, redeemReward } from '../../controllers/points.controller.js';
+import { grantPoints } from '../../controllers/points.controller.js';
+import { redeemReward } from '../../controllers/redemptions.controller.js';
 import { replaceDummyPoints } from '../../services/pointsDummy.service.js';
 import { DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CREATED_BY, OPENING_LABEL, dummyPointsMessage } from '../../services/pointsDummy.logic.js';
 import { replayBalances } from '../../services/points.logic.js';
@@ -314,6 +315,18 @@ describe('Seed dummy points — one redemption in each state (BR-PTS-14, 25)', (
     await seed();
     expect((await ledgerRows()).some(r => r.id === back.id)).toBe(false);
     await expectLedgersSound();
+  });
+
+  it('copies the reward’s RM value onto each dummy redemption, as a real one does — and none when the reward has none (BR-PTS-15, 26)', async () => {
+    await db.insert(teachers).values(teacher('t-4'));
+    for (const id of ['t-1', 't-2', 't-3', 't-4']) await realGrant(id, 100);
+    await db.update(pointsRewardItems).set({ rmValue: '12.50' }).where(eq(pointsRewardItems.id, 'r-mug'));
+    await seed();
+    expect((await dummyRedemptions()).map(r => r.rmValue)).toEqual(['12.50', '12.50', '12.50', '12.50']);
+    // A reward made before release, with no value yet: its dummy redemptions keep none.
+    await db.update(pointsRewardItems).set({ rmValue: null }).where(eq(pointsRewardItems.id, 'r-mug'));
+    await seed();
+    expect((await dummyRedemptions()).map(r => r.rmValue)).toEqual([null, null, null, null]);
   });
 
   it('names “Dummy data” as who wrote every dummy history row — grants, redemptions and the refund — and leaves real rows’ writer as it was', async () => {

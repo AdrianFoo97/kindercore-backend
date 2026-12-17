@@ -450,6 +450,9 @@ export const pointsRewardItems = mysqlTable('PointsRewardItem', {
   label: varchar('label', { length: 191 }).notNull(),
   sub: varchar('sub', { length: 191 }),
   cost: int('cost').notNull(),
+  // What it's worth in ringgit (BR-PTS-26): Whole-school HR and admins only, never sent to staff. Null on a reward made
+  // before B9 until HR sets it; once set it can't be cleared.
+  rmValue: decimal('rmValue', { precision: 10, scale: 2 }),
   stock: mysqlEnum('stock', ['in', 'limited', 'out']).notNull().default('in'),
   category: varchar('category', { length: 20 }).notNull().default('other'),
   active: boolean('active').notNull().default(true),
@@ -508,6 +511,8 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   label: varchar('label', { length: 191 }).notNull(),
   icon: varchar('icon', { length: 40 }).notNull(),
   pointsSpent: int('pointsSpent').notNull(),
+  // The reward's RM value on the day it was redeemed — null if it had none then (BR-PTS-15). Never sent to staff.
+  rmValue: decimal('rmValue', { precision: 10, scale: 2 }),
   status: mysqlEnum('status', ['redeemed', 'pending', 'delivered', 'cancelled'])
     .notNull().default('redeemed'),
   voucherCode: varchar('voucherCode', { length: 60 }),

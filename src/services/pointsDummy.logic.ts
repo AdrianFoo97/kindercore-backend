@@ -29,7 +29,7 @@ export const DUMMY_CANCEL_REASON = 'Dummy data — cancelled to show how it look
 export const DUMMY_BY_NAME = 'Dummy data';
 
 export interface DummyRule { id: string | null; label: string; amount: number }
-export interface DummyReward { id: string; label: string; icon: string; cost: number }
+export interface DummyReward { id: string; label: string; icon: string; cost: number; rmValue: string | null }
 export interface DummyGrant { teacherId: string; ruleId: string | null; label: string; delta: number; date: string; kind: 'earned' | 'deducted' }
 export interface DummyRedemption { teacherId: string; reward: DummyReward; date: string; status: typeof REDEMPTION_STATES[number] }
 export interface DummyPlan { grants: DummyGrant[]; redemptions: DummyRedemption[] }

@@ -69,6 +69,12 @@
 - **"Who did it" leaves the server as a name, never an email.** Keep the name at the time (`(await nameOf(id, '')) || null`).
   A table that also keeps the email or user id leaves them out of every reply: a column list without them (the points
   history's `ledgerColumns`) or one strip function used by every reply (`withoutUserIds` for redemptions).
+- **A reward's RM value** (`rmValue` on `PointsRewardItem` and `RewardRedemption`, BR-PTS-26 f) leaves the server only on
+  `wholeSchoolHr()` routes: Settings' reward list and the reward create / edit replies, and HR's redemption move / cancel
+  replies. Staff answers drop it in one place each — the live catalogue's column list (`staffRewardColumns`,
+  `points.controller.ts`) and `staffRedemptionView` (`redemptions.controller.ts`: every staff redemption read and the redeem
+  reply; it also sends the voucher code and HR's instructions to the owner only, and to nobody once cancelled, BR-PTS-70).
+  A new reward or redemption read that staff can call goes through one of them; HR's lists add the value explicitly.
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
 - **`GET /api/settings` goes to every signed-in user** — a setting staff could use to work out their own appraisal standing

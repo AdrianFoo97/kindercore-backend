@@ -7,7 +7,8 @@ import {
 } from '../../db/schema.js';
 import { approvePurchase, createPurchaseRequest, markPurchaseNotBuying } from '../../controllers/purchase-requests.controller.js';
 import { addIncidentLog, createIncident } from '../../controllers/incidents.controller.js';
-import { cancelRedemption, grantPoints, updateRedemption } from '../../controllers/points.controller.js';
+import { grantPoints } from '../../controllers/points.controller.js';
+import { cancelRedemption, updateRedemption } from '../../controllers/redemptions.controller.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';
 import { activeUser } from '../fixtures/users.js';

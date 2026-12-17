@@ -101,10 +101,10 @@ describe('One redemption, by its id or its code', () => {
     expect(r.body).toMatchObject({ id: 'rd-mia', teacherId: 't-member', voucherCode: 'KC-LUNCH-9F4M' });
   });
 
-  it('gives a Team Lead a reward of someone in their team without the voucher code, and “not found” for anyone else’s', async () => {
+  it('gives a Team Lead a reward of someone in their team without the voucher code or its instructions, and “not found” for anyone else’s', async () => {
     const mine = await openBoth(lead, MIA_REWARD);
     expect(mine.status).toBe(200);
-    expect(mine.body).toMatchObject({ id: 'rd-mia', voucherCode: null, instructions: 'Show it at the counter.' });
+    expect(mine.body).toMatchObject({ id: 'rd-mia', voucherCode: null, instructions: null });
     expect(await openBoth(lead, OTTO_REWARD)).toEqual(NOT_FOUND);
   });
 

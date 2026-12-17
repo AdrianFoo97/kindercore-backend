@@ -78,6 +78,7 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       .from(pointsEarningRules).where(eq(pointsEarningRules.active, true));
     const rewards = await tx.select({
       id: pointsRewardItems.id, label: pointsRewardItems.label, icon: pointsRewardItems.icon, cost: pointsRewardItems.cost,
+      rmValue: pointsRewardItems.rmValue,
     }).from(pointsRewardItems).where(and(eq(pointsRewardItems.active, true), ne(pointsRewardItems.stock, 'out')));
 
     // Seeded by the day: two runs on one day give the same set, the next day a different one.
@@ -107,7 +108,7 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       const at = writtenAt(r.date);
       redemptions.push({
         id, teacherId: r.teacherId, rewardId: r.reward.id, label: r.reward.label, icon: r.reward.icon,
-        pointsSpent: r.reward.cost, status: r.status, voucherCode: null,
+        pointsSpent: r.reward.cost, rmValue: r.reward.rmValue, status: r.status, voucherCode: null,
         redemptionCode: `${DUMMY_CODE_PREFIX}${r.date.replace(/-/g, '').slice(2)}-${id.slice(0, 4).toUpperCase()}`,
         instructions: null, redeemedDate: r.date, createdAt: at, updatedAt: at,
         ...(r.status === 'delivered' ? { deliveredAt: at, deliveredByName: DUMMY_BY_NAME } : {}),

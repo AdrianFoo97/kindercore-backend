@@ -5,7 +5,8 @@ import {
   departments, notificationMutes, notifications, pointsRewardItems, pointsTransactionChanges, pointsTransactions, positions,
   rewardRedemptions, teachers, users,
 } from '../../db/schema.js';
-import { cancelRedemption, getTeacherPoints, redeemReward, updateRedemption } from '../../controllers/points.controller.js';
+import { getTeacherPoints } from '../../controllers/points.controller.js';
+import { cancelRedemption, redeemReward, updateRedemption } from '../../controllers/redemptions.controller.js';
 import { standingsFor } from '../../services/pointsStandings.service.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';

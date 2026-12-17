@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isEarned, kindForAdjustment,
-  replayBalances, totalBalance,
+  COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RM_VALUE_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isEarned, isRmValue,
+  kindForAdjustment, replayBalances, totalBalance,
 } from '../../services/points.logic.js';
 
 // The points ledger's rules (points-rewards.md BR-PTS-9, 35; ADR 0037): which rows count as "earned", which HR may correct,
@@ -149,5 +149,24 @@ describe('Points ledger — what a corrected row said first (BR-PTS-73, AC-PTS-7
   it('has nothing to show with no corrections, or with no rows', () => {
     expect(firstVersions([], [row('tx-1', 20, 'Sports day')]).size).toBe(0);
     expect(firstVersions([fix('tx-1', 30, 'Sports day')], []).size).toBe(0);
+  });
+});
+
+describe('A reward’s RM value — what the server keeps (BR-PTS-26)', () => {
+  it('keeps RM 0 or more, whole or with 1 or 2 decimals: 0, 0.00, 15, 15.5, 15.50 and 1200', () => {
+    for (const text of ['0', '0.00', '15', '15.5', '15.50', '1200', '007']) expect(isRmValue(text), text).toBe(true);
+  });
+
+  it('refuses nothing typed, a value below 0, 3 decimals, a point with no cents, a comma, “RM”, a space or an exponent', () => {
+    for (const text of ['', '-1', '-0', '1.234', '15.', '.5', '1,200', 'RM15', 'RM 15', '15 ', '1e3', 'abc', '15.5.5']) {
+      expect(isRmValue(text), JSON.stringify(text)).toBe(false);
+    }
+  });
+
+  it('keeps up to RM 99,999,999.99 — the most the column holds — and refuses a cent more', () => {
+    expect(RM_VALUE_MAX).toBe(99_999_999.99);
+    expect(isRmValue('99999999.99')).toBe(true);
+    expect(isRmValue('100000000')).toBe(false);
+    expect(isRmValue('100000000.00')).toBe(false);
   });
 });

@@ -7,7 +7,8 @@ import {
 import { selfOrModule, requireAnyModule } from '../../middlewares/auth.middleware.js';
 import { pointsGranter } from '../../middlewares/teamAccess.middleware.js';
 import { getTeachers, updateTeacher } from '../../controllers/planner.controller.js';
-import { grantPoints, getRedemption } from '../../controllers/points.controller.js';
+import { grantPoints } from '../../controllers/points.controller.js';
+import { getRedemption } from '../../controllers/redemptions.controller.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res, nextSpy } from './http.js';
 import { authRoleRows, moduleRows, viewRows, positionRows, teacherRows, userRows, USER_ID } from '../fixtures/permissions.js';

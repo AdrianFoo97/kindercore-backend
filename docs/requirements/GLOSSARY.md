@@ -84,7 +84,7 @@
 | **Grant (points)** | Points given to a staff member by hand, more than zero, with a reason. A grant made by mistake is corrected or removed (logged), not deducted. A balance never goes below zero. |
 | **Deduction (points)** | Points taken off a balance by someone with Grant points, with a reason the staff member is told. Its own kind of history row: never counts on the Leaderboard or as "earned" (BR-PTS-35). |
 | **Points lapsed** | The history row that takes a leaver's unspent points to zero at the end of their Last Working Day. Nothing is paid (BR-PTS-23). |
-| **RM value (reward)** | What a reward is worth in ringgit, recorded on each reward and copied onto each redemption, for the school's tax records. Seen only by those who keep the catalogue (BR-PTS-26). |
+| **RM value (reward)** | What a reward is worth in ringgit, recorded on each reward and copied onto each redemption, for the school's tax records. Seen only by those who keep the catalogue, never by staff (BR-PTS-26). A new reward must have one; a reward made before release may have none until HR sets it, shown as "Not set" (2026-12-17). |
 | **Earning rule** | A template for a grant ("Perfect monthly attendance, 30 pts"). It never grants points by itself; staff see the active ones on "How to earn points". |
 | **Reward catalogue** | The rewards staff may redeem points for, each with a cost in points, kept by whole-school HR in Settings → Points & rewards. |
 | **Redemption** | A reward a staff member has taken: Redeemed ("In wallet") → Pending (being arranged) → Delivered, forward only; or **Cancelled** by whole-school HR from In wallet or Pending, with a reason, the points going back (BR-PTS-25). Delivered and Cancelled are final. |

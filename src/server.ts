@@ -757,6 +757,7 @@ async function runMigrations() {
       \`label\` VARCHAR(191) NOT NULL,
       \`sub\` VARCHAR(191) NULL,
       \`cost\` INT NOT NULL,
+      \`rmValue\` DECIMAL(10,2) NULL,
       \`stock\` ENUM('in','limited','out') NOT NULL DEFAULT 'in',
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
@@ -808,6 +809,7 @@ async function runMigrations() {
       \`label\` VARCHAR(191) NOT NULL,
       \`icon\` VARCHAR(40) NOT NULL,
       \`pointsSpent\` INT NOT NULL,
+      \`rmValue\` DECIMAL(10,2) NULL,
       \`status\` ENUM('redeemed','pending','delivered','cancelled') NOT NULL DEFAULT 'redeemed',
       \`voucherCode\` VARCHAR(60) NULL,
       \`redemptionCode\` VARCHAR(40) NOT NULL,
@@ -1401,6 +1403,9 @@ async function runMigrations() {
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`deliveredByUserId\` VARCHAR(36) NULL`,
     // Who wrote each history row, by name (B8) — HR's history shows it, never the email.
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByName\` VARCHAR(191) NULL AFTER \`createdBy\``,
+    // A reward's RM value, and the value copied onto each redemption (BR-PTS-15, 26) — HR's only, never sent to staff.
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`rmValue\` DECIMAL(10,2) NULL AFTER \`cost\``,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`rmValue\` DECIMAL(10,2) NULL AFTER \`pointsSpent\``,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`)`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // Classes and subjects belong to a branch (Settings → Company → Branches).
