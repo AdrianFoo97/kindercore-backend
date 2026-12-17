@@ -172,7 +172,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 
 | Key | Data |
 |---|---|
-| `['points-teacher', teacherId]` | Balance + goal |
+| `['points-teacher', teacherId]` | Balance |
 | `['points-tx', teacherId]` | Points ledger (teacher) |
 | `['points-redemptions', teacherId]` | A teacher's redemptions |
 | `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
@@ -241,6 +241,11 @@ Candidates and Manage users still keep their own older timers:
   `node .claude/scripts/check-migrations.cjs`. It rebuilds production's schema in a scratch database (`kc_migcheck`) from the
   `production` branch's own migrations, then runs the new code's migrations on top, and the server must start. It proves the
   path from released code; it **can't see drift made outside the code** (incident 2 below).
+- **A step that drops a table needs the DROP privilege** on the deployed DB user — `check-migrations.cjs` runs as root, so it
+  can't prove that. The first such step is the `TeacherRewardGoal` drop (reward goal removed, BR-PTS-76): without the
+  privilege it only warns (`[migrate] TeacherRewardGoal drop skipped: …`), the server still starts and the table stays.
+  **After deploying it to test (and again to production), look for `[migrate] Dropped TeacherRewardGoal` in the backend log**;
+  if it's the "skipped" warning instead, grant DROP to the app's DB user and restart.
 - **Past incidents (2026-11-30, production wouldn't start / timetables failed):**
   1. `User.displayName … AFTER photoImageId` ran before the step adding `photoImageId`. Fixed in hotfix `f9b4d46`: reorder plus the
      retry above.

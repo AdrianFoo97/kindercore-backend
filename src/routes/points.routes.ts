@@ -5,7 +5,6 @@ import {
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
   updateTransaction, removeTransaction, listTransactionChanges,
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption,
-  setGoal, clearGoal,
   getStandings,
 } from '../controllers/points.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
@@ -28,7 +27,7 @@ pointsRouter.post('/points/rewards', authMiddleware, wholeSchoolHr(), asyncHandl
 pointsRouter.patch('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateReward));
 pointsRouter.delete('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteReward));
 
-// Teacher-scoped points. Reading: the person or HR for their team. Spending (redeem, goal, seen): the person only —
+// Teacher-scoped points. Reading: the person or HR for their team. Spending (redeem, seen): the person only —
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
 pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
@@ -43,8 +42,6 @@ pointsRouter.patch('/transactions/:id', authMiddleware, pointsCorrector(), async
 pointsRouter.post('/transactions/:id/remove', authMiddleware, pointsCorrector(), asyncHandler(removeTransaction));
 // The correction log: Whole-school HR and admins (BR-PTS-36).
 pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSchoolHr(), asyncHandler(listTransactionChanges));
-pointsRouter.put('/teachers/:teacherId/points/goal', authMiddleware, ownTeacher(), asyncHandler(setGoal));
-pointsRouter.delete('/teachers/:teacherId/points/goal', authMiddleware, ownTeacher(), asyncHandler(clearGoal));
 
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));

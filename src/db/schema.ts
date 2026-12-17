@@ -515,14 +515,6 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
-// Per-teacher single pinned reward goal (one row per teacher).
-export const teacherRewardGoals = mysqlTable('TeacherRewardGoal', {
-  teacherId: varchar('teacherId', { length: 36 }).primaryKey(),
-  rewardId: varchar('rewardId', { length: 36 }).notNull(),
-  setAt: varchar('setAt', { length: 10 }).notNull(), // YYYY-MM-DD
-  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
-});
-
 export const teachers = mysqlTable('Teacher', {
   id: varchar('id', { length: 36 }).primaryKey(),
   name: varchar('name', { length: 191 }).notNull(),

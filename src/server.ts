@@ -816,13 +816,6 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`idx_rr_teacher\` (\`teacherId\`)
     )`,
-    `CREATE TABLE IF NOT EXISTS \`TeacherRewardGoal\` (
-      \`teacherId\` VARCHAR(36) NOT NULL,
-      \`rewardId\` VARCHAR(36) NOT NULL,
-      \`setAt\` VARCHAR(10) NOT NULL,
-      \`updatedAt\` DATETIME(3) NOT NULL,
-      PRIMARY KEY (\`teacherId\`)
-    )`,
     // Free-text bug reports — any signed-in user can submit one (currently
     // only exposed from the teacher mobile app's Settings page), an admin
     // triages them from Tools > Bug Reports.
@@ -1637,6 +1630,20 @@ async function runMigrations() {
       await conn.execute(sql);
     }
     console.log('[migrate] Tables verified (CREATE IF NOT EXISTS)');
+
+    // The reward goal ("Saving for") was removed, and goals saved before release are deleted (BR-PTS-76). Kept for good:
+    // idempotent, and an older backend redeployed makes an empty table again, which the next start drops.
+    try {
+      const [goalTable] = await conn.query<any[]>(
+        `SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'TeacherRewardGoal'`,
+      );
+      if (goalTable.length) {
+        await conn.query('DROP TABLE IF EXISTS `TeacherRewardGoal`');
+        console.log('[migrate] Dropped TeacherRewardGoal (reward goal removed, BR-PTS-76)');
+      }
+    } catch (e: any) {
+      console.warn('[migrate] TeacherRewardGoal drop skipped:', e.message);
+    }
 
     // Phase 1b: one collation everywhere. Tables created here without an
     // explicit collation got the server default (utf8mb4_0900_ai_ci) while the

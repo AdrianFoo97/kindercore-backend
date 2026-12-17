@@ -15,7 +15,9 @@ import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 //   • every start — on rewards not yet delivered, the voucher code and the stock instructions line the app used to make
 //     up are cleared, only where they're exactly what it made (BR-PTS-40, AC-PTS-32);
 //   • the ledger gains the Leaderboard's index (kind, date, teacherId, delta) on the first start; later starts run with it
-//     already there.
+//     already there;
+//   • the reward goal table, and every goal saved in it, is dropped on the first start (BR-PTS-76, AC-PTS-74); later
+//     starts run without it.
 // Its own database (`…_startup_points_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -27,10 +29,12 @@ const ROOT = resolve(process.cwd());
 const STARTS = 180_000;
 const NOW = new Date('2026-01-01T00:00:00Z');
 let conn: mysql.Connection;
+/** What each start logged, in order. */
+const startLogs: string[] = [];
 
 /** Starts the real server against the scratch database until it's listening; returns what it logged. */
 function startServer(): Promise<string> {
-  return new Promise((done, fail) => {
+  return new Promise<string>((done, fail) => {
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
       cwd: ROOT, env: { ...process.env, DATABASE_URL: scratch.toString(), PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -45,7 +49,7 @@ function startServer(): Promise<string> {
     child.stdout.on('data', read);
     child.stderr.on('data', read);
     child.on('exit', code => { if (!log.includes('Server running')) finish(new Error(`The server stopped (${code}):\n${log}`)); });
-  });
+  }).then(log => { startLogs.push(log); return log; });
 }
 
 const rows = async <T>(sql: string, args: unknown[] = []) => (await conn.query(sql, args))[0] as T[];
@@ -75,6 +79,11 @@ beforeAll(async () => {
   await row('b-deduction', 'earned', -10);              // a deduction, saved the old way
   await row('c-spend', 'redeemed', -30, 'rd-1');        // points spent on a reward
   await row('d-tied', 'earned', -5, 'rd-2');            // negative, but tied to a redemption — not a deduction
+  // …and with the reward goal (removed by BR-PTS-76): its table as the release before made it, with a goal saved.
+  await conn.query(`CREATE TABLE \`TeacherRewardGoal\` (
+    \`teacherId\` VARCHAR(36) NOT NULL, \`rewardId\` VARCHAR(36) NOT NULL, \`setAt\` VARCHAR(10) NOT NULL,
+    \`updatedAt\` DATETIME(3) NOT NULL, PRIMARY KEY (\`teacherId\`))`);
+  await conn.query('INSERT INTO `TeacherRewardGoal` VALUES (?, ?, ?, ?)', ['t-tina', 'r-1', '2026-01-02', NOW]);
 }, 120_000);
 
 afterAll(async () => {
@@ -135,5 +144,14 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
     const cols = await rows<{ c: string }>(
       "SELECT `COLUMN_NAME` AS c FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'PointsTransaction' AND INDEX_NAME = 'PointsTransaction_kind_date_idx' ORDER BY `SEQ_IN_INDEX`", [DB]);
     expect(cols.map(r => r.c)).toEqual(['kind', 'date', 'teacherId', 'delta']);
+  });
+
+  it('deletes the saved reward goals with their table on the first start, and the later starts run without it (BR-PTS-76)', async () => {
+    // Three starts have run above, from a database that still had the goal table with a goal in it.
+    const goalTable = await rows<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'TeacherRewardGoal'", [DB]);
+    expect(goalTable[0].n).toBe(0);
+    const dropped = '[migrate] Dropped TeacherRewardGoal (reward goal removed, BR-PTS-76)';
+    expect(startLogs.map(log => log.includes(dropped))).toEqual([true, false, false]);
   });
 });

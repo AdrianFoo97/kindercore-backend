@@ -379,13 +379,22 @@ on `wholeSchoolHr()`), `security.defaultTeacher` (both in MANAGER_ACTIONS), `sec
 person themselves). Frontend: `notificationGroups` ("points updates"). The two race tests fail without `lockTeacherLedger` in
 `changeAdjustment` — proven. Not tested: the HR screens that correct, remove and show the log (not built yet).
 
-Points release — only the owner spends (BR-PTS-13, 17, 33, AC-PTS-21; ADR 0037): `security.pointsSpend` (over HTTP: a Team Lead, an
-HR Manager and an admin are each refused redeem, set goal, clear goal and seen on a team member's points, with nothing changed, and can
-still read the balance, goal and redemptions; the owner and an admin on their own record can do all four; two "Set as goal" requests
-at once both succeed, leaving one goal — five rounds, because one round doesn't always overlap: the old select-then-insert failed on
-round 2), `security.accessRules` (the four routes pinned to `ownTeacher()`; the list of `ownTeacher` / `selfOrLineAbove` users),
-`security.defaultTeacher` (the four on a colleague, in MANAGER_ACTIONS). The Preview teacher view's switched-off Redeem / goal
-(AC-PTS-22) is tested on the frontend (`rewardPages`).
+Points release — only the owner spends (BR-PTS-13, 33, AC-PTS-21; ADR 0037): `security.pointsSpend` (over HTTP: a Team Lead, an
+HR Manager and an admin are each refused redeem and seen on a team member's points, with nothing changed, and can still read the
+balance and redemptions; the owner and an admin on their own record can do both), `security.accessRules` (the two routes pinned to
+`ownTeacher()`; the list of `ownTeacher` / `selfOrLineAbove` users), `security.defaultTeacher` (both on a colleague, in
+MANAGER_ACTIONS). The Preview teacher view's switched-off Redeem (AC-PTS-22) is tested on the frontend (`rewardPages`).
+
+The reward goal removed (BR-PTS-76, AC-PTS-74, 2026-12-16): `security.pointsSpend` "There is no reward goal" (the points reply's
+keys are exactly `balance`, `name`, `pointsLastSeenAt` for the owner, manager, HR and admin; the owner's PUT / DELETE
+`/points/goal` answer 404 with nothing changed, and the test database has no `TeacherRewardGoal` table — so a `schema.sql` dumped
+before the drop ran fails here), `security.accessRules` (no route path contains `/points/goal`), `startup.pointsKinds` (its scratch
+database gets the old table with a saved goal; after the starts the table is gone and only the first start logs the drop — the
+file's `startLogs` keeps each start's log). Frontend `rewardPages` "There is no reward goal": Rewards, a reward's page and the
+catalogue for the owner, a manager and the Settings preview, with the faked server still sending a `goal` (as an older server could
+mid-release) — no "Saving for", no progress bar, no "goal" anywhere on screen, Redeem the reward page's only button. Proven against
+the code before the removal (the old pages fail all of them). Not tested: the drop on MariaDB (test / production) — only
+`check-migrations.cjs` before a production push runs it against production's schema, on MySQL.
 
 Points release — what readers are sent, and the staff Rewards pages (BR-PTS-33, 34, 40, AC-PTS-21, 22, 32; ADR 0037):
 backend `security.pointsRead` (over HTTP: one redemption by id and by code — owner with the code, Team Lead in / out of their team,

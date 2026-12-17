@@ -3103,26 +3103,6 @@ export const ARCHITECTURE: Architecture = {
           "controller": "points.controller"
         },
         {
-          "method": "PUT",
-          "path": "/api/teachers/:teacherId/points/goal",
-          "middleware": [
-            "authMiddleware",
-            "ownTeacher()"
-          ],
-          "handler": "setGoal",
-          "controller": "points.controller"
-        },
-        {
-          "method": "DELETE",
-          "path": "/api/teachers/:teacherId/points/goal",
-          "middleware": [
-            "authMiddleware",
-            "ownTeacher()"
-          ],
-          "handler": "clearGoal",
-          "controller": "points.controller"
-        },
-        {
           "method": "GET",
           "path": "/api/teachers/:teacherId/rewards",
           "middleware": [
@@ -5540,7 +5520,6 @@ export const ARCHITECTURE: Architecture = {
         "PointsTransactionChange",
         "RewardRedemption",
         "Teacher",
-        "TeacherRewardGoal",
         "User"
       ]
     },
@@ -6725,7 +6704,6 @@ export const ARCHITECTURE: Architecture = {
     "TeacherAllowance",
     "TeacherAppraisal",
     "TeacherMissionProgress",
-    "TeacherRewardGoal",
     "User",
     "UserAuthRole"
   ]

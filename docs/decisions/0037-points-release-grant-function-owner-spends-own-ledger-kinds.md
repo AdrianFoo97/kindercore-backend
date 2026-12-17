@@ -5,6 +5,10 @@
   **0002** (a function, never a job title), **0003** (team = reporting line), **0009** (start-up migrations), **0019** (an HR
   function opens HRMS for the holder's team).
 - **Recorded:** 2026-12-16
+- **Note, 2026-12-16 (later):** the reward goal ("Saving for", set / clear goal) was **removed** at the user's request
+  (`points-rewards.md` BR-PTS-76): its two routes are gone and a guarded start-up step in `server.ts` drops the
+  `TeacherRewardGoal` table, so goals saved before release are deleted. Owner-only spending below now covers **redeem and mark
+  seen**; the decision itself is unchanged. Mentions of the goal below are kept as they were recorded.
 
 ## Context
 Points, rewards and the Leaderboard were built in v1.158.0 and hidden from staff since. To release them, a review on

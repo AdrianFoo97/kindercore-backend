@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  notifications, pointsEarningRules, pointsRewardItems, pointsTransactions, rewardRedemptions, teacherRewardGoals, teachers, users,
+  notifications, pointsEarningRules, pointsRewardItems, pointsTransactions, rewardRedemptions, teachers, users,
 } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -35,7 +35,7 @@ let hope: Caller;
 let ada: Caller;
 
 beforeAll(async () => {
-  await resetTables(teacherRewardGoals, rewardRedemptions, pointsTransactions, pointsRewardItems, pointsEarningRules, notifications, users, teachers);
+  await resetTables(rewardRedemptions, pointsTransactions, pointsRewardItems, pointsEarningRules, notifications, users, teachers);
   await db.insert(teachers).values([
     teacher('t-lead', 'Lee Lead'), teacher('t-member', 'Mia Member', 't-lead'), teacher('t-out', 'Otto Outsider'),
     teacher('t-new', 'Nia New'), teacher('t-hope', 'Hope HR'), teacher('t-ada', 'Ada Admin'),

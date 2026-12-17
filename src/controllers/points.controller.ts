@@ -6,7 +6,7 @@ import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions,
-  rewardRedemptions, teacherRewardGoals, teachers, users,
+  rewardRedemptions, teachers, users,
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
@@ -218,14 +218,12 @@ export async function getStandings(req: Request, res: Response): Promise<void> {
   res.json(await standingsFor(teacherId, period, req.user?.teacherId === teacherId));
 }
 
-// ── Teacher: balance + goal ──────────────────────────────────────────────────
+// ── Teacher: balance ───────────────────────────────────────────────────────────
 
 export async function getTeacherPoints(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
   const balance = await computeBalance(teacherId);
-  const [goal] = await db.select().from(teacherRewardGoals)
-    .where(eq(teacherRewardGoals.teacherId, teacherId));
   // pointsLastSeenAt drives the "new grants" banner on the Rewards
   // hub — earned transactions newer than this timestamp are "new".
   // Their name as the app calls them (My Profile's display name on their sign-in), else their full name.
@@ -234,7 +232,6 @@ export async function getTeacherPoints(req: Request, res: Response): Promise<voi
   }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.id, teacherId)).limit(1);
   res.json({
     balance,
-    goal: goal ? { rewardId: goal.rewardId, setAt: goal.setAt } : null,
     pointsLastSeenAt: teacher?.pointsLastSeenAt ?? null,
     // Whose points — the view-only band names them when a manager or HR looks.
     name: teacher?.displayName || teacher?.name || null,
@@ -632,35 +629,4 @@ export async function updateRedemption(req: Request, res: Response): Promise<voi
     await notifyOwner(teacherId => myRewardMessage({ teacherId, label: updated.label }), { teacherId: updated.teacherId }, { actorUserId: req.user?.id ?? null });
   }
   res.json(updated);
-}
-
-// ── Teacher: goal ────────────────────────────────────────────────────────────
-
-const goalSchema = z.object({ rewardId: z.string().min(1).max(36) });
-
-export async function setGoal(req: Request, res: Response): Promise<void> {
-  const { teacherId } = req.params;
-  if (!(await ensureTeacher(teacherId, res))) return;
-  const parsed = goalSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
-  const [item] = await db.select().from(pointsRewardItems)
-    .where(eq(pointsRewardItems.id, parsed.data.rewardId));
-  if (!item || !item.active) { res.status(404).json({ message: 'Reward not available' }); return; }
-
-  const now = new Date();
-  const setAt = todayISO();
-  // One statement, so a double tap (two at once) sets the goal twice instead of the second insert failing.
-  await db.insert(teacherRewardGoals)
-    .values({ teacherId, rewardId: parsed.data.rewardId, setAt, updatedAt: now })
-    .onDuplicateKeyUpdate({ set: { rewardId: parsed.data.rewardId, setAt, updatedAt: now } });
-  res.json({ rewardId: parsed.data.rewardId, setAt });
-}
-
-export async function clearGoal(req: Request, res: Response): Promise<void> {
-  const { teacherId } = req.params;
-  await db.delete(teacherRewardGoals).where(eq(teacherRewardGoals.teacherId, teacherId));
-  res.json({ ok: true });
 }

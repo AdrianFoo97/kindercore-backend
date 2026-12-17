@@ -152,7 +152,7 @@ export function pointsCorrector() {
 }
 
 /**
- * Something only the person themselves may change (their personal tasks, ADR 0033; spending their points — redeem, goal,
+ * Something only the person themselves may change (their personal tasks, ADR 0033; spending their points — redeem,
  * seen — ADR 0037). Nobody else — not their manager, HR, the Tools module or an admin.
  */
 export function ownTeacher(param = 'teacherId') {

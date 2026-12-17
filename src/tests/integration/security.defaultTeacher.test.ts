@@ -137,8 +137,6 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/transactions/any/remove', { reason: 'Entered wrongly' }],
     // Spending a colleague's points — only the person themselves may (BR-PTS-33).
     ['POST', `/api/teachers/${COLLEAGUE}/rewards/redeem`, { rewardId: 'any' }],
-    ['PUT', `/api/teachers/${COLLEAGUE}/points/goal`, { rewardId: 'any' }],
-    ['DELETE', `/api/teachers/${COLLEAGUE}/points/goal`],
     ['POST', `/api/teachers/${COLLEAGUE}/points/seen`],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
     // Rewriting a new joiner's own onboarding steps — even their own.

@@ -54,7 +54,6 @@ function commonPrefixLength(a: string, b: string): number {
  */
 export const KNOWN_LINKS: Record<string, string> = {
   'RewardRedemption.rewardId': 'PointsRewardItem',
-  'TeacherRewardGoal.rewardId': 'PointsRewardItem',
   'AllowanceType.parentId': 'AllowanceType', // sub-type → its parent type
 };
 

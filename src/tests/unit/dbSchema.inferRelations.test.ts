@@ -17,7 +17,8 @@ const TABLES = [
   t('OperatingCostCategoryGroup', ['id']),
   t('OperatingCost', ['id', 'categoryId']),
   t('Lead', ['id', 'googleEventId']),
-  t('TeacherRewardGoal', ['teacherId', 'rewardId'], ['teacherId']),
+  t('TeacherMissionFocus', ['teacherId', 'missionId'], ['teacherId']),
+  t('RewardRedemption', ['id', 'teacherId', 'rewardId']),
   t('PointsRewardItem', ['id']),
 ];
 
@@ -47,11 +48,11 @@ describe('Database Design — inferring links between tables', () => {
   });
 
   it('still links a primary key that points at a different table', () => {
-    expect(linkOf('TeacherRewardGoal', 'teacherId')).toMatchObject({ toTable: 'Teacher' });
+    expect(linkOf('TeacherMissionFocus', 'teacherId')).toMatchObject({ toTable: 'Teacher' });
   });
 
   it('uses the known-links list for columns whose name does not say where they point', () => {
-    expect(linkOf('TeacherRewardGoal', 'rewardId')).toMatchObject({ toTable: 'PointsRewardItem' });
+    expect(linkOf('RewardRedemption', 'rewardId')).toMatchObject({ toTable: 'PointsRewardItem' });
   });
 
   it('leaves ids from outside systems unlinked', () => {
