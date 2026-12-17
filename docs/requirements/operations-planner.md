@@ -16,9 +16,14 @@
     published is recorded and shown (BR-PLAN-59). The user answered questions 19, 20 and 22 (ADR 0034). Only question 21
     (publish separate) is open, with working answer (a) behind BR-PLAN-54. BR-PLAN-47, 55 and 59 aligned with the build
     and the designer's spec on 2026-12-14.
+  - **Agreed (2026-12-17), not built:** BR-PLAN-60 to 72, **who is planned**. Staff who have left (the day after their Last
+    Working Day) are no longer in the Planner or used by Auto-plan, and the school ticks which positions are planned
+    (Settings → Operations → Staff to plan). The user asked for both (2026-12-17, twice). Questions 23, 25, 26 and 27 were
+    decided by the main session's defaults; the user answered **question 24** (a), "Show it" (planners see a future leaver's last day),
+    behind BR-PLAN-71. No open questions. **First slice** (what can ship before BR-PLAN-37 to 42 exist): see §11.
 - **Owner (business):** Principal / whoever plans the timetable (the "Plan the timetable" function once BR-PLAN-47 is built;
   today the Tools module)
-- **Last updated:** 2026-12-14
+- **Last updated:** 2026-12-17
 
 ## 1. Business context and goal
 Each branch needs a weekly timetable: which teacher teaches which subject to which class, when, plus non-teaching tasks
@@ -29,12 +34,21 @@ can plan a valid week automatically, and that publishes one clear timetable per 
 Planning often stalls on missing details (a class's hours, a subject's lessons a week). The planner can now fix those
 details in place, without leaving the Planner. Staff see their day as a time grid and, on Home, what they are doing now and next.
 
+**Who is planned (2026-12-17).** The Planner lists every active staff member at the branch. That includes people who have
+resigned and whose Last Working Day has passed, and staff who never teach (an admin clerk, a cook). The user, 2026-12-17:
+"resign teacher should not show here. and some staff is not a teacher, so allow user to tick what position staff to use".
+Today a leaver can still be planned, or planned by Auto-plan, into a class they'll never teach. That leaves a class without a
+teacher, which is a child-safety and ratio risk. Non-teaching staff also clutter the list and get "no working hours"
+warnings. **Goal:** the Planner shows and plans only the people who are really planned: staff who haven't left, in the
+positions the school ticks.
+
 ## 2. Actors
 | Actor | What they do here |
 |---|---|
 | Planner (today the Tools module; **changing** to anyone whose access roles include the **"Plan the timetable"** function, BR-PLAN-47, by default the Supervisor, Operations Manager and Principal roles, BR-PLAN-50) | Plans, saves, names, publishes and schedules timetables, for every branch (BR-PLAN-49). Manages tasks and placeholder teachers. Edits the **planning details** of teachers, subjects and classes from the Planner (BR-PLAN-18). A teacher's working days and hours aren't part of it: they're set on the HR staff record. |
 | Admin (Settings → Access roles) | Decides which roles may plan, by giving the function to a role or taking it away (UC-PLAN-12). Built-in roles can't be edited. |
-| HR (HR module, for the staff they look after) | Keeps HR-only and pay fields of a staff record. Once BR-PLAN-31 is built, HR alone sets a staff member's working days and hours, and every change is logged. |
+| HR (HR module, for the staff they look after) | Keeps HR-only and pay fields of a staff record. Once BR-PLAN-31 is built, HR alone sets a staff member's working days and hours, and every change is logged. Sets a staff member's **Last Working Day** and **position**, which decide whether they're planned (BR-PLAN-60, 61); is told when a Last Working Day touches planned blocks (BR-PLAN-70). |
+| Planner, for **who is planned** (agreed 2026-12-17) | Ticks which positions are planned, in Settings → Operations → Staff to plan (BR-PLAN-64, 68). Admins may too. |
 | Admin | Everything a planner can do. Also sets up classes, subjects, branches and their opening hours (Settings → Company → Branches, `branches.md`), and the default lunch break. |
 | Staff member (any) | Sees their own published timetable and any class's timetable. Sees "Next up" on Home. |
 | Line manager (anyone with people below them in the reporting line) | Also sees the timetables of their team. |
@@ -55,6 +69,12 @@ even though BR-PLAN-16 lets them read the school timetable (BR-PTASK-26).
 the Supervisor role can plan without the rest of Tools (message templates, forms). *Out / later, not asked for:* planning
 rights for some branches only (BR-PLAN-49 is whole school); a sign-off step before publishing (open question 21); planning on a
 phone (the Planner stays a full-screen desktop page).
+**Who is planned (agreed 2026-12-17, BR-PLAN-60 to 72):** leavers out of the Planner and
+Auto-plan; a school-wide tick list of positions that are planned; what happens to a leaver's or an unticked person's blocks;
+future leavers; placeholders; the default on release. *Out / later, not asked for:* a per-person exception (e.g. one admin
+clerk who covers gate duty while the rest of the Admin position isn't planned; question 27); a different list per branch;
+someone whose Join Date is still to come (they're planned as today; see §11); who gets the "New timetable" notification
+(unchanged, BR-PLAN-17).
 
 ## 4. User stories
 - As a planner, I want the planner to refuse anything impossible, so the published timetable is always workable.
@@ -73,6 +93,11 @@ phone (the Planner stays a full-screen desktop page).
   who knows the classes and staff on the floor, without waiting for the Principal.
 - As an admin, I want to choose which roles may plan the timetable, without giving them message templates and forms, so each
   person gets only the access their job needs.
+- As a planner, I want staff who have left to drop out of the Planner and Auto-plan, so no class is planned on someone who
+  isn't there.
+- As a planner, I want to tick which positions are planned (teachers yes, cook and admin clerk no), so the Planner lists only
+  the people I actually plan.
+- As a planner, I want to know when someone on the live timetable is leaving, so I can plan their classes before they go.
 
 ## 5. Use cases
 ### UC-PLAN-1 Plan a week by hand
@@ -179,6 +204,37 @@ Actor: Admin. Preconditions: a role the school built in Settings → Access role
 - *Alt:* a built-in role (Supervisor, Operations Manager, Principal) holds it by default and can't be edited (BR-PLAN-50). To
   plan without it, or to stop a built-in holder planning, the admin uses a school-built role instead.
 
+### UC-PLAN-13 Choose which positions are planned (agreed 2026-12-17)
+Actor: Planner (anyone who may plan) or admin. Preconditions: positions exist in Settings → Positions.
+1. Planner opens **Settings → Operations → Staff to plan** (page name and layout: the designer's).
+2. The page lists every position, and a **No position** row, each with a tick (BR-PLAN-64, 65). On release every row is ticked
+   (BR-PLAN-67).
+3. Planner unticks the positions that aren't planned (e.g. Cook, Admin) and presses Save.
+4. If unticking takes anyone out of planning who has planned blocks, they're told first how many staff, and how many planned
+   blocks would break at which branches (BR-PLAN-69). They save anyway or cancel.
+5. Saved → from now on those staff aren't in the Planner and aren't used by Auto-plan (BR-PLAN-62). Their blocks stay, flagged
+   (BR-PLAN-63).
+- *Alt:* ticking a position back → its staff are in the Planner again; their blocks stop breaking a rule. No warning.
+- *Alt:* every row unticked → allowed; the Planner's teacher row then has no staff and says where to tick positions
+  (empty state: the designer's).
+- *Error:* someone without the right to plan or admin access → no page; the server refuses (BR-PLAN-68).
+
+### UC-PLAN-14 A staff member leaves (agreed 2026-12-17)
+Actor: HR (sets the Last Working Day), Planner. Preconditions: the staff member is planned in a working copy, scheduled or
+published timetable.
+1. HR saves the staff member's **Last Working Day** on the staff record (Personal → Employment).
+2. HR is told how many planned blocks the person is on, at which branches (BR-PLAN-70). The save goes ahead.
+3. *Question 24 (a), user 2026-12-17:* the people who may plan are notified, and the person's chip in the Planner shows their last
+   day (BR-PLAN-71).
+4. Until the Last Working Day has passed, the person is planned as usual. A timetable can't be scheduled to go live after it
+   while it still has them on it (BR-PLAN-72).
+5. From the day after the Last Working Day (Malaysia time), they're out of the Planner and Auto-plan (BR-PLAN-61, 62). Their
+   blocks stay and break a rule (BR-PLAN-63): the live timetable keeps running with a red warning, and planners are notified
+   (BR-PLAN-41).
+6. The planner re-plans their classes by hand or with Auto-plan, then publishes the fixed timetable.
+- *Alt:* HR clears the date or moves it later → the person is planned again from that moment; their blocks stop breaking.
+- *Alt:* HR enters a Last Working Day that has already passed → steps 5 and 6 apply at once.
+
 ### UC-PLAN-8 Staff sees "Next up" on Home
 Staff member opens Home → the "Next up" card shows, from their published timetable: what's on now (until when) and what
 follows; else the next block today; else the first block of the next school day (BR-PLAN-29). Tapping it opens Timetable.
@@ -230,7 +286,7 @@ follows; else the next block today; else the first block of the next school day 
 | BR-PLAN-36 | Before a planning-detail change is saved, the person saving is told how many planned blocks it would break and at which branches. They then save anyway or cancel. This applies **everywhere a planning detail is saved**: the Details pop-ups, the task editor in the Planner (Details → Tasks), the staff record (Edit Teacher), Settings → Timetable, and branch opening hours (Settings → Company → Branches, `branches.md` BR-BRANCH-10). The count covers **every branch's working copy and the published and scheduled timetables, not drafts**. Drafts are still checked when opened and before they're published (BR-PLAN-37, 38). | User 2026-11-30 (Q5, Q15, and the count decision); the task pop-up confirmed included 2026-11-30 |
 | BR-PLAN-37 | A block that **breaks a rule** (BR-PLAN-39) is marked in the editor with the reason, in the same words as a refusal. The editor shows how many blocks break a rule and lets the planner step to each one. This covers locked blocks, which Auto-plan leaves where they are. | User 2026-11-30 (Q5) |
 | BR-PLAN-38 | A timetable can't be **published or scheduled** while any of its blocks breaks a rule. The refusal says how many blocks and leads to the first. The server enforces this too. For a timetable that's already live or scheduled, see BR-PLAN-41 and 42. | User 2026-11-30 (Q5); "scheduled" included because scheduling is publishing on a date |
-| BR-PLAN-39 | A block **breaks a rule** when it fails any of BR-PLAN-2 to 11 against the details as they are *now*. A class with *fewer* lessons of a subject than its lessons a week is not breaking; it shows as "still short", as today. A class with *more* is breaking. | User 2026-11-30 (Q5); "short isn't breaking" as built |
+| BR-PLAN-39 | A block **breaks a rule** when it fails any of BR-PLAN-2 to 11 against the details as they are *now*. **Adding (agreed 2026-12-17, not built):** a block on someone who isn't planner staff (they've left, or their position isn't planned) breaks a rule too (BR-PLAN-63). A class with *fewer* lessons of a subject than its lessons a week is not breaking; it shows as "still short", as today. A class with *more* is breaking. | User 2026-11-30 (Q5); "short isn't breaking" as built |
 | BR-PLAN-40 | In the editor, a teacher carries a quiet warning when they have **no working hours**. A class carries one when it has **no hours**, or **no subjects** (no lessons a week of any subject). The reason shows on hover, with a way to where it's fixed. A class's hours lead to Details → Classes, and a class's subjects to Details → Subjects. A teacher's missing working hours lead to the teacher's **HR staff record** for someone with HR access to that teacher. For anyone else there's no link, and the warning says HR must set them. The warning never stops other planning. **Adding:** a teacher with "Nothing allowed yet" at the branch being planned carries the same kind of warning, leading to Details → Teachers (`school-lists.md` BR-LIST-37; agreed, not built). | User 2026-11-30 (Q6); teacher hours lead to HR, User 2026-11-30 |
 | BR-PLAN-41 | When the **published** timetable starts breaking a rule (e.g. HR shortens someone's hours), it **keeps running**. It shows a red warning on the Planner home and in the editor, and the people with Planner access are notified. | User 2026-11-30 (Q14) |
 | BR-PLAN-42 | A **scheduled** timetable that breaks a rule on its date **doesn't go live**. The published one stays until the scheduled one is fixed, and the people with Planner access are notified. | User 2026-11-30 (Q14) |
@@ -264,6 +320,28 @@ another rule in this document says "Planner access" or "the Tools module", it me
 | BR-PLAN-57 | **Planning never shows personal tasks.** "Plan the timetable" gives no sight of anyone's personal tasks. The Planner shows none, even to a planner who is the person's manager (`personal-tasks.md` BR-PTASK-6); a planner sees a team member's personal tasks only in My team, through the reporting line (BR-PTASK-26). A planner may place a lesson over a personal task with no warning. | `personal-tasks.md` BR-PTASK-6, 26 (user 2026-12-09), unchanged |
 | BR-PLAN-58 | **Menu and pages follow the function.** The **Planner** link shows in **Operation → Planning** and as the Planner tile on the staff app's Manager view to anyone who may plan, and to no one else. The Planning heading shows when at least one of its links does (Planner, Event Planning, Upcoming Events; `school-events.md` BR-EV-54). Opening the Planner, or a planning page in Settings, without the function shows the No access page, and the server refuses every planning request. Someone whose only module is Tools no longer lands on the Planner after signing in. | BA, as built for school events (BR-EV-54); UI placement: the designer's |
 | BR-PLAN-59 | **Who published is recorded and shown.** (1) Each time a timetable is **published now**, **scheduled**, **unpublished** or has its **schedule cancelled**, the person who did it and when (Malaysia time) are recorded on that timetable. Only the latest of these is kept (no history). (2) When a scheduled timetable goes live on its date by itself, the person who scheduled it **counts as its publisher**, dated the day it went live. (3) On the Planner home, the timetable's line starts with who changed its status, by status: **Published** "Published by ⟨name⟩ on 14 Dec" (the day it went live); **Scheduled** "Scheduled by ⟨name⟩", with no date in this part (the "Publishes on 1 Jan 2027" pill beside it gives the date); **Past** "Was published by ⟨name⟩ on 30 Nov" (the day it went live); **Draft** after an unpublish "Unpublished by ⟨name⟩ on 20 Dec", after a cancelled schedule "Schedule cancelled by ⟨name⟩ on 20 Dec". (4) Dates are short, in Malaysia time: day and month ("14 Dec"), with the year only when it isn't the current year in Malaysia ("30 Nov 2025"). (5) **No name when it isn't known**: a timetable never published, scheduled or unpublished since this was built, or whose latest recorded action doesn't fit its status, shows no "by" part; the line is as before. (6) It's shown to everyone who may plan; staff never see it. Who did it can't be edited. An admin login is shown by its account name. | User 2026-12-14 (Q22: "Yes, record and show it"); wording, short dates and placement: the designer's spec (`UI-CONVENTIONS.md` §5 "Who changed a timetable's status"), agreed as BA working default 2026-12-14; latest only, schedule cancelled as its own action: as built (checked in the code 2026-12-14) |
+
+**Agreed 2026-12-17, not built: who is planned.** The user, 2026-12-17: "resign teacher should
+not show here. and some staff is not a teacher, so allow user to tick what position staff to use"; and again: "fix the still
+showing resign teacher problem, and some staff is not teacher, they shouldn't be auto plan". Both needs are agreed. Rules
+marked Q23, Q25, Q26, Q27 follow the main session's defaults (decided, not asked of the user). Rules marked **Q24** follow the user's answer
+(a), "Show it" (2026-12-17).
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-PLAN-60 | **Only planner staff are planned.** A staff member is **planner staff** when all three hold: (1) they haven't left (BR-PLAN-61); (2) their record isn't removed; (3) their position is ticked in Settings → Operations → Staff to plan, or they have no position and **No position** is ticked (BR-PLAN-64, 65). Placeholder teachers are always planner staff (BR-PLAN-66). At a branch, only planner staff who work there are offered, as today (BR-PLAN-3). | User 2026-12-17 ("resign teacher should not show here"; "allow user to tick what position staff to use"); removed records: as built |
+| BR-PLAN-61 | **When someone has left.** A staff member has left from the **day after their Last Working Day**, Malaysia time. On the Last Working Day itself they're still planner staff, because they work that day. If HR clears the date or moves it later, they're planner staff again at once. A Last Working Day saved in the past counts at once. | User 2026-12-17; the day boundary is the one built for signing in ("They can sign in until the end of this day", `staff-records.md`), confirmed by the main session 2026-12-17 (the same "has left" test as signing in) |
+| BR-PLAN-62 | **Everywhere in planning, by every path.** Only planner staff: (1) show in the editor's teacher row (with their time left), Teacher view, the Details → Teachers picker and the week's export; (2) can be put on a block, lesson or task (**Q27 (a)**: someone not planned does no planned tasks either, e.g. gate duty), by drag, swap, assign, undo / redo, load or Auto-plan (BR-PLAN-1); (3) are used by Auto-plan, for lessons and for tasks **"for each teacher"** (e.g. a lunch is planned only for planner staff, BR-PLAN-46); (4) can take over a placeholder's blocks (BR-PLAN-13). Putting anyone else on a block is refused with the reason: "⟨name⟩ has left." or "⟨name⟩'s position isn't planned (Settings → Operations → Staff to plan)." The server enforces this too. | User 2026-12-17 ("they shouldn't be auto plan"); BR-PLAN-1 (every path); tasks too: Q27 (a), main session default 2026-12-17 |
+| BR-PLAN-63 | **Their planned blocks are never removed by themselves.** When someone stops being planner staff (they leave, their position is unticked, their position is changed to an unticked one, or No position is unticked), their blocks stay where they are in the working copy, drafts, scheduled and published timetables. There they **break a rule** (a new case of BR-PLAN-39), so: (1) the editor marks them with the reason (BR-PLAN-37); (2) a timetable holding them can't be published or scheduled (BR-PLAN-38); (3) the live timetable keeps running with a red warning, and the people who may plan are notified (BR-PLAN-41); (4) a scheduled one doesn't go live (BR-PLAN-42). Auto-plan never plans them again: lessons it re-plans go to planner staff. **Q23 (a):** a **locked** lesson on them counts as missing its teacher, so Auto-plan fills only the teacher and keeps the class and time (BR-PLAN-12). Anything Auto-plan doesn't re-plan stays marked for the planner to fix by hand. **Past** timetables keep them as they were. | BA, following the user's decisions BR-PLAN-36 to 42 (2026-11-30) and the house rule never to change data by itself; locked lessons: Q23 (a), main session default 2026-12-17 |
+| BR-PLAN-64 | **Staff to plan (the setting).** One school-wide list of every position in Settings → Positions, each with one tick, "Planned", plus a **No position** row. It's the same for every branch. Changing it never changes anyone's position, staff record, branches or access roles. It gives or takes away no access: who **plans** is the "Plan the timetable" function (BR-PLAN-47); this list decides who **is planned**. Positions are listed in their Settings → Positions order. | User 2026-12-17; the Planner's own setting: main session 2026-12-17 (Q26 (a)); school-wide: BA default (positions are school-wide) |
+| BR-PLAN-65 | **Staff with no position** are planned only while **No position** is ticked. Not everyone has a position, so they're never left out by default. | House rule (not everyone has a position: `staff-records.md` BR-STAFF-13, user 2026-12-04); Q25 (a), main session default 2026-12-17 |
+| BR-PLAN-66 | **Placeholder teachers aren't affected.** They have no position and no Last Working Day, aren't listed in Staff to plan, and are always in the Planner and used by Auto-plan after real staff (BR-PLAN-13). | BA (a placeholder stands for someone not hired yet; BR-PLAN-13) |
+| BR-PLAN-67 | **Nothing disappears on release.** On release, every existing position and No position are ticked, so the Planner shows the same people as before, less only those who have left. **Q25 (a):** a position added later starts ticked; the school unticks it if it isn't planned. | Main session's brief 2026-12-17 ("nothing disappears unexpectedly"); release and new positions: Q25 (a), main session default 2026-12-17 (the safest: nobody planned today disappears) |
+| BR-PLAN-68 | **Who may change it.** Anyone who may plan (the "Plan the timetable" function, BR-PLAN-47) and admins. Everyone else gets no page, and the server refuses the change. The page sits in **Settings → Operations**, with Classes, Subjects, Task categories and Working day (so it joins the planning pages of BR-PLAN-48 (7)). Its name, layout and wording are the designer's. | Main session 2026-12-17 ("the Planner's own setting"; Q26 (a)) |
+| BR-PLAN-69 | **Before unticking is saved**, the person saving is told how many staff it takes out of planning (with their names) and how many planned blocks would break, at which branches. They then save anyway or cancel. The count is the one of BR-PLAN-36: every branch's working copy and the published and scheduled timetables, not drafts. Ticking never warns. A change that takes nobody out of planning, or touches no planned blocks, saves without asking. | BR-PLAN-36 (user 2026-11-30: warn wherever a planning detail is saved) |
+| BR-PLAN-70 | **HR is told when a Last Working Day touches planned blocks.** When HR saves a Last Working Day (new, or earlier than before) for someone on blocks in a working copy, published or scheduled timetable, HR is told how many blocks and at which branches. The save always goes ahead: a resignation is never refused because of the timetable. The same applies when HR changes someone's position to one that isn't planned. | BA, as `staff-records.md` BR-STAFF-16 (warn HR about direct reports, user 2026-12-04) and BR-PLAN-36 |
+| BR-PLAN-71 | **A future leaver is planned until they leave.** Someone whose Last Working Day is today or later stays planner staff and is planned as usual, Auto-plan included. **Q24 (a):** their chip in the editor carries a quiet note with their last day ("Last day 31 Dec"; wording the designer's), and when a Last Working Day is saved for someone on a published or scheduled timetable, the people who may plan are notified (who, their last day, and which branches' timetables they're on). | BA; the chip note and notice: user 2026-12-17 (Q24 (a), "Show it") |
+| BR-PLAN-72 | **No timetable goes live with someone who will have left.** A timetable can't be **scheduled** for a date after the Last Working Day of anyone on it; it's refused with who and their last day. Publishing now is allowed (they still work today). If a Last Working Day is set or brought forward after a timetable was scheduled, the scheduled one doesn't go live on its date while it still holds them (BR-PLAN-42), and the people who may plan are notified. | BR-PLAN-38 and 42 (user 2026-11-30), applied to the go-live date; child safety (a lesson must have a teacher, BR-PLAN-44) |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -352,6 +430,29 @@ another rule in this document says "Planner access" or "the Tools module", it me
 | AC-PLAN-72 | Given a published timetable, when a staff member opens their timetable (Mine, By class, My team) or the server's staff timetable answer, then no publisher's name is in it. When anyone sends the server a change to who published, then it isn't accepted. Given a timetable published before this was built, then the Planner home shows no name for it. | 59 |
 | AC-PLAN-73 | Given an HR Manager whose HR covers team X only and who doesn't hold "Plan the timetable", when they send the server a change to the lunch break, allowed subjects or allowed classes of a staff member outside team X, then it's refused as outside their team and nothing changes; the same change for a staff member in team X is saved. Given the same HR Manager also holds "Plan the timetable", then the lunch break and allowed subjects and classes of the staff member outside team X are saved, and a change to any other field of that person (name, colour, branches, working hours, an HR-only field) is refused with "Only HR can change: …" and nothing changes. (As built: if only working days or hours changed, the message is the one from BR-PLAN-31 / AC-PLAN-25, "Only HR can change working days and hours."; for any other field it's "Only HR can change: ⟨fields⟩".) | 55, 48 |
 
+**Agreed 2026-12-17, not built: who is planned.** Made-up examples. Dates are Malaysia time.
+Where an AC rests on a working answer, it names the question.
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-PLAN-74 | Given staff member A at branch X with Last Working Day 16 December 2026, when a planner opens branch X's editor on 17 December, then A isn't in the teacher row, Teacher view, the Details → Teachers picker or the export. When Auto-plan runs, then no block is placed on A. Given B with Last Working Day 17 December, then on 17 December B shows and may be planned; on 18 December B doesn't show. | 60, 61, 62 |
+| AC-PLAN-75 | Given A has left, when anyone puts A on a lesson or a task by drag, swap, assign, undo, redo or loading a saved timetable, then it's refused with "A has left." The same request sent straight to the server is refused, and nothing changes. | 62, 1 |
+| AC-PLAN-76 | Given A has 6 lessons in branch X's working copy (2 of them locked) and 6 in X's published timetable, when A's Last Working Day passes, then no block is removed. In the editor all of A's blocks are marked with "A has left." and counted as breaking a rule; Publish and scheduling are refused with the count. X's published timetable stays live for staff with a red warning on the Planner home and in the editor, and the people who may plan are notified. Opening a past timetable that holds A shows A's blocks as they were. | 63, 37, 38, 41 |
+| AC-PLAN-77 | Given AC-PLAN-76, when the planner runs Auto-plan on X's working copy, then A's 4 unlocked lessons are placed on planner staff or reported as not placed, with the reason. **(Q23 (a))** The 2 locked lessons keep their class, day and time and get another planner staff member as teacher, or stay marked if nobody fits. No block is placed on A. | 63, 12 |
+| AC-PLAN-78 | Given A has left and is on blocks, when HR clears A's Last Working Day (or moves it to a later date), then A shows in the Planner again at once, and A's blocks no longer break a rule. | 61, 63 |
+| AC-PLAN-79 | Given Settings → Operations → Staff to plan with **Cook** unticked, and staff member K whose position is Cook works at branch X, when a planner opens branch X's editor, then K isn't in the teacher row, Teacher view, Details → Teachers or the export, and has no "no working hours" warning. When Auto-plan runs with a lunch task "for each teacher", then no lunch is planned for K. When anyone puts K on a lesson or a task, then it's refused with "K's position isn't planned (Settings → Operations → Staff to plan)." The server refuses it too. **(Q27 (a))** | 60, 62, 64 |
+| AC-PLAN-80 | Given Cook is unticked, then K's position, staff record, branches and access roles are unchanged; K still signs in and sees the staff app, Mine included. | 64 |
+| AC-PLAN-81 | Given staff member N with no position at branch X, when **No position** is ticked, then N shows in the Planner and may be planned. When it's unticked and saved, then N doesn't show and is treated as in AC-PLAN-79. | 65, 60 |
+| AC-PLAN-82 | Given today's positions (e.g. Supervisor, Senior EI, Junior EI, Assistant EI, Principal, Staff, Admin) and staff with no position, when the release starts, then every position and No position are ticked, and every branch's Planner shows the same staff as the day before, less only those who have left. **(Q25 (a))** Given an admin then adds a position "Cook", then it shows in Staff to plan, ticked. | 67, 65 |
+| AC-PLAN-83 | Given the Admin position has 2 staff, on 5 blocks in branch X's working copy and 3 in branch Y's published timetable, when a planner unticks Admin and presses Save, then before anything is saved they're told 2 staff will no longer be planned, with their names, and that 8 planned blocks would break, at X and Y. On Cancel, nothing changes. On save anyway, the setting is saved and those 8 blocks are marked as breaking a rule. When Admin is ticked again, then there's no warning and the blocks no longer break. Given a position whose staff are on no blocks, when it's unticked, then it saves without asking. | 69, 63 |
+| AC-PLAN-84 | Given a user holding only the built-in Supervisor role, when they open Settings, then Staff to plan shows under Operations, and they can change and save it. Given an admin, then the same. Given a user holding only Teacher, or HR Manager without "Plan the timetable", then the page doesn't show, its address shows the No access page, and the server refuses a change. **(Q26 (a))** | 68, 47, 58 |
+| AC-PLAN-85 | Given placeholder P, then P isn't listed in Staff to plan, and P shows in the Planner and is used by Auto-plan after real staff whatever is ticked. When the planner hands P's blocks to K (position unticked) or to A (has left), then it's refused with the reason. Handing them to a planner staff member works as today. | 66, 62, 13 |
+| AC-PLAN-86 | Given C at branch X with Last Working Day 31 December 2026, on 17 December, then C shows in the Planner and Auto-plan may place C. **(Q24 (a))** C's chip carries a quiet note with C's last day. When a planner publishes a timetable holding C now, then it's published. When they schedule it to go live on 1 January 2027, then it's refused, saying C's last day is 31 December. With C's blocks moved to others, it schedules. | 71, 72 |
+| AC-PLAN-87 | Given C is on 12 blocks in branch X's published timetable and 3 in branch Y's working copy, when HR saves C's Last Working Day as 31 December, then HR is told C is on 15 planned blocks, at X and Y, and the save goes ahead. **(Q24 (a))** The people who may plan are notified with C's name, last day, and the branches. A staff member without HR access to C, or planner access, isn't told. | 70, 71 |
+| AC-PLAN-88 | Given a timetable for branch X scheduled for 1 January 2027 holding D, when HR then sets D's Last Working Day to 30 December, then on 1 January it doesn't go live, X's current published timetable stays, and the people who may plan are notified. Once D's blocks are moved to planner staff, it can go live. | 72, 42 |
+| AC-PLAN-89 | Given staff member E (position Assistant EI, ticked) on blocks, when HR changes E's position to Admin (unticked) on the staff record, then HR is told how many planned blocks E is on before the save goes ahead, and from that save E is out of the Planner and E's blocks break a rule as in AC-PLAN-76. | 60, 63, 70 |
+| AC-PLAN-90 | Given a Supervisor planner with no HR, Finance or Analysis access, when the Planner loads the staff list, then the answer gives no colleague's position, Last Working Day (except as BR-PLAN-71 allows under Q24 (a)), phone number, date of birth or pay, and staff who aren't planner staff are either left out or marked as not planned. The Planner still shows the right people. | 60, 53 |
+
 ## 8. Data, privacy and audit
 - Timetables are stored per branch with their status and dates. Staff receive only their own blocks (and class timetables);
   colleagues' timetables are not sent to them. No pay or personal data is part of a timetable.
@@ -372,6 +473,13 @@ another rule in this document says "Planner access" or "the Tools module", it me
 - **Who published (BR-PLAN-59):** who published, scheduled or unpublished each timetable, and when, is recorded and can't be
   edited. It names a staff member, so it's shown only to those who may plan, never in staff payloads. It's kept with the
   timetable, past timetables included.
+- **Who is planned (agreed 2026-12-17):** the Staff to plan list holds positions only, no personal data.
+  A planner without HR access doesn't need anyone's position or Last Working Day to plan; the server decides who is planner
+  staff and sends planners only the result (BR-PLAN-53's list is unchanged). **Under Q24 (a)** a planner also learns a future
+  leaver's Last Working Day: it widens BR-PLAN-53 by one field, for planner staff who are leaving only. A resignation is often
+  kept quiet until it's announced; the user chose to show it (question 24 (a), 2026-12-17). A leaver's past timetables keep their name, as
+  the school's record. Changes to the Staff to plan list aren't logged (as with other planning settings); who changed it last
+  isn't kept.
 
 ## 9. Notifications and reports
 "New timetable" notification (category School, switch-off-able) to the branch's staff on go-live; opens their Timetable. Export
@@ -379,6 +487,11 @@ of the week (Excel) with a class sheet per class (subject only). Staff Home show
 Once BR-PLAN-47 is built, "the people with Planner access" told by BR-PLAN-41 and 42 are everyone who may plan (the function,
 and admins), every branch's planners included (BR-PLAN-49). No new notification: a publish by one planner isn't announced to
 the others (open question 21 (c)).
+**Who is planned (agreed 2026-12-17):** when a leaver's or an unticked person's blocks make the live
+timetable break a rule, or stop a scheduled one going live, the people who may plan are told through BR-PLAN-41 and 42 (no new
+notification). **Q24 (a)** adds one: when HR saves a Last Working Day for someone on a published or scheduled timetable, the
+people who may plan are told who, their last day and which branches (BR-PLAN-71). The "New timetable" notification still goes
+to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
 
 ## 10. Non-functional needs
 - Rules are checked in the browser for instant feedback (grey closed time, "can't drop" cursor) **and** on the server, which is
@@ -389,6 +502,9 @@ the others (open question 21 (c)).
   hiding the link. A role change applies from the person's next request. More people will plan at once than today (a
   Supervisor per branch as well as the Principal), on the same branch's working copy too: see §11.
 - The staff day grid and Next up use the phone's clock, refreshed every minute. They must work at phone width.
+- **Who is planned (BR-PLAN-60 to 72):** "has left" turns over at midnight Malaysia time, not on the server's or browser's
+  clock; an editor left open overnight shows the change on its next refresh, and the server refuses a leaver from 00:00 on
+  the day after their Last Working Day. Every rule is checked on the server too; hiding a chip is never the only guard.
 
 ## 11. Edge cases
 - A teacher removed from a branch after planning; a deleted subject or class; two timetables scheduled for the same date (the later
@@ -435,6 +551,35 @@ the others (open question 21 (c)).
     as with the school-events functions.
   - *Release day:* a school-built role with Tools gets the function once (BR-PLAN-52). A role added with Tools after release
     doesn't plan unless the function is ticked too.
+- **Who is planned (agreed 2026-12-17), cases the build must handle:**
+  - *Leavers on today's live timetables.* On release, anyone already past their Last Working Day who is still on a published
+    timetable makes it break a rule at once (red warning, planners notified, BR-PLAN-63). **Before release**, list for the
+    user how many such people and blocks there are on the test site and production, so it doesn't come as a surprise.
+  - *Depends on BR-PLAN-37 to 42 (agreed, not built).* BR-PLAN-63 uses the "breaks a rule" marking, the Publish check and the
+    live / scheduled warnings. **First slice**, which can ship before them: BR-PLAN-60 to 62 and 64 to 68 (leavers and
+    unticked staff out of the Planner and Auto-plan, refused on every path, the Staff to plan page with its defaults), plus,
+    from BR-PLAN-63, Publish and scheduling **refused while any block is on someone not planned**, saying who and how many
+    (a lesson on someone who isn't there is the child-safety case of BR-PLAN-44). In that slice their blocks may show with
+    the existing "That teacher isn't available any more." reason. BR-PLAN-69 to 72 and the rest of 63 can follow with
+    BR-PLAN-36 to 42. The build order is the architect's.
+  - *A staff member at two branches* leaves both at once, and an unticked position counts at every branch (one school-wide
+    list, BR-PLAN-64).
+  - *A promotion or transfer to an unticked position* (e.g. a teacher moves to the office) takes them out of planning from the
+    save of the new position on the staff record. A Career History record dated in the future doesn't change the staff record's
+    position until it's saved there, as today.
+  - *A removed record* (deleted from the staff list) was already out of the Planner; the server refuses it as "That teacher
+    isn't available any more." Its blocks are treated as a leaver's (BR-PLAN-63).
+  - *Someone with a Join Date still to come* (a new hire starting in January) is planner staff today, so next year's timetable
+    can be planned with them. A timetable **published now** with them on it puts them on the live timetable before they start.
+    That mirrors BR-PLAN-72 and isn't covered (not asked for); a candidate for the backlog if the user wants it.
+  - *Everything unticked:* allowed. The Planner shows only placeholders, with an empty state pointing to Settings → Operations →
+    Staff to plan.
+  - *The planner's own position unticked:* changes nothing about their right to plan (BR-PLAN-64).
+  - *A position deleted in Settings → Positions* leaves the list. Its staff have no position after that, so they follow the No
+    position tick (how a position in use is deleted is `org-structure.md`'s, unchanged).
+  - *Two people change the list at once:* the last save wins. Low risk; not handled.
+  - *Mine for someone not planned:* they keep seeing any blocks still on the published timetable until it's fixed; a leaver
+    can't sign in anyway (`staff-records.md`).
 
 ## 12. Open questions
 | # | Question | Options | Recommendation | Answer |
@@ -461,6 +606,11 @@ the others (open question 21 (c)).
 | 20 | **What may a planner see of colleagues' staff records?** Today the Tools module gets every colleague's full record without pay: phone number and date of birth included. Giving planning to every Supervisor would give them all that too. | (a) As Tools today: the full record without pay. (b) Planning fields only: name, colour, branches, working days and hours, lunch break, allowed subjects and classes. | **(b)**. The Planner doesn't use phone numbers or dates of birth. Under PDPA ⚠ a school should give staff data only to those who need it (General and Security Principles; to confirm with JPDP). Separately: should the **Tools module** itself also stop getting phone and date of birth? It has no use for them either (a question for you and the architect). | **(b) "Planning fields only"** — user, 2026-12-14. The Tools module loses full records too (main session, ADR 0034) → BR-PLAN-53, AC-PLAN-62, 69 |
 | 21 | **Should publishing be separate from planning?** A Supervisor can now put a new timetable live for a whole branch's staff. | (a) One function: whoever plans also publishes, schedules and unpublishes. (b) Two functions, "Plan the timetable" and "Publish the timetable" (publish includes plan, as with school events): the Supervisor plans and saves drafts, and the Principal publishes. (c) As (a), and everyone else who may plan is told when a timetable is published. | **(a)**. That's how it works today, and what you asked for ("plan the timetable"). Publishing already refuses anything unsafe (BR-PLAN-38, 44 once built). If a school later wants the Principal to sign off, (b) can be added without changing (a)'s holders. | Open. **Working answer: (a)** → BR-PLAN-54 |
 | 22 | **Record who published?** With several planners, nobody can tell today who put a timetable live, scheduled or unpublished it. | (a) Not recorded, as today. (b) Record who and when (Malaysia time) for publish, schedule and unpublish, and show it on the Planner home ("Published by … on 3 January"). | **(b)**. When staff follow a wrong timetable, the school needs to know who to ask. | **(b) "Yes, record and show it"** — user, 2026-12-14 → BR-PLAN-59, AC-PLAN-70 to 72 |
+| 23 | What happens to the blocks of someone who has left, or whose position is unticked? | (a) The blocks stay and break a rule (marked; Publish refused; the live timetable keeps running with a red warning; planners told). Auto-plan re-plans them onto planner staff; a locked lesson keeps its class and time and only gets a new teacher. (b) Removed by themselves from the working copy and drafts. (c) Left alone, unmarked. | **(a)**. Nothing leaves a timetable by itself (house rule), yet no class is published on someone who isn't there. Uses the rules already agreed for detail changes (BR-PLAN-37 to 42). | **(a)**: main session default 2026-12-17, not asked → BR-PLAN-63, AC-PLAN-76, 77 |
+| 24 | **Should planners see that someone is leaving, before they go?** A Supervisor who plans may not know a colleague resigned. A resignation is often kept quiet until it's announced. | (a) Yes: the person's chip shows "Last day 31 Dec", and planners are notified when HR saves a Last Working Day for someone on a live or scheduled timetable. (b) No: they're planned as usual and drop out the day after their last day; planners find out then, from the red warning. | **(a)**. A class whose teacher leaves needs planning before the day, not after (child safety, ratios). HR controls the timing: it can wait to enter the date until the resignation is announced. Either way, HR is told when saving (BR-PLAN-70). | **(a) "Show it"** — user, 2026-12-17 (through the main session) → BR-PLAN-71, AC-PLAN-86, 87 |
+| 25 | The defaults: what's ticked on release, for new positions and for staff with no position? | Release: (a) every position ticked; (b) only positions with someone planned today. New positions: (a) ticked when added; (b) unticked. No position: (a) its own "No position" tick, ticked; (b) always planned; (c) never planned. | **(a), (a), (a).** The safest: nothing anyone plans today disappears on release (only leavers go, which is the fix). A new teaching position never silently hides its staff; a new non-teaching one shows until unticked, which the planner will see. Staff with no position follow one tick like everyone else (not everyone has a position). | **(a), (a), (a)**: main session default 2026-12-17, not asked → BR-PLAN-65, 67, AC-PLAN-81, 82 |
+| 26 | Where does the list live, and who may change it? | (a) Its own page, Settings → Operations → Staff to plan, beside Classes, Subjects, Task categories and Working day; anyone who may plan, and admins. (b) A "Planned" tick on each position in Settings → Positions (HR, admins). | **(a)**. It's the Planner's own setting (the user's ask, via the main session); positions also hold pay, which planners mustn't see (BR-PLAN-53). | **(a)**: main session 2026-12-17 ("the Planner's own setting") → BR-PLAN-64, 68, AC-PLAN-84 |
+| 27 | Does an unticked position also stay out of tasks (e.g. an admin clerk on gate duty)? | (a) Yes: not planned means no lessons and no tasks. (b) Unticked staff may still be put on tasks by hand. (c) As (a), plus a later per-person exception. | **(a)**. One clear rule. A school whose clerk does gate duty keeps that position ticked and gives the clerk no subjects or classes. A per-person exception is a later idea, not asked for. | **(a)**: main session default 2026-12-17, not asked → BR-PLAN-62, AC-PLAN-79 |
 
 ## 13. Implementation notes (for developers)
 - Rules: `services/planner/rules.logic.ts` (server) + `pages/planner/plannerRules.ts`, `taskRules.ts`, `dropCheck.ts` (browser) —
@@ -501,6 +651,24 @@ the others (open question 21 (c)).
     `task-categories`), `utils/landingPath.ts` `MODULE_HOME.TOOLS` (lands on the Planner).
   - Saving the working copy (`PUT /blocks/replace`) replaces the branch's whole week: the last save wins (§11).
   - `savedTimetables` has `publishedAt` and `publishAt`, no "by whom" today; BR-PLAN-59 adds it (who published, scheduled, unpublished; ADR 0034).
+- **Who is planned (BR-PLAN-60 to 72), as found in the code 2026-12-17:**
+  - "Has left" today: `hasLeft(resignedAt)` in `services/staffAccess.service.ts` (Malaysian day; true from the day after the
+    Last Working Day), used for sign-in. `Teacher.resignedAt` **is** the Last Working Day (Edit Teacher → Employment). Removing a
+    staff record sets `isActive = false` and stamps `resignedAt` (`deleteTeacher`). Setting a Last Working Day leaves
+    `isActive = true`, which is why leavers still show.
+  - The Planner filters on `isActive` only: server `planContext()` (`services/planner/planner.service.ts`, feeds every rule
+    check and Auto-plan) and browser `usePlannerData.ts` (`teachers`), `timeline.ts`, `exportTimetable.ts`, `PlannerPage.tsx`
+    (Details → Teachers list). A teacher missing from `planContext` already gets "That teacher isn't available any more."
+    (`rules.logic.ts`).
+  - Auto-plan's tasks "for each teacher" take every branch teacher with working hours (`autoPlan.logic.ts`,
+    `branchTeachers`), so cooks and clerks get a lunch planned today.
+  - Planners without HR access get `PLANNING_FIELDS` (`controllers/staffRecordAccess.ts`): no `positionId`, no `resignedAt`.
+    So the server should decide "planner staff" (filter or flag) rather than send position or last day to planners (BR-PLAN-53;
+    AC-PLAN-90). Under Q24 (a) only a future leaver's last day is added.
+  - Positions: table `Position` (`positionId`, `sortOrder`); staff `Teacher.positionId` (nullable). No "planned" flag exists.
+    Placeholders: `PlaceholderTeacher`, no position.
+  - Dev data 2026-12-17: 8 positions (Academic: Supervisor, Senior EI, Junior EI, Assistant EI; Management: Principal, Shadow
+    Principal; Support Team: Staff, Admin); no active staff without a position on dev, but it's allowed.
 - Tests: `tests/unit/plannerDetails.test.ts`, `staffTimetableView.test.ts`, `plannerBranchHours.test.ts` (frontend);
   `tests/integration/planner.staffTimetable.test.ts` (backend).
 
@@ -530,3 +698,5 @@ the others (open question 21 (c)).
 | 2026-12-14 | **Who may plan the timetable (Draft).** The user: "supervisor should be able to plan the timetable". Added BR-PLAN-47 to 58: a "Plan the timetable" function (Operation module), by default for the Supervisor, Operations Manager and Principal roles and admins, whole school, publishing included, none of the rest of Tools; HR, school events and personal tasks unchanged. Working defaults from the main session (not asked of the user); open questions 19 to 22 (Tools alone, what a planner sees of staff records, publish separate, who published) have working answers. Added UC-PLAN-12, AC-PLAN-54 to 67, user stories, edge cases and implementation notes. Actors, owner, BR-PLAN-18, 45 and §10 point to the change. FB-36. |
 | 2026-12-14 | **Who may plan: Agreed.** User answers: Q20 "Planning fields only"; Q22 "Yes, record and show it" (new BR-PLAN-59, AC-PLAN-70 to 72); Q19, the user confirmed "what i mean is the planner", and the main session decided (b) on the architect's recommendation (ADR 0034). Aligned with ADR 0034: the release-day grant gives each school-built Tools role the Operation module as well as the function (BR-PLAN-52, AC-PLAN-68); the Tools module no longer gets full staff records (BR-PLAN-53, AC-PLAN-69); Settings → Working day opens to planners (BR-PLAN-48 (7), AC-PLAN-67). Two planners on one branch: accepted for now (`KNOWN-DEBT.md`), fix is FB-37. Only Q21 stays open (working answer (a), BR-PLAN-54). |
 | 2026-12-14 | **Aligned with the build on dev and the designer's spec** (BA working defaults, not asked of the user). BR-PLAN-47: quotes the function's description exactly as built; BR-PLAN-48 to 57 stay the meaning. BR-PLAN-59: "schedule cancelled" is recorded as its own action; only the latest action is kept; the scheduler counts as the publisher, dated the day it went live; the designer's wording and short dates ("14 Dec", the year only outside the current Malaysian year), "Scheduled by ⟨name⟩" with no date beside the "Publishes on" pill, "Was published by", "Schedule cancelled by"; no name when unknown. AC-PLAN-70 and 71 rewritten to match. BR-PLAN-55: closes an older gap found in code review (HR for one team could change lunch break and allowed subjects and classes of staff outside their team): outside their team, HR changes nothing; a non-HR caller changes those three fields only with "Plan the timetable". New AC-PLAN-73. Backlog FB-104 (Upcoming Events tile on the Manager view; not part of this change). |
+| 2026-12-17 | **Who is planned (Agreed, not built).** The user: "resign teacher should not show here. and some staff is not a teacher, so allow user to tick what position staff to use", then "fix the still showing resign teacher problem, and some staff is not teacher, they shouldn't be auto plan". Added BR-PLAN-60 to 72, AC-PLAN-74 to 90, UC-PLAN-13 and 14, user stories, data, notification and edge-case notes, open questions 23 to 27 and implementation notes. Staff who have left (the day after their Last Working Day, as for signing in) and staff in positions not ticked in the new Settings → Operations → Staff to plan are out of the Planner and Auto-plan on every path; their blocks are never removed by themselves and break a rule. Main session defaults (not asked): Q23 blocks stay and break a rule, locked lessons get a new teacher from Auto-plan; Q25 every position and "No position" ticked on release, new positions ticked; Q26 the Planner's own page, changed by planners and admins; Q27 not planned means no tasks either. Only Q24 (planners see a future leaver's last day and are told) is open, working answer (a). BR-PLAN-39 gains the "not planner staff" case. A first slice that can ship before BR-PLAN-37 to 42 is set out in §11. Backlog FB-106. |
+| 2026-12-17 | **Q24 answered by the user: (a) "Show it".** Planners see a future leaver's last day on their chip ("Last day 31 Dec") and are notified when HR saves a last day for someone on a live or scheduled timetable (BR-PLAN-71, AC-PLAN-86, 87). No open questions remain for who is planned. |
