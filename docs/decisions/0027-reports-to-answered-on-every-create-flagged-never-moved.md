@@ -2,6 +2,9 @@
 
 - **Status:** Proposed
 - **Recorded:** 2026-12-04
+- **Note, 2026-12-18:** "Current" below is now one function, `isCurrentStaff` (`services/staffAccess.service.ts`), which
+  `reportsTo.service.ts` uses. "The same rule as sign-in" holds only for the date: sign-in and the session check still
+  test `hasLeft` alone, not `isActive` (`KNOWN-DEBT.md`, "Sign-in still decides 'left' by the Last Working Day alone").
 
 ## Context
 A person's team is the reporting line (0003), so `Teacher.reportsToTeacherId` decides who sees their records. Three routes

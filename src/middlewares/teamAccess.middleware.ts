@@ -133,13 +133,39 @@ export function pointsGranter(param = 'teacherId') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param)) { res.status(403).json({ message: 'You can’t grant points to yourself.' }); return; }
     if (isAdminRole(req.user?.role)) { next(); return; }
-    const grants = await resolveGrants(req.user!.id);
-    if (!grants.modules.has(MODULES.HR) || !grants.views.has(POINTS_GRANT_VIEW)) {
+    if (!(await holdsGrantPoints(req))) {
       res.status(403).json({ message: 'Granting points isn’t part of your access.' }); return;
     }
     const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
     if (!inStaffScope(scope, req.params[param])) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
     next();
+  };
+}
+
+/** Holds "Grant points" (BR-PTS-31): admins, or the HR module with it. Whose points is the scope's; never one's own. */
+export async function holdsGrantPoints(req: Request): Promise<boolean> {
+  if (isAdminRole(req.user?.role)) return true;
+  const { modules, views } = await resolveGrants(req.user!.id);
+  return modules.has(MODULES.HR) && views.has(POINTS_GRANT_VIEW);
+}
+
+/** May correct or remove a grant or deduction (BR-PTS-8): admins, or whole-school HR holding "Grant points". */
+export async function holdsPointsCorrect(req: Request): Promise<boolean> {
+  if (isAdminRole(req.user?.role)) return true;
+  const { modules, views } = await resolveGrants(req.user!.id);
+  return modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW) && views.has(POINTS_GRANT_VIEW);
+}
+
+/**
+ * HR's staff points list (B10): admins, or the HR module with "Grant points" or Whole-school HR. Whose points they see
+ * is their staff scope (staffPointsFor) — their team, or everyone with Whole-school HR.
+ */
+export function pointsReader() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isAdminRole(req.user?.role)) { next(); return; }
+    const { modules, views } = await resolveGrants(req.user!.id);
+    if (modules.has(MODULES.HR) && (views.has(POINTS_GRANT_VIEW) || views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
+    res.status(403).json({ message: 'Staff points are for HR with “Grant points” or whole-school HR.' });
   };
 }
 
@@ -149,9 +175,7 @@ export function pointsGranter(param = 'teacherId') {
  */
 export function pointsCorrector() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isAdminRole(req.user?.role)) { next(); return; }
-    const { modules, views } = await resolveGrants(req.user!.id);
-    if (modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW) && views.has(POINTS_GRANT_VIEW)) { next(); return; }
+    if (await holdsPointsCorrect(req)) { next(); return; }
     res.status(403).json({ message: 'Correcting points is for whole-school HR with “Grant points”.' });
   };
 }

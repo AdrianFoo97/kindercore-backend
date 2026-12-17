@@ -4,6 +4,7 @@ import {
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
   myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
+  rewardRedeemedMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -101,6 +102,42 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(body).toHaveLength(300);
     expect(body!.endsWith('x…')).toBe(true);
     expect(title.length).toBeLessThanOrEqual(191);
+  });
+
+  it('tells whole-school HR a reward was redeemed — which reward, by whom, how many points — “to deliver”, opening HR’s rewards list at that reward (B11)', () => {
+    const msg = { redemptionId: 'rd-1', name: 'Tina Teacher', label: 'Lunch voucher', points: 350, lastWorkingDay: null, hasLeft: false };
+    expect(rewardRedeemedMessage(msg)).toEqual({
+      kind: 'REWARD_REDEEMED', title: 'Reward redeemed: Lunch voucher — Tina Teacher', body: '350 points spent · to deliver', link: '/hr/rewards?r=rd-1',
+    });
+    expect(rewardRedeemedMessage({ ...msg, points: 1 }).body).toBe('1 point spent · to deliver');
+    // A removed record with no Last Working Day saved has no day to show.
+    expect(rewardRedeemedMessage({ ...msg, hasLeft: true }).body).toBe('350 points spent · to deliver');
+  });
+
+  it('tells HR the last day of someone leaving — “Last day 31 Dec” — or the day someone left — “Left 30 Nov” — so the reward is delivered in time (B11, BR-PTS-37)', () => {
+    const msg = { redemptionId: 'rd-1', name: 'Tina Teacher', label: 'Lunch voucher', points: 80 };
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-12-31', hasLeft: false }).body).toBe('80 points spent · Last day 31 Dec');
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-11-30', hasLeft: true }).body).toBe('80 points spent · Left 30 Nov');
+    // The day as saved — never moved by a time zone: 1 January stays 1 Jan.
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2027-01-01', hasLeft: false }).body).toBe('80 points spent · Last day 1 Jan');
+  });
+
+  it('keeps the redeemed-reward link whole when the id has characters a web address can’t hold, and its title within 191 characters (B11)', () => {
+    const msg = { redemptionId: 'a/b c', name: 'Tina', label: 'L'.repeat(300), points: 5, lastWorkingDay: null, hasLeft: false };
+    expect(rewardRedeemedMessage(msg).link).toBe('/hr/rewards?r=a%2Fb%20c');
+    expect(rewardRedeemedMessage(msg).title.length).toBeLessThanOrEqual(191);
+  });
+
+  it('offers “Reward redeemed” only to whole-school HR and admins — not a Team Lead with “Grant points” — under Recruitment & HR in Settings → Notifications (B11)', () => {
+    expect(NOTIFICATION_EVENTS.find(e => e.kind === 'REWARD_REDEEMED')).toMatchObject({
+      label: 'Reward redeemed', category: 'Recruitment & HR', description: 'A staff member redeems a reward for you to deliver.',
+    });
+    const teamLead = { modules: ['HR'], functions: ['HR_POINTS_GRANT'] };
+    const wholeSchoolHr = { modules: ['HR'], functions: ['HR_SEE_ALL_STAFF'] };
+    expect(mayReceive('REWARD_REDEEMED', [wholeSchoolHr], false, true)).toBe(true);
+    expect(mayReceive('REWARD_REDEEMED', [teamLead], false, true)).toBe(false);
+    expect(mayReceive('REWARD_REDEEMED', [], false, true)).toBe(false);
+    expect(mayReceive('REWARD_REDEEMED', [], true, false)).toBe(true);
   });
 
   it('names the rewards notification “Your rewards” in Settings → Notifications, covering a reward delivered, approved or cancelled', () => {

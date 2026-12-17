@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RM_VALUE_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isEarned, isRmValue,
-  kindForAdjustment, replayBalances, totalBalance,
+  kindForAdjustment, latestGrantByPerson, pointsStaffRows, replayBalances, totalBalance,
+  type LastGrant, type StaffPointsPerson, type StaffPointsRow, type StaffPointsSums,
 } from '../../services/points.logic.js';
 
 // The points ledger's rules (points-rewards.md BR-PTS-9, 35; ADR 0037): which rows count as "earned", which HR may correct,
@@ -168,5 +169,120 @@ describe('A reward’s RM value — what the server keeps (BR-PTS-26)', () => {
     expect(isRmValue('99999999.99')).toBe(true);
     expect(isRmValue('100000000')).toBe(false);
     expect(isRmValue('100000000.00')).toBe(false);
+  });
+});
+
+describe('HR’s staff points list — who is on it and what each row says (B10)', () => {
+  /** 17 December 2026, noon in Malaysia. 16:00 UTC is midnight in Malaysia. */
+  const NOW = new Date('2026-12-17T04:00:00Z');
+  const person = (teacherId: string, name: string, over: Partial<StaffPointsPerson> = {}): StaffPointsPerson =>
+    ({ teacherId, name, positionName: 'Teacher', isActive: true, resignedAt: null, ...over });
+  const PEOPLE = [
+    person('t-zed', 'Zara Zain'),
+    person('t-aina', 'Aina Azman', { positionName: null }),
+    person('t-me', 'Mona Manager'),
+    person('t-out', 'Otto Outsider'),
+    person('t-lily', 'Lily Leaver', { resignedAt: new Date('2026-12-10T00:00:00Z') }),
+    person('t-rex', 'Rex Removed', { isActive: false }),
+    person('t-sam', 'Sam Soon', { resignedAt: new Date('2026-12-17T00:00:00Z') }),
+    person('t-old', 'Olga Old-outsider', { resignedAt: new Date('2026-11-01T00:00:00Z') }),
+  ];
+  const SUMS = new Map<string, StaffPointsSums>([
+    ['t-zed', { balance: 125, earnedThisMonth: 150 }],
+    ['t-lily', { balance: 40, earnedThisMonth: 0 }],
+    ['t-me', { balance: 999, earnedThisMonth: 999 }],
+  ]);
+  const LAST_GRANTS = new Map<string, LastGrant>([
+    ['t-zed', { date: '2026-12-15', label: 'Sports day help' }],
+    ['t-lily', { date: '2026-11-20', label: 'Parent thanks' }],
+    ['t-me', { date: '2026-12-16', label: 'Mine' }],
+  ]);
+  /** The reader's team: everyone but Otto and Olga. */
+  const TEAM = new Set(['t-zed', 't-aina', 't-me', 't-lily', 't-rex', 't-sam']);
+  const rowsFor = (opts: { left?: boolean; viewer?: string | null; inScope?: (id: string) => boolean; now?: Date } = {}) =>
+    pointsStaffRows(PEOPLE, SUMS, LAST_GRANTS, {
+      inScope: opts.inScope ?? (id => TEAM.has(id)), viewerTeacherId: opts.viewer === undefined ? 't-me' : opts.viewer,
+      left: opts.left ?? false, now: opts.now ?? NOW,
+    });
+  const names = (r: { staff: StaffPointsRow[] }) => r.staff.map(s => s.name);
+
+  it('lists the current staff the reader may see, sorted by name — never the reader themselves, nor anyone outside their team', () => {
+    expect(names(rowsFor())).toEqual(['Aina Azman', 'Sam Soon', 'Zara Zain']);
+  });
+
+  it('gives each person their balance, this month’s earned points and their last grant — 0, 0 and no last grant for someone with no points history', () => {
+    const { staff } = rowsFor();
+    expect(staff.find(s => s.teacherId === 't-zed')).toEqual({
+      teacherId: 't-zed', name: 'Zara Zain', positionName: 'Teacher',
+      balance: 125, earnedThisMonth: 150, lastGrant: { date: '2026-12-15', label: 'Sports day help' }, lastWorkingDay: null, hasLeft: false,
+    });
+    expect(staff.find(s => s.teacherId === 't-aina')).toEqual({
+      teacherId: 't-aina', name: 'Aina Azman', positionName: null,
+      balance: 0, earnedThisMonth: 0, lastGrant: null, lastWorkingDay: null, hasLeft: false,
+    });
+  });
+
+  it('lists those who have left — a Last Working Day that has passed, or a removed record — only when asked, and counts them either way', () => {
+    const current = rowsFor();
+    const left = rowsFor({ left: true });
+    expect(names(left)).toEqual(['Lily Leaver', 'Rex Removed']);
+    expect(left.staff.find(s => s.teacherId === 't-lily')).toMatchObject({
+      balance: 40, lastGrant: { date: '2026-11-20', label: 'Parent thanks' }, lastWorkingDay: '2026-12-10', hasLeft: true,
+    });
+    expect(left.staff.find(s => s.teacherId === 't-rex')).toMatchObject({ lastWorkingDay: null, hasLeft: true });
+    // Olga left too, but outside the reader's team: she isn't counted.
+    expect(current.leftCount).toBe(2);
+    expect(left.leftCount).toBe(2);
+  });
+
+  it('keeps someone on the current list on their Last Working Day, with that day shown, and moves them to the left list from midnight in Malaysia', () => {
+    const lastMinute = new Date('2026-12-17T15:59:00Z'); // 11:59pm on the 17th
+    expect(rowsFor({ now: lastMinute }).staff.find(s => s.teacherId === 't-sam')).toMatchObject({ lastWorkingDay: '2026-12-17', hasLeft: false });
+    const midnight = new Date('2026-12-17T16:00:00Z'); // midnight, the 18th
+    expect(names(rowsFor({ now: midnight }))).not.toContain('Sam Soon');
+    expect(rowsFor({ now: midnight, left: true }).staff.find(s => s.teacherId === 't-sam')).toMatchObject({ lastWorkingDay: '2026-12-17', hasLeft: true });
+    expect(rowsFor({ now: midnight }).leftCount).toBe(3);
+  });
+
+  it('shows a reader who may see everyone, with no staff record of their own, every current member of staff', () => {
+    const everyone = rowsFor({ inScope: () => true, viewer: null });
+    expect(names(everyone)).toEqual(['Aina Azman', 'Mona Manager', 'Otto Outsider', 'Sam Soon', 'Zara Zain']);
+    expect(everyone.leftCount).toBe(3);
+  });
+
+  it('lists nobody, and counts no leavers, for a reader whose team is empty', () => {
+    expect(rowsFor({ inScope: () => false })).toEqual({ staff: [], leftCount: 0 });
+  });
+});
+
+describe('HR’s staff points list — each person’s last grant (B10)', () => {
+  const at = (iso: string) => new Date(iso);
+  const grant = (teacherId: string, date: string, label: string, createdAt: string) => ({ teacherId, date, label, createdAt: at(createdAt) });
+
+  it('keeps each person’s grant on their latest day, with what it was for — whatever order the rows come in', () => {
+    const latest = latestGrantByPerson([
+      grant('t-mia', '2026-11-03', 'Old grant', '2026-11-03T01:00:00Z'),
+      grant('t-mia', '2026-12-15', 'Sports day help', '2026-12-15T01:00:00Z'),
+      grant('t-mia', '2026-12-01', 'Written later, dated earlier', '2026-12-16T09:00:00Z'),
+      grant('t-zed', '2026-10-20', 'Parent thanks', '2026-10-20T02:00:00Z'),
+    ]);
+    expect(latest).toEqual(new Map([
+      ['t-mia', { date: '2026-12-15', label: 'Sports day help' }],
+      ['t-zed', { date: '2026-10-20', label: 'Parent thanks' }],
+    ]));
+  });
+
+  it('takes the one written last when someone had several grants on their latest day', () => {
+    const rows = [
+      grant('t-mia', '2026-12-15', 'Morning grant', '2026-12-15T01:00:00Z'),
+      grant('t-mia', '2026-12-15', 'Afternoon grant', '2026-12-15T07:00:00Z'),
+      grant('t-mia', '2026-12-15', 'Lunch grant', '2026-12-15T04:00:00Z'),
+    ];
+    expect(latestGrantByPerson(rows).get('t-mia')).toEqual({ date: '2026-12-15', label: 'Afternoon grant' });
+    expect(latestGrantByPerson([...rows].reverse()).get('t-mia')).toEqual({ date: '2026-12-15', label: 'Afternoon grant' });
+  });
+
+  it('has no last grant for anyone with no grants', () => {
+    expect(latestGrantByPerson([])).toEqual(new Map());
   });
 });

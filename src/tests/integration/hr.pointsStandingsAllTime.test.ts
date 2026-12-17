@@ -70,7 +70,8 @@ afterAll(async () => { await pool.end(); });
 const listed = (rows: { rank: number; displayName: string; pts: number }[]) => rows.map(r => `${r.rank} ${r.displayName} ${r.pts}`);
 async function earnedInTotal(teacherId: string) {
   const r = res();
-  await getTeacherPoints(reqWith({ params: { teacherId } }), r);
+  // Read by the person themselves: the route always has a signed-in reader (whose rights the reply's viewer flags show, B10).
+  await getTeacherPoints(reqWith({ params: { teacherId }, user: { id: 'u-self', email: 'self@kindertech.test', role: 'USER', teacherId } }), r);
   return (r.body.balance as { lifetimeEarned: number }).lifetimeEarned;
 }
 

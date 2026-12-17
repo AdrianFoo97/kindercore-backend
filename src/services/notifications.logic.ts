@@ -7,7 +7,7 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
 
 export interface NotificationMessage { kind: NotificationKind; title: string; body: string | null; link: string }
 
@@ -64,6 +64,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'NEW_APPLICATION', category: 'Recruitment & HR', label: 'New job application', description: 'Someone applies through the job application form.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'NEW_STAFF_JOIN', category: 'Recruitment & HR', label: 'New staff joining', description: 'A new joiner sends the New staff form and waits for approval.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'ONBOARDING_SELF_DONE', category: 'Recruitment & HR', label: 'New staff finished their checklist', description: 'A new joiner ticks off their own onboarding checklist — ready for HR to complete.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
+  { kind: 'REWARD_REDEEMED', category: 'Recruitment & HR', label: 'Reward redeemed', description: 'A staff member redeems a reward for you to deliver.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'APPRAISAL_SIGN_OFF', category: 'Recruitment & HR', label: 'Appraisal ready for sign-off', description: 'An appraisal you sign off has been scored and is waiting for you.', audience: SIGN_OFF_AUDIENCE },
   { kind: 'INCIDENT_REPORTED', category: 'Operation', label: 'Incident reported', description: 'A staff member reports an incident involving a child.', audience: only(MODULES.OPERATION, 'OPERATION_INCIDENT_MANAGE') },
   { kind: 'FACILITY_REPORTED', category: 'Operation', label: 'Facility issue reported', description: 'Something broken or unsafe is reported (door, furniture, plumbing…).', audience: only(MODULES.OPERATION, 'OPERATION_FACILITY_MANAGE') },
@@ -278,6 +279,29 @@ export function myRewardCancelledMessage(r: { teacherId: string; redemptionId: s
     title: clip(`Reward cancelled: ${r.label} — ${r.points} point${r.points === 1 ? '' : 's'} back`, 191),
     body: clip(r.reason, 300),
     link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
+  };
+}
+
+/** Whole-school HR's redemptions list, where rewards are delivered or cancelled (BR-PTS-24). */
+export const HR_REWARDS_PAGE = '/hr/rewards';
+
+/** '2026-12-31' → '31 Dec'. */
+const dayMonth = (iso: string): string =>
+  new Date(`${iso}T00:00:00Z`).toLocaleString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/**
+ * Someone redeemed a reward: whole-school HR is told, to deliver it (BR-PTS-24) — before their Last Working Day, when one
+ * is saved (BR-PTS-37). Opens HR's redemptions list at that reward.
+ */
+export function rewardRedeemedMessage(r: {
+  redemptionId: string; name: string; label: string; points: number; lastWorkingDay: string | null; hasLeft: boolean;
+}): NotificationMessage {
+  const when = !r.lastWorkingDay ? 'to deliver' : `${r.hasLeft ? 'Left' : 'Last day'} ${dayMonth(r.lastWorkingDay)}`;
+  return {
+    kind: 'REWARD_REDEEMED',
+    title: clip(`Reward redeemed: ${r.label} — ${r.name}`, 191),
+    body: `${r.points} point${r.points === 1 ? '' : 's'} spent · ${when}`,
+    link: `${HR_REWARDS_PAGE}?r=${encodeURIComponent(r.redemptionId)}`,
   };
 }
 

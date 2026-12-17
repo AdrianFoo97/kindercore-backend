@@ -2,7 +2,7 @@ import fs from 'fs';
 import bcrypt from 'bcryptjs';
 import path from 'path';
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
   authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
@@ -72,6 +72,14 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Every reward, retired ones included', path: '/api/points/manage/rewards', allowed: ['hr', 'admin'] },
   // The correction log — every grant corrected or removed, why and by whom (BR-PTS-36): not even the person themselves.
   { what: 'One person’s points correction log', path: `/api/teachers/${OWNER}/points/changes`, allowed: ['hr', 'admin'] },
+  // HR's staff points list (B10): HR with "Grant points" or whole-school HR (the HR persona), and admins — both lists.
+  { what: 'Every staff member’s points balance and last grant', path: '/api/points/staff', allowed: ['hr', 'admin'] },
+  { what: 'The points of staff who have left', path: '/api/points/staff?left=1', allowed: ['hr', 'admin'] },
+  // Whole-school HR's redemptions list and its "To deliver" card (B11): every staff member's rewards, with their RM value.
+  { what: 'Every reward still to deliver, with its RM value', path: '/api/redemptions?view=open', allowed: ['hr', 'admin'] },
+  { what: 'Every reward delivered', path: '/api/redemptions?view=delivered', allowed: ['hr', 'admin'] },
+  { what: 'Every reward cancelled, and why', path: '/api/redemptions?view=cancelled', allowed: ['hr', 'admin'] },
+  { what: 'How many rewards are still to deliver, and how many for leavers', path: '/api/redemptions/summary', allowed: ['hr', 'admin'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },
@@ -261,5 +269,47 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     expect((await lead.call('PUT', '/api/appraisal-analysis/matrix-setting', {})).status).toBe(403);
     // Nor one form's section tags (ADR 0030), whatever the form.
     expect((await lead.call('PUT', '/api/appraisal-analysis/matrix-setting/forms/any-form', { tags: {} })).status).toBe(403);
+  });
+
+  it('shows HR’s staff points list to a Team Lead with “Grant points” for their own team only, and to whole-school HR and an admin for everyone — never the reader themselves — and refuses a Team Lead with the HR module only (B10)', async () => {
+    // Gil leads Mo (built-in Team Lead: HR + "Grant points"); Hal leads Hugo with the HR module only.
+    const stamp = { createdAt: new Date(), updatedAt: new Date() };
+    const extraTeachers = ['t-pts-gil', 't-pts-mo', 't-pts-hal', 't-pts-hugo'];
+    const extraUsers = ['p-pts-gil', 'p-pts-hal'];
+    await db.insert(teachers).values([
+      { id: 't-pts-gil', name: 'Gil Granter', color: '#7c3aed', ...stamp },
+      { id: 't-pts-mo', name: 'Mo Member', color: '#7c3aed', reportsToTeacherId: 't-pts-gil', ...stamp },
+      { id: 't-pts-hal', name: 'Hal HR-only', color: '#7c3aed', ...stamp },
+      { id: 't-pts-hugo', name: 'Hugo Helper', color: '#7c3aed', reportsToTeacherId: 't-pts-hal', ...stamp },
+    ]);
+    await db.insert(authRoles).values({ id: 'role-pts-hr-only', name: 'HR, no points', ...stamp });
+    await db.insert(authRoleModules).values({ id: 'arm-pts-hr-only', authRoleId: 'role-pts-hr-only', module: 'HR', createdAt: new Date() });
+    const passwordHash = await bcrypt.hash(PERSONA_PASSWORD, 4);
+    await db.insert(users).values([
+      { id: 'p-pts-gil', email: 'gil.granter@kindertech.test', name: 'Gil', passwordHash, role: 'USER', activated: true, teacherId: 't-pts-gil', authRoleId: 'builtin:TEAM_LEAD', ...stamp },
+      { id: 'p-pts-hal', email: 'hal.hronly@kindertech.test', name: 'Hal', passwordHash, role: 'USER', activated: true, teacherId: 't-pts-hal', authRoleId: 'role-pts-hr-only', ...stamp },
+    ]);
+    try {
+      const gil = await signIn(server.base, 'gil.granter@kindertech.test', PERSONA_PASSWORD);
+      const hal = await signIn(server.base, 'hal.hronly@kindertech.test', PERSONA_PASSWORD);
+      const idsSeenBy = async (who: Caller) => {
+        const r = await who.call('GET', '/api/points/staff');
+        expect(r.status).toBe(200);
+        return (r.body.staff as { teacherId: string }[]).map(s => s.teacherId).sort();
+      };
+      const everyone = (await db.select({ id: teachers.id }).from(teachers)).map(t => t.id).sort();
+      expect(await idsSeenBy(gil)).toEqual(['t-pts-mo']);
+      expect(await idsSeenBy(callers.hr)).toEqual(everyone);
+      expect(await idsSeenBy(callers.admin)).toEqual(everyone);
+      for (const path of ['/api/points/staff', '/api/points/staff?left=1']) {
+        expect(await hal.call('GET', path), path).toEqual({ status: 403, body: { message: 'Staff points are for HR with “Grant points” or whole-school HR.' } });
+      }
+    } finally {
+      await db.delete(users).where(inArray(users.id, extraUsers));
+      await db.delete(authRoleModules).where(eq(authRoleModules.id, 'arm-pts-hr-only'));
+      await db.delete(authRoles).where(eq(authRoles.id, 'role-pts-hr-only'));
+      await db.update(teachers).set({ reportsToTeacherId: null }).where(inArray(teachers.id, extraTeachers));
+      await db.delete(teachers).where(inArray(teachers.id, extraTeachers));
+    }
   });
 });

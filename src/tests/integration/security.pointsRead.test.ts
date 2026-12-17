@@ -131,8 +131,9 @@ describe('Someone’s reward list and points history', () => {
       expect(r.status, name).toBe(200);
       expect(r.body.map((x: { id: string; voucherCode: string | null }) => [x.id, x.voucherCode]), name).toEqual([['rd-mia', null]]);
     }
-    const desk = await hope.call('GET', '/api/redemptions');
-    expect(desk.body.map((r: { id: string; voucherCode: string | null }) => [r.id, r.voucherCode]).sort())
+    // Both rewards are delivered: they're on the Delivered view of HR's list (B11), which pages its rows.
+    const desk = await hope.call('GET', '/api/redemptions?view=delivered');
+    expect(desk.body.rows.map((r: { id: string; voucherCode: string | null }) => [r.id, r.voucherCode]).sort())
       .toEqual([['rd-mia', 'KC-LUNCH-9F4M'], ['rd-otto', 'OTTO-CODE-1']]);
   });
 
@@ -353,7 +354,8 @@ describe('Cancelling a reward, and who did it (BR-PTS-25, 39, 85; AC-PTS-30, 81)
       const list = (await who.call('GET', '/api/teachers/t-member/rewards')).body as { id: string; voucherCode: string | null }[];
       expect(list.find(r => r.id === 'rd-p1')?.voucherCode, name).toBeNull();
     }
-    const desk = (await hope.call('GET', '/api/redemptions')).body as { id: string; voucherCode: string | null }[];
+    const desk = (await hope.call('GET', '/api/redemptions?view=cancelled')).body.rows as { id: string; voucherCode: string | null }[];
+    expect(desk.map(r => r.id)).toContain('rd-p1');
     expect(desk.find(r => r.id === 'rd-p1')?.voucherCode).toBeNull();
     expect(JSON.stringify(await mia.call('GET', '/api/teachers/t-member/rewards'))).not.toContain('KC-VOID-0001');
   });
@@ -372,7 +374,7 @@ describe('Cancelling a reward, and who did it (BR-PTS-25, 39, 85; AC-PTS-30, 81)
       (await hope.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'Out of stock' })).body,
       (await ada.call('PATCH', '/api/redemptions/rd-p2', { status: 'delivered' })).body,
       (await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).body,
-      (await hope.call('GET', '/api/redemptions')).body,
+      ...await Promise.all(['open', 'delivered', 'cancelled'].map(async view => (await hope.call('GET', `/api/redemptions?view=${view}`)).body)),
     ];
     for (const who of [mia, lead, hope, ada]) {
       answers.push((await who.call('GET', '/api/teachers/t-member/rewards')).body);

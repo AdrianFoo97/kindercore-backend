@@ -221,7 +221,8 @@ describe('Staff are never sent an RM value, or who delivered or cancelled a rewa
     expect((await hope.call('PATCH', `/api/redemptions/${r.body.id}`, { status: 'pending', voucherCode: 'KC-SOON-0001', instructions: 'Collect it from the office.' })).status).toBe(200);
     expect((await mia.call('GET', `/api/redemptions/${r.body.id}`)).body).toMatchObject({ voucherCode: 'KC-SOON-0001', instructions: 'Collect it from the office.' });
     expect((await ada.call('POST', `/api/redemptions/${r.body.id}/cancel`, { reason: 'Out of stock' })).status).toBe(200);
-    expect((await storedRedemption(r.body.id)).instructions).toBe('Collect it from the office.'); // kept on the server
+    // Cleared on the server too, like the voucher code (BR-PTS-85, changed 2026-12-18) — nothing left to send.
+    expect(await storedRedemption(r.body.id)).toMatchObject({ voucherCode: null, instructions: null });
     for (const [name, who] of EVERYONE) {
       const one = await who().call('GET', `/api/redemptions/${r.body.id}`);
       expect(one.body, name).toMatchObject({ status: 'cancelled', voucherCode: null, instructions: null });

@@ -121,7 +121,9 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
-| Points ledger | `controllers/points.controller.ts` (rules, rewards, grants, history) and `controllers/redemptions.controller.ts` (redeem, HR's moves and cancel), sharing `controllers/pointsShared.ts` (`computeBalance`, `lockTeacherLedger`, `todayISO`, `ensureTeacher`, `refuse`, `reasonField`). Manual grant only — ADR 0006. Balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption. Ledger kinds and sums, the balance replay, what a corrected row first said and a valid RM value: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`, `isRmValue` / `RM_VALUE_MAX` — browser mirror `rmValueProblem` / `RM_VALUE_MAX` in the frontend's `api/points.ts`; kept in step by `src/tests/unit/rmValue.parity.test.ts`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email) | Settings → Points & rewards, the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`). No grant or redemptions screen on `dev` yet (ADR 0037) |
+| Points ledger | `controllers/points.controller.ts` (rules, rewards, grants, history) and `controllers/redemptions.controller.ts` (redeem, HR's moves and cancel), sharing `controllers/pointsShared.ts` (`computeBalance`, `lockTeacherLedger`, `todayISO`, `ensureTeacher`, `refuse`, `reasonField`). Manual grant only — ADR 0006. Balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption. Ledger kinds and sums, the balance replay, what a corrected row first said and a valid RM value: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`, `isRmValue` / `RM_VALUE_MAX` — browser mirror `rmValueProblem` / `RM_VALUE_MAX` in the frontend's `api/points.ts`; kept in step by `src/tests/unit/rmValue.parity.test.ts`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email). The one grant kind is `EARNED_KIND` (also the board's `earnedIn`); HR's staff list is `services/pointsStaff.service.ts` (`staffPointsFor`) over pure `pointsStaffRows` / `latestGrantByPerson`. Who may grant / correct is `holdsGrantPoints` / `holdsPointsCorrect` (`teamAccess.middleware.ts`) — the same tests behind the `pointsGranter` / `pointsCorrector` gates and the `viewer` flags HR's screens are sent | Settings → Points & rewards, HRMS → Staff Points and Rewards to Deliver (`pages/hr/`), the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`) (ADR 0037) |
+| Who is current staff / has left (an active record whose Last Working Day hasn't passed, Malaysian day; a removed record counts as left) and their Last Working Day as a Malaysian date | `services/staffAccess.service.ts` `isCurrentStaff` (on `hasLeft`), `lastWorkingDayOf`; `plannerStaff.logic.ts` re-exports `isCurrentStaff` | Planner staff, reports-to (`reportsTo.service.ts`), the dummy-points seed, points (grant / correct refusals, HR's staff list and person page, HR's redemptions list, the `REWARD_REDEEMED` bell). **Still on `hasLeft` alone** (a removed record isn't "left" there): sign-in and the session check, personal tasks, the Leaderboard's All time board, an event's person in charge — `KNOWN-DEBT.md` |
+| A row's ⋯ menu (icon + label items, separators, a red destructive last item, disabled items with their reason; an action sheet on phones) | frontend `components/common/RowMenu.tsx` (older pages still draw their own) | HRMS → Staff Points, a person's points page, Rewards to Deliver |
 | An RM figure in the browser ("RM 1,116.56", always two decimals) | frontend `utils/money.ts` `formatMoney` (older copies: `KNOWN-DEBT.md`) | P&L import, Operating costs' import notices, Settings → AI's P&L reading compare, Settings → Points & rewards, `rmValueProblem` |
 | Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
@@ -154,7 +156,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 |---|---|---|
 | Marketing — leads, campaigns, WhatsApp, enquiry form | `leads`, `marketing-campaigns`, `message-templates` | `pages/leads`, `pages/marketing` |
 | Students — records, enrolment, onboarding, attendance (RFID) | `students`, `attendance` | `StudentsPage`, `OnboardingPage` |
-| HRMS — staff records, recruitment, appraisals, training, points, payroll | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary` | `pages/appraisals`, `TeachersPage`, `CandidatesPage` |
+| HRMS — staff records, recruitment, appraisals, training, points, payroll | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary` | `pages/appraisals`, `pages/hr` (points, rewards to deliver), `TeachersPage`, `CandidatesPage` |
 | Finance / Analysis — operating cost, P&L import, revenue, profit sharing | `finance`, `operating-cost`, `profit-sharing` | `pages/analysis` |
 | Operation — how-to guides, incidents, facilities, shopping list, Operations Planner, school events | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`, `school-events` | `pages/operations`, `pages/planner`, `pages/facilities`, `pages/schoolEvents` |
 | Staff app — home, career, pay, rewards, timetable | (the above, scoped to self / team) | `Teacher*Page`, `pages/timetable` |
@@ -175,9 +177,13 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 
 | Key | Data |
 |---|---|
-| `['points-teacher', teacherId]` | Balance |
-| `['points-tx', teacherId]` | A person's Point history (the ledger) — fetched only when Rewards → Point history is opened |
+| `['points-teacher', teacherId]` | Balance; on HR's page of one person also their name, position, branches, Last Working Day, `hasLeft` and `viewer` |
+| `['points-tx', teacherId]` | A person's Point history (the ledger) — fetched only when Rewards → Point history is opened; HR's page of one person |
+| `['points-changes', teacherId]` | A person's correction log (whole-school HR and admins): HR's page of one person and its Changes pop-up |
 | `['points-redemptions', teacherId]` | A teacher's redemptions |
+| `['points-hr', 'staff', 'current' \| 'left']` | HR's staff points list (`staffPointsKey(left)`, `api/points.ts`): HRMS → Staff Points and the Grant pop-up's people picker |
+| `['points-hr', 'redemptions', view]` | Rewards to Deliver, `view` = `open` / `delivered` / `cancelled` (`redemptionsKey(view)`) |
+| `['points-hr', 'redemption-summary']` | What's left to deliver (`REDEMPTION_SUMMARY_KEY`): Rewards to Deliver and Settings → Points & rewards' To deliver card |
 | `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
 | `['points-standings', teacherId, period]` | Leaderboard |
 | `['teacher-appraisals', teacherId]` | Appraisal history + average |
@@ -193,9 +199,12 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['school-events', …]` | School events (`api/schoolEvents.ts`): `'manage', view` (managers' list, upcoming / past), `'detail', id` (manager view), `'staff', id` (staff view), `'history', id`, `'check', query` (the form's count and clashes), `'in-charge'` (the person-in-charge picker), `'stages'` (the stage list), `'coming-up', today` (Home; the Malaysian day in the key so it refetches at midnight). Any event write calls `invalidateSchoolEvents`, which refreshes `['school-events']` **and** `['staff-notices']` (events are on the board, the unread badge and Past notices) |
 | `['talent-matrix', …]` | Talent matrix (`api/appraisalAnalysis.ts`): `'grid', forms, period` — forms = the ids joined, `'first'` when not chosen, `'none'` when none ticked (HRMS → Appraisal analysis, `talentMatrixKey(forms, period)`) and `'setting'` (Settings → Talent matrix, `MATRIX_SETTING_KEY`). Both settings pages (the main page and each form's tags page) share `'setting'`; a save puts the returned view into it and invalidates `TALENT_MATRIX_GRID_KEY` (`['talent-matrix', 'grid']`), so the grid follows; the setting is never in `['settings']` |
 
-A points grant touches `points-teacher`, `points-tx` and `points-standings` — invalidate all three; a cancelled reward
-touches `points-redemptions`, `points-teacher` and `points-tx` (its cost comes back — the `MY_REWARD_DELIVERED` bell
-refreshes all three); the dummy-points seed (Settings → Test tools) touches everyone, so it invalidates every key starting
+**Anything that changes someone's points** (grant, deduct, correct, remove, HR's reward move or cancel) calls
+`invalidatePoints(qc, teacherIds)` (`api/points.ts`), never its own list of keys: it refreshes `['points-hr', 'staff']` and,
+for each person, `points-teacher`, `points-tx`, `points-changes` and `points-standings`. HR's reward move or cancel also
+invalidates `['points-hr', 'redemptions']` and the summary; the `REWARD_REDEEMED` bell refreshes those two. A cancelled
+reward touches `points-redemptions`, `points-teacher` and `points-tx` on the owner's side (its cost comes back — the
+`MY_REWARD_DELIVERED` bell refreshes all three); the dummy-points seed (Settings → Test tools) touches everyone, so it invalidates every key starting
 `points-`. A change to a teacher, subject, class or task invalidates its `planner-*` key — wherever it was edited (Edit
 Teacher, Settings → Timetable, the Planner's Details menu).
 
@@ -452,7 +461,7 @@ own ledger kinds (`LEDGER_KINDS`, `services/points.logic.ts`). Redemptions go `r
 from the first two by Whole-school HR with a reason (`POST /api/redemptions/:id/cancel`), which writes the `refunded` row in
 the same transaction. Delivered and Cancelled are final: another move gets 409 with who did it and when. A redemption keeps
 who delivered or cancelled it as a name (`nameOf`, never the email) plus their user id, and the id never leaves the server
-(`redemptions.controller.ts`: HR's move and cancel replies go through `withoutUserIds`; every staff read and the redeem reply
+(`redemptions.controller.ts`: HR's list names its columns without them; HR's move and cancel replies go through `withoutUserIds`; every staff read and the redeem reply
 through `staffRedemptionView`, which also drops the two names and the RM value and sends the voucher code and HR's instructions
 to the owner only, and to nobody once cancelled (BR-PTS-70) — the dates stay). A reward has an RM value (`rmValue`, BR-PTS-26): required on create, changeable but never
 cleared (a reward made before B9 may stay null), copied onto each redemption at redeem (null if none, BR-PTS-15). Only
@@ -464,5 +473,20 @@ said (`firstVersions`; BR-PTS-73). The staff Rewards page is three views in the 
 (`parseView`, frontend `pages/rewards/rewardsViewer.ts`); the catalogue is on All rewards (`RewardCatalogList`) and the old
 `/teachers/:id/rewards/catalog` address redirects there; the bells for a grant, a deduction and a correction or removal open Point history
 (`POINT_HISTORY`, `notifications.logic.ts`). Pay screens show real RM only, worked out on the server.
-Releasing them (FB-102, ADR 0037) is being built in pieces on `dev`; still to come are the HR screens (grant points,
-rewards to deliver) with the endpoints behind them, and HR's bell for a new redemption.
+Releasing them (FB-102, ADR 0037) is built in pieces on `dev`; the HR side (server B10 / B11, screens F1–F3) was built
+2026-12-18:
+- **Staff Points** (HRMS → Compensation & Benefits; `/hr/points` and a person's page `/hr/points/:teacherId` with the Grant,
+  Deduct, Correct and Changes pop-ups, `pages/hr/points/`). `GET /api/points/staff[?left=1]` behind `pointsReader()`
+  (admins, or HR with "Grant points" or Whole-school HR): the reader's staff scope (`staffScopeFor`), never themselves,
+  current staff or leavers plus the leaver count (§4). The person's page reads `GET /teachers/:id/points`, which adds their
+  real name, position, branches, Last Working Day and `hasLeft`. Both replies carry `viewer` (`canGrant` / `canCorrect`; on
+  the person's page also false for one's own or a leaver's points) from the gates' own tests, so a disabled button is the
+  server's rule.
+- **Rewards to Deliver** (`/hr/rewards`, Whole-school HR; `pages/hr/rewards/`). `GET /api/redemptions?view=open|delivered|cancelled&offset=`:
+  Open (New and Pending) is all of it, oldest first; Delivered and Cancelled come 50 a page, newest first by `deliveredAt` /
+  `cancelledAt` with an id tie-break, and `nextOffset` (null at the end). Each row carries the person's name, the RM value,
+  their Last Working Day, `hasLeft` and `isOwn` (one's own can't be moved or cancelled). `GET /api/redemptions/summary`
+  (registered before `/redemptions/:id`) gives the count, the oldest day and how many are for someone with a Last Working
+  Day saved; it also feeds Settings → Points & rewards' To deliver card.
+- **HR's bell:** a redeem sends `REWARD_REDEEMED` to Whole-school HR after the commit (`rewardRedeemedMessage`, opening
+  `/hr/rewards?r=<id>`), never to the person. The 201 reply is built from the row as written, not read back.

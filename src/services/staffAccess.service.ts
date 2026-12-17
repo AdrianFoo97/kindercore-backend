@@ -26,6 +26,16 @@ export function hasLeft(resignedAt: Date | null | undefined, now = new Date()): 
   return !!resignedAt && malaysiaDate(resignedAt) < malaysiaDate(now);
 }
 
+/** A current member of staff: an active record whose Last Working Day hasn't passed — the one copy. */
+export function isCurrentStaff(t: { isActive: boolean; resignedAt: Date | null | undefined }, now = new Date()): boolean {
+  return t.isActive && !hasLeft(t.resignedAt, now);
+}
+
+/** Their Last Working Day as a Malaysian date ('YYYY-MM-DD'), or null when none is saved. */
+export function lastWorkingDayOf(resignedAt: Date | null | undefined): string | null {
+  return resignedAt ? malaysiaDate(resignedAt) : null;
+}
+
 export const STAFF_LEFT_CODE = 'STAFF_LEFT';
 
 /** What a former staff member is told when they try to sign in — just that the account is inactive (not their dates). */

@@ -10,7 +10,7 @@ import {
   DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, OPENING_LABEL, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts,
   type LedgerRow,
 } from './pointsDummy.logic.js';
-import { hasLeft, malaysiaDate } from './staffAccess.service.js';
+import { isCurrentStaff, malaysiaDate } from './staffAccess.service.js';
 
 export interface DummyPointsResult extends DummyPointsCounts { rewardsInCatalog: number }
 
@@ -40,7 +40,7 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
     // runs, or a run and a real grant or redemption, take turns; and this transaction's snapshot is read after it.
     const staff = await tx.select({ id: teachers.id, isActive: teachers.isActive, resignedAt: teachers.resignedAt })
       .from(teachers).orderBy(teachers.id).for('update');
-    const people = staff.filter(t => t.isActive && !hasLeft(t.resignedAt, now)).map(t => t.id).sort();
+    const people = staff.filter(t => isCurrentStaff(t, now)).map(t => t.id).sort();
     if (!people.length) return 'no-staff' as const;
     // Every real row is written by now (they wait for the lock above).
     const lockedAt = Math.max(now.getTime(), Date.now());

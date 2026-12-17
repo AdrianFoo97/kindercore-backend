@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -129,6 +129,19 @@ describe('Security — every sensitive area is limited to the right role', () =>
     }
     // The reward goal is gone (BR-PTS-76): no route sets or clears one, for anyone.
     expect(endpoints.filter(e => e.path.includes('/points/goal')).map(key)).toEqual([]);
+  });
+
+  it('HR’s staff points list — everyone’s balance and last grant — is only for HR with “Grant points” or whole-school HR, and admins; nothing else uses that rule (B10)', () => {
+    expect(gateOf('GET', '/api/points/staff')).toEqual(['pointsReader()']);
+    expect(endpoints.filter(e => e.middleware.includes('pointsReader()')).map(key)).toEqual(['GET /api/points/staff']);
+  });
+
+  it('HR’s redemptions list and its “To deliver” card are whole-school HR’s only, and the card’s address is registered before one redemption’s, so “summary” is never read as an id (B11)', () => {
+    expect(gateOf('GET', '/api/redemptions')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('GET', '/api/redemptions/summary')).toEqual(['wholeSchoolHr()']);
+    const at = (p: string) => endpoints.findIndex(e => e.method === 'GET' && e.path === p);
+    expect(at('/api/redemptions/summary')).toBeGreaterThanOrEqual(0);
+    expect(at('/api/redemptions/summary')).toBeLessThan(at('/api/redemptions/:id'));
   });
 
   it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points shares the owner-only rule (ADR 0037)', () => {

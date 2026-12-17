@@ -138,7 +138,11 @@ describe('There is no reward goal (BR-PTS-76, AC-PTS-74)', () => {
     for (const [name, who] of [['the person', mia], ['manager', lead], ['HR Manager', hope], ['admin', ada]] as const) {
       const points = await who.call('GET', '/api/teachers/t-member/points');
       expect(points.status, name).toBe(200);
-      expect(Object.keys(points.body).sort(), name).toEqual(['balance', 'name', 'pointsLastSeenAt']);
+      // Exactly these, and no goal: the balance, when they last saw it, whose points (display name), and (B10, for HR's page
+      // of one person) their real name, position, branches, Last Working Day, whether they've left, and what the reader may do.
+      expect(Object.keys(points.body).sort(), name).toEqual([
+        'balance', 'branchNames', 'fullName', 'hasLeft', 'lastWorkingDay', 'name', 'pointsLastSeenAt', 'positionName', 'viewer',
+      ]);
     }
   });
 

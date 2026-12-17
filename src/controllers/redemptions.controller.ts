@@ -1,11 +1,12 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNotNull, min } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { pointsRewardItems, pointsTransactions, rewardRedemptions, teachers } from '../db/schema.js';
-import { notifyOwner } from '../services/notifications.service.js';
-import { myRewardCancelledMessage, myRewardMessage } from '../services/notifications.logic.js';
+import { notify, notifyOwner } from '../services/notifications.service.js';
+import { myRewardCancelledMessage, myRewardMessage, rewardRedeemedMessage } from '../services/notifications.logic.js';
+import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.service.js';
 import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import { nameOf } from '../services/userNames.service.js';
 import {
@@ -24,28 +25,71 @@ export async function listRedemptions(req: Request, res: Response): Promise<void
   res.json(rows.map(r => staffRedemptionView(req, r)));
 }
 
-// Admin workbench — every redemption across all teachers, newest
-// first, each carrying the teacher's name so HR can fulfil without a
-// per-teacher drill-down.
-export async function listAllRedemptions(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select({
-    id: rewardRedemptions.id,
-    teacherId: rewardRedemptions.teacherId,
-    teacherName: teachers.name,
-    rewardId: rewardRedemptions.rewardId,
-    label: rewardRedemptions.label,
-    icon: rewardRedemptions.icon,
-    pointsSpent: rewardRedemptions.pointsSpent,
-    status: rewardRedemptions.status,
-    voucherCode: rewardRedemptions.voucherCode,
-    redemptionCode: rewardRedemptions.redemptionCode,
-    instructions: rewardRedemptions.instructions,
-    redeemedDate: rewardRedemptions.redeemedDate,
-  })
-    .from(rewardRedemptions)
-    .leftJoin(teachers, eq(rewardRedemptions.teacherId, teachers.id))
-    .orderBy(desc(rewardRedemptions.redeemedDate), desc(rewardRedemptions.createdAt));
-  res.json(rows);
+/** Not yet delivered or cancelled: what whole-school HR still has to deliver (BR-PTS-24). */
+const OPEN_STATUSES = ['redeemed', 'pending'] as const;
+/** Delivered and Cancelled come this many at a time, newest first. */
+export const REDEMPTION_PAGE = 50;
+
+const listQuery = z.object({
+  view: z.enum(['open', 'delivered', 'cancelled']).default('open'),
+  offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+});
+
+/**
+ * Whole-school HR's redemptions list (B11; BR-PTS-24, 26 f, 37). Open: everything not yet delivered, oldest first, all
+ * of it. Delivered / Cancelled: newest first, REDEMPTION_PAGE at a time (`nextOffset` null at the end). Each row names
+ * the person, carries the RM value and their Last Working Day (the "Leaving on" flag), and says whether it's the
+ * reader's own — which they may not move or cancel (BR-PTS-39). Never whose account delivered or cancelled it.
+ */
+export async function listAllRedemptions(req: Request, res: Response): Promise<void> {
+  const parsed = listQuery.safeParse(req.query);
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  const { view, offset } = parsed.data;
+  const r = rewardRedemptions;
+  const base = db.select({
+    id: r.id, teacherId: r.teacherId, teacherName: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive,
+    rewardId: r.rewardId, label: r.label, icon: r.icon, pointsSpent: r.pointsSpent, rmValue: r.rmValue,
+    status: r.status, voucherCode: r.voucherCode, redemptionCode: r.redemptionCode, instructions: r.instructions,
+    redeemedDate: r.redeemedDate, createdAt: r.createdAt,
+    deliveredAt: r.deliveredAt, deliveredByName: r.deliveredByName,
+    cancelledAt: r.cancelledAt, cancelledByName: r.cancelledByName, cancelReason: r.cancelReason,
+  }).from(r).leftJoin(teachers, eq(r.teacherId, teachers.id));
+
+  const rows = view === 'open'
+    ? await base.where(inArray(r.status, [...OPEN_STATUSES])).orderBy(asc(r.redeemedDate), asc(r.createdAt), asc(r.id))
+    // The id last: rows written in the same instant keep one order, so no page repeats or skips one.
+    : await base.where(eq(r.status, view))
+      .orderBy(...(view === 'delivered' ? [desc(r.deliveredAt)] : [desc(r.cancelledAt)]), desc(r.createdAt), desc(r.id))
+      .limit(REDEMPTION_PAGE + 1).offset(offset);
+  const more = view !== 'open' && rows.length > REDEMPTION_PAGE;
+  const me = req.user?.teacherId ?? null;
+  res.json({
+    rows: rows.slice(0, view === 'open' ? rows.length : REDEMPTION_PAGE).map(({ resignedAt, isActive, ...row }) => ({
+      ...row,
+      // A cancelled reward's instructions go to nobody (AC-PTS-69), as its voucher code is cleared.
+      instructions: row.status === 'cancelled' ? null : row.instructions,
+      lastWorkingDay: lastWorkingDayOf(resignedAt),
+      // No longer current staff (a removed record counts) — the one rule.
+      hasLeft: !isCurrentStaff({ isActive: isActive ?? false, resignedAt }),
+      isOwn: !!me && row.teacherId === me,
+    })),
+    nextOffset: more ? offset + REDEMPTION_PAGE : null,
+  });
+}
+
+/**
+ * What HR has to deliver, for the "To deliver" card (B11): how many, the oldest one's redeemed day, and how many belong to
+ * someone with a Last Working Day saved — leaving or already left (BR-PTS-37, 111).
+ */
+export async function redemptionSummary(_req: Request, res: Response): Promise<void> {
+  const r = rewardRedemptions;
+  const open = inArray(r.status, [...OPEN_STATUSES]);
+  const [[all], [leavers]] = await Promise.all([
+    db.select({ toDeliver: count(), oldest: min(r.redeemedDate) }).from(r).where(open),
+    db.select({ forLeavers: count() }).from(r).innerJoin(teachers, eq(r.teacherId, teachers.id))
+      .where(and(open, isNotNull(teachers.resignedAt))),
+  ]);
+  res.json({ toDeliver: all?.toDeliver ?? 0, oldestRedeemedDate: all?.oldest ?? null, forLeavers: leavers?.forLeavers ?? 0 });
 }
 
 // Lookup by internal id OR human redemption code (the teacher detail
@@ -111,10 +155,13 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   // The person themselves wrote this row (only the owner redeems): a name or nothing, never their email.
   const createdByName = (await nameOf(req.user!.id, '')) || null;
 
-  const ok = await db.transaction(async (tx) => {
+  const who = await db.transaction(async (tx) => {
     await lockTeacherLedger(tx, teacherId);
     const { current } = await computeBalance(teacherId, tx);
-    if (current < item.cost) return false;
+    if (current < item.cost) return null;
+    // Read here, under the lock, so nothing after the commit can fail a redemption that was saved.
+    const [person] = await tx.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
+      .from(teachers).where(eq(teachers.id, teacherId));
 
     await tx.insert(rewardRedemptions).values({
       id: redemptionId,
@@ -149,11 +196,22 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       createdByName,
       createdAt: now,
     });
-    return true;
+    return person ?? { name: null, resignedAt: null, isActive: true };
   });
-  if (!ok) { res.status(409).json({ message: 'Not enough points' }); return; }
+  if (!who) { res.status(409).json({ message: 'Not enough points' }); return; }
 
-  const [created] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, redemptionId));
+  // Whole-school HR is told, to deliver it — never the person who redeemed it (BR-PTS-24). notify never throws.
+  await notify(rewardRedeemedMessage({
+    redemptionId, name: who.name ?? 'A staff member', label: item.label, points: item.cost,
+    lastWorkingDay: lastWorkingDayOf(who.resignedAt), hasLeft: !isCurrentStaff(who),
+  }), { actorUserId: req.user!.id });
+  // The reply is built from what was written, not read back, so a failed re-read can't turn a saved redemption into a 500.
+  const created: RedemptionRow = {
+    id: redemptionId, teacherId, rewardId: item.id, label: item.label, icon: item.icon, pointsSpent: item.cost, rmValue: item.rmValue,
+    status: 'redeemed', voucherCode: null, redemptionCode, instructions: null, redeemedDate: today, createdAt: now, updatedAt: now,
+    cancelReason: null, cancelledAt: null, cancelledByName: null, cancelledByUserId: null,
+    deliveredAt: null, deliveredByName: null, deliveredByUserId: null,
+  };
   res.status(201).json(staffRedemptionView(req, created));
 }
 
@@ -247,8 +305,8 @@ export async function cancelRedemption(req: Request, res: Response): Promise<voi
     const now = new Date();
     const { current } = await computeBalance(found.teacherId, tx);
     await tx.update(rewardRedemptions).set({
-      // Its voucher code is void now — cleared, so it's never sent as if it could still be used.
-      status: 'cancelled', voucherCode: null, cancelReason: reason, cancelledAt: now, cancelledByName, cancelledByUserId: req.user!.id, updatedAt: now,
+      // Its voucher code and instructions are void now — cleared, so they're never sent as if they could still be used.
+      status: 'cancelled', voucherCode: null, instructions: null, cancelReason: reason, cancelledAt: now, cancelledByName, cancelledByUserId: req.user!.id, updatedAt: now,
     }).where(eq(rewardRedemptions.id, id));
     // Its cost back, as its own kind — never a grant, so not "earned" and not on the board (BR-PTS-9, 25).
     await tx.insert(pointsTransactions).values({

@@ -5,13 +5,16 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import {
-  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, teachers, users,
+  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, positions, teachers, users,
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
+import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage } from '../services/notifications.logic.js';
-import { hasLeft } from '../services/staffAccess.service.js';
-import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.service.js';
+import { holdsGrantPoints, holdsPointsCorrect, isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { readBranches } from '../services/branches.service.js';
+import { parseList } from '../utils/jsonList.js';
 import {
   COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, replayBalances,
 } from '../services/points.logic.js';
@@ -209,15 +212,45 @@ export async function getTeacherPoints(req: Request, res: Response): Promise<voi
   // pointsLastSeenAt drives the "new grants" banner on the Rewards
   // hub — earned transactions newer than this timestamp are "new".
   // Their name as the app calls them (My Profile's display name on their sign-in), else their full name.
-  const [teacher] = await db.select({
-    pointsLastSeenAt: teachers.pointsLastSeenAt, name: teachers.name, displayName: users.displayName,
-  }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.id, teacherId)).limit(1);
+  const [[teacher], branches, mayGrant, mayCorrect] = await Promise.all([
+    db.select({
+      pointsLastSeenAt: teachers.pointsLastSeenAt, name: teachers.name, displayName: users.displayName,
+      positionName: positions.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive, branchIds: teachers.branchIds,
+    }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id))
+      .leftJoin(positions, eq(positions.positionId, teachers.positionId))
+      .where(eq(teachers.id, teacherId)).limit(1),
+    readBranches(),
+    holdsGrantPoints(req),
+    holdsPointsCorrect(req),
+  ]);
+  // Left = no longer current staff: their Last Working Day has passed, or their record was removed — the one rule.
+  const left = !!teacher && !isCurrentStaff(teacher);
+  // Nobody changes their own points, and nobody's once they've left (BR-PTS-32, 50); reaching this page is the scope.
+  const changeable = !isOwnTeacher(req, 'teacherId') && !left;
+  const branchIds = new Set(parseList(teacher?.branchIds));
   res.json({
     balance,
     pointsLastSeenAt: teacher?.pointsLastSeenAt ?? null,
     // Whose points — the view-only band names them when a manager or HR looks.
     name: teacher?.displayName || teacher?.name || null,
+    // For HR's page of one person (B10): their real name, position, branches and Last Working Day (Malaysian date).
+    fullName: teacher?.name ?? null,
+    positionName: teacher?.positionName ?? null,
+    branchNames: branches.filter(b => b.id && branchIds.has(b.id)).map(b => b.name),
+    lastWorkingDay: lastWorkingDayOf(teacher?.resignedAt),
+    hasLeft: left,
+    // What this reader may do here — the server's one copy of the rule, for the page's disabled states.
+    viewer: { canGrant: mayGrant && changeable, canCorrect: mayCorrect && changeable },
   });
+}
+
+/** HR's staff points list (B10): `?left=1` for those who have left; the count of leavers comes either way. */
+export async function listStaffPoints(req: Request, res: Response): Promise<void> {
+  const [{ scope, ...list }, canGrant, canCorrect] = await Promise.all([
+    staffPointsFor(req.user!, req.query.left === '1'), holdsGrantPoints(req), holdsPointsCorrect(req),
+  ]);
+  // What this reader may do on the list — the server's one copy of the rule, for the screen's disabled states.
+  res.json({ ...list, viewer: { canGrant, canCorrect, scope, onStaff: !!req.user!.teacherId } });
 }
 
 // Acknowledge the points ledger — sets pointsLastSeenAt = now. The
@@ -272,11 +305,12 @@ const grantSchema = z.object({
 export async function grantPoints(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   // Who may grant, and never to themselves, is the route's pointsGranter() (BR-PTS-31, 32).
-  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt })
+  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
     .from(teachers).where(eq(teachers.id, teacherId));
   if (!person) { res.status(404).json({ message: 'Teacher not found' }); return; }
-  // No grants or deductions once their Last Working Day has passed (BR-PTS-50).
-  if (hasLeft(person.resignedAt)) {
+  // No grants or deductions once they're no longer current staff: their Last Working Day has passed (BR-PTS-50), or
+  // their record was removed.
+  if (!isCurrentStaff(person)) {
     res.status(403).json({ message: `${person.name} has left, so their points can’t change.` });
     return;
   }
@@ -348,9 +382,9 @@ async function changeAdjustment(req: Request, id: string, edit: Edit | 'remove',
   if (found.teacherId === req.user?.teacherId) {
     return { status: 403, message: 'You can’t change your own points.' };
   }
-  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt })
+  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
     .from(teachers).where(eq(teachers.id, found.teacherId));
-  if (person && hasLeft(person.resignedAt)) {
+  if (person && !isCurrentStaff(person)) {
     return { status: 403, message: `${person.name} has left, so their points can’t change.` };
   }
   // A name or nothing — never their email: the log is shown on screen.

@@ -1,4 +1,7 @@
-import { hasLeft, malaysiaDate } from '../staffAccess.service.js';
+import { hasLeft, isCurrentStaff, malaysiaDate } from '../staffAccess.service.js';
+
+// The general "current staff" rule lives with hasLeft; re-exported for the Planner's callers.
+export { isCurrentStaff };
 
 // Who the Planner plans (BR-PLAN-60–68; ADR 0039) — the one copy. Placeholders always count and aren't passed in here.
 // Real staff count when their record is active, they haven't left (from the day after their Last Working Day, Malaysia
@@ -36,11 +39,6 @@ export function lastChangedOf(stored: unknown): { byName: string; at: string } |
 }
 
 export interface StaffFacts { isActive: boolean; resignedAt: Date | null; positionId: string | null }
-
-/** A current member of staff: an active record who hasn't left. */
-export function isCurrentStaff(t: Pick<StaffFacts, 'isActive' | 'resignedAt'>, now: Date): boolean {
-  return t.isActive && !hasLeft(t.resignedAt, now);
-}
 
 /** The position that decides someone's tick: theirs, or null ("No position") when they have none or it no longer exists. */
 export function positionKey(positionId: string | null, knownPositionIds: Set<string>): string | null {

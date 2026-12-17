@@ -1,6 +1,6 @@
 import { db } from '../db/client.js';
 import { departments, positions, teachers } from '../db/schema.js';
-import { hasLeft } from './staffAccess.service.js';
+import { isCurrentStaff } from './staffAccess.service.js';
 import { reportsToProblem, type LinePerson, type RankedPosition } from './orgStructure.logic.js';
 
 // The one loader for "who reports to whom" (staff-records.md Part B; ADR 0027): every staff member (who has left
@@ -16,7 +16,7 @@ export async function lineInputs(q: Q = db, now = new Date()): Promise<{ staff: 
     q.select({ id: departments.departmentId, m: departments.isManagement }).from(departments),
   ]);
   return {
-    staff: rows.map(r => ({ id: r.id, name: r.name, positionId: r.positionId, reportsToTeacherId: r.reportsToTeacherId, left: !r.isActive || hasLeft(r.resignedAt, now) })),
+    staff: rows.map(r => ({ id: r.id, name: r.name, positionId: r.positionId, reportsToTeacherId: r.reportsToTeacherId, left: !isCurrentStaff(r, now) })),
     positions: allPositions,
     management: new Set(depts.filter(d => d.m).map(d => d.id)),
   };

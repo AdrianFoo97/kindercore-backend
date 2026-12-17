@@ -72,7 +72,8 @@ const toldMia = async () => (await db.select().from(notifications).where(eq(noti
   .map(n => ({ kind: n.kind, title: n.title, body: n.body }));
 async function points(teacherId = 't-mia') {
   const r = res();
-  await getTeacherPoints(reqWith({ params: { teacherId } }), r);
+  // Read by the person themselves: the route always has a signed-in reader (whose rights the reply's viewer flags show, B10).
+  await getTeacherPoints(reqWith({ params: { teacherId }, user: { id: 'u-self', email: 'self@kindertech.test', role: 'USER', teacherId } }), r);
   return r.body.balance as { current: number; earnedThisMonth: number; lifetimeEarned: number };
 }
 /** What the 400 says is wrong, field by field. */

@@ -91,7 +91,8 @@ const ledgerOf = async (teacherId = 't-mia') => (await db.select().from(pointsTr
 const refunds = async () => (await db.select().from(pointsTransactions)).filter(r => r.kind === 'refunded');
 async function points(teacherId = 't-mia') {
   const r = res();
-  await getTeacherPoints(reqWith({ params: { teacherId } }), r);
+  // Read by the person themselves: the route always has a signed-in reader (whose rights the reply's viewer flags show, B10).
+  await getTeacherPoints(reqWith({ params: { teacherId }, user: { id: 'u-self', email: 'self@kindertech.test', role: 'USER', teacherId } }), r);
   return r.body.balance as { current: number; earnedThisMonth: number; lifetimeEarned: number };
 }
 const told = async (userId: string) => (await db.select().from(notifications).where(eq(notifications.userId, userId)))
@@ -203,6 +204,16 @@ describe('Cancelling a reward (BR-PTS-25; AC-PTS-28, 84)', () => {
     const r = await cancel(id);
     expect(r.body.voucherCode).toBeNull();
     expect(await saved(id)).toMatchObject({ voucherCode: null, status: 'cancelled' });
+  });
+
+  it('clears the instructions HR typed before the cancel too — in the saved reward and the reply — so nobody is sent them (AC-PTS-69)', async () => {
+    await grant(100);
+    const id = await redeem('r-coffee');
+    expect((await move(id, { instructions: 'Collect it from the office on Monday.' })).body).toMatchObject({ instructions: 'Collect it from the office on Monday.' });
+    const r = await cancel(id);
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toHaveProperty('instructions', null);
+    expect(await saved(id)).toMatchObject({ status: 'cancelled', voucherCode: null, instructions: null, cancelReason: REASON });
   });
 });
 

@@ -1,7 +1,7 @@
 # 0037. Releasing points: a "Grant points" function on the reporting line; only the owner spends; deductions and refunds are their own ledger kinds; HR may cancel an undelivered redemption; a top-5 Malaysian-month board; HR screens rebuilt, not revived
 
 - **Status:** Accepted (the user's decisions of 2026-12-16 for FB-102, relayed by the main session; `requirements/points-rewards.md`
-  still Draft when recorded; **not built** when recorded — being built in pieces since, see the note of 2026-12-17). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
+  still Draft when recorded; **not built** when recorded — being built in pieces since, see the notes of 2026-12-17 and 2026-12-18). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
   **0002** (a function, never a job title), **0003** (team = reporting line), **0009** (start-up migrations), **0019** (an HR
   function opens HRMS for the holder's team).
 - **Recorded:** 2026-12-16
@@ -19,6 +19,12 @@
   leaves `createdBy` out. The person sees no name, note or earlier amount; a manager in their line sees the name and note;
   only whole-school HR and admins see what a corrected grant first said (`was`, BR-PTS-73), as they alone read the
   correction log. The decision itself is unchanged.
+- **Note, 2026-12-18:** the HR screens are built (server B10 / B11, screens F1–F3; uncommitted when noted): HRMS → Staff
+  Points (`/hr/points`) and Rewards to Deliver (`/hr/rewards`), with the endpoints behind them (`ARCHITECTURE.md` §10).
+  HR's staff points list is read by holders of "Grant points" or Whole-school HR (`pointsReader()`), each within their staff
+  scope; only "Grant points" grants. Whole-school HR's bell for a new redemption (`REWARD_REDEEMED`) is now sent.
+  "Someone who has left" here is now `isCurrentStaff` (`services/staffAccess.service.ts`), so a removed record also counts
+  as left, not only a passed Last Working Day. The decision itself is unchanged.
 
 ## Context
 Points, rewards and the Leaderboard were built in v1.158.0 and hidden from staff since. To release them, a review on

@@ -6,7 +6,7 @@ import { notify } from '../../services/notifications.service.js';
 import {
   type NotificationKind, NOTIFICATION_EVENTS, NOTIFICATION_KINDS, appraisalSignOffMessage, bugReportedMessage, costsRecordedMessage, facilityMessage, featureRequestedMessage,
   guideSuggestedMessage, incidentMessage, itemBoughtMessage, itemRequestedMessage, newApplicationMessage, newLeadMessage,
-  newStaffJoinMessage, newStudentMessage, onboardingSelfDoneMessage, studentWithdrawnMessage,
+  newStaffJoinMessage, newStudentMessage, onboardingSelfDoneMessage, rewardRedeemedMessage, studentWithdrawnMessage,
 } from '../../services/notifications.logic.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -17,7 +17,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // notification it gets. The expected list per role is written out below so a
 // change to roles or notifications that breaks it shows up here.
 
-const HR = ['NEW_APPLICATION', 'NEW_STAFF_JOIN', 'ONBOARDING_SELF_DONE', 'APPRAISAL_SIGN_OFF'];
+// Whole-school HR is also told of each reward redeemed, to deliver it (BR-PTS-24) — a Team Lead isn't.
+const HR = ['NEW_APPLICATION', 'NEW_STAFF_JOIN', 'ONBOARDING_SELF_DONE', 'REWARD_REDEEMED', 'APPRAISAL_SIGN_OFF'];
 const ALL: NotificationKind[] = NOTIFICATION_KINDS;
 /** “About you” — every staff member gets these, whatever their roles (shown last in settings). */
 const PERSONAL = NOTIFICATION_EVENTS.filter(e => e.audience.personal).map(e => e.kind);
@@ -59,6 +60,7 @@ const DESTINATION: Record<string, [string, string]> = {
   NEW_APPLICATION: ['GET', '/api/candidates/no-such-candidate'],
   NEW_STAFF_JOIN: ['GET', '/api/staff-joins'],
   ONBOARDING_SELF_DONE: ['GET', '/api/staff-onboarding'],
+  REWARD_REDEEMED: ['GET', '/api/redemptions'],
   APPRAISAL_SIGN_OFF: ['GET', '/api/appraisal-runs/no-such-run'],
   INCIDENT_REPORTED: ['GET', '/api/incidents'],
   FACILITY_REPORTED: ['GET', '/api/facility-issues'],
@@ -79,6 +81,7 @@ const MESSAGES = [
   newApplicationMessage({ id: 'c1', fullName: 'Siti' }),
   newStaffJoinMessage({ fullName: 'Lim' }),
   onboardingSelfDoneMessage({ name: 'Lim' }),
+  rewardRedeemedMessage({ redemptionId: 'rd1', name: 'Tina', label: 'Coffee treat', points: 80, lastWorkingDay: null, hasLeft: false }),
   appraisalSignOffMessage({ id: 'a1', teacherName: 'Tina', formName: 'Monthly', scoredByName: 'Sam' }),
   incidentMessage({ id: 'i1', location: 'Playground', reportedByName: 'Tina' }),
   facilityMessage({ title: 'Door', location: 'Toilet', reportedByName: 'Tina' }),

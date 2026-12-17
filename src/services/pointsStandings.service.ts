@@ -4,6 +4,7 @@ import { departments, pointsTransactions, positions, teachers, users } from '../
 import { entryTiers } from './orgStructure.logic.js';
 import { hasLeft, malaysiaDate } from './staffAccess.service.js';
 import { buildStandings, monthBefore, monthBounds, type BoardPerson, type Standings } from './pointsStandings.logic.js';
+import { EARNED_KIND } from './points.logic.js';
 
 /** The board compares staff on each department's first few career steps only (seniors aren't in the same race). */
 export const LEADERBOARD_ENTRY_TIERS = 3;
@@ -51,7 +52,7 @@ async function earnedIn(ym: string | null): Promise<Map<string, number>> {
   const inMonth = bounds ? [gte(pointsTransactions.date, bounds.start), lte(pointsTransactions.date, bounds.end)] : [];
   const rows = await db.select({ teacherId: pointsTransactions.teacherId, pts: sql<string>`SUM(${pointsTransactions.delta})` })
     .from(pointsTransactions)
-    .where(and(eq(pointsTransactions.kind, 'earned'), ...inMonth))
+    .where(and(eq(pointsTransactions.kind, EARNED_KIND), ...inMonth))
     .groupBy(pointsTransactions.teacherId);
   return new Map(rows.map(r => [r.teacherId, Number(r.pts)]));
 }

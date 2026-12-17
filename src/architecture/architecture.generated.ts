@@ -3065,6 +3065,16 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/points/staff",
+          "middleware": [
+            "authMiddleware",
+            "pointsReader()"
+          ],
+          "handler": "listStaffPoints",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/points",
           "middleware": [
             "authMiddleware",
@@ -3171,6 +3181,16 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "listAllRedemptions",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/redemptions/summary",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "redemptionSummary",
           "controller": "redemptions.controller"
         },
         {
@@ -5571,9 +5591,11 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "points.controller",
       "services": [
+        "branches.service",
         "notifications.logic",
         "notifications.service",
         "points.logic",
+        "pointsStaff.service",
         "pointsStandings.service",
         "staffAccess.service",
         "userNames.service"
@@ -5584,6 +5606,7 @@ export const ARCHITECTURE: Architecture = {
         "PointsRewardItem",
         "PointsTransaction",
         "PointsTransactionChange",
+        "Position",
         "Teacher",
         "User"
       ]
@@ -5650,6 +5673,7 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "notifications.logic",
         "notifications.service",
+        "staffAccess.service",
         "userNames.service"
       ],
       "controllers": [],
@@ -6331,6 +6355,16 @@ export const ARCHITECTURE: Architecture = {
         "PointsTransaction",
         "PointsTransactionChange",
         "RewardRedemption",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "pointsStaff.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsTransaction",
+        "Position",
         "Teacher"
       ]
     },

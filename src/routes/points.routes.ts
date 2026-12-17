@@ -3,14 +3,16 @@ import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
   listRewards, listAllRewards, createReward, updateReward, deleteReward,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
-  updateTransaction, removeTransaction, listTransactionChanges, getStandings,
+  updateTransaction, removeTransaction, listTransactionChanges, getStandings, listStaffPoints,
 } from '../controllers/points.controller.js';
 import {
-  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption,
+  listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption, redemptionSummary,
 } from '../controllers/redemptions.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
-import { ownTeacher, pointsCorrector, pointsGranter, selfOrTeam, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import {
+  ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, wholeSchoolHr,
+} from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
 
@@ -32,6 +34,10 @@ pointsRouter.post('/points/rewards', authMiddleware, wholeSchoolHr(), asyncHandl
 pointsRouter.patch('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateReward));
 pointsRouter.delete('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteReward));
 
+// HR's staff points list (B10): admins, or HR with "Grant points" or Whole-school HR — the staff they may see, never
+// themselves. `?left=1` lists those who have left.
+pointsRouter.get('/points/staff', authMiddleware, pointsReader(), asyncHandler(listStaffPoints));
+
 // Teacher-scoped points. Reading: the person or HR for their team. Spending (redeem, seen): the person only —
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
 pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
@@ -51,8 +57,10 @@ pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSch
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));
 pointsRouter.post('/teachers/:teacherId/rewards/redeem', authMiddleware, ownTeacher(), asyncHandler(redeemReward));
-// Admin fulfilment workbench — all redemptions across teachers.
+// Whole-school HR's redemptions list (B11): ?view=open|delivered|cancelled&offset= — and its "To deliver" summary,
+// registered before /redemptions/:id so "summary" isn't read as an id.
 pointsRouter.get('/redemptions', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRedemptions));
+pointsRouter.get('/redemptions/summary', authMiddleware, wholeSchoolHr(), asyncHandler(redemptionSummary));
 // One redemption, by id or code: whoever may read the person's rewards (the controller checks, 404 for anyone else).
 pointsRouter.get('/redemptions/:id', authMiddleware, asyncHandler(getRedemption));
 pointsRouter.patch('/redemptions/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateRedemption));

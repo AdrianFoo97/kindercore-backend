@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { hasLeft, malaysiaDate, malaysiaMonthIndex, malaysiaMonthStart, STAFF_LEFT_MESSAGE } from '../../services/staffAccess.service.js';
+import {
+  hasLeft, isCurrentStaff, lastWorkingDayOf, malaysiaDate, malaysiaMonthIndex, malaysiaMonthStart, STAFF_LEFT_MESSAGE,
+} from '../../services/staffAccess.service.js';
 
 // Staff can't use the app once their Last Working Day has passed. The date
 // picker saves the day as midnight UTC; the cut-off is midnight in Malaysia.
@@ -46,5 +48,34 @@ describe('The Malaysian month (school news’ monthly total, §17 BR-NB-85)', ()
     expect(malaysiaMonthStart(new Date('2026-12-03T02:00:00Z')).toISOString()).toBe('2026-11-30T16:00:00.000Z');
     expect(malaysiaMonthStart(new Date('2027-03-01T00:30:00Z')).toISOString()).toBe('2027-02-28T16:00:00.000Z'); // 8:30 AM, 1 Mar
     expect(malaysiaMonthIndex(new Date('2027-02-28T16:00:00Z'))).toBe(2);
+  });
+});
+
+describe('Current staff and the Last Working Day (one rule for the Planner, the points list and the reporting line)', () => {
+  it('counts someone as current staff up to midnight in Malaysia on their Last Working Day, and not from the day after', () => {
+    const leaving = { isActive: true, resignedAt: LAST_DAY };
+    expect(isCurrentStaff(leaving, new Date('2026-11-10T15:59:00Z'))).toBe(true); // 11:59pm on the 10th
+    expect(isCurrentStaff(leaving, new Date('2026-11-10T16:00:00Z'))).toBe(false); // midnight, the 11th
+  });
+
+  it('counts someone with no Last Working Day, or one still to come, as current staff', () => {
+    const now = new Date('2026-11-01T00:00:00Z');
+    expect(isCurrentStaff({ isActive: true, resignedAt: null }, now)).toBe(true);
+    expect(isCurrentStaff({ isActive: true, resignedAt: undefined }, now)).toBe(true);
+    expect(isCurrentStaff({ isActive: true, resignedAt: LAST_DAY }, now)).toBe(true);
+  });
+
+  it('never counts a removed staff record as current staff, even with no Last Working Day', () => {
+    const now = new Date('2026-11-01T00:00:00Z');
+    expect(isCurrentStaff({ isActive: false, resignedAt: null }, now)).toBe(false);
+    expect(isCurrentStaff({ isActive: false, resignedAt: LAST_DAY }, now)).toBe(false);
+  });
+
+  it('gives the Last Working Day as a Malaysian date, or nothing when none is saved', () => {
+    expect(lastWorkingDayOf(LAST_DAY)).toBe('2026-11-10');
+    // 12:30am on the 11th in Malaysia is still the 10th in UTC — the Malaysian day is the one shown.
+    expect(lastWorkingDayOf(new Date('2026-11-10T16:30:00Z'))).toBe('2026-11-11');
+    expect(lastWorkingDayOf(null)).toBeNull();
+    expect(lastWorkingDayOf(undefined)).toBeNull();
   });
 });

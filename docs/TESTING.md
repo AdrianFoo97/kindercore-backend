@@ -88,6 +88,10 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Each file owns the rows it depends on.** Reset (`resetTables`) and insert every table a test reads — including `users`
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
+- **A controller called directly gets a signed-in `user` in `reqWith`** whenever the route sits behind `authMiddleware` — even a
+  "read the balance" helper. Handlers may ask what the reader may do (`getTeacherPoints`' viewer flags, B10, call
+  `holdsGrantPoints(req)`), and a request with no user throws a TypeError the real app can never hit (2026-12-18: four points
+  files broke this way). Read as the person themselves unless the test is about someone else reading.
 - **A test that makes many HTTP calls sets its own time limit** (`}, 60_000);`, and `beforeAll` that starts the live server
   `120_000`): vitest's default is 5 s, and a sweep that takes ~2 s alone passes it when the machine is busy or MySQL has just
   restarted (empty caches). In the full run's summary a time-out shows as a bare `FAIL` line with no `AssertionError`
@@ -136,6 +140,29 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
   create / drop it, and devDependencies (vitest) must be installed on the server.
 
 ## Coverage gaps (still untested)
+Points, HR's staff points list and redemptions list (FB-102 B10, B11; `hr.pointsStaff`, `hr.pointsRedemptionsList`): the server's
+AC-PTS-99 to 112. The "Left 30 Nov" body of "Reward redeemed" is reached only by calling
+`redeemReward` directly (a leaver can't sign in). The staff list's month turn is tested through `staffPointsFor(…, now)`; over HTTP it
+uses the real clock (a run that straddles midnight in Malaysia could see "today" change between the fixture and the request).
+A cancelled reward's instructions (AC-PTS-69, BR-PTS-85): `hr.pointsRedemptions` (cancel clears them), `hr.pointsRedemptionsList` (none on
+a cancelled row, older data too). HR's list sends a cancelled row's voucher code as stored — cancelling has always cleared it (B7), so
+only a hand-edited row could carry one.
+HR's points screens (FB-102 F1, F2, F3; AC-PTS-113 to 130). Tested as logic and as parts: `staffPointsHistory` (correct / remove rules,
+the reason order, the Changes log words), `staffPointsList` (sort in the address, order, search), `pointsHrUi` (the grant-blocker order,
+names, limits, the pill), `lastDay`, `rewardsHrUi` (view, leavers banner, "already delivered" line), `pointsApi` (a deduction is sent
+negative; what refreshes), `rowMenu`, `multiSearchSelect` (disabled / search-only rows), `deleteDialog` (`confirmDisabled`),
+`confirmDialog` (`loadingLabel`), `requireView` (`anyOf`), `grantPointsModal` (rendered for real: AC-PTS-116, 117 — a 4xx stops the run,
+status 0 / 5xx / a thrown non-`ApiError` drops that person), `pointsRewardsToDeliverCard` (AC-PTS-129), `managerAreas` (AC-PTS-130's
+Manager view tiles, and a tile's `anyView` equal to its page's `RequireView anyOf`), `notificationGroups` / `notificationList` /
+`notificationRefresh` / `notificationRoutes` (REWARD_REDEEMED), and the backend's `pointsLimits.parity` (each `POINTS_LIMITS` value
+against the server: amounts against `points.logic`, text limits against what `updateTransaction` / `updateRedemption` really refuse —
+the grant endpoint's own schema isn't reached, as it reads the database first; it shares 191 / 2,000 with the correction's).
+Proved able to fail (2026-12-18) by breaking each guarded line and restoring it. **Not rendered** (no test yet): the three pages
+(`StaffPointsListPage` — the leavers toggle and band, AC-PTS-113's scope line, 114's reload, 115's "—"; `StaffPointsPage` — AC-PTS-118's
+deduct pop-up, 120's history and 20-at-a-time, 122's remove dialog, 123's Changes pop-up; `RewardsToDeliverPage` — AC-PTS-124 to 128,
+incl. the `?r=` scroll), and the `DeductPointsModal`, `CorrectGrantModal`, `PointChangesModal`, `DeliverRewardModal` and
+`DeliveryDetailsModal` pop-ups; the HRMS menu's Compensation & Benefits section (AC-PTS-130's Navbar half — the Manager view half is
+tested). Their rules are pinned through the functions above.
 Appraisal forms (who a form is for, ADR 0040): scheduling and one-off appraisals reading only LIVE forms' positions isn't re-tested
 against a retired form's kept list (`appraisalSchedules` checks a position only when a schedule is added; `createRun` doesn't — out of
 scope, FB-107). The editor's Make live path that saves a changed draft first and then opens the tab to fix isn't rendered (the

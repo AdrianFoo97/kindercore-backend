@@ -135,17 +135,42 @@ priority: the table holds a few rows per form.
   date passes someone's last day. Until then, a scheduled timetable still goes live with a leaver on it. The release note
   should say so.
 
-### Points release: what FB-102's cancel piece (B7) leaves for later
-*Checked against the B7 build, 2026-12-17 (uncommitted then), and again after B8, the Rewards tabs and B9 the same day.* B7 added HR's cancel (`POST /api/redemptions/:id/cancel`) and
-made Delivered and Cancelled final. B9 closed two items: staff answers no longer carry who delivered or cancelled
-(`staffRedemptionView`), and the redemption handlers moved to `controllers/redemptions.controller.ts`. These still wait;
-remove each line when it's built:
-- **HR's bell for a new redemption** (`REWARD_REDEEMED`). ADR 0037 says Whole-school HR is told of each new redemption. It
-  isn't sent yet, so that the bell has a page to open: it comes with HR's redemptions page (B11).
-- **`RewardRedemption_status_idx` is `(status, redeemedDate)`.** That fits the open list. B11's Delivered and Cancelled views
-  sort by `deliveredAt` / `cancelledAt`, newest first, 50 at a time. **Fix:** at B11, decide whether the second column changes
-  or a second index is added. Either way, add a start-up `ALTER` in `server.ts`, update `schema.ts`, re-dump `schema.sql` and
-  run `npm run arch:gen`.
+### Rewards to Deliver's Delivered and Cancelled pages sort without an index
+*Checked against the B11 build, 2026-12-18 (uncommitted then).* `RewardRedemption_status_idx` is `(status, redeemedDate)`,
+which fits the Open list. Delivered and Cancelled (`listAllRedemptions`, `redemptions.controller.ts`) sort by
+`deliveredAt` / `cancelledAt`, then `createdAt` and `id`, newest first, 50 a page by `OFFSET`. B11 added no index, so each
+page reads every row of that status and sorts it. Harmless at a school's size (a few hundred rewards a year); it grows every
+year and `OFFSET` gets slower with each page. **Fix direction:** when it shows, add `(status, deliveredAt)` and
+`(status, cancelledAt)` indexes (a start-up `ALTER` in `server.ts`, `schema.ts`, re-dump `schema.sql`, `npm run arch:gen`),
+or move the pages to a keyset cursor on the sort columns.
+
+### A bell for "everyone who can act" checks each account's roles one at a time
+`notify` (`services/notifications.service.ts`) reads every activated account, then calls `rolesHeldBy` for each one in a
+loop (`may`). `rolesHeldBy` is 2–4 queries plus 3 per role held, so a school of 40 accounts with two roles each is about 400
+queries in a row, and it is awaited in 18 places. Since B11 the redeem waits for `REWARD_REDEEMED` before its
+201, so a staff member's redeem slows as the school grows (dev has 6 accounts, so it doesn't show there). It never fails the
+request (`notify` catches everything). **Fix direction:** work out who may receive it in bulk: one read of every account's
+role ids (`UserAuthRole` + position roles) and one read of those roles' modules and functions, then `mayReceive` in memory,
+keeping `withIncluded`. Or, cheaper first step, send the bell after the reply.
+
+### Sign-in still decides "left" by the Last Working Day alone
+*Checked 2026-12-18.* The one rule for current staff is now `isCurrentStaff` (`services/staffAccess.service.ts`: an active
+record whose Last Working Day hasn't passed). Sign-in (`auth.controller.ts` login) and the session check (`authMiddleware`,
+`auth.middleware.ts` ~line 91) still call `hasLeft(resignedAt)` only, and never read `Teacher.isActive`. So a removed
+record with no Last Working Day, whose account is still activated, signs in and keeps its session. Points and the Planner
+already treat that person as left. ADR 0027 calls its "current" rule (`isActive` and not `hasLeft`) "the same rule as
+sign-in"; sign-in has only the date half.
+**How likely:** low today. Removing a record (`deleteTeacher`, `planner.controller.ts`) stamps today as the Last Working
+Day when none is saved, so the person is out from the next Malaysian day. Dev has no removed record without one (0 of 20,
+checked 2026-12-18). The gap opens only if HR clears the Last Working Day of a removed record (`PUT
+/api/planner/teachers/:id` takes `isActive` and `resignedAt` separately; the Staff page offers no such step), or for older
+rows removed before `deleteTeacher` stamped a date. The access is whatever their roles still give. **Assessment:** fix soon,
+in the next change that touches auth, not as a hotfix. It is two small edits and closes a "removed but can still sign in"
+hole. **Fix direction:** select `isActive` in both places and use `isCurrentStaff` (keeping `STAFF_LEFT_CODE`); add a security test (removed, no Last Working Day → 403 at sign-in and 401 mid-session). Before release,
+check production read-only: `SELECT … FROM Teacher t JOIN User u ON u.teacherId = t.id WHERE t.isActive = 0 AND
+t.resignedAt IS NULL AND u.activated = 1`. Personal tasks (`personalTasks.service.ts`), the Leaderboard's All time board
+(`pointsStandings.service.ts` `today`) and an event's person in charge (`schoolEvents.service.ts` `inChargeOf`) also use
+`hasLeft` alone; move them to `isCurrentStaff` when each is next touched.
 
 ### `POST /api/planner/blocks/copy-week` is unused and checks almost nothing
 The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2026-12-17). The endpoint copies a whole
@@ -238,6 +263,20 @@ On every settings page, the Settings side menu, the top menu and the browser's o
 In `kindercore-frontend/src/pages/settings/PointsRewardsAddPage.tsx`, `Field` puts its hint inside the `<label>`, so a screen
 reader names the input "Cost (points)What staff spend." **Fix direction:** when the form is next touched, keep only the label
 text in the `<label>` and tie the hint to the input with an id and `aria-describedby`.
+
+### Only one of the three search pickers honours a disabled or search-only option
+`SearchOption` (frontend `components/common/SearchSelect.tsx`) gained `disabled` (listed, greyed, not pickable) and
+`searchOnly` (listed only while a search matches, e.g. staff who have left) at FB-102 F1. Only `MultiSearchSelect.tsx`
+reads them. `SearchSelect` and `FilterMultiPill` share the type but ignore both, so an option marked either way is shown and
+picked like any other there. Nothing passes them to those two today (checked 2026-12-18). **Fix direction:** when either is
+next touched, honour both the way `MultiSearchSelect` does (greyed after the pickable rows, never taken by Select all), or
+split the two flags into a type only `MultiSearchSelect` takes, so the compiler stops a caller relying on them.
+
+### `DeleteDialog`'s busy label is "…"
+While it works, the confirm button of frontend `components/common/DeleteDialog.tsx` reads only "…" (`loading ? '…' :
+actionLabel`). Screen readers say nothing useful and the button changes width. The UI convention is a verb in progress
+("Removing…", "Cancelling…"). **Fix direction:** a `busyLabel` prop (default from `actionLabel`, e.g. "Delete" →
+"Deleting…"), keeping the button's width.
 
 ### The Settings rewards table scrolls sideways on phones
 In `kindercore-frontend/src/pages/settings/PointsRewardsSettingsPage.tsx`, under 768 px the rewards rows get
