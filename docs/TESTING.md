@@ -63,7 +63,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -73,6 +73,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other. That includes a run of one
   unit file: every run's global setup drops and rebuilds `kindercore_test`, so a second run started mid-way pulls the database
   from under the first ("Unknown database 'kindercore_test'"). Frontend runs don't use it and may run alongside.
+  It includes runs by other agents and sessions (a reviewer checking the same feature): look for a running `vitest` before
+  starting one. A clash shows as a signed-in admin suddenly "Account no longer active", a class that "no longer exists", or
+  `ER_NO_SUCH_TABLE` — re-run once the other run has finished, and redo any proof-of-failure run made in that window.
 - **Faking the clock over HTTP** (`vi.useFakeTimers({ toFake: ['Date'] })` + `setSystemTime`, as hr.points and
   operation.schoolEvents): sessions last 8 hours and are checked against the faked `Date`, so sign in *under* the faked clock and
   sign in again after moving it forward. With the clock frozen, rows written in one test share a time — move it on a little
@@ -264,6 +267,40 @@ view rendering the tile (its list `managerAreas` is tested); the "Publishes on �
 (jsdom has no layout). AC-PLAN-73's message for HR-for-another-team planners changing working hours or an HR-only field is
 asserted — it caught the server answering "That’s only for staff in your team." instead of "Only HR can change: …" (fixed
 2026-12-14).
+
+Placeholder blocks save on databases built from the old setup SQL (FB-106 task 0, the production Auto-plan 500): backend
+`startup.scheduleBlockTeacherFk` (its scratch database gets `ScheduleBlock_teacherId_fkey` exactly as `database/setup_full.sql`
+had it; a block on a placeholder is refused before the first start and saves after it; the subject, task and class keys and
+`ScheduleBlock_teacherId_idx` stay; a second start logs nothing; a key on `teacherId` under another name is dropped on a third
+start). Proven against `server.ts` without the drop (5 of 6 fail). The key is found in `SHOW CREATE TABLE`, not
+`information_schema` (on the production host that lists no constraints for the app's user), by `teacherForeignKeysIn` — unit
+tests in `migrationSql` (the real key, a doubled-backtick name, the subject key and a two-column key left alone, no keys). Not
+tested: the drop on MariaDB (test / production) or under a user who can't see `information_schema` — only
+`check-migrations.cjs` before a production push runs it against production's schema, on MySQL; Auto-plan itself on such a database.
+
+Who is planned (operations-planner.md BR-PLAN-60 to 67, 71 and the publish / open parts of 63; FB-106 tasks 1 to 4; ADR 0039):
+backend `plannerStaff.logic` (unit: `notPlannedReason` with a fixed `now` — the last day itself, Malaysian midnight both ways,
+removed before left before position, No position and a deleted position; `upcomingLastDay`; `parseStaffToPlan`; `notPlannedPeople` —
+an id with no record at all is not counted; `peopleOf`; the exact refusal texts with ’), `plannerRules` (the reason in
+`eligibilityProblems`, names in clash and task messages, Auto-plan skipping them), `planner.plannerStaff` (over HTTP: `GET
+/api/planner/staff` — ids, upcoming last days, reasons only for working-copy blocks, nothing private; every write path refusing a
+leaver and a cook in an unticked position; Auto-plan; publish / schedule refused with the `NOT_PLANNED` 409 after the deleted-task
+check; open keeps their blocks and names them; replace and copy-week refused; snapshots stored as text), `planner.staffToPlan`
+(over HTTP: `GET / PUT /api/planner/staff-to-plan` — Settings order, head counts of current staff only, no pay or names, only the
+unticked ids stored with who changed it, a deleted id refused with "save again", stale ids pruned, `.strict()` body, Supervisor and
+admin only, and the setting kept out of `GET /api/settings` and the general `PATCH`), `plannerStaff.parity` (the browser's
+`notPlannedMessage` runs next to the server's — skipped without the frontend), `security.httpMatrix` (both routes: admin only among
+the personas), `security.accessRules` (42 routes need the function). `planner.plannerStaff` and `planner.staffToPlan` set
+`planner_staff_to_plan` themselves and delete it — a file that leaves it behind unticks positions for every later file.
+Integration tests run on the real clock: leavers use dates far in the past or future, and "today" is `new Date()` (compared with
+`malaysiaDate(new Date())`). Frontend: `plannerStaff` (the words, markers, Load toast, Publish reason, refusal dialog, Last day),
+`plannerData` (who is listed, markers only once the planned list, staff and placeholders are all in, load / publish answers),
+`plannerTimeline` (their blocks under No teacher), `plannerControls` (the red chip, Publish off with its reason, the side bar's
+error / empty / Last day states), `plannerHomePage` (red line, amber "couldn't check", Load toast, refused-Publish dialog),
+`plannerDetailsModal`, `plannerHoverCard` (problem lines), `toastTypes` (the info toast) and `staffToPlanPage` (the rendered
+Settings page, only the planner API faked). Not tested: the editor page (`PlannerPage`) wiring the marker to the block, "Go to the
+next" scrolling and the refusal dialog inside the editor, and `WeekTimeline` drawing the red marker — covered only through the
+pieces above.
 
 Greeting voice clips (private files; backend: `signedLink.logic`, `students.greetingClips`, the `security.httpMatrix` row; frontend:
 `greetingClip`). `students.greetingClips` points `UPLOAD_ROOT` and `PRIVATE_UPLOAD_ROOT` at a throwaway folder with `vi.hoisted`

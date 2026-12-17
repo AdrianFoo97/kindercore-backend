@@ -71,6 +71,11 @@ database without the keys, the blocks keep an id that no longer exists (the entr
 **Fix direction:** decide one way (create them in `server.ts`, or drop them), check production's
 `information_schema.REFERENTIAL_CONSTRAINTS` read-only, and re-dump `schema.sql`. Until then, don't rely on them: BR-PLAN-34
 (`plannedWhere`) must give the same answer with or without them, and new references are checked in the service (decision 0017).
+**The other way round:** production had a key that dev doesn't, `ScheduleBlock_teacherId_fkey` (→ `Teacher`). It rejected
+every placeholder block (the Auto-plan 500), and start-up now drops it (FB-106 task 0, being built; `ARCHITECTURE.md` §9).
+`database/setup_full.sql` (line 202) and `database/setup_planner.sql` (line 56) still create it, so a database built from them
+gets it back until its first start. **Fix direction:** delete those two lines, or retire the legacy `setup_*.sql` files if
+nothing uses them.
 
 ### `planner.controller.ts` is about 970 lines
 It holds teachers, classes, subjects, tasks, blocks and saved timetables (the staff-record field rules moved out to
@@ -92,6 +97,43 @@ whole working week and writes the browser's copy, with no version check. Two peo
 silently undo each other's work. It was rare with one planner, but decision 0034 makes every Supervisor and Operations
 Manager a planner. **Fix direction:** send the week's fingerprint (`workingCopyMatch.logic.ts` `weekFingerprint`) with each whole-week write and
 answer 409 "Someone else changed this week — reload" when it no longer matches.
+
+### Who is planned: what FB-106's first slice leaves for later
+*Written ahead of the build (2026-12-17), when the slice of ADR 0039 lands. Check it against the code then.* The slice takes
+leavers and unticked staff out of the Planner, and refuses publish / schedule while a timetable holds them. These still wait:
+- **The planners' last-day notification** (BR-PLAN-71's notice, AC-PLAN-87). Build it **with BR-PLAN-70** (HR told how many
+  planned blocks a Last Working Day or a position change touches). Both need "where is this person planned", which should be
+  one copy: add a `'teacher'` kind to `services/planner/plannedWhere.logic.ts`, matching `teacherId` and
+  `assignedTeacherIds`. Fire both from the staff-record save.
+- **The rest of BR-PLAN-63.** Everything here waits on 0011's BR-PLAN-37 to 42:
+  - the editor's marker from the server's problems (BR-PLAN-37);
+  - the live timetable's red warning and the planners' notice (BR-PLAN-41);
+  - a due scheduled timetable held when it holds someone not planned (BR-PLAN-42);
+  - a locked lesson on them getting a new teacher from Auto-plan (Q23 (a), AC-PLAN-77).
+
+  When 0011's `publishBlockers` is built, fold the separate `NOT_PLANNED` publish check into it (ADR 0039).
+- **BR-PLAN-69:** the warning before unticking a position (who it takes out, how many blocks break). This is a dry run on
+  `PUT /api/planner/staff-to-plan`.
+- **BR-PLAN-72:** refuse to schedule past the Last Working Day of anyone on the timetable, and hold a scheduled one whose
+  date passes someone's last day. Until then, a scheduled timetable still goes live with a leaver on it. The release note
+  should say so.
+
+### `POST /api/planner/blocks/copy-week` is unused and checks almost nothing
+The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2026-12-17). The endpoint copies a whole
+week without the planner rules. ADR 0039 adds only the "not planned" refusal to it. **Fix direction:** retire the
+endpoint and `copyWeek`. Keeping it means it needs the same checks as load.
+
+### `GET /api/salary/positions` sends pay to any signed-in user (to check)
+`salary.routes.ts` gates it with `authMiddleware` only. `getPositions` returns every Position row whole, including
+`basicSalary` and `payRangeMin` / `payRangeMax`. Its `securityPolicy.ts` reason says these are "the same bands the public job
+application form shows". That may be intended (Career Journey, recruitment), or it may leak pay to every staff member. The
+frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings pages; no staff-app `Teacher*` page calls it.
+**Fix direction:**
+1. Confirm with the user what a staff member may see.
+2. Then either shape the answer per caller (pay columns only with `hrWithPay()` or the module that shows them), or split it
+   into a name-and-order list for everyone and a pay list behind the gate.
+
+Raise it with the code-reviewer / security check. FB-106's Staff to plan page deliberately doesn't use this endpoint.
 
 ### "Is this a real calendar day?" exists twice
 `services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check

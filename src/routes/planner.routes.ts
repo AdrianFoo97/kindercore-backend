@@ -13,6 +13,7 @@ import { authMiddleware, requireView } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { plannerOrHr, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
+import { getPlannerStaff, getStaffToPlan, putStaffToPlan } from '../controllers/planner-staff.controller.js';
 import { createPlaceholder, deletePlaceholder, getPlaceholders, replacePlaceholder, updatePlaceholder } from '../controllers/placeholders.controller.js';
 
 export const plannerRouter = Router();
@@ -20,6 +21,10 @@ export const plannerRouter = Router();
 
 // Teachers
 plannerRouter.get('/teachers', authMiddleware, asyncHandler(getTeachers));
+// Who is planned — leavers and unticked positions out (BR-PLAN-60–68; ADR 0039).
+plannerRouter.get('/staff', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getPlannerStaff));
+plannerRouter.get('/staff-to-plan', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getStaffToPlan));
+plannerRouter.put('/staff-to-plan', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(putStaffToPlan));
 // Placeholder teachers — planning ahead; whoever plans the timetable.
 plannerRouter.get('/placeholders', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getPlaceholders));
 plannerRouter.post('/placeholders', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(createPlaceholder));

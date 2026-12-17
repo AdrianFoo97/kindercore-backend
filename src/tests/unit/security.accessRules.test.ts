@@ -162,7 +162,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('DELETE', '/api/planner/teachers/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/planner/teachers')).toEqual([]);
     const rest = planner.filter(e => !shared.includes(key(e)) && !hrOrEveryone.includes(key(e)));
-    expect(rest.length).toBe(39);
+    expect(rest.length).toBe(42);
     for (const e of rest) expect(gateOf(e.method, e.path), key(e)).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
     // e.g. publishing, Auto-plan and the task categories
     expect(gateOf('POST', '/api/planner/timetables/:id/publish')).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);

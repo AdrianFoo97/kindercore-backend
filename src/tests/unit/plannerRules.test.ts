@@ -282,3 +282,39 @@ describe('Planner — Auto-plan', () => {
     expect(autoPlan(A, [], ctx).unplaced[0].reason).toBe('No teacher at this branch is allowed to teach it.');
   });
 });
+
+describe('Planner — staff who aren’t planned (BR-PLAN-62, 63; ADR 0039)', () => {
+  // Lea has left; Kim is a cook, whose position isn't planned. Neither is in the context's teachers (planContext leaves them out).
+  const notPlanned = new Map([['lea', { name: 'Lea', reason: 'left' as const }], ['kim', { name: 'Kim', reason: 'position' as const }]]);
+  const ctx: PlanContext = { ...ctxOf([teacher('amy', { allowedSubjectIds: ['math'] })], [cls('n1')], [subj('math', { n1: 2 })]), notPlanned };
+
+  it('refuses a block on someone who has left or whose position isn’t planned, with the reason — as main teacher or added to a task', () => {
+    expect(eligibilityProblems(block({ teacherId: 'lea' }), ctx)).toEqual(['Lea has left.']);
+    expect(eligibilityProblems(block({ teacherId: 'kim' }), ctx)).toEqual(['Kim’s position isn’t planned (Settings → Operations → Staff to plan).']);
+    expect(eligibilityProblems(block({ taskId: 'duty', teacherId: 'amy', assignedTeacherIds: ['lea', 'kim'] }), ctx))
+      .toEqual(['Lea has left.', 'Kim’s position isn’t planned (Settings → Operations → Staff to plan).']);
+    expect(blockProblems(block({ teacherId: 'lea' }), [], ctx)[0]).toBe('Lea has left.');
+  });
+
+  it('keeps the old “isn’t available any more” for an id with no staff record, or when it isn’t told who isn’t planned', () => {
+    expect(eligibilityProblems(block({ teacherId: 'ghost' }), ctx)).toEqual(['That teacher isn’t available any more.']);
+    expect(eligibilityProblems(block({ teacherId: 'lea' }), { ...ctx, notPlanned: undefined })).toEqual(['That teacher isn’t available any more.']);
+  });
+
+  it('still names someone who isn’t planned in a clash or a task count, instead of “That teacher”', () => {
+    const leasLesson = block({ id: 'x', teacherId: 'lea', startMinute: 480 });
+    expect(clashProblems(block({ teacherId: 'lea', startMinute: 510 }), [leasLesson], ctx)).toEqual(['Lea is already booked then.']);
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
+    const withLunch: PlanContext = { ...ctx, tasks: new Map([[lunch.id, lunch]]) };
+    const hadLunch = block({ id: 'l1', taskId: 'lunch', teacherId: 'lea', startMinute: 720, durationMinutes: 30 });
+    expect(taskProblems(block({ taskId: 'lunch', teacherId: 'lea', startMinute: 780, durationMinutes: 30 }), [hadLunch], withLunch)).toEqual(['Lea already has Lunch 1× on Monday.']);
+  });
+
+  it('Auto-plan places no lesson and no everyone’s-lunch on someone who isn’t planned', () => {
+    const lunch: PlanTask = { id: 'lunch', name: 'Lunch', defaultDuration: 30, timesPerWeek: null, timesPerDay: 1, days: [0], requiredForAll: true, usesWorkTime: false, autoPlanned: true };
+    const { placed } = autoPlan(A, [], { ...ctx, tasks: new Map([[lunch.id, lunch]]) }, { seed: 5 });
+    expect(placed.filter(b => b.subjectId === 'math')).toHaveLength(2);
+    expect(placed.filter(b => b.taskId === 'lunch').map(b => b.teacherId)).toEqual(['amy']);
+    expect(placed.flatMap(b => [b.teacherId, ...(b.assignedTeacherIds ?? [])]).filter(id => id === 'lea' || id === 'kim')).toEqual([]);
+  });
+});

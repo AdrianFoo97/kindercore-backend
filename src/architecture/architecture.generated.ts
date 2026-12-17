@@ -2480,6 +2480,36 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/planner/staff",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_TIMETABLE_PLAN')"
+          ],
+          "handler": "getPlannerStaff",
+          "controller": "planner-staff.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/planner/staff-to-plan",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_TIMETABLE_PLAN')"
+          ],
+          "handler": "getStaffToPlan",
+          "controller": "planner-staff.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/planner/staff-to-plan",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_TIMETABLE_PLAN')"
+          ],
+          "handler": "putStaffToPlan",
+          "controller": "planner-staff.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/planner/placeholders",
           "middleware": [
             "authMiddleware",
@@ -5448,6 +5478,20 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "planner-staff.controller",
+      "services": [
+        "plannedWhere.service",
+        "plannerStaff.logic",
+        "plannerStaff.service",
+        "rules.logic",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": [
+        "ScheduleBlock"
+      ]
+    },
+    {
       "id": "planner-tasks.controller",
       "services": [
         "plannedWhere.logic",
@@ -5469,6 +5513,7 @@ export const ARCHITECTURE: Architecture = {
         "performanceScope.service",
         "plannedWhere.logic",
         "planner.service",
+        "plannerStaff.service",
         "publishing.service",
         "reportsTo.service",
         "rules.logic",
@@ -5642,6 +5687,7 @@ export const ARCHITECTURE: Architecture = {
         "branches.service",
         "checklist.logic",
         "messageTemplates.logic",
+        "plannerStaff.logic",
         "schoolEventStages.logic",
         "schoolNews.logic",
         "staffNotices.logic",

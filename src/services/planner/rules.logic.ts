@@ -9,6 +9,8 @@
 //   • No double-booking: a teacher can't be in two places at once — across
 //     every branch — and a class can't have two things at once.
 
+import { notPlannedMessage, type NotPlannedReason } from './plannerStaff.logic.js';
+
 export interface PlanTeacher {
   id: string;
   name: string;
@@ -77,6 +79,8 @@ export interface PlanContext {
   tasks?: Map<string, PlanTask>;
   /** Branches' opening days / hours (Settings → Working day); absent or not set = no branch limit. */
   branches?: Map<string, PlanBranch>;
+  /** Staff with a record the Planner doesn't plan, with why (BR-PLAN-62) — absent = only the generic refusal. */
+  notPlanned?: Map<string, { name: string; reason: NotPlannedReason }>;
 }
 
 export interface PlanBranch { name: string; openDays: number[]; openMinute: number | null; closeMinute: number | null }
@@ -91,6 +95,9 @@ export function branchTimeProblems(b: PlanBlock, ctx: PlanContext): string[] {
   }
   return [];
 }
+
+/** A person's name — planned, or kept on a block though they aren't planned any more (so a clash still names them). */
+const nameOf = (id: string, ctx: PlanContext): string | undefined => ctx.teachers.get(id)?.name ?? ctx.notPlanned?.get(id)?.name;
 
 /** Every teacher on a block (the main one and any added to a task). */
 export const teachersOn = (b: Pick<PlanBlock, 'teacherId' | 'assignedTeacherIds'>): string[] =>
@@ -164,7 +171,7 @@ export function eligibilityProblems(b: PlanBlock, ctx: PlanContext): string[] {
   if (subject?.defaultDuration && !b.taskId && b.durationMinutes !== subject.defaultDuration) out.push(`${subject.name} lessons are ${length(subject.defaultDuration)} long.`);
   for (const id of teachersOn(b)) {
     const t = ctx.teachers.get(id);
-    if (!t) { out.push('That teacher isn’t available any more.'); continue; }
+    if (!t) { const n = ctx.notPlanned?.get(id); out.push(n ? notPlannedMessage(n.name, n.reason) : 'That teacher isn’t available any more.'); continue; }
     out.push(...teacherProblems(t, b));
   }
   return out;
@@ -188,7 +195,7 @@ export function clashProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContex
     if (!otherBranch && !sameBranchToo) continue;
     for (const id of teachersOn(o)) {
       if (!mine.includes(id)) continue;
-      const name = ctx.teachers.get(id)?.name ?? 'That teacher';
+      const name = nameOf(id, ctx) ?? 'That teacher';
       out.add(otherBranch ? `${name} is already at another branch then.` : `${name} is already booked then.`);
     }
     if (!otherBranch && b.classroomId && o.classroomId === b.classroomId) {
@@ -248,7 +255,7 @@ export function taskProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext
   const plural = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
   // Whose count: each teacher's own (every teacher needs it), or the branch's.
   const owners: { label: string; mine: PlanBlock[] }[] = task.requiredForAll
-    ? teachersOn(b).map(id => ({ label: ctx.teachers.get(id)?.name ?? 'This teacher', mine: same.filter(o => teachersOn(o).includes(id)) }))
+    ? teachersOn(b).map(id => ({ label: nameOf(id, ctx) ?? 'This teacher', mine: same.filter(o => teachersOn(o).includes(id)) }))
     : [{ label: '', mine: same.filter(o => o.branchId === b.branchId) }];
   for (const o of owners) {
     if (o.mine.filter(x => x.dayOfWeek === b.dayOfWeek).length >= perDay) {

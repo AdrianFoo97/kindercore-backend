@@ -1,6 +1,7 @@
 # 0011. Detail changes may break planned blocks: flag them, refuse to publish them
 
-- **Status:** Accepted (extends 0010 and amends its load / replace part)
+- **Status:** Accepted (extends 0010 and amends its load / replace part). **Partly amended by 0039** (planned, not
+  built): whole-week replace also refuses blocks on someone not planned, and load keeps those blocks, marked.
 - **Recorded:** 2026-11-30
 
 ## Context

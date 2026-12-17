@@ -180,7 +180,7 @@ describe('Deleting a task used only in the past — allowed, and the past keeps 
     expect((await admin.call('DELETE', '/api/planner/tasks/lunch')).status).toBe(204);
     const r = await admin.call('POST', `/api/planner/timetables/tt-past/load?weekDate=${WEEK}`);
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ message: 'Timetable loaded', blockCount: 2, leftOut: [{ name: 'Lunch duty', count: 2 }] });
+    expect(r.body).toEqual({ message: 'Timetable loaded', blockCount: 2, leftOut: [{ name: 'Lunch duty', count: 2 }], notPlanned: null });
     expect(await weekOf(A)).toEqual(['0@480:math', '2@450:gate']);
   });
 });
@@ -255,7 +255,7 @@ describe('Opening a saved timetable that can’t be read', () => {
   it('loads a timetable with no deleted tasks as before, with nothing left out', async () => {
     await db.insert(savedTimetables).values(timetable('tt-ok', 'Term 1', A, 'draft', [stored(), stored({ taskId: 'gate', dayOfWeek: 1 })]));
     const r = await admin.call('POST', `/api/planner/timetables/tt-ok/load?weekDate=${WEEK}`);
-    expect(r.body).toEqual({ message: 'Timetable loaded', blockCount: 2, leftOut: [] });
+    expect(r.body).toEqual({ message: 'Timetable loaded', blockCount: 2, leftOut: [], notPlanned: null });
     expect(await weekOf(A)).toEqual(['0@720:lunch', '1@720:gate']);
   });
 });

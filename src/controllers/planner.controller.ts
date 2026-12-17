@@ -10,10 +10,11 @@ import { db } from '../db/client.js';
 import { OUTSIDE_TEAM, inStaffScope } from '../services/performanceScope.service.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
-import { deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
+import { blocksOf, deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
+import { NotPlannedError, notPlannedBody, notPlannedOn } from '../services/planner/plannerStaff.service.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
-import { WeekClashError, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
+import { WeekClashError, idList, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
 import { activateDueTimetables, lastActionOf, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow, type ActionBy } from '../services/planner/publishing.service.js';
 import { nameOf } from '../services/userNames.service.js';
 import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
@@ -686,6 +687,9 @@ export async function copyWeek(req: Request, res: Response): Promise<void> {
     res.status(404).json({ message: 'No blocks found for source week' });
     return;
   }
+  // Never copy blocks onto someone who isn't planned (BR-PLAN-62).
+  const off = await notPlannedOn(sourceBlocks);
+  if (off) { res.status(409).json(notPlannedBody(off)); return; }
 
   const now = new Date();
   const newBlocks = sourceBlocks.map((block) => ({
@@ -795,20 +799,21 @@ export async function replaceBlocks(req: Request, res: Response): Promise<void> 
   const parsed = replaceSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const { weekDate, branchId, blocks } = parsed.data;
-  const count = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, blocks.map(b => ({
+  const done = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, blocks.map(b => ({
     dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
     teacherId: b.teacherId ?? null, subjectId: b.subjectId ?? null, taskId: b.taskId ?? null, classroomId: b.classroomId ?? null,
     assignedTeacherIds: b.assignedTeacherIds ?? null, notes: b.notes ?? null, isLocked: b.isLocked ?? false,
   }))));
-  if (count !== null) res.json({ blockCount: count });
+  if (done) res.json({ blockCount: done.count });
 }
 
 
 /** Write a branch's week — or answer 409 with the double-booking that stops it. Null when refused. */
-async function replaceOrRefuse(res: Response, write: () => Promise<number>): Promise<number | null> {
+async function replaceOrRefuse<T>(res: Response, write: () => Promise<T>): Promise<T | null> {
   try { return await write(); }
   catch (e) {
     if (e instanceof WeekClashError) { res.status(409).json({ message: e.message }); return null; }
+    if (e instanceof NotPlannedError) { res.status(409).json(notPlannedBody(e.result)); return null; }
     throw e;
   }
 }
@@ -931,8 +936,10 @@ export async function loadTimetable(req: Request, res: Response): Promise<void> 
   const live = await liveTaskIds();
   const leftOut = deletedTasksIn(stored, live);
   const blockData = (stored as BlockData[]).filter(b => !b.taskId || live.has(b.taskId));
-  const count = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, blockData.map(b => ({ ...b, assignedTeacherIds: b.assignedTeacherIds ?? null }))));
-  if (count !== null) res.json({ message: 'Timetable loaded', blockCount: count, leftOut });
+  const week = blockData.map(b => ({ ...b, assignedTeacherIds: idList(b.assignedTeacherIds) }));
+  // Someone on it who isn't planned any more: their blocks are kept, marked, and named (BR-PLAN-63 (5); ADR 0039).
+  const done = await replaceOrRefuse(res, () => replaceBranchWeek(new Date(weekDate), branchId, week, { keepNotPlanned: true }));
+  if (done) res.json({ message: 'Timetable loaded', blockCount: done.count, leftOut, notPlanned: done.notPlanned });
 }
 
 const liveTaskIds = async () => new Set((await db.select({ id: plannerTasks.id }).from(plannerTasks)).map(t => t.id));
@@ -952,6 +959,9 @@ export async function publishTimetable(req: Request, res: Response): Promise<voi
     res.status(409).json({ message: `This timetable still has “${gone[0].name}”, which was deleted. Open it and save it before publishing.` });
     return;
   }
+  // Staff never get a timetable with blocks on someone who isn't planned (left, position unticked) — BR-PLAN-63.
+  const off = saved ? await notPlannedOn(blocksOf(saved.blocks)) : null;
+  if (off) { res.status(409).json(notPlannedBody(off)); return; }
   const r = await publishTimetableNow(req.params.id, parsed.data.at ? new Date(parsed.data.at) : null, await actionBy(req));
   if (!r) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
   res.json({ id: req.params.id, ...r });

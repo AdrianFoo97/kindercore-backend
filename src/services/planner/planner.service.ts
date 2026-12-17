@@ -1,16 +1,19 @@
 import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { classrooms, placeholderTeachers, plannerTasks, scheduleBlocks, subjects, systemSettings, teachers } from '../../db/schema.js';
+import { classrooms, placeholderTeachers, plannerTasks, scheduleBlocks, subjects, systemSettings } from '../../db/schema.js';
 import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
 import { autoPlan } from './autoPlan.logic.js';
 import { readBranches } from '../branches.service.js';
+import { NotPlannedError, plannerStaff } from './plannerStaff.service.js';
+import { notPlannedPeople, peopleOf, type NotPlannedResult } from './plannerStaff.logic.js';
 
 // Operations Planner — the rules applied to real data: who's who (teachers,
 // classes, subjects) and the week's blocks across every branch, loaded once
 // per request. The rules themselves are in rules.logic.ts.
 
-const list = (v: unknown): string[] => {
+/** A JSON id list column as an array (bad or missing = none). */
+export const idList = (v: unknown): string[] => {
   if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return []; } }
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 };
@@ -40,8 +43,8 @@ export async function defaultLunchMinutes(): Promise<number> {
 }
 
 export async function planContext(): Promise<PlanContext> {
-  const [t, c, s, lunch, k] = await Promise.all([
-    db.select().from(teachers).where(eq(teachers.isActive, true)),
+  const [staff, c, s, lunch, k] = await Promise.all([
+    plannerStaff(),
     db.select().from(classrooms).where(eq(classrooms.isActive, true)),
     db.select().from(subjects),
     defaultLunchMinutes(),
@@ -49,12 +52,13 @@ export async function planContext(): Promise<PlanContext> {
   ]);
   const [stand, branchList] = await Promise.all([db.select().from(placeholderTeachers), readBranches()]);
   return {
+    notPlanned: staff.notPlanned,
     branches: new Map(branchList.filter(b => b.id).map(b => [b.id!, { name: b.name, openDays: Array.isArray(b.openDays) ? b.openDays : [], openMinute: b.openMinute ?? null, closeMinute: b.closeMinute ?? null }])),
     teachers: new Map([...stand.map(r => [r.id, {
-      id: r.id, name: r.name, branchIds: list(r.branchIds), allowedSubjectIds: list(r.allowedSubjectIds), allowedClassroomIds: list(r.allowedClassroomIds),
+      id: r.id, name: r.name, branchIds: idList(r.branchIds), allowedSubjectIds: idList(r.allowedSubjectIds), allowedClassroomIds: idList(r.allowedClassroomIds),
       workStartMinute: r.workStartMinute, workEndMinute: r.workEndMinute, workDays: nums(r.workDays), lunchMinutes: r.lunchBreakMinutes ?? lunch, placeholder: true,
-    }] as const), ...t.map(r => [r.id, {
-      id: r.id, name: r.name, branchIds: list(r.branchIds), allowedSubjectIds: list(r.allowedSubjectIds), allowedClassroomIds: list(r.allowedClassroomIds),
+    }] as const), ...staff.planned.map(r => [r.id, {
+      id: r.id, name: r.name, branchIds: idList(r.branchIds), allowedSubjectIds: idList(r.allowedSubjectIds), allowedClassroomIds: idList(r.allowedClassroomIds),
       workStartMinute: r.workStartMinute, workEndMinute: r.workEndMinute, workDays: nums(r.workDays),
       lunchMinutes: r.lunchBreakMinutes ?? lunch,
     }] as const)]),
@@ -67,7 +71,7 @@ export async function planContext(): Promise<PlanContext> {
 type BlockRow = typeof scheduleBlocks.$inferSelect;
 export const toPlanBlock = (r: BlockRow): PlanBlock => ({
   id: r.id, branchId: r.branchId, dayOfWeek: r.dayOfWeek, startMinute: r.startMinute, durationMinutes: r.durationMinutes,
-  teacherId: r.teacherId, assignedTeacherIds: list(r.assignedTeacherIds), subjectId: r.subjectId, taskId: r.taskId, classroomId: r.classroomId,
+  teacherId: r.teacherId, assignedTeacherIds: idList(r.assignedTeacherIds), subjectId: r.subjectId, taskId: r.taskId, classroomId: r.classroomId,
 });
 
 /** Every block of the week — all branches (a teacher's time is shared between them). */
@@ -95,10 +99,17 @@ export interface BlockData {
  */
 export class WeekClashError extends Error {}
 
-export async function replaceBranchWeek(weekDate: Date, branchId: string, blocks: BlockData[]): Promise<number> {
+/**
+ * `keepNotPlanned`: opening a saved timetable keeps the blocks of people who aren't planned any more — marked, and Publish
+ * waits until they're moved (BR-PLAN-63; ADR 0039). Every other whole-week write refuses them (NotPlannedError).
+ */
+export async function replaceBranchWeek(weekDate: Date, branchId: string, blocks: BlockData[], opts: { keepNotPlanned?: boolean } = {}): Promise<{ count: number; notPlanned: NotPlannedResult | null }> {
+  let notPlanned: NotPlannedResult | null = null;
   // Never write a double-booking, however the week got here (undo, redo, an old saved timetable).
   if (blocks.length) {
     const [ctx, every] = await Promise.all([planContext(), weekBlocks(weekDate)]);
+    notPlanned = notPlannedPeople(blocks.map(peopleOf), id => ctx.notPlanned?.get(id));
+    if (notPlanned && !opts.keepNotPlanned) throw new NotPlannedError(notPlanned);
     const week: PlanBlock[] = blocks.map(b => ({ branchId, dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes, teacherId: b.teacherId, assignedTeacherIds: b.assignedTeacherIds ?? [], subjectId: b.subjectId, taskId: b.taskId, classroomId: b.classroomId }));
     const clash = deletedTaskIn(week, ctx) ?? weekClash(week, every.filter(o => o.branchId !== branchId), ctx);
     if (clash) throw new WeekClashError(clash);
@@ -114,7 +125,7 @@ export async function replaceBranchWeek(weekDate: Date, branchId: string, blocks
       })));
     }
   });
-  return blocks.length;
+  return { count: blocks.length, notPlanned };
 }
 
 /**
