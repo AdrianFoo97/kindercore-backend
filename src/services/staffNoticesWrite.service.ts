@@ -70,7 +70,7 @@ export const PICK_CATEGORY = 'Pick a category.';
  */
 async function lockCategory(tx: Tx, categoryId: string) {
   const [row] = await tx.select({ id: staffNoticeCategories.id, name: staffNoticeCategories.name, builtIn: staffNoticeCategories.builtIn })
-    .from(staffNoticeCategories).where(eq(staffNoticeCategories.id, categoryId)).for('share');
+    .from(staffNoticeCategories).where(eq(staffNoticeCategories.id, categoryId)).for('update');
   return categoryUsableForNotice(row) ? row : null;
 }
 

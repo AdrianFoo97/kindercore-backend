@@ -214,7 +214,7 @@ export async function markNoticeSeen(noticeId: string, me: StaffMember, now = ne
 export async function confirmNotice(noticeId: string, version: number, me: StaffMember, now = new Date()): Promise<'ok' | 'stale' | 'not-asking'> {
   return db.transaction(async tx => {
     const [n] = await tx.select({ status: staffNotices.status, version: staffNotices.version, asksConfirm: staffNotices.asksConfirm, showUntil: staffNotices.showUntil })
-      .from(staffNotices).where(eq(staffNotices.id, noticeId)).for('share');
+      .from(staffNotices).where(eq(staffNotices.id, noticeId)).for('update');
     if (!n || n.version !== version) return 'stale' as const;
     if (!canConfirm(n, true, false, now)) return 'not-asking' as const;
     await tx.insert(staffNoticeSeen).values({ id: randomUUID(), itemKind: 'NOTICE', itemId: noticeId, teacherId: me.id, seenAt: now, confirmedAt: now })

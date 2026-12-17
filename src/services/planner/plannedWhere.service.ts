@@ -53,7 +53,7 @@ export async function deleteTaskForGood(id: string): Promise<DeleteTaskResult> {
   if (!peek) return { status: 'missing' };
   return db.transaction(async tx => {
     const [category] = await tx.select({ color: plannerTaskCategories.color }).from(plannerTaskCategories)
-      .where(eq(plannerTaskCategories.id, peek.categoryId)).for('share');
+      .where(eq(plannerTaskCategories.id, peek.categoryId)).for('update');
     const [task] = await tx.select({ id: plannerTasks.id, name: plannerTasks.name, icon: plannerTasks.icon, categoryId: plannerTasks.categoryId })
       .from(plannerTasks).where(eq(plannerTasks.id, id)).for('update');
     if (!task) return { status: 'missing' } as const;

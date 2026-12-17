@@ -104,10 +104,10 @@ function changesOf(before: EventRow, input: EventInput): Record<string, unknown>
   return out;
 }
 
-/** The first stage, locked for share so a delete can't take it away meanwhile (BR-EV-40) — every new event starts on it. */
+/** The first stage, locked (FOR UPDATE — MariaDB has no FOR SHARE) so a delete can't take it away meanwhile (BR-EV-40) — every new event starts on it. */
 async function firstStage(tx: Tx): Promise<string | null> {
   const [first] = await tx.select({ id: schoolEventStages.id }).from(schoolEventStages)
-    .orderBy(...STAGE_ORDER).limit(1).for('share');
+    .orderBy(...STAGE_ORDER).limit(1).for('update');
   return first?.id ?? null;
 }
 
@@ -216,13 +216,13 @@ export async function confirmEvent(id: string, version: number, by: Actor, input
 /**
  * Move an event's stage (BR-EV-40..42). Managers, or the person in charge while the Settings switch is on and the event is
  * visible to them. Quiet: no bell, no Changed mark, not unread again, no new version (a manager's open edit isn't
- * refused for it — last move wins, both are in the history). Lock order: the stage FOR SHARE, then the event FOR UPDATE.
+ * refused for it — last move wins, both are in the history). Lock order: the stage, then the event (both FOR UPDATE — MariaDB has no FOR SHARE).
  */
 export async function moveEventStage(id: string, stageId: string, by: Actor & { access: EventsAccess | null }, now = new Date()): Promise<{ status: 'ok' } | { status: 400 | 403 | 404; message: string }> {
   const today = malaysiaDate(now);
   const switchOn = await inChargeMayMoveStage();
   return db.transaction(async tx => {
-    const [stage] = await tx.select({ id: schoolEventStages.id, name: schoolEventStages.name }).from(schoolEventStages).where(eq(schoolEventStages.id, stageId)).for('share');
+    const [stage] = await tx.select({ id: schoolEventStages.id, name: schoolEventStages.name }).from(schoolEventStages).where(eq(schoolEventStages.id, stageId)).for('update');
     const [e] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('update');
     if (!e) return { status: 404, message: 'This event isn’t available.' };
     const refusal = moveStageRefusal({
@@ -251,7 +251,7 @@ export async function copyPlan(year: number, ids: string[], by: Actor, now = new
   const current = new Set(staff.map(p => p.id));
   return db.transaction(async tx => {
     const stageId = await firstStage(tx);
-    const rows = await tx.select().from(schoolEvents).where(inArray(schoolEvents.id, ids)).orderBy(asc(schoolEvents.id)).for('share');
+    const rows = await tx.select().from(schoolEvents).where(inArray(schoolEvents.id, ids)).orderBy(asc(schoolEvents.id)).for('update');
     if (rows.length !== ids.length) return { status: 404, message: 'One of the events was deleted meanwhile. Check the plan again.' };
     const outside = rows.find(e => !e.firstDay.startsWith(`${year}-`));
     if (outside) return { status: 400, message: `${outside.title} isn’t in the ${year} plan any more. Check the plan again.` };
@@ -338,11 +338,11 @@ export async function deleteEvent(id: string): Promise<EventWriteResult> {
 
 /**
  * Opened by a staff member (BR-EV-23): recorded once, only for the version the page showed — a date change they haven't
- * seen yet isn't marked seen. Locks the event FOR SHARE first (lock order: event, then seen rows).
+ * seen yet isn't marked seen. Locks the event first, FOR UPDATE — MariaDB has no FOR SHARE (lock order: event, then seen rows).
  */
 export async function markEventSeen(id: string, version: number, me: StaffMember, now = new Date()): Promise<'ok' | 'stale' | 'missing'> {
   return db.transaction(async tx => {
-    const [e] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('share');
+    const [e] = await tx.select().from(schoolEvents).where(eq(schoolEvents.id, id)).for('update');
     if (!e || !staffMayRead(e, me)) return 'missing';
     if (e.version !== version) return 'stale';
     await tx.insert(staffNoticeSeen).values({ id: randomUUID(), itemKind: 'EVENT', itemId: id, teacherId: me.id, seenAt: now })

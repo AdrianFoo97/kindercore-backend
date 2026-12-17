@@ -33,7 +33,7 @@ async function sendTask(res: Response, id: string, status = 200): Promise<void> 
 
 /** The category a task is being saved into — locked so it can't be deleted while the task is written; null when it's gone. */
 async function categoryFor(tx: Pick<typeof db, 'select'>, id: string) {
-  const [row] = await tx.select().from(plannerTaskCategories).where(eq(plannerTaskCategories.id, id)).for('share');
+  const [row] = await tx.select().from(plannerTaskCategories).where(eq(plannerTaskCategories.id, id)).for('update');
   return row ?? null;
 }
 const NO_CATEGORY = 'That category no longer exists — pick another.';
