@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { POSTPONED_REASON, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, withoutPosition } from '../../db/migrationSql.logic.js';
+import { POSTPONED_REASON, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from '../../db/migrationSql.logic.js';
 
 // Start-up migrations → "ADD COLUMN … AFTER `x`" on an older database where `x` doesn't exist yet
 // (production 2026-11-30: "Unknown column 'photoImageId' in 'User'" — the server wouldn't start).
@@ -125,5 +125,42 @@ describe('Start-up migrations — a Postponed school event moved to Cancelled (s
     expect(at('2025-06-01')).toBe(TODAY);
     // Across the new year
     expect(postponedAsCancelled({ reason: 'Haze', announced: { ...told, firstDay: '2027-01-02', lastDay: '2027-01-02' }, lastDay: '2027-01-09' }, '2026-12-31').boardUntil).toBe('2027-01-02');
+  });
+});
+
+describe('Start-up migrations — the old ScheduleBlock teacher foreign key, found in the table’s own definition (FB-106; ADR 0039)', () => {
+  // As MySQL 8 prints SHOW CREATE TABLE — read here, because on the production host information_schema lists no constraints
+  // for the app's user (2026-12-17), so a lookup there found nothing to drop.
+  const table = (...keys: string[]) => [
+    'CREATE TABLE `ScheduleBlock` (',
+    '  `id` varchar(191) NOT NULL,',
+    '  `teacherId` varchar(191) DEFAULT NULL,',
+    '  `subjectId` varchar(191) DEFAULT NULL,',
+    '  PRIMARY KEY (`id`),',
+    '  KEY `ScheduleBlock_teacherId_idx` (`teacherId`),',
+    ...keys.map((k, i) => `  ${k}${i < keys.length - 1 ? ',' : ''}`),
+    ') ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+  ].join('\n');
+  const LEGACY = 'CONSTRAINT `ScheduleBlock_teacherId_fkey` FOREIGN KEY (`teacherId`) REFERENCES `Teacher` (`id`) ON DELETE SET NULL ON UPDATE CASCADE';
+  const SUBJECT = 'CONSTRAINT `ScheduleBlock_subjectId_fkey` FOREIGN KEY (`subjectId`) REFERENCES `Subject` (`id`) ON DELETE SET NULL';
+
+  it('finds the old teacher key from setup_full.sql — and only it, never the subject key next to it', () => {
+    expect(teacherForeignKeysIn(table(SUBJECT, LEGACY))).toEqual(['ScheduleBlock_teacherId_fkey']);
+  });
+
+  it('reads a key name with a backtick in it (written doubled), so the drop names it exactly', () => {
+    expect(teacherForeignKeysIn(table('CONSTRAINT `fk``odd` FOREIGN KEY (`teacherId`) REFERENCES `Teacher` (`id`)'))).toEqual(['fk`odd']);
+  });
+
+  it('finds a teacher key under any name, and leaves a key over two columns that include the teacher alone', () => {
+    expect(teacherForeignKeysIn(table(LEGACY, 'CONSTRAINT `fk_block_teacher_legacy` FOREIGN KEY (`teacherId`) REFERENCES `Teacher` (`id`)')))
+      .toEqual(['ScheduleBlock_teacherId_fkey', 'fk_block_teacher_legacy']);
+    expect(teacherForeignKeysIn(table('CONSTRAINT `fk_pair` FOREIGN KEY (`teacherId`,`subjectId`) REFERENCES `TeacherSubject` (`teacherId`,`subjectId`)'))).toEqual([]);
+  });
+
+  it('finds nothing in a table with no foreign keys (a database already fixed, or a new one) — and nothing in an empty answer', () => {
+    expect(teacherForeignKeysIn(table())).toEqual([]);
+    expect(teacherForeignKeysIn(table(SUBJECT))).toEqual([]);
+    expect(teacherForeignKeysIn('')).toEqual([]);
   });
 });

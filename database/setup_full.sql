@@ -199,7 +199,7 @@ CREATE TABLE `SavedTimetable` (
 ALTER TABLE `Lead` ADD CONSTRAINT `Lead_appointmentCreatedByUserId_fkey` FOREIGN KEY (`appointmentCreatedByUserId`) REFERENCES `User`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE `Student` ADD CONSTRAINT `Student_leadId_fkey` FOREIGN KEY (`leadId`) REFERENCES `Lead`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE `Student` ADD CONSTRAINT `Student_packageId_fkey` FOREIGN KEY (`packageId`) REFERENCES `Package`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_teacherId_fkey` FOREIGN KEY (`teacherId`) REFERENCES `Teacher`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+-- No foreign key on ScheduleBlock.teacherId: a block may be on a placeholder teacher (PlaceholderTeacher), not a Teacher.
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_subjectId_fkey` FOREIGN KEY (`subjectId`) REFERENCES `Subject`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `PlannerTask`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_classroomId_fkey` FOREIGN KEY (`classroomId`) REFERENCES `Classroom`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;

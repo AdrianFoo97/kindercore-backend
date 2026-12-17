@@ -19,7 +19,7 @@ import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
-import { isUnknownColumn, postponedAsCancelled, savedTimetableRepair, withoutPosition } from './db/migrationSql.logic.js';
+import { isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
@@ -1643,6 +1643,21 @@ async function runMigrations() {
       }
     } catch (e: any) {
       console.warn('[migrate] TeacherRewardGoal drop skipped:', e.message);
+    }
+
+    // A block's teacherId may be a placeholder teacher (PlaceholderTeacher table), so it can't be a foreign key to Teacher.
+    // Older databases built from database/setup_*.sql carry ScheduleBlock_teacherId_fkey, which made every placeholder
+    // block fail to save (the production Auto-plan 500). Found by column, whatever it's called. Idempotent; kept for good.
+    // Read from SHOW CREATE TABLE (teacherForeignKeysIn, unit-tested), not information_schema — which lists no
+    // constraints for the app's user on the production host.
+    try {
+      const [[created]] = await conn.query<any[]>('SHOW CREATE TABLE `ScheduleBlock`');
+      for (const name of teacherForeignKeysIn(String(created?.['Create Table'] ?? ''))) {
+        await conn.query(`ALTER TABLE \`ScheduleBlock\` DROP FOREIGN KEY \`${String(name).replace(/`/g, '``')}\``);
+        console.log(`[migrate] Dropped ScheduleBlock foreign key ${name} (placeholder teachers own blocks too)`);
+      }
+    } catch (e: any) {
+      console.warn('[migrate] ScheduleBlock teacher foreign key drop skipped:', e.message);
     }
 
     // Phase 1b: one collation everywhere. Tables created here without an

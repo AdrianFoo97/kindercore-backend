@@ -56,3 +56,12 @@ export function postponedAsCancelled(row: { reason: string | null; announced: un
   const lastDay = told?.lastDay ?? row.lastDay;
   return { reason: String(row.reason ?? '').trim() || POSTPONED_REASON, boardUntil: lastDay > today ? lastDay : today, told };
 }
+
+/**
+ * The names of the foreign keys on `teacherId` in a SHOW CREATE TABLE text (one column only; a name may hold a backtick,
+ * written doubled). Read from the table's own definition because on the production host information_schema lists no
+ * constraints for the app's user (2026-12-17) — a lookup there finds nothing.
+ */
+export function teacherForeignKeysIn(createTable: string): string[] {
+  return [...createTable.matchAll(/CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY \(`teacherId`\)/g)].map(m => m[1].replace(/``/g, '`'));
+}

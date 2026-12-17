@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS `ScheduleBlock` (
     PRIMARY KEY (`id`)
 ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_teacherId_fkey` FOREIGN KEY (`teacherId`) REFERENCES `Teacher`(`id`) ON DELETE RESTRICT ON UPDATE CASCADE;
+-- No foreign key on ScheduleBlock.teacherId: a block may be on a placeholder teacher (PlaceholderTeacher), not a Teacher.
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_subjectId_fkey` FOREIGN KEY (`subjectId`) REFERENCES `Subject`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_taskId_fkey` FOREIGN KEY (`taskId`) REFERENCES `PlannerTask`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
 ALTER TABLE `ScheduleBlock` ADD CONSTRAINT `ScheduleBlock_classroomId_fkey` FOREIGN KEY (`classroomId`) REFERENCES `Classroom`(`id`) ON DELETE SET NULL ON UPDATE CASCADE;
