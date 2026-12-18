@@ -63,7 +63,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -329,29 +329,41 @@ tests in `migrationSql` (the real key, a doubled-backtick name, the subject key 
 tested: the drop on MariaDB (test / production) or under a user who can't see `information_schema` — only
 `check-migrations.cjs` before a production push runs it against production's schema, on MySQL; Auto-plan itself on such a database.
 
-Who is planned (operations-planner.md BR-PLAN-60 to 67, 71 and the publish / open parts of 63; FB-106 tasks 1 to 4; ADR 0039):
+Who is planned (operations-planner.md BR-PLAN-60 to 68, 71, 75, 76 and the publish / open parts of 63; FB-106; ADR 0039, 0041 —
+Staff to plan is one tick per person, `Teacher.excludeFromPlanner`, chosen in the Planner; positions play no part):
 backend `plannerStaff.logic` (unit: `notPlannedReason` with a fixed `now` — the last day itself, Malaysian midnight both ways,
-removed before left before position, No position and a deleted position; `upcomingLastDay`; `parseStaffToPlan`; `notPlannedPeople` —
-an id with no record at all is not counted; `peopleOf`; the exact refusal texts with ’), `plannerRules` (the reason in
-`eligibilityProblems`, names in clash and task messages, Auto-plan skipping them), `planner.plannerStaff` (over HTTP: `GET
-/api/planner/staff` — ids, upcoming last days, reasons only for working-copy blocks, nothing private; every write path refusing a
-leaver and a cook in an unticked position; Auto-plan; publish / schedule refused with the `NOT_PLANNED` 409 after the deleted-task
-check; open keeps their blocks and names them; replace and copy-week refused; snapshots stored as text), `planner.staffToPlan`
-(over HTTP: `GET / PUT /api/planner/staff-to-plan` — Settings order, head counts of current staff only, no pay or names, only the
-unticked ids stored with who changed it, a deleted id refused with "save again", stale ids pruned, `.strict()` body, Supervisor and
-admin only, and the setting kept out of `GET /api/settings` and the general `PATCH`), `plannerStaff.parity` (the browser's
-`notPlannedMessage` runs next to the server's — skipped without the frontend), `security.httpMatrix` (both routes: admin only among
-the personas), `security.accessRules` (42 routes need the function). `planner.plannerStaff` and `planner.staffToPlan` set
-`planner_staff_to_plan` themselves and delete it — a file that leaves it behind unticks positions for every later file.
-Integration tests run on the real clock: leavers use dates far in the past or future, and "today" is `new Date()` (compared with
-`malaysiaDate(new Date())`). Frontend: `plannerStaff` (the words, markers, Load toast, Publish reason, refusal dialog, Last day),
-`plannerData` (who is listed, markers only once the planned list, staff and placeholders are all in, load / publish answers),
-`plannerTimeline` (their blocks under No teacher), `plannerControls` (the red chip, Publish off with its reason, the side bar's
-error / empty / Last day states), `plannerHomePage` (red line, amber "couldn't check", Load toast, refused-Publish dialog),
-`plannerDetailsModal`, `plannerHoverCard` (problem lines), `toastTypes` (the info toast) and `staffToPlanPage` (the rendered
-Settings page, only the planner API faked). Not tested: the editor page (`PlannerPage`) wiring the marker to the block, "Go to the
-next" scrolling and the refusal dialog inside the editor, and `WeekTimeline` drawing the red marker — covered only through the
-pieces above.
+removed before left before switched off; `upcomingLastDay`; `notPlannedPeople` — an id with no record at all is not counted;
+`peopleOf`; the exact refusal texts with ’), `migrationSql` (`excludedByPositionSetting`, the one-time move: unticked position,
+No position, a deleted position following No position, leavers included, text or object, unreadable → nobody),
+`startup.staffToPlan` (the move on the real start-up: who is switched off, the row deleted, the log line, a later start does
+nothing and keeps a planner's change, an unreadable row cleared, only ever switches off, a failed move — forced with a `CHECK`
+constraint — rolled back with a warning and retried on the next start), `plannerRules` (the reason in `eligibilityProblems`, names
+in clash and task messages, Auto-plan skipping them), `planner.plannerStaff` (over HTTP: `GET /api/planner/staff` — ids, upcoming
+last days, reasons only for working-copy blocks, nothing private; a leftover old setting ignored; every write path refusing a leaver
+and a switched-off cook; a Staff to plan untick refused at once; Auto-plan; publish / schedule refused with the `NOT_PLANNED` 409
+after the deleted-task check; open keeps their blocks and names them; replace and copy-week refused; snapshots stored as text),
+`planner.staffToPlan` (over HTTP: `GET / PUT /api/planner/staff-to-plan` — current staff only, A–Z, position NAME and branch names,
+an upcoming last day; no pay, phone or ids; changes saved in one statement, leavers / removed skipped, a placeholder or unknown id a 400
+with nothing saved, `.strict()` body; two planners at once in a loop of rounds; HR's staff-record save and position changes never
+touching the tick; new staff planned; Supervisor and admin only; the old key kept out of `GET /api/settings` and the general
+`PATCH`), `plannerStaff.parity` (the browser's `notPlannedMessage` runs next to the server's — skipped without the frontend),
+`security.httpMatrix` (both routes: admin only among the personas), `security.accessRules` (42 routes need the function). Each file
+sets the tick on the staff rows it loads; `planner.plannerStaff` and `planner.staffToPlan` delete a leftover `planner_staff_to_plan`
+row before and after (it no longer decides anything, but `GET /api/settings` must keep it out). Integration tests run on the real
+clock: leavers use dates far in the past or future, and "today" is `new Date()` (compared with `malaysiaDate(new Date())`). Frontend:
+`plannerStaff` (the words, markers, Load toast, Publish reason, refusal dialog, Last day), `staffToPlan` (search, each person's line,
+the line beside Save), `staffToPlanModal` (the pop-up rendered with the API faked: list, loading / error / empty, search, the pill and
+its empty states, Return / Escape in the search, saving, the skipped line), `plannerStaffToPlanEntry` (the real `PlannerPage`: Details →
+Staff to plan…, the tray button, "Choose who's planned" in Details → Teachers, `?open=staff-to-plan` once; the old-address redirect read
+from `App.tsx`), `plannerData` (who is listed, markers only once the planned list, staff and placeholders are all in, load / publish
+answers), `plannerTimeline` (their blocks under No teacher), `plannerControls` (the red chip, Publish off with its reason, Details →
+Staff to plan…, the side bar's error / empty / Last day states and its Staff to plan button, phone included), `plannerHomePage` (red
+line, amber "couldn't check", Load toast, refused-Publish dialog), `plannerDetailsModal` ("Choose who's planned", hidden while unsaved),
+`settingsNav` (no Staff to plan page in Settings), `plannerHoverCard` (problem lines) and `toastTypes` (the info toast). Not tested:
+the editor page (`PlannerPage`) wiring the marker to the block, "Go to the next" scrolling and the refusal dialog inside the editor,
+`WeekTimeline` drawing the red marker — covered only through the pieces above; dropping filter chips on staff just switched off after
+a Staff to plan save (`PlannerPage`'s `pruneShown`); the pop-up keeping the height it opened at (jsdom has no layout); the
+`/settings/staff-to-plan` redirect rendered through the real app (read from `App.tsx` only).
 
 Greeting voice clips (private files; backend: `signedLink.logic`, `students.greetingClips`, the `security.httpMatrix` row; frontend:
 `greetingClip`). `students.greetingClips` points `UPLOAD_ROOT` and `PRIVATE_UPLOAD_ROOT` at a throwaway folder with `vi.hoisted`

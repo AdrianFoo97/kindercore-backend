@@ -19,7 +19,7 @@ import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
-import { isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
+import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
@@ -380,6 +380,7 @@ async function runMigrations() {
       \`hourlyRate\` FLOAT,
       \`excludeFromProfitShare\` TINYINT(1) NOT NULL DEFAULT 0,
       \`excludeFromStaffCost\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`excludeFromPlanner\` TINYINT(1) NOT NULL DEFAULT 0,
       \`overrideProfitShareWeight\` TINYINT(1) NOT NULL DEFAULT 0,
       \`customProfitShareWeight\` FLOAT,
       \`phone\` VARCHAR(50),
@@ -1644,6 +1645,8 @@ async function runMigrations() {
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionByUserId\` VARCHAR(36) NULL`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionByName\` VARCHAR(191) NULL`,
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionAt\` DATETIME(3) NULL`,
+    // Staff to plan, per person (ADR 0041): switched off in the Planner. New staff are planned (0).
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`excludeFromPlanner\` TINYINT(1) NOT NULL DEFAULT 0`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -1746,6 +1749,38 @@ async function runMigrations() {
       const steps = savedTimetableRepair(cols.map((c: { name: string }) => c.name));
       for (const sql of steps) await conn.execute(sql);
       if (steps.some(x => x.includes('ADD COLUMN `blocks`'))) console.log('[migrate] SavedTimetable: blocks column added (from the old `data` column)');
+    }
+
+    // Staff to plan moves from positions to people (ADR 0041), once: everyone whose position was unticked is switched
+    // off, then the old setting row is deleted — its absence marks the move done. Only ever switches off, never on, so a
+    // retry after a failed start can't undo a planner's change. A failure is logged and the next start tries again.
+    {
+      const [[row]] = await conn.execute<any[]>('SELECT 1 AS x FROM `SystemSetting` WHERE `key` = ?', [LEGACY_STAFF_TO_PLAN_SETTING]);
+      if (row) {
+        try {
+          await conn.beginTransaction();
+          try {
+            // Read under a lock, inside the transaction: another starting process may have moved it (and a planner
+            // changed a tick) in the meantime — then there's nothing left to do.
+            const [[still]] = await conn.execute<any[]>('SELECT `value` FROM `SystemSetting` WHERE `key` = ? FOR UPDATE', [LEGACY_STAFF_TO_PLAN_SETTING]);
+            let off: string[] = [];
+            if (still) {
+              const [staff] = await conn.execute<any[]>('SELECT `id`, `positionId` FROM `Teacher`');
+              const [pos] = await conn.execute<any[]>('SELECT `positionId` FROM `Position`');
+              off = excludedByPositionSetting(still.value, staff, new Set(pos.map((p: { positionId: string }) => p.positionId)));
+              if (off.length) await conn.execute(`UPDATE \`Teacher\` SET \`excludeFromPlanner\` = 1 WHERE \`id\` IN (${off.map(() => '?').join(', ')})`, off);
+              await conn.execute('DELETE FROM `SystemSetting` WHERE `key` = ?', [LEGACY_STAFF_TO_PLAN_SETTING]);
+            }
+            await conn.commit();
+            if (still) console.log(`[migrate] Staff to plan moved from positions to people: ${off.length} staff not planned`);
+          } catch (e) {
+            await conn.rollback();
+            throw e;
+          }
+        } catch (e) {
+          console.warn('[migrate] Staff to plan couldn’t be moved to people — trying again on the next start:', e);
+        }
+      }
     }
 
     // Task categories (FB-16, ADR 0017). Today's five are created ONCE — only while the list is empty, and the app

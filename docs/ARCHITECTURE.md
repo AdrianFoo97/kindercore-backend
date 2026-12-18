@@ -112,7 +112,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Rule | The one copy | Used by |
 |---|---|---|
 | Planner rules (teacher, class, branch hours, lunch, lessons, tasks) | `services/planner/rules.logic.ts` (`blockProblems`) — browser mirror in the frontend's `pages/planner/plannerRules.ts`, `taskRules.ts`, `dropCheck.ts` | Every planner write path + Auto-plan (`planner/autoPlan.logic.ts`) (ADR 0010) |
-| Who is planned ("planner staff": not removed, not left by `hasLeft`, position ticked or No position ticked; placeholders always) and why not, in words | `services/planner/plannerStaff.logic.ts` (`notPlannedReason`, `notPlannedPeople`, `notPlannedMessage`) + `plannerStaff.service.ts` (`plannerStaff`) | `planContext()`, so every write path + Auto-plan; `GET /api/planner/staff`; publish / schedule, load, whole-week replace (ADR 0039) |
+| Who is planned ("planner staff": not removed, not left by `isCurrentStaff`, not switched off in Staff to plan — `Teacher.excludeFromPlanner`; position plays no part; placeholders always) and why not, in words (`removed` / `left` / `excluded`) | `services/planner/plannerStaff.logic.ts` (`notPlannedReason`, `notPlannedPeople`, `notPlannedMessage`) + `plannerStaff.service.ts` (`plannerStaff`; the Staff to plan list and save: `staffToPlanView`, `saveStaffToPlan`) — browser words mirrored in the frontend's `pages/planner/plannerStaff.ts` (parity test) | `planContext()`, so every write path + Auto-plan; `GET /api/planner/staff`; publish / schedule, load, whole-week replace (ADR 0039, 0041) |
 | Appraisal scoring (criteria → sections → total) | `services/appraisalRun.logic.ts` `scoreRun` + `appraisalScoring.service.ts`; how section scores combine = `weightedSectionTotal` there | Appraisal runs, HR lists, the talent matrix's two axes |
 | **Being built:** Which appraisal form holds a position (only a live form does; drafts may list any position; a retired form keeps its list as a record) and the words for a clash | `services/appraisalTemplates.service.ts` (`heldByLiveForms`, locked, + `clashProblems`; `setFamilyPositions` changes only its own form's links) + pure `services/appraisalForms.logic.ts` (`clashGroups`, `clashProblem`, `clashRefusal`) — browser words to mirror it in the frontend's `pages/settings/appraisalForms/formSteps.ts` (parity test) | Make live, a live form's Who it's for, the editor's Basics problems, the position picker (ADR 0040) |
 | Talent matrix: a period's months (the one copy of the window: 12 months ending this month, or one month), which appraisals count (latest / 12-month average / that month), their section scores, a form's section names across versions | `services/talentMatrix.logic.ts` `periodRange`, `countedRows`, `byTeacher`, `sectionNames`; `services/talentMatrix.service.ts` `scoredAppraisals` (through `scoreRun`), `formSections`, `peopleById` | The matrix grid (`periodRange` in its SQL, `matrixPoints`), Settings → Talent matrix (`formSections`) — ADR 0029 |
@@ -191,8 +191,8 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
 | `['planner-teachers']` | Staff list (`GET /api/planner/teachers`) — Planner, Edit Teacher, org chart, positions, access… |
 | `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
-| `['planner-staff']` | Who is planned (`GET /api/planner/staff`; FB-106, ADR 0039): planned ids, future last days of planned staff, reasons for blocks on the working copy. Planner editor only (`pages/planner/usePlannerData.ts`). `ON_RETURN` tier (refetch on mount and on coming back to the tab), so a leaver drops out after midnight. Invalidated explicitly by opening a saved timetable (Planner home), a load in the editor, a Staff to plan save and a `NOT_PLANNED` publish refusal. **Not** invalidated with `['planner-teachers']`: a staff save, delete or new staff shows here on the next mount or return |
-| `['planner-staff-to-plan']` | Settings → Staff to plan's view (ticks, counts, last change; `pages/settings/StaffToPlanPage.tsx`, `ON_RETURN` tier). Its save puts the PUT's answer in with `setQueryData`, then invalidates `['planner-staff']`. The setting is never read through `['settings']` (`GET /api/settings` leaves it out) |
+| `['planner-staff']` | Who is planned (`GET /api/planner/staff`; FB-106, ADR 0039): planned ids, future last days of planned staff, reasons for blocks on the working copy. Planner editor only (`pages/planner/usePlannerData.ts`). `ON_RETURN` tier (refetch on mount and on coming back to the tab), so a leaver drops out after midnight. Invalidated explicitly by opening a saved timetable (Planner home), a load in the editor, a Staff to plan save (which waits for the refetch before closing) and a `NOT_PLANNED` publish refusal. **Not** invalidated with `['planner-teachers']`: a staff save, delete or new staff shows here on the next mount or return |
+| `['planner-staff-to-plan']` | The Planner's Staff to plan pop-up (`GET /api/planner/staff-to-plan`; ADR 0041; `pages/planner/StaffToPlanModal.tsx`, `ON_RETURN` tier): every current staff member A–Z with position name, branch names, planned and upcoming last day. Its save puts the PUT's list in with `setQueryData`, then invalidates `['planner-staff']` |
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
 | `['staff-timetable', teacherId]`, `['class-timetable', classId]` | Published timetable + working hours + branch opening hours (staff app Timetable, Home "Next up") — build them with `staffTimetableKey` / `classTimetableKey` (`api/staffTimetable.ts`) |
 | `['staff-notices', …]` | Staff noticeboard: board, unread badge (`['staff-notices', 'unread']`, `noticeUnreadKey`, from `GET /staff-notices/summary`, which also carries `newsShowDays`), past, drafts, manage list, each notice, read list, history (`api/staffNotices.ts`), and the notice categories `['staff-notices', 'categories']` (`api/staffNoticeCategories.ts`). One prefix: any notice or category write calls `invalidateStaffNotices`, which refreshes them all (a rename shows on every notice) |
@@ -275,6 +275,14 @@ Candidates and Manage users still keep their own older timers:
   - `[migrate] ScheduleBlock teacher foreign key drop skipped: …` means it's still there and placeholder blocks still fail. Fix the privilege and restart.
 
   Then check that Auto-plan works on production.
+- **Built (ADR 0041): Staff to plan moves from positions to people, once.** It adds `Teacher.excludeFromPlanner`. Then, if
+  a `planner_staff_to_plan` row exists, it switches off everyone the old position ticks left out and deletes the row, in
+  one transaction under `FOR UPDATE`. `check-migrations.cjs` proves the column, but it can't see the data. **After
+  deploying to test, and again to production, read the backend log:**
+  - `[migrate] Staff to plan moved from positions to people: N staff not planned` means it was moved;
+  - no line means nothing was saved there, so everyone stays planned;
+  - `[migrate] Staff to plan couldn’t be moved to people …` means it wasn't moved, and anyone in an unticked position is
+    planned again until a start succeeds. Fix the cause and restart.
 - **Past incidents (2026-11-30, production wouldn't start / timetables failed):**
   1. `User.displayName … AFTER photoImageId` ran before the step adding `photoImageId`. Fixed in hotfix `f9b4d46`: reorder plus the
      retry above.
@@ -325,19 +333,28 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   planner gets a planning row of colleagues (`asSeenBy` in `controllers/staffRecordAccess.ts`). `SavedTimetable` keeps who
   last published / scheduled / unpublished it (`lastAction*`, name snapshot; written only by `publishing.service.ts`), sent
   only on the list as `lastAction`. Not built: the one-time grant to school-built Tools roles (waits on the user's check).
-- **Who is planned (built 2026-12-17, committed on `dev`; FB-106 first slice) — decision 0039; BR-PLAN-60 to 68, 71's chip note, 63's publish
-  part.**
-  - **What it does.** Leavers (from the day after their Last Working Day), removed records and staff whose position is
-    unticked are out of the Planner and Auto-plan. Every write path refuses them with the reason, through one rule behind
-    `planContext()` (§4).
-  - **Staff to plan.** Settings → Operations → Staff to plan (`/settings/staff-to-plan`, planners and admins) is one setting,
-    `planner_staff_to_plan`. It stores only the unticked positions; missing means all ticked. It has its own
-    `GET` / `PUT /api/planner/staff-to-plan`.
+- **Who is planned — decisions 0039 (FB-106 first slice, on test and production) and 0041 (per person, built
+  2026-12-18); BR-PLAN-60 to 75.**
+  - **What it does.** These people are out of the Planner and Auto-plan:
+    - leavers, from the day after their Last Working Day;
+    - removed records;
+    - staff a planner has switched off.
+
+    Every write path refuses them with the reason, through one rule behind `planContext()` (§4).
+  - **Staff to plan** is a pop-up in the Planner (Details → Staff to plan…, or the Teachers tab). It makes one choice per
+    person, for every branch, stored as `Teacher.excludeFromPlanner`.
+    - New staff start planned.
+    - Only `PUT /api/planner/staff-to-plan` writes the flag. It writes absolute values in one statement, and a leaver is
+      skipped with a reason. The flag is in no staff-record schema.
+    - Its list, `GET /api/planner/staff-to-plan`, is the one place planners see position names (names only).
+    - The old Settings page is gone. `/settings/staff-to-plan` redirects to the editor with the pop-up open.
+    - A one-time start-up step moved the old position setting (`planner_staff_to_plan`) onto people and deleted its row
+      (ADR 0041). `GET /api/settings` still skips that key.
   - **What the editor reads.** `GET /api/planner/staff` gives planned ids, planned future leavers' last days and the
     reasons. It never gives positions.
   - **Opening and publishing.** Opening a saved timetable keeps a not-planned person's blocks, marked. Publish, schedule,
     whole-week replace and copy-week refuse them (409 `NOT_PLANNED` with who and how many).
-  - **Later** (`KNOWN-DEBT.md`): the rest of BR-PLAN-63, and BR-PLAN-69, 70 and 72.
+  - **Later** (`KNOWN-DEBT.md`): the rest of BR-PLAN-63, BR-PLAN-69's count across every timetable, and BR-PLAN-70 and 72.
 - **Personal tasks on the staff timetable (built 2026-12-14, not released) — decision 0033;
   `requirements/personal-tasks.md`.** Own `PersonalTask` table and `/api/teachers/:teacherId/personal-tasks` routes
   (`services/personalTasks.service.ts`, pure `personalTasks.logic.ts`), outside `services/planner/`; the Planner never reads

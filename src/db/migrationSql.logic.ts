@@ -65,3 +65,32 @@ export function postponedAsCancelled(row: { reason: string | null; announced: un
 export function teacherForeignKeysIn(createTable: string): string[] {
   return [...createTable.matchAll(/CONSTRAINT `((?:[^`]|``)+)` FOREIGN KEY \(`teacherId`\)/g)].map(m => m[1].replace(/``/g, '`'));
 }
+
+// ── Staff to plan: positions → people (ADR 0041) ──
+// Before 0041 the Planner's "Staff to plan" was a setting of unticked positions. On start-up that setting is moved
+// onto each staff record (`excludeFromPlanner`) once, so nobody's planned status changes, and the row is deleted —
+// its absence is what marks the move done. This is the last copy of the old position rule.
+
+/** The old setting's key — read once by the start-up move, and still skipped by the settings list until it's gone. */
+export const LEGACY_STAFF_TO_PLAN_SETTING = 'planner_staff_to_plan';
+
+/**
+ * The staff to switch off: everyone (leavers and removed records too) whose position was unticked — or who had no
+ * position (or a deleted one) while "No position" was unticked. A value stored as a string (MariaDB) or an object
+ * (MySQL) both read; an unreadable one switches nobody off.
+ */
+export function excludedByPositionSetting(
+  stored: unknown,
+  staff: { id: string; positionId: string | null }[],
+  knownPositionIds: Set<string>,
+): string[] {
+  let v = stored;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return []; } }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return [];
+  const { unplannedPositionIds: ids, noPositionPlanned: none } = v as Record<string, unknown>;
+  if (!Array.isArray(ids) || !ids.every(x => typeof x === 'string') || typeof none !== 'boolean') return [];
+  const off = new Set(ids as string[]);
+  return staff
+    .filter(t => (t.positionId && knownPositionIds.has(t.positionId) ? off.has(t.positionId) : !none))
+    .map(t => t.id);
+}

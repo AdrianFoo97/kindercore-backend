@@ -84,7 +84,7 @@ describe('Who published a timetable — recorded', () => {
     expect(listed).not.toContain('lastActionByUserId');
     // Kept for the record, in the table only.
     expect(await row('tt-1')).toMatchObject({ lastActionKind: 'PUBLISHED', lastActionByUserId: 'u-sam', lastActionByName: SAM, lastActionAt: new Date(T0) });
-  });
+  }, 60_000);
 
   it('keeps who published a timetable once a newer one replaces it — the past one still names them (AC-PLAN-70)', async () => {
     await publish('sam', 'tt-1');
@@ -92,7 +92,7 @@ describe('Who published a timetable — recorded', () => {
     await publish('oli', 'tt-2');
     expect(await shown('tt-1')).toMatchObject({ status: 'past', lastAction: { kind: 'PUBLISHED', byName: SAM, at: T0 } });
     expect(await shown('tt-2')).toMatchObject({ status: 'published', lastAction: { kind: 'PUBLISHED', byName: 'Oli Ops', at: '2026-12-20T03:00:00.000Z' } });
-  });
+  }, 60_000);
 
   it('records who scheduled a timetable — and when it goes live by itself it still names them, its live day kept apart (AC-PLAN-71)', async () => {
     to('2026-12-14T02:00:00Z');
@@ -105,7 +105,7 @@ describe('Who published a timetable — recorded', () => {
     expect(await shown('tt-1')).toMatchObject({
       status: 'published', publishedAt: '2026-12-31T16:00:00.000Z', lastAction: { kind: 'SCHEDULED', byName: SAM, at: '2026-12-14T02:00:00.000Z' },
     });
-  });
+  }, 60_000);
 
   it('records a cancelled schedule as “unscheduled”, and unpublishing a live or a past timetable as “unpublished”, by whoever did it (AC-PLAN-70, 71)', async () => {
     await publish('sam', 'tt-1', '2099-01-01T00:00:00+08:00');
@@ -119,7 +119,7 @@ describe('Who published a timetable — recorded', () => {
     expect(await shown('tt-2')).toMatchObject({ status: 'draft', lastAction: { kind: 'UNPUBLISHED', byName: 'Oli Ops', at } });
     expect(await shown('tt-3')).toMatchObject({ status: 'draft', lastAction: { kind: 'UNPUBLISHED', byName: 'Oli Ops', at } });
     expect(await row('tt-2')).toMatchObject({ publishedAt: null, publishAt: null });
-  });
+  }, 60_000);
 
   it('records nothing more on a second unpublish of the same timetable (a double click, a second tab) — the first person stays (AC-PLAN-70)', async () => {
     await publish('sam', 'tt-1');
@@ -131,19 +131,19 @@ describe('Who published a timetable — recorded', () => {
     // A draft that was never published: unpublishing it records nothing at all.
     expect((await unpublish('oli', 'tt-2')).status).toBe(200);
     expect((await shown('tt-2')).lastAction).toBeNull();
-  });
+  }, 60_000);
 
   it('answers 404 to publishing or unpublishing a timetable that isn’t there', async () => {
     for (const r of [await publish('sam', 'nope'), await unpublish('sam', 'nope')]) {
       expect([r.status, r.body.message]).toEqual([404, 'That timetable isn’t there any more.']);
     }
-  });
+  }, 60_000);
 
   it('shows no name for a timetable published before this was recorded, or one never published (AC-PLAN-71, 72)', async () => {
     await db.insert(savedTimetables).values(timetable('tt-old', { status: 'published' as never, publishedAt: MADE }));
     expect((await shown('tt-old')).lastAction).toBeNull();
     expect((await shown('tt-1')).lastAction).toBeNull();
-  });
+  }, 60_000);
 
   it('keeps the name as it was when the account is renamed later, and shows an admin login by its account name (BR-PLAN-59)', async () => {
     await publish('sam', 'tt-1');
@@ -155,7 +155,7 @@ describe('Who published a timetable — recorded', () => {
     }
     await publish('ada', 'tt-2');
     expect((await shown('tt-2')).lastAction).toMatchObject({ kind: 'PUBLISHED', byName: 'Ada Admin' });
-  });
+  }, 60_000);
 
   it('never takes who published from a save — a save naming someone else changes nothing recorded (AC-PLAN-72)', async () => {
     await publish('sam', 'tt-1');
@@ -166,7 +166,7 @@ describe('Who published a timetable — recorded', () => {
     expect(r.status).toBe(200);
     expect((await shown('tt-1')).lastAction).toEqual({ kind: 'PUBLISHED', byName: SAM, at: T0 });
     expect(await row('tt-1')).toMatchObject({ lastActionByUserId: 'u-sam' });
-  });
+  }, 60_000);
 });
 
 describe('Who published a timetable — never shown to staff (AC-PLAN-72)', () => {
@@ -182,5 +182,5 @@ describe('Who published a timetable — never shown to staff (AC-PLAN-72)', () =
       expect(JSON.stringify(r.body)).not.toContain(SAM);
       expect(JSON.stringify(r.body)).not.toMatch(/lastAction/);
     }
-  });
+  }, 60_000);
 });

@@ -14,7 +14,7 @@ import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.log
 import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolNews.logic.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
-import { STAFF_TO_PLAN_SETTING } from '../services/planner/plannerStaff.logic.js';
+import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -43,8 +43,8 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
     if (row.key.startsWith('secret.')) continue;
     // The talent matrix setting: whole-school HR only, through its own endpoint — staff could work out their own box from it (ADR 0028).
     if (row.key === TALENT_MATRIX_SETTING) continue;
-    // Staff to plan: planners only, through /api/planner/staff-to-plan (ADR 0039) — not every signed-in user.
-    if (row.key === STAFF_TO_PLAN_SETTING) continue;
+    // The old Staff to plan setting (ADR 0039), moved onto staff records on start-up (ADR 0041) — never sent if one is left.
+    if (row.key === LEGACY_STAFF_TO_PLAN_SETTING) continue;
     const val = row.value;
     result[row.key] = typeof val === 'string' ? (() => { try { return JSON.parse(val); } catch { return val; } })() : val;
   }

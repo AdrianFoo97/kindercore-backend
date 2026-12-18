@@ -284,15 +284,15 @@ describe('Planner — Auto-plan', () => {
 });
 
 describe('Planner — staff who aren’t planned (BR-PLAN-62, 63; ADR 0039)', () => {
-  // Lea has left; Kim is a cook, whose position isn't planned. Neither is in the context's teachers (planContext leaves them out).
-  const notPlanned = new Map([['lea', { name: 'Lea', reason: 'left' as const }], ['kim', { name: 'Kim', reason: 'position' as const }]]);
+  // Lea has left; Kim is a cook, switched off in Staff to plan. Neither is in the context's teachers (planContext leaves them out).
+  const notPlanned = new Map([['lea', { name: 'Lea', reason: 'left' as const }], ['kim', { name: 'Kim', reason: 'excluded' as const }]]);
   const ctx: PlanContext = { ...ctxOf([teacher('amy', { allowedSubjectIds: ['math'] })], [cls('n1')], [subj('math', { n1: 2 })]), notPlanned };
 
-  it('refuses a block on someone who has left or whose position isn’t planned, with the reason — as main teacher or added to a task', () => {
+  it('refuses a block on someone who has left or isn’t planned, with the reason — as main teacher or added to a task', () => {
     expect(eligibilityProblems(block({ teacherId: 'lea' }), ctx)).toEqual(['Lea has left.']);
-    expect(eligibilityProblems(block({ teacherId: 'kim' }), ctx)).toEqual(['Kim’s position isn’t planned (Settings → Operations → Staff to plan).']);
+    expect(eligibilityProblems(block({ teacherId: 'kim' }), ctx)).toEqual(['Kim isn’t planned (Details → Staff to plan).']);
     expect(eligibilityProblems(block({ taskId: 'duty', teacherId: 'amy', assignedTeacherIds: ['lea', 'kim'] }), ctx))
-      .toEqual(['Lea has left.', 'Kim’s position isn’t planned (Settings → Operations → Staff to plan).']);
+      .toEqual(['Lea has left.', 'Kim isn’t planned (Details → Staff to plan).']);
     expect(blockProblems(block({ teacherId: 'lea' }), [], ctx)[0]).toBe('Lea has left.');
   });
 

@@ -1,35 +1,23 @@
-import { randomUUID } from 'crypto';
-import { asc, eq } from 'drizzle-orm';
+import { inArray, sql } from 'drizzle-orm';
 import { db } from '../../db/client.js';
-import { departments, positions, systemSettings, teachers } from '../../db/schema.js';
+import { positions, teachers } from '../../db/schema.js';
+import { readBranches } from '../branches.service.js';
+import { parseList } from '../../utils/jsonList.js';
 import {
-  ALL_PLANNED, STAFF_TO_PLAN_SETTING, isCurrentStaff, lastChangedOf, notPlannedPeople, peopleOf, positionKey, notPlannedReason, notPlannedSentence, parseStaffToPlan, upcomingLastDay,
-  type NotPlannedReason, type NotPlannedResult, type StaffToPlan,
+  isCurrentStaff, notPlannedPeople, peopleOf, notPlannedReason, notPlannedSentence, upcomingLastDay,
+  type NotPlannedReason, type NotPlannedResult,
 } from './plannerStaff.logic.js';
 
 // Who the Planner plans, read from the database once per request. The rule is in plannerStaff.logic.ts.
 
 /** Only what the Planner uses — never pay, contact or HR columns (a shared reader hands these to other modules). */
 const PLANNER_COLUMNS = {
-  id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt, positionId: teachers.positionId,
+  id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt, excludeFromPlanner: teachers.excludeFromPlanner,
   branchIds: teachers.branchIds, allowedSubjectIds: teachers.allowedSubjectIds, allowedClassroomIds: teachers.allowedClassroomIds,
   workStartMinute: teachers.workStartMinute, workEndMinute: teachers.workEndMinute, workDays: teachers.workDays, lunchBreakMinutes: teachers.lunchBreakMinutes,
 };
 const readStaffRows = () => db.select(PLANNER_COLUMNS).from(teachers);
 export type PlannerStaffRow = Awaited<ReturnType<typeof readStaffRows>>[number];
-
-/** The setting (everyone ticked when missing or unreadable) and who last changed it. */
-async function readStaffToPlanRow(): Promise<{ setting: StaffToPlan; lastChanged: { byName: string; at: string } | null }> {
-  const [row] = await db.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, STAFF_TO_PLAN_SETTING));
-  if (!row) return { setting: ALL_PLANNED, lastChanged: null };
-  const parsed = parseStaffToPlan(row.value);
-  if (!parsed) console.warn(`[planner] ${STAFF_TO_PLAN_SETTING} couldn’t be read — everyone is planned until it’s saved again.`);
-  return { setting: parsed ?? ALL_PLANNED, lastChanged: lastChangedOf(row.value) };
-}
-
-export async function readStaffToPlan(): Promise<StaffToPlan> {
-  return (await readStaffToPlanRow()).setting;
-}
 
 export interface PlannerStaff {
   /** Real staff the Planner may plan (placeholders aren't here — they always count). */
@@ -41,15 +29,10 @@ export interface PlannerStaff {
 }
 
 export async function plannerStaff(now = new Date()): Promise<PlannerStaff> {
-  const [rows, posRows, setting] = await Promise.all([
-    readStaffRows(),
-    db.select({ id: positions.positionId }).from(positions),
-    readStaffToPlan(),
-  ]);
-  const known = new Set(posRows.map(p => p.id));
+  const rows = await readStaffRows();
   const out: PlannerStaff = { planned: [], notPlanned: new Map(), lastDays: new Map() };
   for (const t of rows) {
-    const reason = notPlannedReason(t, setting, known, now);
+    const reason = notPlannedReason(t, now);
     if (reason) { out.notPlanned.set(t.id, { name: t.name, reason }); continue; }
     out.planned.push(t);
     const last = upcomingLastDay(t.resignedAt, now);
@@ -64,7 +47,7 @@ export const NOT_PLANNED_CODE = 'NOT_PLANNED';
 /** The 409 body: a fallback sentence plus who and how many, so each screen words it for where it's shown. */
 export const notPlannedBody = (r: NotPlannedResult) => ({ message: notPlannedSentence(r), code: NOT_PLANNED_CODE, count: r.count, people: r.people });
 
-/** A whole-week write refused: blocks on people who aren't planned (left, unticked position, removed). */
+/** A whole-week write refused: blocks on people who aren't planned (left, switched off, removed). */
 export class NotPlannedError extends Error {
   constructor(readonly result: NotPlannedResult) { super(notPlannedSentence(result)); }
 }
@@ -76,45 +59,69 @@ export async function notPlannedOn(blocks: unknown[], now = new Date()): Promise
   return notPlannedPeople(blocks.map(peopleOf), id => staff.notPlanned.get(id));
 }
 
-// ── Settings → Operations → Staff to plan (BR-PLAN-64–67) ──
+// ── The Planner's Staff to plan (BR-PLAN-64–68, 75; ADR 0041) ──
 
-export interface StaffToPlanView {
-  departments: { id: string; name: string }[];
-  positions: { id: string; name: string; departmentId: string | null; planned: boolean; staffCount: number }[];
-  noPosition: { planned: boolean; staffCount: number };
-  lastChanged: { byName: string; at: string } | null;
+export interface StaffToPlanPerson {
+  id: string; name: string;
+  /** The position's name only — this list is the one place planners see it (BR-PLAN-53, Q31). Never grade or pay. */
+  positionName: string | null;
+  /** Branch names, A–Z; unknown ids dropped. */
+  branches: string[];
+  planned: boolean;
+  /** Their Last Working Day while it's still ahead, else null. */
+  lastDay: string | null;
 }
+export interface StaffToPlanView { people: StaffToPlanPerson[] }
 
-/** The page: positions by department (no pay), each with how many current staff hold it — counts only, never names. */
+/** The pop-up's list: every current staff member A–Z with their tick. Leavers, removed records and placeholders never show. */
 export async function staffToPlanView(now = new Date()): Promise<StaffToPlanView> {
-  const [deps, pos, staff, row] = await Promise.all([
-    db.select({ id: departments.departmentId, name: departments.name }).from(departments).orderBy(asc(departments.sortOrder), asc(departments.name)),
-    db.select({ id: positions.positionId, name: positions.name, departmentId: positions.departmentId }).from(positions).orderBy(asc(positions.sortOrder), asc(positions.name)),
-    db.select({ isActive: teachers.isActive, resignedAt: teachers.resignedAt, positionId: teachers.positionId }).from(teachers),
-    readStaffToPlanRow(),
+  const [rows, pos, branches] = await Promise.all([
+    db.select({
+      id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt,
+      excludeFromPlanner: teachers.excludeFromPlanner, positionId: teachers.positionId, branchIds: teachers.branchIds,
+    }).from(teachers),
+    db.select({ id: positions.positionId, name: positions.name }).from(positions),
+    readBranches(),
   ]);
-  const { setting, lastChanged } = row;
-  const known = new Set(pos.map(p => p.id));
-  const counts = new Map<string | null, number>();
-  for (const t of staff) {
-    if (!isCurrentStaff(t, now)) continue; // current staff only — a count never hints at a resignation
-    const key = positionKey(t.positionId, known);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return {
-    departments: deps,
-    positions: pos.map(p => ({ ...p, planned: !setting.unplannedPositionIds.includes(p.id), staffCount: counts.get(p.id) ?? 0 })),
-    noPosition: { planned: setting.noPositionPlanned, staffCount: counts.get(null) ?? 0 },
-    lastChanged,
-  };
+  const positionName = new Map(pos.map(p => [p.id, p.name]));
+  const branchName = new Map(branches.map(b => [b.id, b.name]));
+  const people = rows
+    .filter(t => isCurrentStaff(t, now))
+    .map(t => ({
+      id: t.id, name: t.name,
+      positionName: (t.positionId && positionName.get(t.positionId)) || null,
+      branches: parseList(t.branchIds).map(id => branchName.get(id)).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b)),
+      planned: !t.excludeFromPlanner,
+      lastDay: upcomingLastDay(t.resignedAt, now),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { people };
 }
 
-/** Save the ticks — only the unticked ids are stored, so a position added later starts ticked. Null = an unknown position. */
-export async function saveStaffToPlan(input: StaffToPlan, byName: string, now = new Date()): Promise<StaffToPlanView | null> {
-  const known = new Set((await db.select({ id: positions.positionId }).from(positions)).map(p => p.id));
-  if (input.unplannedPositionIds.some(id => !known.has(id))) return null;
-  const value = { unplannedPositionIds: [...new Set(input.unplannedPositionIds)], noPositionPlanned: input.noPositionPlanned, changedByName: byName, changedAt: now.toISOString() };
-  await db.insert(systemSettings).values({ id: randomUUID(), key: STAFF_TO_PLAN_SETTING, value, updatedAt: now })
-    .onDuplicateKeyUpdate({ set: { value, updatedAt: now } });
-  return staffToPlanView(now);
+export interface PlannedChange { teacherId: string; planned: boolean }
+export interface SkippedChange { id: string; name: string; reason: 'left' | 'removed' }
+
+/**
+ * Switch people on or off (absolute values, so two planners on different people never undo each other; on the same
+ * person the last save wins — BR-PLAN-75). Someone who left or was removed meanwhile is skipped with the reason and
+ * the rest is saved. Null when an id isn't a staff record at all (a placeholder's, or garbage) — nothing is saved.
+ */
+export async function saveStaffToPlan(changes: PlannedChange[], now = new Date()): Promise<SkippedChange[] | null> {
+  const ids = changes.map(c => c.teacherId);
+  const found = await db.select({ id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt })
+    .from(teachers).where(inArray(teachers.id, ids));
+  if (found.length !== new Set(ids).size) return null;
+  const skipped: SkippedChange[] = found
+    .filter(t => !isCurrentStaff(t, now))
+    .map(t => ({ id: t.id, name: t.name, reason: t.isActive ? 'left' as const : 'removed' as const }));
+  const skip = new Set(skipped.map(x => x.id));
+  const keep = changes.filter(c => !skip.has(c.teacherId));
+  const off = keep.filter(c => !c.planned).map(c => c.teacherId);
+  // One statement: atomic, and rows lock in key order — two UPDATEs (on, then off) could deadlock two planners.
+  if (keep.length) {
+    await db.update(teachers)
+      .set({ excludeFromPlanner: off.length ? sql`CASE WHEN ${inArray(teachers.id, off)} THEN 1 ELSE 0 END` : false })
+      .where(inArray(teachers.id, keep.map(c => c.teacherId)));
+  }
+  return skipped;
 }

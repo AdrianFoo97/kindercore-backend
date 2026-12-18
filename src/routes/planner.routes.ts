@@ -21,8 +21,9 @@ export const plannerRouter = Router();
 
 // Teachers
 plannerRouter.get('/teachers', authMiddleware, asyncHandler(getTeachers));
-// Who is planned — leavers and unticked positions out (BR-PLAN-60–68; ADR 0039).
+// Who is planned — leavers and staff switched off in Staff to plan out (BR-PLAN-60–68; ADR 0041).
 plannerRouter.get('/staff', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getPlannerStaff));
+// Staff to plan — who is planned, person by person (BR-PLAN-64–68; ADR 0041).
 plannerRouter.get('/staff-to-plan', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getStaffToPlan));
 plannerRouter.put('/staff-to-plan', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(putStaffToPlan));
 // Placeholder teachers — planning ahead; whoever plans the timetable.

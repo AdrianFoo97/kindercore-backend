@@ -63,6 +63,15 @@
   (`PAY_EDIT_FIELDS`) also needs pay access. A caller who isn't HR for that person changes **only** `PLANNER_EDIT_FIELDS`
   (lunch, allowed subjects and classes), and only with the function (ADR 0034) — an allow-list, so a new teacher field is
   refused to planners until someone adds it there.
+- **Who the Planner plans** (ADR 0039 / 0041). Planners never get a colleague's position, Last Working Day or HR field,
+  except:
+  - a planned person's **upcoming** last day (`GET /api/planner/staff`);
+  - the Staff to plan list (`GET /api/planner/staff-to-plan`). It sends each current staff
+    member's **position name** (never the id, level or pay; never `GET /api/salary/positions`), their branch names, the
+    planned flag and an upcoming last day.
+
+  The planned flag (`Teacher.excludeFromPlanner`) is written only by `PUT /api/planner/staff-to-plan`. It never goes into
+  the staff-record schemas.
 - **Staff timetable:** `GET /api/teachers/:id/timetable` (`selfOrLineManager`) sends that person's own blocks + working days / hours
   only. `GET /api/timetable/classes/:id` is open to **every signed-in user** — it may carry school data only (subjects, times,
   teacher names, class / branch hours), never anything personal or pay-related.

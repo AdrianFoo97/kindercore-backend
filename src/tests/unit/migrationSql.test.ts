@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { POSTPONED_REASON, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from '../../db/migrationSql.logic.js';
+import { LEGACY_STAFF_TO_PLAN_SETTING, POSTPONED_REASON, excludedByPositionSetting, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from '../../db/migrationSql.logic.js';
 
 // Start-up migrations → "ADD COLUMN … AFTER `x`" on an older database where `x` doesn't exist yet
 // (production 2026-11-30: "Unknown column 'photoImageId' in 'User'" — the server wouldn't start).
@@ -162,5 +162,51 @@ describe('Start-up migrations — the old ScheduleBlock teacher foreign key, fou
     expect(teacherForeignKeysIn(table())).toEqual([]);
     expect(teacherForeignKeysIn(table(SUBJECT))).toEqual([]);
     expect(teacherForeignKeysIn('')).toEqual([]);
+  });
+});
+
+describe('Start-up migrations — Staff to plan moved from positions to people (FB-106; ADR 0041; AC-PLAN-82)', () => {
+  // Cook unticked, Admin ticked; a teacher position too. Leavers and removed records are switched off like anyone, so one
+  // who comes back keeps the old answer (AC-PLAN-82: "given A left with Not planned, A comes back Not planned").
+  const KNOWN = new Set(['P-TCH', 'P-COOK', 'P-ADMIN']);
+  const STAFF = [
+    { id: 'amy', positionId: 'P-TCH' }, { id: 'kim', positionId: 'P-COOK' }, { id: 'lim', positionId: 'P-ADMIN' },
+    { id: 'nur', positionId: null }, { id: 'gus', positionId: 'P-GONE' }, { id: 'kai-left', positionId: 'P-COOK' },
+  ];
+  const off = (stored: unknown, known = KNOWN) => excludedByPositionSetting(stored, STAFF, known);
+
+  it('reads the old setting under its own key', () => {
+    expect(LEGACY_STAFF_TO_PLAN_SETTING).toBe('planner_staff_to_plan');
+  });
+
+  it('switches off everyone in an unticked position — leavers too — and nobody in a ticked one or with no position while “No position” is ticked', () => {
+    expect(off({ unplannedPositionIds: ['P-COOK'], noPositionPlanned: true })).toEqual(['kim', 'kai-left']);
+    expect(off({ unplannedPositionIds: ['P-COOK', 'P-ADMIN'], noPositionPlanned: true })).toEqual(['kim', 'lim', 'kai-left']);
+    expect(off({ unplannedPositionIds: [], noPositionPlanned: true })).toEqual([]);
+  });
+
+  it('switches off staff with no position, or a deleted one, while “No position” is unticked — even if the deleted id is still listed', () => {
+    expect(off({ unplannedPositionIds: [], noPositionPlanned: false })).toEqual(['nur', 'gus']);
+    // A deleted position follows the “No position” tick, never its stale id.
+    expect(off({ unplannedPositionIds: ['P-GONE'], noPositionPlanned: true })).toEqual([]);
+    expect(off({ unplannedPositionIds: ['P-COOK'], noPositionPlanned: false })).toEqual(['kim', 'nur', 'gus', 'kai-left']);
+  });
+
+  it('reads the setting stored as JSON text (MariaDB) the same as an object (MySQL), with the extra “who changed it” fields ignored', () => {
+    const v = { unplannedPositionIds: ['P-COOK'], noPositionPlanned: false, changedByName: 'Aisyah', changedAt: '2026-12-17T04:00:00.000Z' };
+    expect(off(JSON.stringify(v))).toEqual(off(v));
+    expect(off(JSON.stringify(v))).toEqual(['kim', 'nur', 'gus', 'kai-left']);
+  });
+
+  it('switches nobody off when the setting is missing or can’t be read — nobody disappears from the Planner by accident', () => {
+    for (const bad of [undefined, null, '', 'not json', '[]', [], 42, true, {}, '{"unplannedPositionIds":["P-COOK"]}',
+      { unplannedPositionIds: 'P-COOK', noPositionPlanned: false }, { unplannedPositionIds: [7], noPositionPlanned: false },
+      { unplannedPositionIds: ['P-COOK'], noPositionPlanned: 'no' }, { unplannedPositionIds: ['P-COOK'] }, { noPositionPlanned: false }]) {
+      expect(off(bad), JSON.stringify(bad) ?? 'undefined').toEqual([]);
+    }
+  });
+
+  it('switches nobody off when there are no staff', () => {
+    expect(excludedByPositionSetting({ unplannedPositionIds: ['P-COOK'], noPositionPlanned: false }, [], KNOWN)).toEqual([]);
   });
 });

@@ -103,7 +103,7 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // Who the Planner plans (ADR 0039): only those with “Plan the timetable” — no persona here holds it, so only the admin. It
   // carries upcoming Last Working Days (BR-PLAN-71), so HR without the function (the HR persona) is refused too.
   { what: 'Who the Planner may plan, and planned staff’s upcoming last days', path: '/api/planner/staff', allowed: ['admin'] },
-  { what: 'Staff to plan — positions with their staff counts, and who last changed it', path: '/api/planner/staff-to-plan', allowed: ['admin'] },
+  { what: 'Staff to plan — every current staff member with their position name, branches, tick and upcoming last day (ADR 0041)', path: '/api/planner/staff-to-plan', allowed: ['admin'] },
   { what: 'A child\'s greeting voice clip', path: `/api/students/${CLIP_STUDENT}/speech/audio`, allowed: ['admin'] },
 ];
 

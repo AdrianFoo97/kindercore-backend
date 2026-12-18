@@ -3,54 +3,19 @@ import { hasLeft, isCurrentStaff, malaysiaDate } from '../staffAccess.service.js
 // The general "current staff" rule lives with hasLeft; re-exported for the Planner's callers.
 export { isCurrentStaff };
 
-// Who the Planner plans (BR-PLAN-60–68; ADR 0039) — the one copy. Placeholders always count and aren't passed in here.
+// Who the Planner plans (BR-PLAN-60–68; ADR 0041) — the one copy. Placeholders always count and aren't passed in here.
 // Real staff count when their record is active, they haven't left (from the day after their Last Working Day, Malaysia
-// time), and their position is ticked in Settings → Operations → Staff to plan (or "No position" is, when they have none).
+// time), and they aren't switched off in the Planner's Staff to plan (`excludeFromPlanner`). Position plays no part.
 
-export const STAFF_TO_PLAN_SETTING = 'planner_staff_to_plan';
+export type NotPlannedReason = 'left' | 'excluded' | 'removed';
 
-export type NotPlannedReason = 'left' | 'position' | 'removed';
+export interface StaffFacts { isActive: boolean; resignedAt: Date | null; excludeFromPlanner: boolean }
 
-export interface StaffToPlan { unplannedPositionIds: string[]; noPositionPlanned: boolean }
-
-/** Everything ticked — the release default, and what a missing or unreadable setting means (nobody disappears by accident). */
-export const ALL_PLANNED: StaffToPlan = { unplannedPositionIds: [], noPositionPlanned: true };
-
-/** The stored JSON value (a string on MariaDB, an object on MySQL) as an object, or null. */
-function objectOf(stored: unknown): Record<string, unknown> | null {
-  let v = stored;
-  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { return null; } }
-  return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
-}
-
-/** The stored setting, or null when it isn't a valid one. */
-export function parseStaffToPlan(stored: unknown): StaffToPlan | null {
-  const v = objectOf(stored);
-  if (!v) return null;
-  const { unplannedPositionIds: ids, noPositionPlanned: none } = v;
-  if (!Array.isArray(ids) || !ids.every(x => typeof x === 'string') || typeof none !== 'boolean') return null;
-  return { unplannedPositionIds: ids as string[], noPositionPlanned: none };
-}
-
-/** Who last saved the setting, or null when it isn't recorded. */
-export function lastChangedOf(stored: unknown): { byName: string; at: string } | null {
-  const v = objectOf(stored);
-  return v && typeof v.changedByName === 'string' && typeof v.changedAt === 'string' ? { byName: v.changedByName, at: v.changedAt } : null;
-}
-
-export interface StaffFacts { isActive: boolean; resignedAt: Date | null; positionId: string | null }
-
-/** The position that decides someone's tick: theirs, or null ("No position") when they have none or it no longer exists. */
-export function positionKey(positionId: string | null, knownPositionIds: Set<string>): string | null {
-  return positionId && knownPositionIds.has(positionId) ? positionId : null;
-}
-
-/** Why someone isn't planned, or null when they are. A position that no longer exists follows the "No position" tick. */
-export function notPlannedReason(t: StaffFacts, s: StaffToPlan, knownPositionIds: Set<string>, now: Date): NotPlannedReason | null {
+/** Why someone isn't planned, or null when they are. Removed comes first, then left, then switched off. */
+export function notPlannedReason(t: StaffFacts, now: Date): NotPlannedReason | null {
   if (!t.isActive) return 'removed';
   if (!isCurrentStaff(t, now)) return 'left';
-  const position = positionKey(t.positionId, knownPositionIds);
-  if (position ? s.unplannedPositionIds.includes(position) : !s.noPositionPlanned) return 'position';
+  if (t.excludeFromPlanner) return 'excluded';
   return null;
 }
 
@@ -62,7 +27,7 @@ export function upcomingLastDay(resignedAt: Date | null, now: Date): string | nu
 /** The refusal for putting someone who isn't planned on a block. */
 export function notPlannedMessage(name: string, reason: NotPlannedReason): string {
   if (reason === 'left') return `${name} has left.`;
-  if (reason === 'position') return `${name}’s position isn’t planned (Settings → Operations → Staff to plan).`;
+  if (reason === 'excluded') return `${name} isn’t planned (Details → Staff to plan).`;
   return 'That teacher isn’t available any more.';
 }
 
@@ -117,7 +82,7 @@ export function notPlannedSentence(r: NotPlannedResult): string {
   if (r.people.length === 1) {
     const [p] = r.people;
     if (p.reason === 'left') return `${blocksWord(r.count)} on ${p.name}, who has left.`;
-    if (p.reason === 'position') return `${blocksWord(r.count)} on ${p.name}, whose position isn’t planned.`;
+    if (p.reason === 'excluded') return `${blocksWord(r.count)} on ${p.name}, who isn’t planned.`;
     return `${blocksWord(r.count)} on a teacher who isn’t available any more.`;
   }
   return `${blocksWord(r.count)} on staff who aren’t planned: ${names(r.people.map(p => p.name))}.`;

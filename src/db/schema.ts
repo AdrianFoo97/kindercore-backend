@@ -562,6 +562,9 @@ export const teachers = mysqlTable('Teacher', {
   // Finance's profit/margin — e.g. a grant-funded or sponsored role whose
   // pay shouldn't count against the school's own cost base.
   excludeFromStaffCost: boolean('excludeFromStaffCost').notNull().default(false),
+  // Switched off in the Planner's Staff to plan (ADR 0041): not planned, not given blocks, skipped by Auto-plan.
+  // Set only by planners (PUT /api/planner/staff-to-plan), never from the staff record forms. New staff are planned.
+  excludeFromPlanner: boolean('excludeFromPlanner').notNull().default(false),
   overrideProfitShareWeight: boolean('overrideProfitShareWeight').notNull().default(false),
   customProfitShareWeight: float('customProfitShareWeight'),
   hasEpf: boolean('hasEpf').notNull().default(true),

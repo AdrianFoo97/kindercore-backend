@@ -5524,8 +5524,7 @@ export const ARCHITECTURE: Architecture = {
         "plannedWhere.service",
         "plannerStaff.logic",
         "plannerStaff.service",
-        "rules.logic",
-        "userNames.service"
+        "rules.logic"
       ],
       "controllers": [],
       "tables": [
@@ -5767,7 +5766,6 @@ export const ARCHITECTURE: Architecture = {
         "branches.service",
         "checklist.logic",
         "messageTemplates.logic",
-        "plannerStaff.logic",
         "schoolEventStages.logic",
         "schoolNews.logic",
         "staffNotices.logic",

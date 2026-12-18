@@ -117,9 +117,14 @@ priority: the table holds a few rows per form.
 `schema.ts`. Re-dump `schema.sql` and run `npm run arch:gen`. Then remove this entry and the note in ADR 0040.
 
 ### Who is planned: what FB-106's first slice leaves for later
-*Checked against the built slice, 2026-12-17 (backend `009a61c`, frontend `941f5c3`).* The slice takes leavers and unticked staff out of the Planner, and refuses publish / schedule while a timetable holds them. These still wait:
+*Checked against the built slice, 2026-12-17 (backend `009a61c`, frontend `941f5c3`), and against ADR 0041's per-person Staff
+to plan, 2026-12-18.* Built so far:
+- leavers, removed records and switched-off staff are out of the Planner;
+- publish and schedule are refused while a timetable holds them.
+
+These still wait:
 - **The planners' last-day notification** (BR-PLAN-71's notice, AC-PLAN-87). Build it **with BR-PLAN-70** (HR told how many
-  planned blocks a Last Working Day or a position change touches). Both need "where is this person planned", which should be
+  planned blocks a Last Working Day touches; a position change no longer matters, BR-PLAN-65). Both need "where is this person planned", which should be
   one copy: add a `'teacher'` kind to `services/planner/plannedWhere.logic.ts`, matching `teacherId` and
   `assignedTeacherIds`. Fire both from the staff-record save.
 - **The rest of BR-PLAN-63.** Everything here waits on 0011's BR-PLAN-37 to 42:
@@ -129,11 +134,18 @@ priority: the table holds a few rows per form.
   - a locked lesson on them getting a new teacher from Auto-plan (Q23 (a), AC-PLAN-77).
 
   When 0011's `publishBlockers` is built, fold the separate `NOT_PLANNED` publish check into it (ADR 0039).
-- **BR-PLAN-69:** the warning before unticking a position (who it takes out, how many blocks break). This is a dry run on
-  `PUT /api/planner/staff-to-plan`.
+- **BR-PLAN-69's full count.** The warning before someone is set to Not planned should count their planned blocks in
+  every branch's working copy and in the published and scheduled timetables, at which branches (BR-PLAN-36's count).
+  The Staff to plan pop-up's "What Save will do" line counts only the blocks in the timetable open in the editor, from
+  what the browser holds (ADR 0041). **Fix direction:** a dry run on `PUT /api/planner/staff-to-plan`, or a read
+  beside it, built on the `'teacher'` kind of `plannedWhere.logic.ts` above.
 - **BR-PLAN-72:** refuse to schedule past the Last Working Day of anyone on the timetable, and hold a scheduled one whose
   date passes someone's last day. Until then, a scheduled timetable still goes live with a leaver on it. The release note
   should say so.
+- **The old Staff to plan key is still skipped by `GET /api/settings`** (`LEGACY_STAFF_TO_PLAN_SETTING`,
+  `settings.controller.ts`) in case a failed start-up move left the row behind (ADR 0041). **Fix direction:** once test and
+  production have both logged `[migrate] Staff to plan moved…` (or have no row), remove the skip. The constant stays for
+  the start-up step.
 
 ### Rewards to Deliver's Delivered and Cancelled pages sort without an index
 *Checked against the B11 build, 2026-12-18 (uncommitted then).* `RewardRedemption_status_idx` is `(status, redeemedDate)`,
@@ -187,7 +199,7 @@ frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings 
 2. Then either shape the answer per caller (pay columns only with `hrWithPay()` or the module that shows them), or split it
    into a name-and-order list for everyone and a pay list behind the gate.
 
-Raise it with the code-reviewer / security check. FB-106's Staff to plan page deliberately doesn't use this endpoint.
+Raise it with the code-reviewer / security check.
 
 ### "Is this a real calendar day?" exists twice
 `services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check

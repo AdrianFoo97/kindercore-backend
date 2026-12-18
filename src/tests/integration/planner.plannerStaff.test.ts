@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
@@ -7,19 +7,19 @@ import {
 } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
-import { STAFF_TO_PLAN_SETTING } from '../../services/planner/plannerStaff.logic.js';
+import { LEGACY_STAFF_TO_PLAN_SETTING } from '../../db/migrationSql.logic.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 
 // Who the Planner plans, on the server (operations-planner.md BR-PLAN-60 to 66, 71; AC-PLAN-74, 75, 78, 80, 84, 85, 90;
-// ADR 0039), over real HTTP: GET /api/planner/staff, and every path that puts someone on a block refusing a leaver and
-// someone whose position isn't planned, with the reason — Auto-plan included.
+// ADR 0041), over real HTTP: GET /api/planner/staff, and every path that puts someone on a block refusing a leaver and
+// someone switched off in Staff to plan (`excludeFromPlanner`), with the reason — Auto-plan included. Positions play no part.
 //
 // Staff (branch A unless said):
-//   amy — teacher, planned                    lea — teacher, left on 15 Jan 2026          kim — cook (position unticked)
-//   rex — record removed                      kai — cook, Last Working Day 30 Jun 2099 (branch B)
+//   amy — teacher, planned                    lea — teacher, left on 15 Jan 2026          kim — cook, not planned
+//   rex — record removed                      kai — cook, not planned, Last Working Day 30 Jun 2099 (B)
 //   fay — teacher, Last Working Day 31 Dec 2099 (B)   tod — teacher, Last Working Day today (B)
 //   noa — no position (B)                     orv — a position that was deleted (B)
 // Lea and Kim carry a phone, date of birth and pay, so a leak would show. Sign-ins: an admin, Sam (built-in Supervisor),
@@ -30,7 +30,7 @@ const WEEK = '2000-01-03'; // the working copy
 const OTHER_WEEK = '2000-01-10';
 const A = 'branch-a';
 const B = 'branch-b';
-const POSITION_TEXT = (name: string) => `${name}’s position isn’t planned (Settings → Operations → Staff to plan).`;
+const NOT_PLANNED_TEXT = (name: string) => `${name} isn’t planned (Details → Staff to plan).`;
 
 const person = (id: string, name: string, over: Record<string, unknown> = {}) => ({
   id, name, color: '#7c3aed', branchIds: [A] as never, positionId: 'P-TCH', isActive: true, allowedSubjectIds: ['math', 'art'] as never,
@@ -40,9 +40,9 @@ const PRIVATE = { phone: '0123456789', dob: new Date('1990-05-01'), isFixedSalar
 const staffRows = () => [
   person('amy', 'Amy', { allowedSubjectIds: ['math'] as never }),
   person('lea', 'Lea', { ...PRIVATE, resignedAt: new Date('2026-01-15T02:00:00Z') }),
-  person('kim', 'Kim', { ...PRIVATE, positionId: 'P-COOK' }),
+  person('kim', 'Kim', { ...PRIVATE, positionId: 'P-COOK', excludeFromPlanner: true }),
   person('rex', 'Rex', { isActive: false }),
-  person('kai', 'Kai', { branchIds: [B] as never, positionId: 'P-COOK', resignedAt: new Date('2099-06-30T02:00:00Z') }),
+  person('kai', 'Kai', { branchIds: [B] as never, positionId: 'P-COOK', excludeFromPlanner: true, resignedAt: new Date('2099-06-30T02:00:00Z') }),
   person('fay', 'Fay', { branchIds: [B] as never, resignedAt: new Date('2099-12-31T02:00:00Z') }),
   person('tod', 'Tod', { branchIds: [B] as never, resignedAt: new Date() }),
   person('noa', 'Noa', { branchIds: [B] as never, positionId: null }),
@@ -52,11 +52,6 @@ const staffRows = () => [
 let server: LiveServer;
 const as = {} as Record<'admin' | 'sam' | 'tina' | 'hrm' | 'nobody', Caller>;
 
-const setStaffToPlan = async (value: unknown) => {
-  await db.delete(systemSettings).where(eq(systemSettings.key, STAFF_TO_PLAN_SETTING));
-  await db.insert(systemSettings).values({ id: 'set-staff-to-plan', key: STAFF_TO_PLAN_SETTING, value: value as never, updatedAt: NOW });
-};
-const COOKS_OFF = { unplannedPositionIds: ['P-COOK'], noPositionPlanned: true, changedByName: 'Aisyah', changedAt: '2026-12-17T02:42:00Z' };
 
 type Staff = { plannedIds: string[]; lastDays: Record<string, string>; notPlanned: { id: string; reason: string }[] };
 const staff = async (who: Caller = as.admin) => {
@@ -66,7 +61,7 @@ const staff = async (who: Caller = as.admin) => {
 };
 const planned = async () => (await staff()).plannedIds.slice().sort();
 
-/** A block put straight into the database — as one saved before the person left or was unticked. */
+/** A block put straight into the database — as one saved before the person left or was switched off. */
 const putBlock = async (id: string, over: Record<string, unknown> = {}) => {
   await db.insert(scheduleBlocks).values({
     id, weekDate: new Date(`${WEEK}T00:00:00Z`), branchId: A, dayOfWeek: 0, startMinute: 480, durationMinutes: 60,
@@ -102,7 +97,7 @@ beforeEach(async () => {
     { positionId: 'P-COOK', name: 'Cook', createdAt: NOW, updatedAt: NOW },
   ] as never);
   await db.insert(teachers).values(staffRows() as never);
-  await setStaffToPlan(COOKS_OFF);
+  await db.delete(systemSettings).where(eq(systemSettings.key, LEGACY_STAFF_TO_PLAN_SETTING));
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await db.insert(systemSettings).values({ id: 'set-branches', key: BRANCHES_SETTING, value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y' }] as never, updatedAt: NOW });
   await db.insert(classrooms).values({ id: 'n1', name: 'N1', branchId: A, startMinute: 420, endMinute: 720, daysOfWeek: [0, 1, 2, 3, 4] as never, createdAt: NOW, updatedAt: NOW });
@@ -116,33 +111,28 @@ beforeEach(async () => {
 
 afterAll(async () => {
   await resetTables(scheduleBlocks, savedTimetables, classrooms, subjects, placeholderTeachers, plannerTasks, userAuthRoles, positions);
-  await db.delete(systemSettings).where(eq(systemSettings.key, STAFF_TO_PLAN_SETTING));
+  await db.delete(systemSettings).where(eq(systemSettings.key, LEGACY_STAFF_TO_PLAN_SETTING));
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await server?.close();
   await pool.end();
 });
 
 describe('Planner staff — who the Planner is told it may plan', () => {
-  it('leaves out leavers, unticked positions and removed records; staff with no position or a deleted one follow “No position”', async () => {
+  it('leaves out leavers, removed records and staff switched off in Staff to plan — and their position plays no part (AC-PLAN-79, 81)', async () => {
+    // Noa has no position, Orv a deleted one: both planned like anyone.
     expect(await planned()).toEqual(['amy', 'fay', 'noa', 'orv', 'tod']);
-    // Unticking "No position" takes out Noa and Orv (whose position was deleted) too.
-    await setStaffToPlan({ unplannedPositionIds: ['P-COOK'], noPositionPlanned: false });
-    expect(await planned()).toEqual(['amy', 'fay', 'tod']);
+    // Kai and Kim are both cooks: switching Kai on brings Kai back, and Kim (same position) stays out.
+    expect((await as.sam.call('PUT', '/api/planner/staff-to-plan', { changes: [{ teacherId: 'kai', planned: true }, { teacherId: 'noa', planned: false }] })).status).toBe(200);
+    expect(await planned()).toEqual(['amy', 'fay', 'kai', 'orv', 'tod']);
   });
 
-  it('with no Staff to plan setting saved, or one that can’t be read, plans every current staff member — cooks included — so nobody disappears by accident (AC-PLAN-82)', async () => {
-    await db.delete(systemSettings).where(eq(systemSettings.key, STAFF_TO_PLAN_SETTING));
-    expect(await planned()).toEqual(['amy', 'fay', 'kai', 'kim', 'noa', 'orv', 'tod']);
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await setStaffToPlan({ unplannedPositionIds: 'P-COOK' });
-      expect(await planned()).toEqual(['amy', 'fay', 'kai', 'kim', 'noa', 'orv', 'tod']);
-      expect(warn.mock.calls.flat().join(' ')).toContain(`${STAFF_TO_PLAN_SETTING} couldn’t be read`);
-    } finally { warn.mockRestore(); }
+  it('pays no attention to an old position setting left behind — the tick on each person is the only thing that counts (AC-PLAN-89)', async () => {
+    await db.insert(systemSettings).values({ id: 'set-old-stp', key: LEGACY_STAFF_TO_PLAN_SETTING, value: { unplannedPositionIds: ['P-TCH'], noPositionPlanned: false } as never, updatedAt: NOW });
+    expect(await planned()).toEqual(['amy', 'fay', 'noa', 'orv', 'tod']);
   });
 
   it('sends a Last Working Day only for planned staff whose last day is today or later, as a Malaysian date (BR-PLAN-71)', async () => {
-    // Not Lea's (passed), not Kai's (a cook — not planned), not anyone without one.
+    // Not Lea's (passed), not Kai's (switched off — not planned), not anyone without one.
     expect((await staff()).lastDays).toEqual({ fay: '2099-12-31', tod: malaysiaDate(new Date()) });
   });
 
@@ -153,10 +143,10 @@ describe('Planner staff — who the Planner is told it may plan', () => {
     await putBlock('b-rex', { teacherId: 'rex', dayOfWeek: 1 });
     await putBlock('b-kai', { teacherId: 'kai', weekDate: new Date(`${OTHER_WEEK}T00:00:00Z`) }); // another week: not the working copy
     const reasons = (await staff()).notPlanned.slice().sort((x, y) => x.id.localeCompare(y.id));
-    expect(reasons).toEqual([{ id: 'kim', reason: 'position' }, { id: 'lea', reason: 'left' }, { id: 'rex', reason: 'removed' }]);
+    expect(reasons).toEqual([{ id: 'kim', reason: 'excluded' }, { id: 'lea', reason: 'left' }, { id: 'rex', reason: 'removed' }]);
   });
 
-  it('never sends a position, a passed or unticked person’s Last Working Day, contact details or pay (AC-PLAN-90)', async () => {
+  it('never sends a position, a passed or switched-off person’s Last Working Day, contact details or pay (AC-PLAN-90)', async () => {
     await putBlock('b-lea', { teacherId: 'lea' });
     await putBlock('b-kim', { teacherId: 'kim', dayOfWeek: 1 });
     const body = await staff();
@@ -188,17 +178,17 @@ describe('Planner staff — who the Planner is told it may plan', () => {
     expect(body.lastDays.lea).toBe('2099-03-31');
   });
 
-  it('lets someone whose position isn’t planned still sign in — Staff to plan never changes their access (AC-PLAN-80)', async () => {
+  it('lets someone who isn’t planned still sign in — Staff to plan never changes their access (AC-PLAN-80)', async () => {
     await expect(signIn(server.base, 'kim@kindertech.test', PASSWORD)).resolves.toBeTruthy();
   });
 });
 
 describe('Planner staff — every way onto a block refuses someone who isn’t planned (AC-PLAN-75, 85)', () => {
-  it('refuses a new lesson or task on a leaver or an unticked cook, with the reason, and saves nothing', async () => {
+  it('refuses a new lesson or task on a leaver or a cook who isn’t planned, with the reason, and saves nothing', async () => {
     for (const [body, message] of [
       [lesson({ teacherId: 'lea' }), 'Lea has left.'],
-      [lesson({ teacherId: 'kim' }), POSITION_TEXT('Kim')],
-      [gateDuty({ assignedTeacherIds: ['kim'] }), POSITION_TEXT('Kim')],
+      [lesson({ teacherId: 'kim' }), NOT_PLANNED_TEXT('Kim')],
+      [gateDuty({ assignedTeacherIds: ['kim'] }), NOT_PLANNED_TEXT('Kim')],
       [gateDuty({ teacherId: 'lea' }), 'Lea has left.'],
     ] as const) {
       const r = await as.admin.call('POST', '/api/planner/blocks', body);
@@ -206,6 +196,16 @@ describe('Planner staff — every way onto a block refuses someone who isn’t p
     }
     expect(await blockCount()).toBe(0);
     expect((await as.admin.call('POST', '/api/planner/blocks', lesson())).status).toBe(201);
+  });
+
+  it('refuses someone the moment a planner switches them off in Staff to plan — and takes them again once switched back on (AC-PLAN-79)', async () => {
+    const stp = (planned: boolean) => as.sam.call('PUT', '/api/planner/staff-to-plan', { changes: [{ teacherId: 'amy', planned }] });
+    expect((await stp(false)).status).toBe(200);
+    const r = await as.sam.call('POST', '/api/planner/blocks', lesson());
+    expect([r.status, r.body.message]).toEqual([409, NOT_PLANNED_TEXT('Amy')]);
+    expect(await blockCount()).toBe(0);
+    expect((await stp(true)).status).toBe(200);
+    expect((await as.sam.call('POST', '/api/planner/blocks', lesson())).status).toBe(201);
   });
 
   it('refuses giving a lesson or a task to them, and moving a block already on them — but lets it be handed to someone planned or deleted', async () => {
@@ -216,10 +216,10 @@ describe('Planner staff — every way onto a block refuses someone who isn’t p
     const before = await blockRows();
     const tries: [string, Record<string, unknown>, string][] = [
       [amys, { teacherId: 'lea' }, 'Lea has left.'],
-      [amys, { teacherId: 'kim' }, POSITION_TEXT('Kim')],
-      [gate, { assignedTeacherIds: ['kim'] }, POSITION_TEXT('Kim')],
+      [amys, { teacherId: 'kim' }, NOT_PLANNED_TEXT('Kim')],
+      [gate, { assignedTeacherIds: ['kim'] }, NOT_PLANNED_TEXT('Kim')],
       [leas, { startMinute: 600 }, 'Lea has left.'], // moving it puts her at a new time
-      [kims, { dayOfWeek: 4 }, POSITION_TEXT('Kim')],
+      [kims, { dayOfWeek: 4 }, NOT_PLANNED_TEXT('Kim')],
     ];
     for (const [id, change, message] of tries) {
       const r = await as.admin.call('PUT', `/api/planner/blocks/${id}`, change);
@@ -235,7 +235,7 @@ describe('Planner staff — every way onto a block refuses someone who isn’t p
     const leas = await putBlock('b-lea', { teacherId: 'lea' });
     const kims = await putBlock('b-kim', { teacherId: 'kim', dayOfWeek: 1 });
     expect((await as.admin.call('POST', '/api/planner/blocks/duplicate', { blockId: leas, dayOfWeek: 2 })).body.message).toBe('Lea has left.');
-    expect((await as.admin.call('POST', '/api/planner/blocks/duplicate', { blockId: kims, dayOfWeek: 2 })).body.message).toBe(POSITION_TEXT('Kim'));
+    expect((await as.admin.call('POST', '/api/planner/blocks/duplicate', { blockId: kims, dayOfWeek: 2 })).body.message).toBe(NOT_PLANNED_TEXT('Kim'));
     expect(await blockCount()).toBe(2);
   });
 
@@ -246,7 +246,7 @@ describe('Planner staff — every way onto a block refuses someone who isn’t p
     const before = await blockRows();
     const swap = await as.admin.call('POST', '/api/planner/blocks/swap', { aId: leas, bId: amys });
     expect([swap.status, swap.body.message]).toEqual([409, 'Lea has left.']);
-    expect((await as.admin.call('POST', '/api/planner/blocks/swap', { aId: amys, bId: kims })).body.message).toBe(POSITION_TEXT('Kim'));
+    expect((await as.admin.call('POST', '/api/planner/blocks/swap', { aId: amys, bId: kims })).body.message).toBe(NOT_PLANNED_TEXT('Kim'));
     expect(await blockRows()).toEqual(before);
   });
 
@@ -259,14 +259,14 @@ describe('Planner staff — every way onto a block refuses someone who isn’t p
     expect([undo.status, undo.body.message]).toEqual([409, 'Lea has left.']);
     // Undoing "give Kim's lesson to Amy" gives it back to Kim.
     const back = await as.admin.call('POST', '/api/planner/blocks/apply', { weekDate: WEEK, branchId: A, deletes: [], updates: [{ id: amys, data: data('kim', { startMinute: 480 }) }], creates: [] });
-    expect([back.status, back.body.message]).toEqual([409, POSITION_TEXT('Kim')]);
+    expect([back.status, back.body.message]).toEqual([409, NOT_PLANNED_TEXT('Kim')]);
     expect(await blockRows()).toEqual(before);
   });
 
-  it('refuses handing a placeholder’s lessons to a leaver or an unticked cook, and keeps them on the placeholder (AC-PLAN-85)', async () => {
+  it('refuses handing a placeholder’s lessons to a leaver or a cook who isn’t planned, and keeps them on the placeholder (AC-PLAN-85)', async () => {
     await db.insert(placeholderTeachers).values({ id: 'ph-1', name: 'Teacher A', color: '#64748b', branchIds: [A] as never, allowedSubjectIds: ['math', 'art'] as never, workStartMinute: 420, workEndMinute: 1080, createdAt: NOW } as never);
     await putBlock('b-ph', { teacherId: 'ph-1' });
-    for (const [teacherId, message] of [['lea', 'Lea has left.'], ['kim', POSITION_TEXT('Kim')]]) {
+    for (const [teacherId, message] of [['lea', 'Lea has left.'], ['kim', NOT_PLANNED_TEXT('Kim')]]) {
       const r = await as.admin.call('POST', '/api/planner/placeholders/ph-1/replace', { teacherId, weekDate: WEEK, branchId: A });
       expect([r.status, r.body.message]).toEqual([409, message]);
     }
@@ -305,7 +305,7 @@ describe('Planner staff — a saved timetable still holding them: opens, but won
   ];
   const REFUSAL = {
     message: '5 blocks are on staff who aren’t planned: Lea and Kim.', code: 'NOT_PLANNED', count: 5,
-    people: [{ id: 'lea', name: 'Lea', reason: 'left', count: 3 }, { id: 'kim', name: 'Kim', reason: 'position', count: 2 }],
+    people: [{ id: 'lea', name: 'Lea', reason: 'left', count: 3 }, { id: 'kim', name: 'Kim', reason: 'excluded', count: 2 }],
   };
   const saveTimetable = (id: string, blocks: unknown, status = 'draft') => db.insert(savedTimetables).values({
     id, name: `Term ${id}`, branchId: A, blocks: blocks as never, status: status as never, publishedAt: status === 'published' ? NOW : null, createdAt: NOW, updatedAt: NOW,
@@ -366,7 +366,7 @@ describe('Planner staff — a saved timetable still holding them: opens, but won
     expect(r.body).toEqual({ message: 'Timetable loaded', blockCount: 6, leftOut: [], notPlanned: { count: 5, people: REFUSAL.people } });
     expect((await blockRows()).map(b => b.teacherId).sort()).toEqual(['amy', 'kim', 'lea', 'lea', 'lea', 'ph-gone']);
     const reasons = (await staff()).notPlanned.slice().sort((x, y) => x.id.localeCompare(y.id));
-    expect(reasons).toEqual([{ id: 'kim', reason: 'position' }, { id: 'lea', reason: 'left' }]);
+    expect(reasons).toEqual([{ id: 'kim', reason: 'excluded' }, { id: 'lea', reason: 'left' }]);
   });
 
   it('says nothing about it when opening a timetable with everyone planned', async () => {
@@ -402,7 +402,7 @@ describe('Planner staff — a saved timetable still holding them: opens, but won
     await putBlock('b-amy', { teacherId: 'amy' });
     await putBlock('b-kim', { teacherId: 'kim', subjectId: 'art', dayOfWeek: 1 });
     const r = await as.admin.call('POST', '/api/planner/blocks/copy-week', { sourceWeekDate: WEEK, targetWeekDate: OTHER_WEEK });
-    expect([r.status, r.body]).toEqual([409, { message: '1 block is on Kim, whose position isn’t planned.', code: 'NOT_PLANNED', count: 1, people: [{ id: 'kim', name: 'Kim', reason: 'position', count: 1 }] }]);
+    expect([r.status, r.body]).toEqual([409, { message: '1 block is on Kim, who isn’t planned.', code: 'NOT_PLANNED', count: 1, people: [{ id: 'kim', name: 'Kim', reason: 'excluded', count: 1 }] }]);
     expect(await blockCount()).toBe(2);
   });
 });

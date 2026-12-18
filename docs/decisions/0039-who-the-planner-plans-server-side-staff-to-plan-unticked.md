@@ -3,7 +3,10 @@
 - **Status:** Accepted. The user decided how a saved timetable opens on 2026-12-17. The rest follows the agreed requirement
   (`requirements/operations-planner.md` BR-PLAN-60 to 68, BR-PLAN-71's chip note, and the publish / schedule part of
   BR-PLAN-63). **Built 2026-12-17** (FB-106 first slice; backend `009a61c`, frontend `941f5c3`). **Partly amends 0011** (its load / whole-week replace clause).
-  Follows 0004, 0010 and 0034.
+  Follows 0004, 0010 and 0034. **Superseded in part by 0041** (user, 2026-12-18; built 2026-12-18). Staff to plan becomes a
+  per-person choice in the Planner, stored as `Teacher.excludeFromPlanner`. The position setting goes, and so do the
+  shapes of its endpoints, the `position` reason and its refusal text. "Never sends a position" gains one exception: the
+  Staff to plan list sends position names. The rest of this record stands.
 - **Recorded:** 2026-12-17
 
 ## Context
