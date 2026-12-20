@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { OUTSIDE_TEAM, inStaffScope } from '../services/performanceScope.service.js';
+import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
 import { blocksOf, deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
@@ -38,11 +39,12 @@ export async function getTeachers(req: Request, res: Response): Promise<void> {
   // Colleagues someone can't see in full: name/colour only — never their
   // salary, rate, phone or date of birth. `outsideTeam` lets HRMS list just
   // the team (the teacher app ignores it).
-  const line = view.hr ? await lineInputs(db) : null;
+  const [line, wholeSchool] = await Promise.all([view.hr ? lineInputs(db) : null, isWholeSchoolHr(req)]);
   const lineById = line ? new Map(line.staff.map(p => [p.id, p])) : null;
   res.json(rows.map(r => {
     if (!view.fullRow(r.id)) return { ...asSeenBy(view, r, own), ...(view.hr ? { outsideTeam: true } : {}) };
-    const row = asSeenBy(view, r, own);
+    // Why this reader may not change the Leaderboard tick, or null — the record's switch only words it (ADR 0042).
+    const row = { ...asSeenBy(view, r, own), onLeaderboardRefusal: tickRefusalOf(r.id, own, wholeSchool) };
     // "Needs a manager" — worked out on read, for HR only (never stored).
     const person = lineById?.get(r.id);
     const issue = line && person ? managerIssue(person, lineById!, line.positions, line.management) : null;
@@ -82,6 +84,8 @@ const createTeacherSchema = z.object({
   reportsToTeacherId: z.string().max(36).nullable().optional(),
   // The confirmation date (BR-STAFF-19), if they were confirmed already.
   confirmedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'Choose a date.').nullable().optional(),
+  // On the Leaderboard (ADR 0042); left out = the record's default (on).
+  onLeaderboard: z.boolean().optional(),
 });
 
 export async function createTeacher(req: Request, res: Response): Promise<void> {
@@ -124,6 +128,7 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     hasEpf: parsed.data.hasEpf ?? true,
     hasSocso: parsed.data.hasSocso ?? true,
     hasEis: parsed.data.hasEis ?? true,
+    onLeaderboard: parsed.data.onLeaderboard,
     onboardingProgress: checklists.hr,
     selfOnboardingProgress: checklists.self,
     onboardingCompleted: false,
@@ -178,7 +183,17 @@ const updateTeacherSchema = z.object({
   createdAt: z.string().nullable().optional(),
   confirmedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'Choose a date.').nullable().optional(),
   reportsToTeacherId: z.string().max(36).nullable().optional(),
+  onLeaderboard: z.boolean().optional(),
 });
+
+/** Why a reader may not change whether someone is on the Leaderboard (BR-PTS-125; ADR 0042): their own record, or not whole-school HR. */
+type TickRefusal = 'own' | 'notWholeSchool';
+const tickRefusalOf = (id: string, own: string | null | undefined, wholeSchool: boolean): TickRefusal | null =>
+  id === own ? 'own' : wholeSchool ? null : 'notWholeSchool';
+const TICK_REFUSAL: Record<TickRefusal, string> = {
+  own: 'You can’t change whether you’re on the Leaderboard.',
+  notWholeSchool: 'Only whole-school HR can change who’s on the Leaderboard.',
+};
 
 export async function updateTeacher(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -209,6 +224,10 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
     const notPlanning = anything.filter(f => !PLANNER_EDIT_FIELDS.includes(f));
     if (anything.length && !view.planner) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
     if (notPlanning.length) { res.status(403).json({ message: `Only HR can change: ${notPlanning.join(', ')}` }); return; }
+  }
+  if (changed(['onLeaderboard']).length) {
+    const refusal = tickRefusalOf(id, req.user?.teacherId, await isWholeSchoolHr(req));
+    if (refusal) { res.status(403).json({ message: TICK_REFUSAL[refusal] }); return; }
   }
   const pay = changed(PAY_EDIT_FIELDS);
   if (pay.length && !view.pay) {

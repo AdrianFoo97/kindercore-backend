@@ -184,6 +184,15 @@ t.resignedAt IS NULL AND u.activated = 1`. Personal tasks (`personalTasks.servic
 (`pointsStandings.service.ts` `today`) and an event's person in charge (`schoolEvents.service.ts` `inChargeOf`) also use
 `hasLeft` alone; move them to `isCurrentStaff` when each is next touched.
 
+### Reports to can be bent to grant points, and leaves no trace
+*Code review of the ADR 0042 build, 2026-12-18; left as is.* Who may change someone's points now follows Reports to.
+Reports to is an HR-only field, and `checkReportsTo` (`reportsTo.service.ts`) lets any Management-department person be
+someone's manager. So whole-school HR in a Management department can set someone's Reports to to themselves, grant or
+deduct, and set it back. The grant row records who did it (`createdByName`); the two Reports-to changes aren't recorded
+anywhere. **Open with the user and the business analyst:** a Reports-to history (like `StaffChangeLog`, ADR 0012) or a
+notification to the person and their real manager. **Fix direction:** once they decide, log every Reports-to change
+append-only in the same transaction as the edit.
+
 ### `POST /api/planner/blocks/copy-week` is unused and checks almost nothing
 The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2026-12-17). The endpoint copies a whole
 week without the planner rules. ADR 0039 adds only the "not planned" refusal to it. **Fix direction:** retire the

@@ -10,15 +10,15 @@ import { reqWith, res } from './http.js';
 // 50). `standingsFor` is called with a fixed `now`, so "today" — who has left, which month is This month — is pinned,
 // with no faked clock. Over HTTP, and the gate: hr.pointsStandings.
 //
-// Academic's career path: A1, A2, A3 (on the board), A4 (past the third step). Management: M1. Today is 15 December 2026,
-// noon in Malaysia.
+// Who is on the board is the tick on each staff record (ADR 0042; BR-PTS-124) — Pat and Max are ticked off. Positions: A1–A4
+// (Academic), M1 (Management). Today is 15 December 2026, noon in Malaysia.
 //   Amy Tan "Amy" (A1)   Oct 30 + Dec 20 granted; in December also a deduction (−10), a spend (−15) and its refund (+15)
 //   Bob Lim (A2)         Dec 40
 //   Rio Riser (A3)       15 in June 2025 (before he was on the board) + 10 in November 2026
 //   Lia Left (A1)        200 in September + 10 in December; her last working day was 10 December — passed
 //   Tia Today (A1)       5 in July; her last working day is today — not passed yet
-//   Pat Promoted (A4)    150 in August, granted while on the board; promoted past the third step since
-//   Max Manager (M1)     150 in August
+//   Pat Promoted (A4)    150 in August, granted while on the board; ticked off since
+//   Max Manager (M1)     150 in August; ticked off
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const TODAY_NOON = new Date('2026-12-15T04:00:00Z'); // 15 December 2026, noon in Malaysia
@@ -26,8 +26,8 @@ const TODAY_LAST_MINUTE = new Date('2026-12-15T15:59:00Z'); // 23:59 on 15 Decem
 const TOMORROW_MIDNIGHT = new Date('2026-12-15T16:00:00Z'); // 00:00 on 16 December in Malaysia (still the 15th in UTC)
 const NEW_YEAR_7AM = new Date('2026-12-31T23:00:00Z'); // 1 January 2027, 7 am in Malaysia (still 31 December in UTC)
 
-const teacher = (id: string, name: string, positionId: string, resignedAt: Date | null = null) =>
-  ({ id, name, color: '#7c3aed', positionId, resignedAt, createdAt: NOW, updatedAt: NOW });
+const teacher = (id: string, name: string, positionId: string, resignedAt: Date | null = null, onLeaderboard = true) =>
+  ({ id, name, color: '#7c3aed', positionId, resignedAt, onLeaderboard, createdAt: NOW, updatedAt: NOW });
 let n = 0;
 const tx = (teacherId: string, date: string, delta: number, kind: 'earned' | 'deducted' | 'refunded' | 'redeemed' = 'earned') =>
   ({ id: `tx-${++n}`, teacherId, kind, label: kind, delta, balanceAfter: 0, date, createdAt: NOW });
@@ -48,7 +48,7 @@ beforeAll(async () => {
     teacher('t-amy', 'Amy Tan', 'A1'), teacher('t-bob', 'Bob Lim', 'A2'), teacher('t-rio', 'Rio Riser', 'A3'),
     teacher('t-lia', 'Lia Left', 'A1', new Date('2026-12-10T00:00:00Z')),
     teacher('t-tia', 'Tia Today', 'A1', new Date('2026-12-14T16:30:00Z')), // 00:30 on 15 December in Malaysia
-    teacher('t-pat', 'Pat Promoted', 'A4'), teacher('t-max', 'Max Manager', 'M1'),
+    teacher('t-pat', 'Pat Promoted', 'A4', null, false), teacher('t-max', 'Max Manager', 'M1', null, false),
   ]);
   await db.insert(users).values({
     id: 'u-amy', email: 'amy@kindertech.test', role: 'USER', teacherId: 't-amy', name: 'Amy Tan', displayName: 'Amy',
@@ -94,11 +94,11 @@ describe('The Leaderboard — All time against This month', () => {
 });
 
 describe('The Leaderboard — who is on All time (BR-PTS-53)', () => {
-  it('leaves out someone whose last working day has passed and someone promoted off the board or into Management — from the list and the team total (AC-PTS-47)', async () => {
+  it('leaves out someone whose last working day has passed and anyone ticked off the Leaderboard — and sends no team total (AC-PTS-47, 141, 145, 146)', async () => {
     const all = await standingsFor('t-amy', 'all', true, TODAY_NOON);
     expect(listed(all.rows)).toEqual(['1 Amy 50', '2 Bob Lim 40', '3 Rio Riser 25', '4 Tia Today 5']);
     for (const off of ['t-lia', 't-pat', 't-max']) expect(JSON.stringify(all), off).not.toContain(off);
-    expect(all.team).toEqual({ totalPts: 120, vsPrevious: null });
+    expect(all.team).toBeNull();
   });
 
   it('keeps each of them their own points in their own history (AC-PTS-47)', async () => {
@@ -124,7 +124,6 @@ describe('The Leaderboard — who is on All time (BR-PTS-53)', () => {
     expect(lastMinute.rows.map(r => r.teacherId)).toContain('t-tia');
     const midnight = await standingsFor('t-amy', 'all', true, TOMORROW_MIDNIGHT);
     expect(midnight.rows.map(r => r.teacherId)).not.toContain('t-tia');
-    expect(midnight.team.totalPts).toBe(115);
     expect(midnight.period.end).toBe('2026-12-16');
   });
 });

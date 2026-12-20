@@ -19,7 +19,7 @@ import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
-import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
+import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, onLeaderboardByCareerStep, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
@@ -381,6 +381,7 @@ async function runMigrations() {
       \`excludeFromProfitShare\` TINYINT(1) NOT NULL DEFAULT 0,
       \`excludeFromStaffCost\` TINYINT(1) NOT NULL DEFAULT 0,
       \`excludeFromPlanner\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`onLeaderboard\` TINYINT(1) NOT NULL DEFAULT 1,
       \`overrideProfitShareWeight\` TINYINT(1) NOT NULL DEFAULT 0,
       \`customProfitShareWeight\` FLOAT,
       \`phone\` VARCHAR(50),
@@ -1647,6 +1648,9 @@ async function runMigrations() {
     `ALTER TABLE \`SavedTimetable\` ADD COLUMN \`lastActionAt\` DATETIME(3) NULL`,
     // Staff to plan, per person (ADR 0041): switched off in the Planner. New staff are planned (0).
     `ALTER TABLE \`Teacher\` ADD COLUMN \`excludeFromPlanner\` TINYINT(1) NOT NULL DEFAULT 0`,
+    // On the Leaderboard, per person (ADR 0042): added empty — NULL = not carried over yet — and made NOT NULL DEFAULT 1
+    // by the carry-over below.
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`onLeaderboard\` TINYINT(1) NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -1779,6 +1783,46 @@ async function runMigrations() {
           }
         } catch (e) {
           console.warn('[migrate] Staff to plan couldn’t be moved to people — trying again on the next start:', e);
+        }
+      }
+    }
+
+    // The Leaderboard moves from career steps to a tick on each staff record (ADR 0042), once: while the column still
+    // allows NULL, every record not yet carried over is ticked by the old rule, then the column becomes NOT NULL DEFAULT
+    // 1 — that is what marks the move done. Only NULL rows are written, so a retry never undoes HR's tick. A failure is
+    // logged and the next start tries again (until then nobody is on the board).
+    {
+      const [[col]] = await conn.execute<any[]>(
+        "SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Teacher' AND COLUMN_NAME = 'onLeaderboard'",
+      );
+      if (col?.nullable === 'YES') {
+        try {
+          await conn.beginTransaction();
+          let on: string[] = [];
+          let off = 0;
+          try {
+            const [staff] = await conn.execute<any[]>('SELECT `id`, `positionId` FROM `Teacher` WHERE `onLeaderboard` IS NULL FOR UPDATE');
+            if (staff.length) {
+              const [pos] = await conn.execute<any[]>('SELECT `positionId`, `departmentId`, `titleWeight`, `inCareerProgression` FROM `Position`');
+              const [depts] = await conn.execute<any[]>('SELECT `departmentId` FROM `Department` WHERE `isManagement` = 1');
+              on = onLeaderboardByCareerStep(
+                staff,
+                pos.map((p: any) => ({ ...p, reportsToPositionId: null, titleWeight: Number(p.titleWeight), inCareerProgression: !!p.inCareerProgression })),
+                new Set(depts.map((d: { departmentId: string }) => d.departmentId)),
+              );
+              off = staff.length - on.length;
+              const tick = on.length ? `CASE WHEN \`id\` IN (${on.map(() => '?').join(', ')}) THEN 1 ELSE 0 END` : '0';
+              await conn.execute(`UPDATE \`Teacher\` SET \`onLeaderboard\` = ${tick} WHERE \`onLeaderboard\` IS NULL`, on);
+            }
+            await conn.commit();
+          } catch (e) {
+            await conn.rollback();
+            throw e;
+          }
+          await conn.execute('ALTER TABLE `Teacher` MODIFY `onLeaderboard` TINYINT(1) NOT NULL DEFAULT 1');
+          console.log(`[migrate] Leaderboard moved to a per-person setting: ${on.length} on, ${off} off`);
+        } catch (e) {
+          console.warn('[migrate] The Leaderboard couldn’t be moved to a per-person setting — trying again on the next start:', e);
         }
       }
     }

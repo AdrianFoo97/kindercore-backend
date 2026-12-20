@@ -8,19 +8,22 @@ import { signIn, startLiveServer, type Caller, type LiveServer } from './liveSer
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 // Who may correct or remove a grant or a deduction, and read the correction log — over real HTTP, through the real
-// login (points-rewards.md BR-PTS-8, 36; AC-PTS-26). Correcting is whole-school HR holding "Grant points", and admins
-// (pointsCorrector); never on your own points, admins included; never for someone whose Last Working Day has passed.
-// The log is whole-school HR's and admins' (wholeSchoolHr).
+// login (points-rewards.md BR-PTS-8, 36, 115; AC-PTS-26, 133; ADR 0042). Correcting is the same people as granting: a
+// holder of "Grant points" above the person in the reporting line (pointsCorrector checks the function, then the
+// controller the line on whose row it is), and admins. Whole-school HR alone is no longer enough. Never on your own points,
+// admins included; never for someone whose Last Working Day has passed. The log is whole-school HR's and admins' (wholeSchoolHr).
 //
-//   Hope HR (t-hope, built-in HR Manager: whole-school HR + "Grant points")
+//   Hope HR (t-hope, built-in HR Manager: whole-school HR + "Grant points"; nobody below her)
 //   Wes Wide (t-wes, school-built: HR module + "See every staff member", no "Grant points")
 //   Lee Lead (t-lead, built-in Team Lead — grants points to his own team) ← Mia Member (t-member)
-//   Tia Teacher (t-tia, no access role), Ada Admin (t-ada, an admin on the staff list), Lea Leaver (t-left, left in January).
+//   Tia Teacher (t-tia, no access role, reports to nobody), Ada Admin (t-ada, an admin on the staff list), Lea Leaver (t-left, left in January).
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const teacher = (id: string, name: string, reportsToTeacherId: string | null = null, resignedAt: Date | null = null) =>
   ({ id, name, color: '#7c3aed', reportsToTeacherId, resignedAt, createdAt: NOW, updatedAt: NOW });
-const NOT_A_CORRECTOR = { status: 403, body: { message: 'Correcting points is for whole-school HR with “Grant points”.' } };
+const NOT_A_CORRECTOR = { status: 403, body: { message: 'Granting points isn’t part of your access.' } };
+const MIA_NOT_IN_TEAM = { status: 403, body: { message: 'Mia isn’t in your team. Only Mia’s managers or an admin can change Mia’s points.' } };
+const TIA_ADMIN_ONLY = { status: 403, body: { message: 'Nobody is set above Tia, so only an admin can change Tia’s points.' } };
 const NOT_YOUR_OWN = { status: 403, body: { message: 'You can’t change your own points.' } };
 
 let server: LiveServer;
@@ -72,11 +75,22 @@ const state = async () => ({
 });
 const untouched = { ledger: ['t-ada 50', 't-hope 50', 't-left 50', 't-member 50', 't-tia 50'], logged: 0 };
 
-describe('Correcting points — whole-school HR with “Grant points”, and admins', () => {
-  it('lets whole-school HR holding “Grant points” correct and remove someone else’s grant', async () => {
-    expect((await correct(hope, 't-member')).status).toBe(200);
-    expect((await remove(hope, 't-tia')).status).toBe(200);
-    expect(await state()).toEqual({ ledger: ['t-ada 50', 't-hope 50', 't-left 50', 't-member 40'], logged: 2 });
+describe('Correcting points — from above in the reporting line, and admins (ADR 0042)', () => {
+  it('lets a Team Lead correct and remove a grant of someone below them (AC-PTS-133)', async () => {
+    expect((await correct(lead, 't-member')).status).toBe(200);
+    expect(await state()).toEqual({ ledger: ['t-ada 50', 't-hope 50', 't-left 50', 't-member 40', 't-tia 50'], logged: 1 });
+    expect((await remove(lead, 't-member')).status).toBe(200);
+    expect(await state()).toEqual({ ledger: ['t-ada 50', 't-hope 50', 't-left 50', 't-tia 50'], logged: 2 });
+  });
+
+  it('refuses whole-school HR holding “Grant points” correcting or removing a grant outside their own line — nothing changes and nothing is logged (AC-PTS-133)', async () => {
+    expect(await correct(hope, 't-member')).toEqual(MIA_NOT_IN_TEAM);
+    expect(await remove(hope, 't-member')).toEqual(MIA_NOT_IN_TEAM);
+    expect(await correct(hope, 't-tia')).toEqual(TIA_ADMIN_ONLY);
+    expect(await remove(hope, 't-tia')).toEqual(TIA_ADMIN_ONLY);
+    // A Team Lead outside his own line is refused the same way.
+    expect(await correct(lead, 't-tia')).toEqual(TIA_ADMIN_ONLY);
+    expect(await state()).toEqual(untouched);
   });
 
   it('lets an admin correct and remove someone else’s grant', async () => {
@@ -85,8 +99,8 @@ describe('Correcting points — whole-school HR with “Grant points”, and adm
     expect((await state()).logged).toBe(2);
   });
 
-  it('refuses whole-school HR without “Grant points”, a Team Lead even for his own team, and a teacher — nothing changes and nothing is logged', async () => {
-    for (const [name, who] of [['whole-school HR, no “Grant points”', wes], ['Team Lead', lead], ['teacher', tia]] as const) {
+  it('refuses whole-school HR without “Grant points” and a teacher — nothing changes and nothing is logged', async () => {
+    for (const [name, who] of [['whole-school HR, no “Grant points”', wes], ['teacher', tia]] as const) {
       expect(await correct(who, 't-member'), name).toEqual(NOT_A_CORRECTOR);
       expect(await remove(who, 't-member'), name).toEqual(NOT_A_CORRECTOR);
     }
@@ -121,7 +135,7 @@ describe('Correcting points — never your own, never someone who has left', () 
 
 describe('The correction log — whole-school HR and admins only', () => {
   it('opens a person’s correction log for whole-school HR (with or without “Grant points”) and admins, and refuses a Team Lead and a teacher', async () => {
-    await correct(hope, 't-member');
+    expect((await correct(lead, 't-member')).status).toBe(200);
     for (const [name, who] of [['HR Manager', hope], ['whole-school HR, no “Grant points”', wes], ['admin', ada]] as const) {
       const r = await who.call('GET', '/api/teachers/t-member/points/changes');
       expect(r.status, name).toBe(200);

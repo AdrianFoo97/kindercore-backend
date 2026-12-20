@@ -1,13 +1,9 @@
 import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { departments, pointsTransactions, positions, teachers, users } from '../db/schema.js';
-import { entryTiers } from './orgStructure.logic.js';
+import { pointsTransactions, teachers, users } from '../db/schema.js';
 import { hasLeft, malaysiaDate } from './staffAccess.service.js';
 import { buildStandings, monthBefore, monthBounds, type BoardPerson, type Standings } from './pointsStandings.logic.js';
 import { EARNED_KIND } from './points.logic.js';
-
-/** The board compares staff on each department's first few career steps only (seniors aren't in the same race). */
-export const LEADERBOARD_ENTRY_TIERS = 3;
 
 /** This Malaysian month, or every point ever granted (BR-PTS-18, 52). */
 export type BoardPeriod = 'current' | 'all';
@@ -58,20 +54,15 @@ async function earnedIn(ym: string | null): Promise<Map<string, number>> {
 }
 
 /**
- * Who's on the board (BR-PTS-19), read once and asked per month or for today: a position in the first three steps of
- * its department's career path, never a Management department. Named by display name, with the real name (BR-PTS-49).
+ * Who's on the board (BR-PTS-124; ADR 0042), read once and asked per month or for today: everyone ticked "On the
+ * Leaderboard" on their staff record — last month's board goes by today's ticks too. Named by display name, with the
+ * real name (BR-PTS-49).
  */
 async function boardPeople(now: Date): Promise<{ inMonth: (ym: string) => BoardPerson[]; today: () => BoardPerson[] }> {
-  const [staff, allPositions, depts] = await Promise.all([
-    db.select({
-      id: teachers.id, name: teachers.name, color: teachers.color, positionId: teachers.positionId,
-      resignedAt: teachers.resignedAt, createdAt: teachers.createdAt, displayName: users.displayName,
-    }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)),
-    db.select().from(positions),
-    db.select({ id: departments.departmentId, isManagement: departments.isManagement }).from(departments),
-  ]);
-  const management = new Set(depts.filter(d => d.isManagement).map(d => d.id));
-  const eligible = entryTiers(allPositions.filter(p => !p.departmentId || !management.has(p.departmentId)), LEADERBOARD_ENTRY_TIERS);
+  const staff = await db.select({
+    id: teachers.id, name: teachers.name, color: teachers.color,
+    resignedAt: teachers.resignedAt, createdAt: teachers.createdAt, displayName: users.displayName,
+  }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.onLeaderboard, true));
 
   // A staff member may have more than one sign-in row: one entry each, keeping a display name if any row has one.
   const byId = new Map<string, (typeof staff)[number]>();
@@ -79,7 +70,7 @@ async function boardPeople(now: Date): Promise<{ inMonth: (ym: string) => BoardP
     const kept = byId.get(t.id);
     if (!kept || (!kept.displayName && t.displayName)) byId.set(t.id, t);
   }
-  const onBoard = [...byId.values()].filter(t => t.positionId !== null && eligible.has(t.positionId));
+  const onBoard = [...byId.values()];
 
   const person = (t: (typeof onBoard)[number], isNew: boolean): BoardPerson => ({
     teacherId: t.id, displayName: t.displayName || t.name, realName: t.name, color: t.color, isNew,

@@ -7,6 +7,7 @@ import {
 } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { staffPointsFor } from '../../services/pointsStaff.service.js';
+import { pointsActorOf } from '../../services/pointsAccess.service.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -15,7 +16,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // HR's staff points list and HR's page of one person (FB-102 B10), over real HTTP through the real login: who may open the
 // list, whose points are on it (their staff scope, never themselves), current staff or those who have left, what each row
 // adds up to (the same balance and "earned this month" the person's own points show; the last grant from grants only), and
-// what the reader may do (the viewer flags the screens use for their disabled states).
+// what the reader may do (whether they hold "Grant points", and on each row and page why they may not change those points —
+// ADR 0042: only from above in the reporting line, or an admin).
 //
 //   Lee Lead (t-lead, built-in Team Lead)   ← Mia Member (signs in; display name "Mimi"; two branches), Nia New (no points yet),
 //                                             Sol Soon (leaving in a month), Max Moved-on (left 10 days ago)
@@ -105,9 +107,9 @@ afterAll(async () => {
 
 interface Row {
   teacherId: string; name: string; positionName: string | null; balance: number; earnedThisMonth: number;
-  lastGrant: { date: string; label: string } | null; lastWorkingDay: string | null; hasLeft: boolean;
+  lastGrant: { date: string; label: string } | null; lastWorkingDay: string | null; hasLeft: boolean; changeRefusal: string | null;
 }
-interface StaffList { staff: Row[]; leftCount: number; viewer: { canGrant: boolean; canCorrect: boolean; scope: 'team' | 'all'; onStaff: boolean } }
+interface StaffList { staff: Row[]; leftCount: number; viewer: { canGrant: boolean; scope: 'team' | 'all'; onStaff: boolean } }
 const list = async (who: Caller, left = false) => {
   const r = await who.call('GET', `/api/points/staff${left ? '?left=1' : ''}`);
   expect(r.status).toBe(200);
@@ -145,17 +147,17 @@ describe('HR’s staff points list — who may open it (B10)', () => {
     expect((await anonymous(server.base).call('GET', '/api/points/staff')).status).toBe(401);
   });
 
-  it('tells each reader what they may do: a Team Lead grants for their team, whole-school HR without “Grant points” only reads, an HR Manager and an admin grant and correct for everyone', async () => {
+  it('tells each reader whether they hold “Grant points”, whether they see their team or everyone, and whether they are on the staff list', async () => {
     const viewers = Object.fromEntries(await Promise.all(
       (['lead', 'wendy', 'hope', 'ada', 'boss'] as const).map(async who => [who, (await list(by[who])).viewer]),
     ));
     expect(viewers).toEqual({
-      lead: { canGrant: true, canCorrect: false, scope: 'team', onStaff: true },
-      wendy: { canGrant: false, canCorrect: false, scope: 'all', onStaff: true },
-      hope: { canGrant: true, canCorrect: true, scope: 'all', onStaff: true },
-      ada: { canGrant: true, canCorrect: true, scope: 'all', onStaff: true },
+      lead: { canGrant: true, scope: 'team', onStaff: true },
+      wendy: { canGrant: false, scope: 'all', onStaff: true },
+      hope: { canGrant: true, scope: 'all', onStaff: true },
+      ada: { canGrant: true, scope: 'all', onStaff: true },
       // An admin with no staff record of their own.
-      boss: { canGrant: true, canCorrect: true, scope: 'all', onStaff: false },
+      boss: { canGrant: true, scope: 'all', onStaff: false },
     });
     // The left list says the same.
     expect((await list(by.lead, true)).viewer).toEqual(viewers.lead);
@@ -201,21 +203,47 @@ describe('HR’s staff points list — whose points are on it (B10)', () => {
     expect(await rowOf('t-max', true)).toMatchObject({ lastWorkingDay: malaysiaDate(dayFromToday(-10)), hasLeft: true });
   });
 
-  it('sends the list, the count of leavers and what the reader may do; for each person their id, name, position, balance, this month’s earned points, last grant, Last Working Day and whether they have left — nothing else', async () => {
+  it('sends the list, the count of leavers and what the reader may do; for each person their id, name, position, balance, this month’s earned points, last grant, Last Working Day, whether they have left and why the reader may not change their points — nothing else', async () => {
     const body = await list(by.hope);
     expect(Object.keys(body).sort()).toEqual(['leftCount', 'staff', 'viewer']);
-    expect(Object.keys(body.staff[0]).sort()).toEqual(['balance', 'earnedThisMonth', 'hasLeft', 'lastGrant', 'lastWorkingDay', 'name', 'positionName', 'teacherId']);
+    expect(Object.keys(body.staff[0]).sort()).toEqual(['balance', 'changeRefusal', 'earnedThisMonth', 'hasLeft', 'lastGrant', 'lastWorkingDay', 'name', 'positionName', 'teacherId']);
     // The list names people by their staff record, not their display name.
     expect(body.staff.find(s => s.teacherId === 't-member')).toMatchObject({ name: 'Mia Member', positionName: 'Senior Teacher' });
     expect(body.staff.find(s => s.teacherId === 't-nia')).toMatchObject({ positionName: null });
   });
 });
 
+describe('HR’s staff points list — who may change whose points (ADR 0042; AC-PTS-138, 140)', () => {
+  const reasons = async (who: Who, left = false) => Object.fromEntries((await list(by[who], left)).staff.map(r => [r.teacherId, r.changeRefusal]));
+
+  it('tells whole-school HR with “Grant points” but nobody below them that they may change nobody’s points — though everyone is listed', async () => {
+    const hope = await reasons('hope');
+    expect(Object.keys(hope).sort()).toEqual(CURRENT.filter(id => id !== 't-hope'));
+    // Otto has no Reports-to; everyone else reports to someone who isn't Hope.
+    const expected = Object.fromEntries(Object.keys(hope).map(id => [id, ['t-out', 't-lead', 't-clerk', 't-giver', 't-wendy', 't-ada', 't-tina', 't-tia'].includes(id) ? 'noManager' : 'notInLine']));
+    expect(hope).toEqual(expected);
+    expect(Object.values(hope)).not.toContain(null);
+  });
+
+  it('lets a Team Lead change the points of his own line only — and says so on every row', async () => {
+    expect(await reasons('lead')).toEqual({ 't-member': null, 't-nia': null, 't-sol': null });
+    expect(await reasons('lead', true)).toEqual({ 't-max': 'left' });
+  });
+
+  it('lets an admin change everyone’s points but their own and those who have left; whole-school HR without “Grant points” no one’s', async () => {
+    expect(new Set(Object.values(await reasons('ada')))).toEqual(new Set([null]));
+    expect(new Set(Object.values(await reasons('boss')))).toEqual(new Set([null]));
+    expect(new Set(Object.values(await reasons('boss', true)))).toEqual(new Set(['left']));
+    expect(new Set(Object.values(await reasons('wendy')))).toEqual(new Set(['noGrant']));
+  });
+});
+
 describe('HR’s staff points list — what each row adds up to (B10)', () => {
   it('shows the same balance and this month’s earned points as the person’s own points, after grants, a deduction, a redemption and a refund', async () => {
-    expect((await by.hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 100, label: 'Great term' })).status).toBe(201);
-    expect((await by.hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 50, label: 'Open day help' })).status).toBe(201);
-    expect((await by.hope.call('POST', '/api/teachers/t-member/points/grant', { amount: -20, label: 'Granted twice' })).status).toBe(201);
+    // Lee grants: Mia reports to him (ADR 0042).
+    expect((await by.lead.call('POST', '/api/teachers/t-member/points/grant', { amount: 100, label: 'Great term' })).status).toBe(201);
+    expect((await by.lead.call('POST', '/api/teachers/t-member/points/grant', { amount: 50, label: 'Open day help' })).status).toBe(201);
+    expect((await by.lead.call('POST', '/api/teachers/t-member/points/grant', { amount: -20, label: 'Granted twice' })).status).toBe(201);
     await ledgerRow('last-month', 't-member', 'earned', 25, LAST_MONTH);
     expect((await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).status).toBe(201);
     const tea = await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-tea' });
@@ -231,8 +259,9 @@ describe('HR’s staff points list — what each row adds up to (B10)', () => {
       balance: 100 + 50 - 20 + 25 - 80 - 40 + 40, earnedThisMonth: 150, lastGrant: { date: TODAY, label: 'Open day help' },
     });
     expect({ balance: row.balance, earnedThisMonth: row.earnedThisMonth }).toEqual({ balance: own.current, earnedThisMonth: own.earnedThisMonth });
-    // The leader's list reads the same figures.
-    expect((await list(by.lead)).staff.find(s => s.teacherId === 't-member')).toEqual(row);
+    // The leader's list reads the same figures — and Lee, above Mia, may change them while Hope may not.
+    expect(row.changeRefusal).toBe('notInLine');
+    expect((await list(by.lead)).staff.find(s => s.teacherId === 't-member')).toEqual({ ...row, changeRefusal: null });
   });
 
   it('takes the last grant from grants only — a later deduction, spend or refund doesn’t move it — and the latest day, whatever order the rows were written in', async () => {
@@ -266,7 +295,8 @@ describe('HR’s staff points list — what each row adds up to (B10)', () => {
     await ledgerRow('dec-31', 't-member', 'earned', 30, '2026-12-31');
     await ledgerRow('jan-1', 't-member', 'earned', 12, '2027-01-01');
     const admin = { id: 'u-boss', role: 'ADMIN', teacherId: null };
-    const mia = async (now: Date) => (await staffPointsFor(admin, false, now)).staff.find(s => s.teacherId === 't-member')!;
+    const actor = await pointsActorOf(admin);
+    const mia = async (now: Date) => (await staffPointsFor(admin, { left: false, actor, now })).staff.find(s => s.teacherId === 't-member')!;
     // 12:30am on 1 January 2027 in Malaysia — still 31 December in UTC.
     expect(await mia(new Date('2026-12-31T16:30:00Z'))).toMatchObject({ earnedThisMonth: 12, balance: 42 });
     // 11:59pm on 31 December in Malaysia.
@@ -299,27 +329,32 @@ describe('HR’s page of one person’s points (B10)', () => {
     expect(await pointsPage(by.hope, 't-max')).toMatchObject({ lastWorkingDay: malaysiaDate(dayFromToday(-10)), hasLeft: true });
   });
 
-  it('lets the reader grant or correct someone else’s points as their access allows — a Team Lead grants, whole-school HR without “Grant points” does neither, an HR Manager and an admin do both', async () => {
-    const flags = async (who: Who) => (await pointsPage(by[who], 't-member')).viewer;
-    expect(await flags('lead')).toEqual({ canGrant: true, canCorrect: false });
-    expect(await flags('wendy')).toEqual({ canGrant: false, canCorrect: false });
-    expect(await flags('hope')).toEqual({ canGrant: true, canCorrect: true });
-    expect(await flags('ada')).toEqual({ canGrant: true, canCorrect: true });
-    expect(await flags('boss')).toEqual({ canGrant: true, canCorrect: true });
+  it('lets the person’s manager change their points on the page, and says why not for anyone else — whole-school HR outside the line, no “Grant points” (AC-PTS-139, 140)', async () => {
+    const reason = async (who: Who, teacherId = 't-member') => (await pointsPage(by[who], teacherId)).viewer;
+    // Mia reports to Lee.
+    expect(await reason('lead')).toEqual({ changeRefusal: null });
+    expect(await reason('ada')).toEqual({ changeRefusal: null });
+    expect(await reason('boss')).toEqual({ changeRefusal: null });
+    // Hope (whole-school HR with “Grant points”) has nobody below her; Wendy (whole-school HR) lacks the function.
+    expect(await reason('hope')).toEqual({ changeRefusal: 'notInLine' });
+    expect(await reason('wendy')).toEqual({ changeRefusal: 'noGrant' });
+    // Otto reports to nobody: only an admin.
+    expect(await reason('hope', 't-out')).toEqual({ changeRefusal: 'noManager' });
+    expect(await reason('ada', 't-out')).toEqual({ changeRefusal: null });
   });
 
-  it('lets nobody grant or correct on their own page — HR Manager, admin or the staff member — nor on the page of someone who has left', async () => {
-    expect((await pointsPage(by.hope, 't-hope')).viewer).toEqual({ canGrant: false, canCorrect: false });
-    expect((await pointsPage(by.ada, 't-ada')).viewer).toEqual({ canGrant: false, canCorrect: false });
-    expect((await pointsPage(by.mia, 't-member')).viewer).toEqual({ canGrant: false, canCorrect: false });
-    for (const who of ['hope', 'ada', 'boss', 'lead'] as const) {
-      expect((await pointsPage(by[who], 't-max')).viewer, who).toEqual({ canGrant: false, canCorrect: false });
+  it('lets nobody change their own points on their page — HR Manager, admin or the staff member — nor the points of someone who has left (AC-PTS-139)', async () => {
+    expect((await pointsPage(by.hope, 't-hope')).viewer).toEqual({ changeRefusal: 'own' });
+    expect((await pointsPage(by.ada, 't-ada')).viewer).toEqual({ changeRefusal: 'own' });
+    expect((await pointsPage(by.mia, 't-member')).viewer).toEqual({ changeRefusal: 'own' });
+    for (const who of ['hope', 'ada', 'boss', 'lead', 'wendy'] as const) {
+      expect((await pointsPage(by[who], 't-max')).viewer, who).toEqual({ changeRefusal: 'left' });
     }
   });
 
-  it('counts a removed staff record as left on their page, as the list does — so nobody may grant or correct their points there', async () => {
-    expect(await rowOf('t-rex', true)).toMatchObject({ hasLeft: true });
-    expect(await pointsPage(by.hope, 't-rex')).toMatchObject({ hasLeft: true, viewer: { canGrant: false, canCorrect: false } });
+  it('counts a removed staff record as left on their page, as the list does — so nobody may change their points there', async () => {
+    expect(await rowOf('t-rex', true)).toMatchObject({ hasLeft: true, changeRefusal: 'left' });
+    expect(await pointsPage(by.hope, 't-rex')).toMatchObject({ hasLeft: true, viewer: { changeRefusal: 'left' } });
   });
 
   it('refuses a grant, a deduction, a correction or a removal on a removed staff record — even from an HR Manager or an admin — as the page says', async () => {

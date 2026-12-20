@@ -46,8 +46,8 @@ pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, sel
 pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.
 pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, ownTeacher(), asyncHandler(markPointsSeen));
-// Correct or remove a grant or deduction, with a reason, logged (BR-PTS-8, 36): Whole-school HR with "Grant points" —
-// never on their own points (the controller). Redemption, refund and lapse rows are refused.
+// Correct or remove a grant or deduction, with a reason, logged (BR-PTS-8, 36, 119): the same people as granting — the
+// function here, the line on whose row it is in the controller (ADR 0042). Redemption, refund and lapse rows are refused.
 pointsRouter.patch('/transactions/:id', authMiddleware, pointsCorrector(), asyncHandler(updateTransaction));
 // A POST to an action path, as it carries the reason (a DELETE body may not survive a proxy).
 pointsRouter.post('/transactions/:id/remove', authMiddleware, pointsCorrector(), asyncHandler(removeTransaction));

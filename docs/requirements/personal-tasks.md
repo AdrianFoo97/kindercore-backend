@@ -238,7 +238,7 @@ change puts a task outside working hours. No report. The usage measure in §1 co
 - **Don't add personal tasks to `GET /api/teachers/:teacherId/timetable`.** That route uses `selfOrLineManager()`
   (`middlewares/teamAccess.middleware.ts`), which also admits admins, the Tools module and HR with all-staff access. Personal
   tasks need their own routes: **write** for the owner only; **read** for the owner and the people above them in the
-  reporting line only (`teamOf` / `lineReportsOf`), with no admin, Tools or HR shortcut (BR-PTASK-26).
+  reporting line only (`teamOf` / `lineBelow()` in `services/performanceScope.service.ts`; it was `lineReportsOf`, renamed 2026-12-18), with no admin, Tools or HR shortcut (BR-PTASK-26).
 - **Working hours** come from the staff record (`Teacher.workStartMinute`, `workEndMinute`, `workDays`; days empty = every
   day; a null time = not set → 7 AM–7 PM, matching the grid's default, `DEFAULT_OPEN_MINUTE` / `DEFAULT_CLOSE_MINUTE`). The
   server checks them on add and change only, never on read, so a task put outside by an HR change still comes back

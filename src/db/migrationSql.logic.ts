@@ -1,3 +1,4 @@
+import { entryTiers, type CareerPosition } from '../services/orgStructure.logic.js';
 // Start-up migrations → the "ADD COLUMN … AFTER `x`" steps. AFTER only sets where the column sits in the table
 // (cosmetic). On an older database `x` may not exist yet — it's added by a later step — and MySQL then refuses
 // the whole step ("Unknown column 'x'"), which stopped production starting (2026-11-30). Such a step is retried
@@ -93,4 +94,25 @@ export function excludedByPositionSetting(
   return staff
     .filter(t => (t.positionId && knownPositionIds.has(t.positionId) ? off.has(t.positionId) : !none))
     .map(t => t.id);
+}
+
+// Before 0042 the Leaderboard took everyone whose position was in the first three steps of its department's career
+// path, never a Management department. On start-up each staff record is ticked by that rule once (`onLeaderboard`), so
+// the board shows the same people on day one; after that only HR's tick decides. This is the last copy of the old rule.
+
+/** How many career steps the old Leaderboard rule took from each department. */
+export const LEGACY_LEADERBOARD_ENTRY_TIERS = 3;
+
+/**
+ * The staff the old rule put on the Leaderboard: a position in the first three steps of its department's career path,
+ * in no Management department (a position with no department counts as not Management). No position, or a deleted
+ * one, is off. Leavers are ticked by the same rule.
+ */
+export function onLeaderboardByCareerStep(
+  staff: { id: string; positionId: string | null }[],
+  positions: (CareerPosition & { departmentId: string | null })[],
+  managementIds: Set<string>,
+): string[] {
+  const eligible = entryTiers(positions.filter(p => !p.departmentId || !managementIds.has(p.departmentId)), LEGACY_LEADERBOARD_ENTRY_TIERS);
+  return staff.filter(t => t.positionId !== null && eligible.has(t.positionId)).map(t => t.id);
 }

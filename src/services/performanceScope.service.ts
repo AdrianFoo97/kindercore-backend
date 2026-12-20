@@ -25,8 +25,13 @@ export const inStaffScope = (scope: StaffScope, teacherId: string): boolean => s
 export async function staffScopeFor(user: { id: string; role: string; teacherId?: string | null }): Promise<StaffScope> {
   if (isAdminRole(user.role) || (await resolveGrants(user.id)).views.has(SEE_ALL_STAFF_VIEW)) return ALL_STAFF;
   if (!user.teacherId) return { all: false, teacherIds: new Set() };
+  return { all: false, teacherIds: await lineBelow(user.teacherId) };
+}
+
+/** Everyone below this person in the Reports-to chain — directly or further down (never themselves). */
+export async function lineBelow(teacherId: string): Promise<Set<string>> {
   const rows = await db.select({ id: teachers.id, reportsTo: teachers.reportsToTeacherId }).from(teachers);
-  return { all: false, teacherIds: teamOf(user.teacherId, new Map(rows.map(r => [r.id, r.reportsTo ?? null]))) };
+  return teamOf(teacherId, new Map(rows.map(r => [r.id, r.reportsTo ?? null])));
 }
 
 /** Whether this user sees pay: admins, or an access role with "See pay & salaries". */

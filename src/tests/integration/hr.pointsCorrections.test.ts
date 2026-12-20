@@ -18,7 +18,8 @@ import { reqWith, res } from './http.js';
 // running balances and this month's figures follow. The handlers are called directly on the real test database; who may
 // call them (the route's gate, never your own points, never a leaver) is security.pointsCorrect.test.ts.
 //
-//   Mia Member (t-mia, A1 — on the Leaderboard), Ola Other (t-ola, A1); Hope Hassan (u-hope) is whole-school HR.
+//   Mia Member (t-mia, A1 — on the Leaderboard), Ola Other (t-ola, A1); both report to Hope Hassan (u-hope, an HR Manager:
+//   whole-school HR with “Grant points”) — correcting follows the reporting line (ADR 0042).
 //   The clock is faked: 15 December 2026, noon in Malaysia.
 
 const NOW = new Date('2026-01-01T00:00:00Z');
@@ -38,11 +39,14 @@ beforeEach(async () => {
   await db.insert(positions).values({
     positionId: 'A1', departmentId: 'ACADEMIC', name: 'A1', titleWeight: 1, inCareerProgression: true, createdAt: NOW, updatedAt: NOW,
   });
-  const teacher = (id: string, name: string, positionId: string | null) => ({ id, name, color: '#7c3aed', positionId, createdAt: NOW, updatedAt: NOW });
-  await db.insert(teachers).values([teacher('t-mia', 'Mia Member', 'A1'), teacher('t-ola', 'Ola Other', 'A1'), teacher('t-hope', 'Hope Hassan', null)]);
-  const user = (u: typeof HOPE, name: string): typeof users.$inferInsert =>
-    ({ ...u, role: 'USER', name, passwordHash: 'x', activated: true, createdAt: NOW, updatedAt: NOW });
-  await db.insert(users).values([user(HOPE, 'Hope Hassan'), user(MIA, 'Mia Member')]);
+  const teacher = (id: string, name: string, positionId: string | null, reportsToTeacherId: string | null = null) =>
+    ({ id, name, color: '#7c3aed', positionId, reportsToTeacherId, createdAt: NOW, updatedAt: NOW });
+  await db.insert(teachers).values([
+    teacher('t-hope', 'Hope Hassan', null), teacher('t-mia', 'Mia Member', 'A1', 't-hope'), teacher('t-ola', 'Ola Other', 'A1', 't-hope'),
+  ]);
+  const user = (u: typeof HOPE, name: string, authRoleId: string | null = null): typeof users.$inferInsert =>
+    ({ ...u, role: 'USER', name, authRoleId, passwordHash: 'x', activated: true, createdAt: NOW, updatedAt: NOW });
+  await db.insert(users).values([user(HOPE, 'Hope Hassan', 'builtin:HR_MANAGER'), user(MIA, 'Mia Member')]);
   await db.insert(pointsRewardItems).values({ id: 'r-coffee', icon: 'mug', label: 'Coffee treat', cost: 80, createdAt: NOW, updatedAt: NOW });
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -285,8 +289,9 @@ describe('Correcting points — the log (BR-PTS-36)', () => {
   });
 
   it('never stores or shows an email for who made the change — an account without a name is logged with no name', async () => {
-    const NAMELESS = { id: 'u-nameless', email: 'nameless.hr@kindertech.test', role: 'USER', teacherId: null };
-    await db.insert(users).values({ ...NAMELESS, role: 'USER', name: '', passwordHash: 'x', activated: true, createdAt: NOW, updatedAt: NOW });
+    // An admin account with no name (and no staff record): admins may correct anyone else's points.
+    const NAMELESS = { id: 'u-nameless', email: 'nameless.hr@kindertech.test', role: 'ADMIN', teacherId: null };
+    await db.insert(users).values({ ...NAMELESS, role: 'ADMIN', name: '', passwordHash: 'x', activated: true, createdAt: NOW, updatedAt: NOW });
     await row('g1', 30);
     const r = res();
     await updateTransaction(reqWith({ params: { id: 'g1' }, body: { amount: 20, reason: REASON }, user: NAMELESS }), r);

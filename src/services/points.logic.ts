@@ -15,6 +15,53 @@ export const RULE_MAX = 10_000;
 /** A reward's cost in points. */
 export const COST_MAX = 100_000;
 
+/**
+ * Who is changing someone's points (BR-PTS-113 to 118; ADR 0042). `below` is everyone under them in the Reports-to chain
+ * — empty when they hold no "Grant points", have no staff record, or have left.
+ */
+export interface PointsActor { teacherId: string | null; admin: boolean; holdsGrant: boolean; below: ReadonlySet<string> }
+/** Whose points: their name, whether they're current staff, and whether anyone is set above them (Reports to). */
+export interface PointsTarget { teacherId: string; name: string; current: boolean; hasManager: boolean }
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+/** Why a reader above nobody in this person's line may not change their points (BR-PTS-121 (4), (5)). */
+export function notInLineReason(target: Pick<PointsTarget, 'name' | 'hasManager'>): string {
+  const first = firstName(target.name);
+  return target.hasManager
+    ? `${first} isn’t in your team. Only ${first}’s managers or an admin can change ${first}’s points.`
+    : `Nobody is set above ${first}, so only an admin can change ${first}’s points.`;
+}
+
+/** Why someone's points can't be changed by this reader, in BR-PTS-121's order — sent to the screens, which word it. */
+export type PointsRefusal = 'own' | 'left' | 'noGrant' | 'noManager' | 'notInLine';
+
+/**
+ * The one rule for granting, deducting, correcting and removing (BR-PTS-113 to 121; ADR 0042), first refusal that
+ * applies: never your own points (admins too); never a leaver's (admins too); an admin may change anyone else's;
+ * otherwise "Grant points" and being above them in their Reports-to chain. Null = allowed.
+ */
+export function pointsRefusalOf(actor: PointsActor, target: PointsTarget): PointsRefusal | null {
+  if (actor.teacherId !== null && actor.teacherId === target.teacherId) return 'own';
+  if (!target.current) return 'left';
+  if (actor.admin) return null;
+  if (!actor.holdsGrant) return 'noGrant';
+  if (actor.below.has(target.teacherId)) return null;
+  return target.hasManager ? 'notInLine' : 'noManager';
+}
+
+/** The same rule as a refusal message, for a 403 — or null when allowed. */
+export function pointsChangeRefusal(actor: PointsActor, target: PointsTarget): string | null {
+  const refusal = pointsRefusalOf(actor, target);
+  switch (refusal) {
+    case null: return null;
+    case 'own': return 'You can’t change your own points.';
+    case 'left': return `${target.name} has left, so their points can’t change.`;
+    case 'noGrant': return 'Granting points isn’t part of your access.';
+    default: return notInLineReason(target);
+  }
+}
+
 /** A manual adjustment is a grant when it adds points and a deduction when it takes them (BR-PTS-35). */
 export const kindForAdjustment = (amount: number): LedgerKind => (amount < 0 ? 'deducted' : 'earned');
 
@@ -96,7 +143,10 @@ export function isRmValue(text: string): boolean {
 }
 
 /** One person as HR's staff points list reads them (B10). */
-export interface StaffPointsPerson { teacherId: string; name: string; positionName: string | null; isActive: boolean; resignedAt: Date | null }
+export interface StaffPointsPerson {
+  teacherId: string; name: string; positionName: string | null; isActive: boolean; resignedAt: Date | null;
+  reportsTo: string | null;
+}
 /** Their ledger, summed: the balance and what they earned this Malaysian month. */
 export interface StaffPointsSums { balance: number; earnedThisMonth: number }
 /** Their latest grant (never a deduction, redemption, refund or lapse): its Malaysian day and what it was for. */
@@ -120,6 +170,8 @@ export interface StaffPointsRow {
   lastWorkingDay: string | null;
   /** Not current staff: their Last Working Day has passed, or their record was removed. */
   hasLeft: boolean;
+  /** Why the reader may not grant, deduct or correct their points — or null when they may (BR-PTS-121, 123; ADR 0042). */
+  changeRefusal: PointsRefusal | null;
 }
 
 /**
@@ -128,7 +180,9 @@ export interface StaffPointsRow {
  */
 export function pointsStaffRows(
   people: StaffPointsPerson[], sums: Map<string, StaffPointsSums>, lastGrants: Map<string, LastGrant>,
-  opts: { inScope: (teacherId: string) => boolean; viewerTeacherId: string | null; left: boolean; now: Date },
+  opts: {
+    inScope: (teacherId: string) => boolean; actor: PointsActor; viewerTeacherId: string | null; left: boolean; now: Date;
+  },
 ): { staff: StaffPointsRow[]; leftCount: number } {
   const rows = people
     .filter(p => opts.inScope(p.teacherId) && p.teacherId !== opts.viewerTeacherId)
@@ -139,6 +193,9 @@ export function pointsStaffRows(
         balance: s?.balance ?? 0, earnedThisMonth: s?.earnedThisMonth ?? 0, lastGrant: lastGrants.get(p.teacherId) ?? null,
         lastWorkingDay: lastWorkingDayOf(p.resignedAt),
         hasLeft: !isCurrentStaff(p, opts.now),
+        changeRefusal: pointsRefusalOf(opts.actor, {
+          teacherId: p.teacherId, name: p.name, current: isCurrentStaff(p, opts.now), hasManager: p.reportsTo !== null,
+        }),
       };
     });
   return {

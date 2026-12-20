@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { LEGACY_STAFF_TO_PLAN_SETTING, POSTPONED_REASON, excludedByPositionSetting, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from '../../db/migrationSql.logic.js';
+import {
+  LEGACY_LEADERBOARD_ENTRY_TIERS, LEGACY_STAFF_TO_PLAN_SETTING, POSTPONED_REASON, excludedByPositionSetting, isUnknownColumn,
+  onLeaderboardByCareerStep, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition,
+} from '../../db/migrationSql.logic.js';
 
 // Start-up migrations → "ADD COLUMN … AFTER `x`" on an older database where `x` doesn't exist yet
 // (production 2026-11-30: "Unknown column 'photoImageId' in 'User'" — the server wouldn't start).
@@ -208,5 +211,53 @@ describe('Start-up migrations — Staff to plan moved from positions to people (
 
   it('switches nobody off when there are no staff', () => {
     expect(excludedByPositionSetting({ unplannedPositionIds: ['P-COOK'], noPositionPlanned: false }, [], KNOWN)).toEqual([]);
+  });
+});
+
+describe('Start-up migrations — the Leaderboard carried over from career steps to a tick per person (ADR 0042; BR-PTS-128; AC-PTS-142)', () => {
+  // Academic's career path A1–A4 plus STAFF (outside the path); Management's M1 and M2; NODEPT, a career position in no
+  // department. The old board took each department's first three steps, never a Management department.
+  const pos = (positionId: string, departmentId: string | null, titleWeight: number, inCareerProgression = true) =>
+    ({ positionId, departmentId, titleWeight, inCareerProgression, reportsToPositionId: null });
+  const POSITIONS = [
+    pos('A1', 'ACADEMIC', 1), pos('A2', 'ACADEMIC', 2), pos('A3', 'ACADEMIC', 3), pos('A4', 'ACADEMIC', 4),
+    pos('STAFF', 'ACADEMIC', 0.5, false), pos('M1', 'MGMT', 10), pos('M2', 'MGMT', 11), pos('NODEPT', null, 1),
+  ];
+  const MANAGEMENT = new Set(['MGMT']);
+  const ticked = (staff: { id: string; positionId: string | null }[], positions = POSITIONS, management = MANAGEMENT) =>
+    onLeaderboardByCareerStep(staff, positions, management);
+
+  it('takes the first three career steps of each department, as the old Leaderboard did', () => {
+    expect(LEGACY_LEADERBOARD_ENTRY_TIERS).toBe(3);
+  });
+
+  it('ticks on C (second step, not Management) and off D (outside any career path), E (Management), F (fourth step) and G (no position) (AC-PTS-142)', () => {
+    const staff = [
+      { id: 'c', positionId: 'A2' }, { id: 'd', positionId: 'STAFF' }, { id: 'e', positionId: 'M1' },
+      { id: 'f', positionId: 'A4' }, { id: 'g', positionId: null },
+    ];
+    expect(ticked(staff)).toEqual(['c']);
+  });
+
+  it('ticks on each of the first three steps, and off someone whose position was deleted', () => {
+    const staff = [
+      { id: 'a1', positionId: 'A1' }, { id: 'a2', positionId: 'A2' }, { id: 'a3', positionId: 'A3' }, { id: 'gone', positionId: 'P-GONE' },
+    ];
+    expect(ticked(staff)).toEqual(['a1', 'a2', 'a3']);
+  });
+
+  it('counts a career position with no department as not Management — its staff are ticked on', () => {
+    expect(ticked([{ id: 'nd', positionId: 'NODEPT' }])).toEqual(['nd']);
+  });
+
+  it('keeps a Management department off even at its own first step — the same positions in any other department are on', () => {
+    const managers = [{ id: 'm1', positionId: 'M1' }, { id: 'm2', positionId: 'M2' }];
+    expect(ticked(managers)).toEqual([]);
+    expect(ticked(managers, POSITIONS, new Set())).toEqual(['m1', 'm2']);
+  });
+
+  it('ticks nobody when there are no staff, or no positions', () => {
+    expect(ticked([])).toEqual([]);
+    expect(ticked([{ id: 'c', positionId: 'A2' }], [])).toEqual([]);
   });
 });

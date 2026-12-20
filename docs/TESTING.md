@@ -63,7 +63,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
@@ -89,8 +89,8 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   when the code looks up the signed-in person (e.g. a recorded "who signed off" name). Files share fixed ids such as
   `u-admin`, so a row another file left behind silently changes the result (this was `hr.observations`' "flaky" failure).
 - **A controller called directly gets a signed-in `user` in `reqWith`** whenever the route sits behind `authMiddleware` — even a
-  "read the balance" helper. Handlers may ask what the reader may do (`getTeacherPoints`' viewer flags, B10, call
-  `holdsGrantPoints(req)`), and a request with no user throws a TypeError the real app can never hit (2026-12-18: four points
+  "read the balance" helper. Handlers may ask what the reader may do (`getTeacherPoints`' `viewer.changeRefusal` and the correct / remove handlers call
+  `pointsActorOf(req.user!)`, ADR 0042), and a request with no user throws a TypeError the real app can never hit (2026-12-18: four points
   files broke this way). Read as the person themselves unless the test is about someone else reading.
 - **A test that makes many HTTP calls sets its own time limit** (`}, 60_000);`, and `beforeAll` that starts the live server
   `120_000`): vitest's default is 5 s, and a sweep that takes ~2 s alone passes it when the machine is busy or MySQL has just
@@ -148,8 +148,8 @@ A cancelled reward's instructions (AC-PTS-69, BR-PTS-85): `hr.pointsRedemptions`
 a cancelled row, older data too). HR's list sends a cancelled row's voucher code as stored — cancelling has always cleared it (B7), so
 only a hand-edited row could carry one.
 HR's points screens (FB-102 F1, F2, F3; AC-PTS-113 to 130). Tested as logic and as parts: `staffPointsHistory` (correct / remove rules,
-the reason order, the Changes log words), `staffPointsList` (sort in the address, order, search), `pointsHrUi` (the grant-blocker order,
-names, limits, the pill), `lastDay`, `rewardsHrUi` (view, leavers banner, "already delivered" line), `pointsApi` (a deduction is sent
+the reason order, the Changes log words), `staffPointsList` (sort in the address, order, search), `pointsHrUi` (the server's five refusal
+codes in words, names, limits, the pill), `lastDay`, `rewardsHrUi` (view, leavers banner, "already delivered" line), `pointsApi` (a deduction is sent
 negative; what refreshes), `rowMenu`, `multiSearchSelect` (disabled / search-only rows), `deleteDialog` (`confirmDisabled`),
 `confirmDialog` (`loadingLabel`), `requireView` (`anyOf`), `grantPointsModal` (rendered for real: AC-PTS-116, 117 — a 4xx stops the run,
 status 0 / 5xx / a thrown non-`ApiError` drops that person), `pointsRewardsToDeliverCard` (AC-PTS-129), `managerAreas` (AC-PTS-130's
@@ -157,12 +157,17 @@ Manager view tiles, and a tile's `anyView` equal to its page's `RequireView anyO
 `notificationRefresh` / `notificationRoutes` (REWARD_REDEEMED), and the backend's `pointsLimits.parity` (each `POINTS_LIMITS` value
 against the server: amounts against `points.logic`, text limits against what `updateTransaction` / `updateRedemption` really refuse —
 the grant endpoint's own schema isn't reached, as it reads the database first; it shares 191 / 2,000 with the correction's).
-Proved able to fail (2026-12-18) by breaking each guarded line and restoring it. **Not rendered** (no test yet): the three pages
-(`StaffPointsListPage` — the leavers toggle and band, AC-PTS-113's scope line, 114's reload, 115's "—"; `StaffPointsPage` — AC-PTS-118's
-deduct pop-up, 120's history and 20-at-a-time, 122's remove dialog, 123's Changes pop-up; `RewardsToDeliverPage` — AC-PTS-124 to 128,
-incl. the `?r=` scroll), and the `DeductPointsModal`, `CorrectGrantModal`, `PointChangesModal`, `DeliverRewardModal` and
-`DeliveryDetailsModal` pop-ups; the HRMS menu's Compensation & Benefits section (AC-PTS-130's Navbar half — the Manager view half is
-tested). Their rules are pinned through the functions above.
+Proved able to fail (2026-12-18) by breaking each guarded line and restoring it. Who may change points by the reporting line (ADR 0042;
+AC-PTS-133, 135, 138, 139) is rendered on both pages: `staffPointsPage` (each refusal code on Grant / Deduct / Correct… / Remove…, the
+"Set who ⟨name⟩ reports to ›" link for whole-school HR only, a `null` refusal = everything on, the Deduct pop-up's line) and
+`staffPointsListPage` (the "View only…" line under the title, the "only to ⟨name⟩ / the N staff in your team" line, each row's ⋯);
+the Leaderboard tick in `leaderboardTickCard` (with FormSwitch `disabled`) and `editTeacherLeaderboardTick` (what a save sends; the
+`/teachers/new` crash). **Not rendered** (no test yet): the rest of those two pages (`StaffPointsListPage` — the leavers toggle and band,
+114's reload, 115's "—"; `StaffPointsPage` — AC-PTS-118's deduct run, 120's history and 20-at-a-time, 122's remove dialog, 123's Changes
+pop-up), `RewardsToDeliverPage` (AC-PTS-124 to 128, incl. the `?r=` scroll), and the `CorrectGrantModal`, `PointChangesModal`,
+`DeliverRewardModal` and `DeliveryDetailsModal` pop-ups; the HRMS menu's Compensation & Benefits section (AC-PTS-130's Navbar half — the
+Manager view half is tested). Their rules are pinned through the functions above. The server's side of the reporting-line rules
+(AC-PTS-131 to 137, 140 to 145) is the backend's suites'.
 Appraisal forms (who a form is for, ADR 0040): scheduling and one-off appraisals reading only LIVE forms' positions isn't re-tested
 against a retired form's kept list (`appraisalSchedules` checks a position only when a schedule is added; `createRun` doesn't — out of
 scope, FB-107). The editor's Make live path that saves a changed draft first and then opens the tab to fix isn't rendered (the
@@ -471,8 +476,7 @@ with nothing logged, exactly 500 taken; 30 → 20 logged with who / when / both 
 `earnedThisMonth` and `standingsFor`; a removal logged as "removed"; a reason-only change notified, a note-only change logged but not
 notified, an unchanged save neither; no log row for any refusal; a removal racing a redeem six times — never below zero; two
 removals of one row → 200 + 404, one log row; the log newest first, one person only, no ids; a nameless account logged with
-`changedByName: null` and no "@" anywhere), `security.pointsCorrect` (over HTTP: `pointsCorrector()` passes the HR Manager and an
-admin, refuses whole-school HR without "Grant points", a Team Lead for his own team and a teacher; own points refused for HR and an
+`changedByName: null` and no "@" anywhere), `security.pointsCorrect` (over HTTP — who corrects changed with ADR 0042, see “Points from above” below; own points refused for HR and an
 admin on the staff list (AC-PTS-26); a leaver refused; the old DELETE answers 404; the log for whole-school HR and admins only),
 `security.accessRules` (PATCH and POST `/remove` pinned to `pointsCorrector()` and nothing else on it; no DELETE route; the log
 on `wholeSchoolHr()`), `security.defaultTeacher` (both in MANAGER_ACTIONS), `security.httpMatrix` (the log: HR and admin — not the
@@ -503,8 +507,9 @@ without `note` / `createdByName` / `was` (no `createdBy` sent to anyone, B8); `n
 `/points/manage/*` lists for whole-school HR; a redeem saves no code or instructions; an em dash HR types reads back intact),
 `startup.pointsKinds` (third start: the made-up codes and the stock line cleared on undelivered rewards only, an HR-typed code and
 a delivered reward kept — the made-up code is built in the test the way the old app built it), `security.httpMatrix` (the two manage
-lists: HR and admin only). Frontend: `rewardPages` (a reward's page for a viewer and the owner, the catalogue groups, a redeemed
-reward, `useRewardsViewer` / `link()`), `rewardPagesBack` (rendered with the real `TeacherTopBar`, its bell, More menu and
+lists: HR and admin only). Frontend: `rewardPages` (a reward's page for a viewer and the owner, the catalogue list, a redeemed
+reward, `useRewardsViewer` / `link()` — `link()` adds only `?preview=1`; the person is the `:id` in the path, so the hub, its three
+screens and both reward pages each take it and keep the preview, checked on every row and Back fallback), `rewardPagesBack` (rendered with the real `TeacherTopBar`, its bell, More menu and
 manager areas mocked; the chevron is the way out, "Back to …" only on "Reward not found"), `pointsRewardsSettingsPreview`
 (manage lists, `?preview=1`), `pointsRewardsAddPage` (mocks the manage lists now). Not tested: a viewer is kept from the voucher
 code by the server only — the redeemed reward's page shows whatever code it's sent (`rewardPages` proves it shows none when the
@@ -535,8 +540,8 @@ Points release — the Leaderboard, the Ranking tab and the Rewards tile (BR-PTS
 `pointsStandings.logic` (unit: shared and skipped ranks, ties at 5th, your own place, 0 points, movement — rises for all, your drop
 only to you and never when `viewerIsSelf` is false, none for "New" or from 0 — last month's own board with a leaver, climbers, the
 team total over the board's people, `monthBefore` / `monthBounds`), `hr.pointsStandings` (over HTTP with the clock faked to
-mid-December, then 7 am on 1 January Malaysia time — sign in again after moving it: only `earned` counts; beyond step 3, outside a
-career path, no position and Management are off; display names; a leaver on the months worked; nothing in the reply about anyone
+mid-December, then 7 am on 1 January Malaysia time — sign in again after moving it: only `earned` counts; staff ticked off the
+Leaderboard are off (ADR 0042 — positions no longer decide; the fixtures tick them off); display names; a leaver on the months worked; nothing in the reply about anyone
 else's 0 or drop; a manager sees no drop on their report's row; the gate), `startup.pointsKinds` (its scratch database drops
 `PointsTransaction_kind_date_idx` to look like the release before; the index is there after three starts), `security.accessRules`
 (the standings route stays `selfOrTeam()`). Frontend: `leaderboardPage`, `segmentedControl` (44 on a phone, 36 wider — set
@@ -583,15 +588,21 @@ amber / red lines read through `aria-describedby`, colours as `rgb(…)`, the PA
 and the phone value line's position (layout — no jsdom layout); the staff pages showing no RM figure (they get none from the server,
 which is what's pinned); the Settings preview as its own path (it reads the same staff endpoints as HR / an admin).
 
-The staff Rewards page's views (BR-PTS-61 to 71, 75; AC-PTS-56 to 69, 73, 91 to 93; frontend `rewardPages`, `rewardPagesBack`,
-`rewardsViewer` (`parseView`), `teacherNavigation`; backend `notifications.logic` / `notifications.personal` for the `?view=history`
-link). `rewardPages` fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as `noticeBoardLength`) and renders the real
-`RewardCatalogRedirect`; Back is played with `navigate(-1)` from a link outside the page, and the address with its navigation type is
-printed (`here()`), so "adds no step" is REPLACE. The view-only band's name arrives with the points: wait for its text (`waitFor`),
-don't read it at first paint. Not tested: the phone layout (pill on line 2, the 44 px spacer, the 360 px desktop switch — no jsdom
-layout); the In progress spacer while the reward list loads; switching back to a view already loaded not refetching (its `ON_RETURN`
-tier refetches on every mount by design); the How to earn page's "No ways to earn points yet." empty state; opening a points
-notification on the device (the link is tested, not the tap).
+The staff Rewards hub and its three screens (BR-PTS-61 to 71, 75, 132 to 137; AC-PTS-56 to 69, 73, 91, 92, 148 to 154; frontend
+`rewardPages`, `rewardPagesBack`, `rewardsViewer` (`oldViewPath`), `teacherNavigation` (the three screens' titles); backend
+`notifications.logic` / `notifications.personal` for the `rewards/history` link). `rewardPages` renders the pages on a copy of
+App.tsx's Rewards routes (one test reads App.tsx to check it has them) — `rewards` (the hub), `rewards/catalog`
+(`RewardsAllPage`, also the old Redeem rewards address — no redirect any more), `rewards/past`, `rewards/history` — and fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as
+`noticeBoardLength`). Its faked points requests count each call (`api.calls`) and record whose id they were asked for
+(`api.askedFor`): "the hub asks for no list", "an old `?view=` link asks for nothing on Rewards before it moves on" and "a viewer's
+screens ask for the person's points, never their own" are read from them. Back is played with `navigate(-1)` from a link outside
+the page, and the address with its navigation type is printed (`here()`), so a redirect in place is REPLACE and opening a screen
+is PUSH. The view-only band's name arrives with the points: wait for its text (`waitFor`), don't read it at first paint.
+AC-PTS-154 on the screen is "a refused request shows only the load error, nothing of the person's"; the refusal itself is the
+server's — `security.rewardsScreens` (a colleague and another team's lead refused the balance, reward list and history over HTTP).
+Not tested: the balance block's measured height (no jsdom layout — only the 66 px `minHeight` the page sets is checked); the phone layout (pill on line 2); refetching on return (`ON_RETURN` refetches on every mount by
+design); the How to earn page's "No ways to earn points yet." empty state; opening a points notification on the device (the
+link is tested, not the tap); Back after a redirect on a fresh load (not built).
 
 Leaderboard v2 — This month and All time, the podium, two names (BR-PTS-18, 19, 42 to 46, 49, 52 to 54, 56; AC-PTS-12, 45 to 50,
 52): `pointsStandings.logic` (unit: `prevPeople = null` is All time — no movement, "New", climbers or `vsPrevious`; an empty `[]`
@@ -599,7 +610,7 @@ last month still compares; AC-PTS-49 on All time; `realName` on rows, own place 
 `?period=all`, its `period` `{ start: null, end: today }`; "previous", made-up or upper-case periods answer exactly This month;
 `realName`; the gate on All time; 7 am on 1 January: January without December, All time with it), `hr.pointsStandingsAllTime`
 (new — `standingsFor(…, now)` with a fixed `now`, no faked clock: AC-PTS-45 incl. All time = Rewards `lifetimeEarned`, AC-PTS-47
-a passed last working day / promoted past step 3 / Management left out of list and total but kept in their own totals, a leaver
+a passed last working day / ticked off (ADR 0042) left out of the list — All time has no team total (BR-PTS-131) — but kept in their own totals, a leaver
 whose last day is today still on until midnight Malaysia time, AC-PTS-50), `hr.pointsCorrections` (AC-PTS-46: a corrected grant
 at its new amount and a removed one at nothing on All time). Frontend: `leaderboardPage` (rewritten — podium read by `ol > li`
 in DOM order with `style.gridColumn` for the 2-1-3 slots; text compared as read out, skipping `aria-hidden`, since avatar
@@ -610,3 +621,35 @@ case / empty / null → the hashed colour, pinned to the values Home always had;
 `teacherHomeAvatarColor` (Home's own avatar: picked colour, hashed for the grey default, grey until `planner-teachers` loads —
 the identity card mocked to print the colour it gets). Not tested: the My Profile "All staff see your photo" line and staff
 photos (later pieces); the podium's look (sizes and rings are pinned, layout isn't — no jsdom layout).
+
+Points from above in the reporting line, and the Leaderboard per person (FB-102; points-rewards.md §6.10, BR-PTS-113 to 131;
+AC-PTS-131 to 137, 140 to 146; ADR 0042). Backend: `points.logic` (unit: `pointsRefusalOf` / `pointsChangeRefusal` /
+`notInLineReason` on the requirement's own example — direct and two levels down allowed, a peer and a peer's team refused, your own
+manager refused, whole-school HR outside its line refused, no function refused, an empty line (a superior who has left) refused, no
+Reports-to → admin only, an admin for anyone but themselves, own and left for everyone, the reason order, first names;
+`pointsStaffRows`' `changeRefusal` per row), `security.pointsGrant` (rewritten, over HTTP on the same example: AC-PTS-131, 132,
+134 — the line as it is now, with correct / remove too and the row keeping who wrote it — 135, 136 (through a manager who has left;
+a superior whose record was removed while signed in; a passed Last Working Day is a 401 at the door), 137, 404 for an unknown id),
+`security.pointsCorrect` (a Team Lead corrects his own line; whole-school HR with the function outside it is refused with nothing
+logged; the gate's wording is "Granting points isn't part of your access."), `security.ownership` (HR granting outside its line),
+`hr.pointsStaff` (the list's `viewer` is `{ canGrant, scope, onStaff }`; each row's and the page's `changeRefusal` for HR with nobody
+below, a Team Lead, admins, HR without the function, leavers, someone with no Reports-to), `hr.leaderboardTick` (over HTTP: only the
+tick decides both periods and This month's team total; off the board keeps balance and totals; whole-school HR and admins change it,
+never their own; a Team Lead and a planner refused; an unchanged tick re-sent passes; a promotion keeps it; new staff on by default or
+off when sent; `GET /api/planner/teachers` `onLeaderboardRefusal` — admin and whole-school HR null but "own", a Team Lead
+"notWholeSchool" on his team and nothing on rows outside it, planning rows neither the tick nor a reason), `hr.pointsStandings` /
+`hr.pointsStandingsAllTime` / `pointsStandings.logic` (All time's `team` is null), `migrationSql` (unit: `onLeaderboardByCareerStep` —
+AC-PTS-142's C to G, a deleted position, no department, Management at its first step), `startup.leaderboardFlag` (the real start-up on
+a scratch database without the column: first start ticks by the old rule, leavers and removed records too, then NOT NULL DEFAULT 1 and
+"5 on, 5 off"; a later start keeps HR's ticks and logs nothing; a refused tick (a `CHECK`) warns, ticks nobody, the server starts and the
+next start carries it over; records already ticked during a half-finished move keep HR's answer).
+Fixture rules from this change: **everyone is on the Leaderboard by default** — a file that needs someone off sets `onLeaderboard: false`
+(career steps decide nothing now); **a file that grants, deducts, corrects or removes as HR must put that person above the target in
+Reports-to** (whole-school HR alone is refused) or use an admin; **the grant handler no longer checks who or whether they've left** —
+the route's `pointsGranter()` does, so a test calling `grantPoints` directly runs the gate first (`hr.points`' `grant`,
+`security.ownership`'s `grantViaRoute`). Proven able to fail by inverting 14 expectations across the new tests (all went red, then
+restored) — breaking the app code itself was refused by the session's permissions this time. Not tested: the `pointsCorrector()` gate on
+its own — without it the controller refuses with the same "Granting points isn't part of your access." (only `security.accessRules`
+pins the gate on the route); AC-PTS-141's "B can redeem" while off the board (the balance and totals are checked, not a redeem); the
+carry-over on MariaDB (only `check-migrations.cjs` before a production push); the screens (AC-PTS-138, 139, 141's wording, 147) are
+the frontend's.

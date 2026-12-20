@@ -11,21 +11,22 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // (the default) and All time (`?period=all`). The clock is faked: mid-December 2026 in Malaysia, then 7 am on 1 January 2027.
 // More All time cases (leavers, promotions, the Rewards total) with a fixed `now`: hr.pointsStandingsAllTime.
 //
-// Academic's career path: A1, A2, A3 (on the board), A4 (beyond the first three steps), STAFF (outside the path).
-// Management: M1. December (this month) and November (last month):
+// Who is on the board is the tick on each staff record (ADR 0042; BR-PTS-124): the positions below no longer decide it —
+// the people off the board are those ticked off. December (this month) and November (last month):
 //   Ann Tan "Annie" (A1)  Dec 50 granted — plus a deduction, a refund, a lapse and a spend, none of which count
 //   Ben Lim (A2)          Dec 25 + 15 = 40; Nov 90 (1st last month) — reports to Lee Lead
 //   Cal Ng (A3)           Dec 30
 //   Dee Day (A1)          nothing — on the board with 0 points
 //   Lea Leaver (A1)       Nov 60; her last working day was 20 November
-//   Sen Senior (A4), Sue Support (STAFF), Noel (no position), Bo Boss (M1): Dec 500 each — none on the board
-//   Lee Lead (A4, built-in Team Lead), Otto Outsider (no position): viewers.
+//   Sen Senior (A4), Sue Support (STAFF), Noel (no position), Bo Boss (M1): Dec 500 each — ticked off the board
+//   Lee Lead (A4, built-in Team Lead), Otto Outsider (no position): viewers, ticked off.
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const MID_DECEMBER = new Date('2026-12-15T04:00:00Z'); // 15 December, noon in Malaysia
 const NEW_YEAR_7AM = new Date('2026-12-31T23:00:00Z'); // 1 January 2027, 7 am in Malaysia (still 31 December in UTC)
 const teacher = (id: string, name: string, positionId: string | null, extra: Partial<typeof teachers.$inferInsert> = {}) =>
   ({ id, name, color: '#7c3aed', positionId, createdAt: NOW, updatedAt: NOW, ...extra });
+const OFF_BOARD = { onLeaderboard: false };
 let n = 0;
 const grant = (teacherId: string, date: string, delta: number, kind: 'earned' | 'deducted' | 'refunded' | 'lapsed' | 'redeemed' = 'earned') =>
   ({ id: `tx-${++n}`, teacherId, kind, label: kind, delta, balanceAfter: 0, date, createdAt: NOW });
@@ -55,11 +56,11 @@ beforeAll(async () => {
     position('STAFF', 'ACADEMIC', 0.5, false), position('M1', 'MGMT', 10),
   ]);
   await db.insert(teachers).values([
-    teacher('t-ann', 'Ann Tan', 'A1'), teacher('t-lead', 'Lee Lead', 'A4'), teacher('t-ben', 'Ben Lim', 'A2', { reportsToTeacherId: 't-lead' }),
+    teacher('t-ann', 'Ann Tan', 'A1'), teacher('t-lead', 'Lee Lead', 'A4', OFF_BOARD), teacher('t-ben', 'Ben Lim', 'A2', { reportsToTeacherId: 't-lead' }),
     teacher('t-cal', 'Cal Ng', 'A3'), teacher('t-dee', 'Dee Day', 'A1'),
     teacher('t-left', 'Lea Leaver', 'A1', { resignedAt: new Date('2026-11-20T00:00:00Z') }),
-    teacher('t-sen', 'Sen Senior', 'A4'), teacher('t-sup', 'Sue Support', 'STAFF'), teacher('t-nopos', 'Noel', null),
-    teacher('t-boss', 'Bo Boss', 'M1'), teacher('t-otto', 'Otto Outsider', null),
+    teacher('t-sen', 'Sen Senior', 'A4', OFF_BOARD), teacher('t-sup', 'Sue Support', 'STAFF', OFF_BOARD), teacher('t-nopos', 'Noel', null, OFF_BOARD),
+    teacher('t-boss', 'Bo Boss', 'M1', OFF_BOARD), teacher('t-otto', 'Otto Outsider', null, OFF_BOARD),
   ]);
   await db.insert(pointsTransactions).values([
     grant('t-ann', '2026-12-03', 50), grant('t-ann', '2026-12-04', -30, 'deducted'), grant('t-ann', '2026-12-05', 200, 'refunded'),
@@ -94,7 +95,7 @@ describe('The Leaderboard — who is on it and how they rank', () => {
     expect(listed(r.body.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
   });
 
-  it('leaves off staff beyond the first three steps, outside a career path, with no position or in Management — and their points out of the team total (AC-PTS-13, 40)', async () => {
+  it('leaves off staff ticked off the Leaderboard — and their points out of the team total (AC-PTS-40, 141)', async () => {
     const r = await board(as.ann, 't-ann');
     const named = JSON.stringify(r.body);
     for (const off of ['t-sen', 't-sup', 't-nopos', 't-boss']) expect(named, off).not.toContain(off);
@@ -136,7 +137,7 @@ describe('The Leaderboard — who is on it and how they rank', () => {
 });
 
 describe('The Leaderboard — All time', () => {
-  it('ranks today’s board by every point ever granted — grants only — with no start date, no movement, no climbers and no comparison (AC-PTS-45, 48)', async () => {
+  it('ranks today’s board by every point ever granted — grants only — with no start date, no movement, no climbers and no team total (AC-PTS-45, 48, 146)', async () => {
     const r = await board(as.ann, 't-ann', 'all');
     expect(r.status).toBe(200);
     expect(r.body.period).toEqual({ start: null, end: '2026-12-15', label: 'All time', kind: 'all' });
@@ -144,8 +145,9 @@ describe('The Leaderboard — All time', () => {
     expect(listed(r.body.rows)).toEqual(['1 Ben Lim 130', '2 Annie 50', '3 Cal Ng 30']);
     expect(r.body.rows.map((x: { movement: unknown; isNew: unknown }) => [x.movement, x.isNew])).toEqual([[null, false], [null, false], [null, false]]);
     expect(r.body.climbers).toEqual([]);
-    // Today's board only: Lea (left) and the four off the board with 500 each are in neither the list nor the total.
-    expect(r.body.team).toEqual({ totalPts: 210, vsPrevious: null });
+    // Today's board only: Lea (left) and the four off the board with 500 each aren't listed; All time has no team total.
+    for (const off of ['t-left', 't-sen', 't-sup', 't-nopos', 't-boss']) expect(JSON.stringify(r.body), off).not.toContain(off);
+    expect(r.body.team).toBeNull();
   });
 
   it('shows no drop on All time even to the person themselves (AC-PTS-48)', async () => {

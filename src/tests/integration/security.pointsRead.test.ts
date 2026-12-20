@@ -17,7 +17,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // reads every one through the whole-school HR "manage" lists. A cancelled reward's code is cleared and sent to nobody,
 // and whose account delivered or cancelled a reward never leaves the server (BR-PTS-25, 85; B7).
 //
-//   Lee Lead (t-lead, built-in Team Lead)  ← Mia Member (t-member, display name "Mimi")
+//   Hope HR (t-hope) ← Lee Lead (t-lead, built-in Team Lead) ← Mia Member (t-member, display name "Mimi") — Hope grants to Mia
+//   from above in the reporting line (ADR 0042).
 //   Otto Outsider (t-out, a teacher in nobody's team, no display name), Nia New (t-new, no sign-in yet),
 //   Hope HR (t-hope, built-in HR Manager — whole-school HR), Ada Admin (t-ada, an admin on the staff list).
 
@@ -41,7 +42,7 @@ beforeAll(async () => {
     rewardRedemptions, pointsTransactionChanges, pointsTransactions, pointsRewardItems, pointsEarningRules, notifications, users, teachers,
   );
   await db.insert(teachers).values([
-    teacher('t-lead', 'Lee Lead'), teacher('t-member', 'Mia Member', 't-lead'), teacher('t-out', 'Otto Outsider'),
+    teacher('t-lead', 'Lee Lead', 't-hope'), teacher('t-member', 'Mia Member', 't-lead'), teacher('t-out', 'Otto Outsider'),
     teacher('t-new', 'Nia New'), teacher('t-hope', 'Hope HR'), teacher('t-ada', 'Ada Admin'),
   ]);
   await db.insert(pointsEarningRules).values([

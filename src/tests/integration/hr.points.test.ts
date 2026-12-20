@@ -9,8 +9,9 @@ import {
   createRule, updateRule, createReward, updateReward,
 } from '../../controllers/points.controller.js';
 import { redeemReward, updateRedemption } from '../../controllers/redemptions.controller.js';
+import { pointsGranter } from '../../middlewares/teamAccess.middleware.js';
 import { resetTables } from './testDb.js';
-import { reqWith, res } from './http.js';
+import { nextSpy, reqWith, res } from './http.js';
 import { positionRows, teacherRows } from '../fixtures/permissions.js';
 
 // Teacher points: the only way in is a supervisor grant, the only way out
@@ -34,9 +35,13 @@ beforeEach(async () => {
 afterEach(() => { vi.useRealTimers(); });
 afterAll(async () => { await pool.end(); });
 
+/** A grant as its route runs it: the gate (pointsGranter — who, and never a leaver's points), then the handler. */
 async function grant(amount: number, teacherId = T) {
   const r = res();
-  await grantPoints(reqWith({ params: { teacherId }, body: { amount, label: 'Great parent feedback' }, user: HR }), r);
+  const q = reqWith({ params: { teacherId }, body: { amount, label: 'Great parent feedback' }, user: HR });
+  const next = nextSpy();
+  await pointsGranter()(q, r, next);
+  if (next.called) await grantPoints(q, r);
   return r;
 }
 async function redeem(rewardId: string) {

@@ -36,7 +36,10 @@
     views of a team member, e.g. their timetable — self, anyone above in the line, "Plan the timetable", whole-school HR,
     admins), `plannerOrHr()` (what planning and HR share: "Plan the timetable" or the HR module; ADR 0034), `selfOrModule(…)`,
     and for what's private to a person (personal tasks, ADR 0033) `ownTeacher()` (writes: the person only — no admin) and
-    `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut).
+    `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut);
+    changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
+    never one's own or a leaver's; whole-school HR doesn't widen it — and `pointsCorrector()`, a pre-gate on the function
+    whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`).
   - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
     may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.

@@ -12,11 +12,13 @@ import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage } from '../services/notifications.logic.js';
 import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.service.js';
-import { holdsGrantPoints, holdsPointsCorrect, isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { pointsActorOf, pointsTargetOf } from '../services/pointsAccess.service.js';
 import { readBranches } from '../services/branches.service.js';
 import { parseList } from '../utils/jsonList.js';
 import {
-  COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, replayBalances,
+  COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, pointsChangeRefusal,
+  pointsRefusalOf, replayBalances,
 } from '../services/points.logic.js';
 import { computeBalance, ensureTeacher, lockTeacherLedger, reasonField, todayISO, type Refusal } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -212,21 +214,19 @@ export async function getTeacherPoints(req: Request, res: Response): Promise<voi
   // pointsLastSeenAt drives the "new grants" banner on the Rewards
   // hub — earned transactions newer than this timestamp are "new".
   // Their name as the app calls them (My Profile's display name on their sign-in), else their full name.
-  const [[teacher], branches, mayGrant, mayCorrect] = await Promise.all([
+  const [[teacher], branches, actor] = await Promise.all([
     db.select({
       pointsLastSeenAt: teachers.pointsLastSeenAt, name: teachers.name, displayName: users.displayName,
       positionName: positions.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive, branchIds: teachers.branchIds,
+      reportsTo: teachers.reportsToTeacherId,
     }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id))
       .leftJoin(positions, eq(positions.positionId, teachers.positionId))
       .where(eq(teachers.id, teacherId)).limit(1),
     readBranches(),
-    holdsGrantPoints(req),
-    holdsPointsCorrect(req),
+    pointsActorOf(req.user!),
   ]);
   // Left = no longer current staff: their Last Working Day has passed, or their record was removed — the one rule.
   const left = !!teacher && !isCurrentStaff(teacher);
-  // Nobody changes their own points, and nobody's once they've left (BR-PTS-32, 50); reaching this page is the scope.
-  const changeable = !isOwnTeacher(req, 'teacherId') && !left;
   const branchIds = new Set(parseList(teacher?.branchIds));
   res.json({
     balance,
@@ -239,18 +239,22 @@ export async function getTeacherPoints(req: Request, res: Response): Promise<voi
     branchNames: branches.filter(b => b.id && branchIds.has(b.id)).map(b => b.name),
     lastWorkingDay: lastWorkingDayOf(teacher?.resignedAt),
     hasLeft: left,
-    // What this reader may do here — the server's one copy of the rule, for the page's disabled states.
-    viewer: { canGrant: mayGrant && changeable, canCorrect: mayCorrect && changeable },
+    // Why this reader may not grant, deduct or correct here — or null: the one rule's answer, worded by the page
+    // (BR-PTS-121, 123; ADR 0042).
+    viewer: {
+      changeRefusal: teacher
+        ? pointsRefusalOf(actor, { teacherId, name: teacher.name, current: !left, hasManager: !!teacher.reportsTo })
+        : null,
+    },
   });
 }
 
 /** HR's staff points list (B10): `?left=1` for those who have left; the count of leavers comes either way. */
 export async function listStaffPoints(req: Request, res: Response): Promise<void> {
-  const [{ scope, ...list }, canGrant, canCorrect] = await Promise.all([
-    staffPointsFor(req.user!, req.query.left === '1'), holdsGrantPoints(req), holdsPointsCorrect(req),
-  ]);
-  // What this reader may do on the list — the server's one copy of the rule, for the screen's disabled states.
-  res.json({ ...list, viewer: { canGrant, canCorrect, scope, onStaff: !!req.user!.teacherId } });
+  const actor = await pointsActorOf(req.user!);
+  const { scope, ...list } = await staffPointsFor(req.user!, { left: req.query.left === '1', actor });
+  // canGrant = holds "Grant points" (the list's view-only line); each row carries its own changeRefusal (BR-PTS-123).
+  res.json({ ...list, viewer: { canGrant: actor.holdsGrant, scope, onStaff: !!req.user!.teacherId } });
 }
 
 // Acknowledge the points ledger — sets pointsLastSeenAt = now. The
@@ -304,16 +308,7 @@ const grantSchema = z.object({
 
 export async function grantPoints(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
-  // Who may grant, and never to themselves, is the route's pointsGranter() (BR-PTS-31, 32).
-  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
-    .from(teachers).where(eq(teachers.id, teacherId));
-  if (!person) { res.status(404).json({ message: 'Teacher not found' }); return; }
-  // No grants or deductions once they're no longer current staff: their Last Working Day has passed (BR-PTS-50), or
-  // their record was removed.
-  if (!isCurrentStaff(person)) {
-    res.status(403).json({ message: `${person.name} has left, so their points can’t change.` });
-    return;
-  }
+  // Who may grant — the line, never their own or a leaver's — is the route's pointsGranter() (ADR 0042).
   const parsed = grantSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
@@ -358,7 +353,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
 }
 
 // ── Correcting a grant or deduction (BR-PTS-8, 36) ──────────────────────────
-// Whole-school HR with "Grant points" (the route's pointsCorrector), never on their own points. A reason is required; the
+// The same people as granting (BR-PTS-119; ADR 0042): pointsChangeRefusal on whose row it is. A reason is required; the
 // change, its log row and every running balance it moves are one transaction under the person's ledger lock, so a
 // redeem at the same moment can't spend points the correction takes away.
 
@@ -379,14 +374,10 @@ async function changeAdjustment(req: Request, id: string, edit: Edit | 'remove',
   const [found] = await db.select({ teacherId: pointsTransactions.teacherId }).from(pointsTransactions)
     .where(eq(pointsTransactions.id, id));
   if (!found) return { status: 404, message: 'Transaction not found' };
-  if (found.teacherId === req.user?.teacherId) {
-    return { status: 403, message: 'You can’t change your own points.' };
-  }
-  const [person] = await db.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
-    .from(teachers).where(eq(teachers.id, found.teacherId));
-  if (person && !isCurrentStaff(person)) {
-    return { status: 403, message: `${person.name} has left, so their points can’t change.` };
-  }
+  const [actor, target] = await Promise.all([pointsActorOf(req.user!), pointsTargetOf(found.teacherId)]);
+  if (!target) return { status: 404, message: 'Teacher not found' };
+  const refusal = pointsChangeRefusal(actor, target);
+  if (refusal) return { status: 403, message: refusal };
   // A name or nothing — never their email: the log is shown on screen.
   const changedByName = (await nameOf(req.user!.id, '')) || null;
 

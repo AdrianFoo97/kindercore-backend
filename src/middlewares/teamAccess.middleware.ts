@@ -2,10 +2,9 @@ import type { Request, Response, NextFunction } from 'express';
 import { MODULES } from '../constants/authModules.js';
 import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW } from '../constants/accessRoles.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
-import { db } from '../db/client.js';
-import { teachers } from '../db/schema.js';
-import { teamOf } from '../services/appraisalScoring.service.js';
-import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
+import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, lineBelow, staffScopeFor } from '../services/performanceScope.service.js';
+import { holdsGrantPoints, pointsActorOf, pointsTargetOf } from '../services/pointsAccess.service.js';
+import { pointsChangeRefusal } from '../services/points.logic.js';
 
 // HRMS access to one staff member's record (/teachers/:teacherId/…), by
 // reporting line and by pay:
@@ -14,9 +13,10 @@ import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, staffScop
 //  • "Whole-school HR" (HR_SEE_ALL_STAFF) = every staff member, plus the
 //    school-wide HR desks (recruitment, new staff, onboarding, rewards);
 //  • "See pay & salaries" (HR_SEE_PAY) = pay, for whoever you can see;
-//  • "Grant points" (HR_POINTS_GRANT) = grant or deduct points for whoever you
-//    can see — never your own, admins included (pointsGranter); with
-//    Whole-school HR too, correct or remove a grant (pointsCorrector).
+//  • "Grant points" (HR_POINTS_GRANT) = grant, deduct, correct or remove points
+//    for the people below you in the Reports-to chain — never your own or a
+//    leaver's, admins included; admins for anyone else (pointsChangeRefusal,
+//    ADR 0042). Whole-school HR alone sees everyone's points but changes none.
 // Admins pass everything else; a teacher always reaches their own record.
 // Assigned per access role in Settings — never by job title.
 
@@ -107,7 +107,7 @@ export function selfOrLineManager(param = 'teacherId') {
     const grants = await resolveGrants(req.user!.id);
     if (grants.views.has(PLAN_TIMETABLE_VIEW) || (grants.modules.has(MODULES.HR) && grants.views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
     const me = req.user!.teacherId;
-    if (me && (await lineReportsOf(me)).has(req.params[param])) { next(); return; }
+    if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
   };
 }
@@ -126,34 +126,17 @@ export function plannerOrHr() {
 }
 
 /**
- * Grant or deduct someone's points (BR-PTS-31, 32; ADR 0037): the "Grant points" function, for the people in your team
- * (everyone, with Whole-school HR); admins for anyone. Never your own points — admins included.
+ * Grant or deduct someone's points (BR-PTS-113 to 118; ADR 0042): someone above them in their Reports-to chain holding
+ * "Grant points", or an admin — never your own or a leaver's points (pointsChangeRefusal, the one rule).
  */
 export function pointsGranter(param = 'teacherId') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isOwnTeacher(req, param)) { res.status(403).json({ message: 'You can’t grant points to yourself.' }); return; }
-    if (isAdminRole(req.user?.role)) { next(); return; }
-    if (!(await holdsGrantPoints(req))) {
-      res.status(403).json({ message: 'Granting points isn’t part of your access.' }); return;
-    }
-    const scope = await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
-    if (!inStaffScope(scope, req.params[param])) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
+    const [actor, target] = await Promise.all([pointsActorOf(req.user!), pointsTargetOf(req.params[param])]);
+    if (!target) { res.status(404).json({ message: 'Teacher not found' }); return; }
+    const refusal = pointsChangeRefusal(actor, target);
+    if (refusal) { res.status(403).json({ message: refusal }); return; }
     next();
   };
-}
-
-/** Holds "Grant points" (BR-PTS-31): admins, or the HR module with it. Whose points is the scope's; never one's own. */
-export async function holdsGrantPoints(req: Request): Promise<boolean> {
-  if (isAdminRole(req.user?.role)) return true;
-  const { modules, views } = await resolveGrants(req.user!.id);
-  return modules.has(MODULES.HR) && views.has(POINTS_GRANT_VIEW);
-}
-
-/** May correct or remove a grant or deduction (BR-PTS-8): admins, or whole-school HR holding "Grant points". */
-export async function holdsPointsCorrect(req: Request): Promise<boolean> {
-  if (isAdminRole(req.user?.role)) return true;
-  const { modules, views } = await resolveGrants(req.user!.id);
-  return modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW) && views.has(POINTS_GRANT_VIEW);
 }
 
 /**
@@ -170,13 +153,13 @@ export function pointsReader() {
 }
 
 /**
- * Correct or remove a grant or deduction (BR-PTS-8): Whole-school HR holding "Grant points"; admins. The row names
- * whose points they are, so "never your own" is the controller's.
+ * Correct or remove a grant or deduction (BR-PTS-8, 119): a first gate on "Grant points" (admins pass). The row names
+ * whose points they are, so the line rule (pointsChangeRefusal) is the controller's.
  */
 export function pointsCorrector() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (await holdsPointsCorrect(req)) { next(); return; }
-    res.status(403).json({ message: 'Correcting points is for whole-school HR with “Grant points”.' });
+    if (await holdsGrantPoints(req.user!)) { next(); return; }
+    res.status(403).json({ message: 'Granting points isn’t part of your access.' });
   };
 }
 
@@ -200,13 +183,7 @@ export function selfOrLineAbove(param = 'teacherId') {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param)) { next(); return; }
     const me = req.user?.teacherId;
-    if (me && (await lineReportsOf(me)).has(req.params[param])) { next(); return; }
+    if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
   };
-}
-
-/** Everyone below this person in the reporting line. */
-async function lineReportsOf(teacherId: string): Promise<Set<string>> {
-  const rows = await db.select({ id: teachers.id, reportsTo: teachers.reportsToTeacherId }).from(teachers);
-  return teamOf(teacherId, new Map(rows.map(r => [r.id, r.reportsTo ?? null])));
 }

@@ -121,11 +121,12 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Profit-share / annual-bonus pool maths | frontend `src/utils/poolMath.ts`, backend `services/poolMath.service.ts` / `payPools.service.ts` | Admin pool pages, teacher Pay → Pools |
 | Payroll | `services/payroll.service.ts` | Payroll pages, staff cost |
 | Tuition revenue | `services/revenue.service.ts` | Finance, pools |
-| Points ledger | `controllers/points.controller.ts` (rules, rewards, grants, history) and `controllers/redemptions.controller.ts` (redeem, HR's moves and cancel), sharing `controllers/pointsShared.ts` (`computeBalance`, `lockTeacherLedger`, `todayISO`, `ensureTeacher`, `refuse`, `reasonField`). Manual grant only — ADR 0006. Balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption. Ledger kinds and sums, the balance replay, what a corrected row first said and a valid RM value: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`, `isRmValue` / `RM_VALUE_MAX` — browser mirror `rmValueProblem` / `RM_VALUE_MAX` in the frontend's `api/points.ts`; kept in step by `src/tests/unit/rmValue.parity.test.ts`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email). The one grant kind is `EARNED_KIND` (also the board's `earnedIn`); HR's staff list is `services/pointsStaff.service.ts` (`staffPointsFor`) over pure `pointsStaffRows` / `latestGrantByPerson`. Who may grant / correct is `holdsGrantPoints` / `holdsPointsCorrect` (`teamAccess.middleware.ts`) — the same tests behind the `pointsGranter` / `pointsCorrector` gates and the `viewer` flags HR's screens are sent | Settings → Points & rewards, HRMS → Staff Points and Rewards to Deliver (`pages/hr/`), the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`) (ADR 0037) |
+| Points ledger | `controllers/points.controller.ts` (rules, rewards, grants, history) and `controllers/redemptions.controller.ts` (redeem, HR's moves and cancel), sharing `controllers/pointsShared.ts` (`computeBalance`, `lockTeacherLedger`, `todayISO`, `ensureTeacher`, `refuse`, `reasonField`). Manual grant only — ADR 0006. Balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption. Ledger kinds and sums, the balance replay, what a corrected row first said and a valid RM value: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`, `isRmValue` / `RM_VALUE_MAX` — browser mirror `rmValueProblem` / `RM_VALUE_MAX` in the frontend's `api/points.ts`; kept in step by `src/tests/unit/rmValue.parity.test.ts`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email). The one grant kind is `EARNED_KIND` (also the board's `earnedIn`); HR's staff list is `services/pointsStaff.service.ts` (`staffPointsFor`) over pure `pointsStaffRows` / `latestGrantByPerson`. Who may change whose points is the next row | Settings → Points & rewards, HRMS → Staff Points and Rewards to Deliver (`pages/hr/`), the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`) (ADR 0037) |
+| Who may grant, deduct, correct or remove someone's points (never one's own or a leaver's, admins included; admins anyone else; otherwise "Grant points" and above them in Reports to) and why not | pure `services/points.logic.ts` `pointsRefusalOf` (the reason kind: `own` / `left` / `noGrant` / `noManager` / `notInLine`) and `pointsChangeRefusal` (the 403 words); its facts from `services/pointsAccess.service.ts` (`holdsGrantPoints`, `pointsActorOf`, `pointsTargetOf`). Screens get the kind (`changeRefusal`), never its inputs; the browser words it in the frontend's `pages/hr/points/pointsHrUi.tsx` `refusalText` | `pointsGranter()`; `pointsCorrector()` (function pre-gate) then `changeAdjustment` on the row's owner; each `GET /api/points/staff` row and `GET /teachers/:id/points`' `viewer` (ADR 0042) |
 | Who is current staff / has left (an active record whose Last Working Day hasn't passed, Malaysian day; a removed record counts as left) and their Last Working Day as a Malaysian date | `services/staffAccess.service.ts` `isCurrentStaff` (on `hasLeft`), `lastWorkingDayOf`; `plannerStaff.logic.ts` re-exports `isCurrentStaff` | Planner staff, reports-to (`reportsTo.service.ts`), the dummy-points seed, points (grant / correct refusals, HR's staff list and person page, HR's redemptions list, the `REWARD_REDEEMED` bell). **Still on `hasLeft` alone** (a removed record isn't "left" there): sign-in and the session check, personal tasks, the Leaderboard's All time board, an event's person in charge — `KNOWN-DEBT.md` |
 | A row's ⋯ menu (icon + label items, separators, a red destructive last item, disabled items with their reason; an action sheet on phones) | frontend `components/common/RowMenu.tsx` (older pages still draw their own) | HRMS → Staff Points, a person's points page, Rewards to Deliver |
 | An RM figure in the browser ("RM 1,116.56", always two decimals) | frontend `utils/money.ts` `formatMoney` (older copies: `KNOWN-DEBT.md`) | P&L import, Operating costs' import notices, Settings → AI's P&L reading compare, Settings → Points & rewards, `rmValueProblem` |
-| Who is in someone's team | `teamOf()` | HRMS scope, appraisal stages, staff timetable |
+| Who is in someone's team | `teamOf()`; loaded once per request by `lineBelow()` (`services/performanceScope.service.ts`), the one "everyone below me" loader | HRMS scope (`staffScopeFor`), `selfOrLineAbove` / `selfOrLineManager`, who may change points (`pointsActorOf`), appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 | A function that includes another (Plan school events → Track) | `FUNCTION_INCLUDES` / `withIncluded` (`constants/accessRoles.ts`), applied once in `rolesHeldBy` (`services/accessRoles.service.ts`) — ADR 0026 | `resolveGrants` / `requireView`, settings key access, notifications, `GET /me/permissions` |
@@ -283,6 +284,17 @@ Candidates and Manage users still keep their own older timers:
   - no line means nothing was saved there, so everyone stays planned;
   - `[migrate] Staff to plan couldn’t be moved to people …` means it wasn't moved, and anyone in an unticked position is
     planned again until a start succeeds. Fix the cause and restart.
+- **Built (ADR 0042): the Leaderboard moves from career steps to a tick per person, once.** It adds `Teacher.onLeaderboard`
+  as `NULL`, ticks the `NULL` rows by the old rule (`onLeaderboardByCareerStep`, `db/migrationSql.logic.ts`) in one
+  transaction under `FOR UPDATE`, then makes the column `NOT NULL DEFAULT 1`; `IS_NULLABLE` = `NO` marks it done.
+  `check-migrations.cjs` proves the column, but it can't see the data. **After deploying to test, and again to
+  production, read the backend log:**
+  - `[migrate] Leaderboard moved to a per-person setting: N on, M off` means it was moved (dev, 2026-12-18: 30 on, 11 off);
+  - no line means it was already done;
+  - `[migrate] The Leaderboard couldn’t be moved to a per-person setting …` means it wasn't: nobody is on the board, and
+    staff added meanwhile get NULL and are later ticked by the old rule. Fix the cause and restart.
+
+  Ship the frontend with it: the old screens read `viewer.canCorrect`, which the server no longer sends.
 - **Past incidents (2026-11-30, production wouldn't start / timetables failed):**
   1. `User.displayName … AFTER photoImageId` ran before the step adding `photoImageId`. Fixed in hotfix `f9b4d46`: reorder plus the
      retry above.
@@ -472,7 +484,7 @@ All AI goes through `services/ai/` — **never a provider SDK from a feature**.
 - **Adding a provider:** an adapter implementing `AiClient` + one `PROVIDERS` entry.
 - Check AI output in code before using it (`parse` + `passes`); tests use `useAiForTests(...)` fakes.
 
-### Points, rewards and pay — decisions 0006, 0007, 0037
+### Points, rewards and pay — decisions 0006, 0007, 0037, 0042
 Points only by manual grant (the "Grant points" function); only `earned` counts as earned — deductions and refunds are their
 own ledger kinds (`LEDGER_KINDS`, `services/points.logic.ts`). Redemptions go `redeemed → pending → delivered`, or `cancelled`
 from the first two by Whole-school HR with a reason (`POST /api/redemptions/:id/cancel`), which writes the `refunded` row in
@@ -486,19 +498,30 @@ whole-school HR and admins get it; the live catalogue staff read is `staffReward
 granter, the owner for a redemption, the canceller for a refund, none for a lapse); `createdBy` (their email) stays in the table and is
 never sent (`ledgerColumns`). Point history (`GET /api/teachers/:id/points/transactions`) gives the person no name, note or
 `was`; a manager in the line gets the name and note; whole-school HR and admins also get `was`, what a corrected grant first
-said (`firstVersions`; BR-PTS-73). The staff Rewards page is three views in the address, `?view=all|past|history`
-(`parseView`, frontend `pages/rewards/rewardsViewer.ts`); the catalogue is on All rewards (`RewardCatalogList`) and the old
-`/teachers/:id/rewards/catalog` address redirects there; the bells for a grant, a deduction and a correction or removal open Point history
-(`POINT_HISTORY`, `notifications.logic.ts`). Pay screens show real RM only, worked out on the server.
+said (`firstVersions`; BR-PTS-73). The staff Rewards page (`/teachers/:id/rewards`) is a hub: the balance card links to
+separate screens `rewards/catalog` (All rewards, `RewardCatalogList`), `rewards/past`, `rewards/history` and `rewards/earn`
+(BR-PTS-132–137). An old `?view=past|history` link (kept in notifications already sent) is redirected to its screen by
+`oldViewPath` (frontend `pages/rewards/rewardsViewer.ts`); the bells for a grant, a deduction and a correction or removal
+open `rewards/history` (`POINT_HISTORY`, `notifications.logic.ts`). Pay screens show real RM only, worked out on the server.
+**Who changes points, who is on the board (ADR 0042; built 2026-12-18, not committed or released):**
+- Points are changed (grant, deduct, correct, remove) only by someone with "Grant points" who is above the person in
+  the reporting line, or by an admin; never one's own or a leaver's. The one rule is §4's (`pointsRefusalOf` /
+  `pointsChangeRefusal`); the screens get its reason kind, `changeRefusal`, and word it with `refusalText`. Whole-school
+  HR still sees everyone on Staff Points but changes only their own line.
+- Who is on the Leaderboard is `Teacher.onLeaderboard` (new staff on), a tick on the full staff record that only
+  whole-school HR or an admin changes, never on their own record (`leaderboardTickRefusal`, `planner.controller.ts`).
+  `pointsStandings.service.ts` takes everyone ticked; 0037's career-step rule survives only in the one-time carry-over
+  (§9). The All time board sends `team: null`.
+
 Releasing them (FB-102, ADR 0037) is built in pieces on `dev`; the HR side (server B10 / B11, screens F1–F3) was built
 2026-12-18:
 - **Staff Points** (HRMS → Compensation & Benefits; `/hr/points` and a person's page `/hr/points/:teacherId` with the Grant,
   Deduct, Correct and Changes pop-ups, `pages/hr/points/`). `GET /api/points/staff[?left=1]` behind `pointsReader()`
   (admins, or HR with "Grant points" or Whole-school HR): the reader's staff scope (`staffScopeFor`), never themselves,
   current staff or leavers plus the leaver count (§4). The person's page reads `GET /teachers/:id/points`, which adds their
-  real name, position, branches, Last Working Day and `hasLeft`. Both replies carry `viewer` (`canGrant` / `canCorrect`; on
-  the person's page also false for one's own or a leaver's points) from the gates' own tests, so a disabled button is the
-  server's rule.
+  real name, position, branches, Last Working Day and `hasLeft`. The list's rows each carry `changeRefusal` and its
+  `viewer` is `{ canGrant, scope, onStaff }` (`canGrant` = holds "Grant points"); the person's page's `viewer` is
+  `{ changeRefusal }`. Both come from the gates' own rule, so a disabled button is the server's rule.
 - **Rewards to Deliver** (`/hr/rewards`, Whole-school HR; `pages/hr/rewards/`). `GET /api/redemptions?view=open|delivered|cancelled&offset=`:
   Open (New and Pending) is all of it, oldest first; Delivered and Cancelled come 50 a page, newest first by `deliveredAt` /
   `cancelledAt` with an id tie-break, and `nextOffset` (null at the end). Each row carries the person's name, the RM value,

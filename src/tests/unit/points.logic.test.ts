@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   COST_MAX, GRANT_MAX, LEDGER_KINDS, REASON_MAX, RM_VALUE_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isEarned, isRmValue,
-  kindForAdjustment, latestGrantByPerson, pointsStaffRows, replayBalances, totalBalance,
-  type LastGrant, type StaffPointsPerson, type StaffPointsRow, type StaffPointsSums,
+  kindForAdjustment, latestGrantByPerson, notInLineReason, pointsChangeRefusal, pointsRefusalOf, pointsStaffRows, replayBalances,
+  totalBalance,
+  type LastGrant, type PointsActor, type PointsTarget, type StaffPointsPerson, type StaffPointsRow, type StaffPointsSums,
 } from '../../services/points.logic.js';
 
 // The points ledger's rules (points-rewards.md BR-PTS-9, 35; ADR 0037): which rows count as "earned", which HR may correct,
@@ -175,13 +176,14 @@ describe('A reward’s RM value — what the server keeps (BR-PTS-26)', () => {
 describe('HR’s staff points list — who is on it and what each row says (B10)', () => {
   /** 17 December 2026, noon in Malaysia. 16:00 UTC is midnight in Malaysia. */
   const NOW = new Date('2026-12-17T04:00:00Z');
+  // Everyone reports to Mona, the reader, except Aina (to someone else) and Otto (to nobody).
   const person = (teacherId: string, name: string, over: Partial<StaffPointsPerson> = {}): StaffPointsPerson =>
-    ({ teacherId, name, positionName: 'Teacher', isActive: true, resignedAt: null, ...over });
+    ({ teacherId, name, positionName: 'Teacher', isActive: true, resignedAt: null, reportsTo: 't-me', ...over });
   const PEOPLE = [
     person('t-zed', 'Zara Zain'),
-    person('t-aina', 'Aina Azman', { positionName: null }),
-    person('t-me', 'Mona Manager'),
-    person('t-out', 'Otto Outsider'),
+    person('t-aina', 'Aina Azman', { positionName: null, reportsTo: 't-boss' }),
+    person('t-me', 'Mona Manager', { reportsTo: 't-boss' }),
+    person('t-out', 'Otto Outsider', { reportsTo: null }),
     person('t-lily', 'Lily Leaver', { resignedAt: new Date('2026-12-10T00:00:00Z') }),
     person('t-rex', 'Rex Removed', { isActive: false }),
     person('t-sam', 'Sam Soon', { resignedAt: new Date('2026-12-17T00:00:00Z') }),
@@ -199,11 +201,14 @@ describe('HR’s staff points list — who is on it and what each row says (B10)
   ]);
   /** The reader's team: everyone but Otto and Olga. */
   const TEAM = new Set(['t-zed', 't-aina', 't-me', 't-lily', 't-rex', 't-sam']);
-  const rowsFor = (opts: { left?: boolean; viewer?: string | null; inScope?: (id: string) => boolean; now?: Date } = {}) =>
+  /** Mona holds "Grant points"; below her in the reporting line: everyone who reports to her. */
+  const MONA: PointsActor = { teacherId: 't-me', admin: false, holdsGrant: true, below: new Set(['t-zed', 't-lily', 't-rex', 't-sam', 't-old']) };
+  const rowsFor = (opts: { left?: boolean; viewer?: string | null; inScope?: (id: string) => boolean; now?: Date; actor?: PointsActor } = {}) =>
     pointsStaffRows(PEOPLE, SUMS, LAST_GRANTS, {
-      inScope: opts.inScope ?? (id => TEAM.has(id)), viewerTeacherId: opts.viewer === undefined ? 't-me' : opts.viewer,
+      inScope: opts.inScope ?? (id => TEAM.has(id)), actor: opts.actor ?? MONA, viewerTeacherId: opts.viewer === undefined ? 't-me' : opts.viewer,
       left: opts.left ?? false, now: opts.now ?? NOW,
     });
+  const refusals = (r: { staff: StaffPointsRow[] }) => Object.fromEntries(r.staff.map(s => [s.teacherId, s.changeRefusal]));
   const names = (r: { staff: StaffPointsRow[] }) => r.staff.map(s => s.name);
 
   it('lists the current staff the reader may see, sorted by name — never the reader themselves, nor anyone outside their team', () => {
@@ -215,11 +220,27 @@ describe('HR’s staff points list — who is on it and what each row says (B10)
     expect(staff.find(s => s.teacherId === 't-zed')).toEqual({
       teacherId: 't-zed', name: 'Zara Zain', positionName: 'Teacher',
       balance: 125, earnedThisMonth: 150, lastGrant: { date: '2026-12-15', label: 'Sports day help' }, lastWorkingDay: null, hasLeft: false,
+      changeRefusal: null,
     });
     expect(staff.find(s => s.teacherId === 't-aina')).toEqual({
       teacherId: 't-aina', name: 'Aina Azman', positionName: null,
       balance: 0, earnedThisMonth: 0, lastGrant: null, lastWorkingDay: null, hasLeft: false,
+      changeRefusal: 'notInLine',
     });
+  });
+
+  it('says on each row why the reader may not change that person’s points — none below them in the line, the reason otherwise (BR-PTS-123)', () => {
+    // Mona: Zed and Sam report to her; Aina reports to someone else; Otto to nobody; Lily and Rex have left.
+    expect(refusals(rowsFor({ inScope: () => true }))).toEqual({ 't-aina': 'notInLine', 't-out': 'noManager', 't-sam': null, 't-zed': null });
+    expect(refusals(rowsFor({ inScope: () => true, left: true }))).toEqual({ 't-lily': 'left', 't-old': 'left', 't-rex': 'left' });
+    // Without "Grant points" every current row says so — her own line included.
+    const noGrant = { ...MONA, holdsGrant: false, below: new Set<string>() };
+    expect(refusals(rowsFor({ inScope: () => true, actor: noGrant }))).toEqual({ 't-aina': 'noGrant', 't-out': 'noGrant', 't-sam': 'noGrant', 't-zed': 'noGrant' });
+    // An admin with no staff record: everyone current may be changed, nobody who has left.
+    const admin: PointsActor = { teacherId: null, admin: true, holdsGrant: true, below: new Set() };
+    const all = rowsFor({ inScope: () => true, viewer: null, actor: admin });
+    expect(refusals(all)).toEqual({ 't-aina': null, 't-me': null, 't-out': null, 't-sam': null, 't-zed': null });
+    expect(new Set(Object.values(refusals(rowsFor({ inScope: () => true, viewer: null, actor: admin, left: true }))))).toEqual(new Set(['left']));
   });
 
   it('lists those who have left — a Last Working Day that has passed, or a removed record — only when asked, and counts them either way', () => {
@@ -284,5 +305,107 @@ describe('HR’s staff points list — each person’s last grant (B10)', () => 
 
   it('has no last grant for anyone with no grants', () => {
     expect(latestGrantByPerson([])).toEqual(new Map());
+  });
+});
+
+describe('Who may change whose points — the one rule (BR-PTS-113 to 123; ADR 0042)', () => {
+  // The requirement's example. Management: P (reports to nobody). Academic: S1 and S2 report to P; T1 reports to S1, T2 to
+  // S2. H (whole-school HR with "Grant points") reports to P, with nobody below. Z is an admin. P, S1 and S2 hold
+  // "Grant points". `below` is what the server reads from the Reports-to chain.
+  const actor = (teacherId: string | null, below: string[] = [], over: Partial<PointsActor> = {}): PointsActor =>
+    ({ teacherId, admin: false, holdsGrant: true, below: new Set(below), ...over });
+  const P = actor('P', ['S1', 'S2', 'T1', 'T2', 'H']);
+  const S1 = actor('S1', ['T1']);
+  const S2 = actor('S2', ['T2']);
+  const H = actor('H');
+  const Z = actor(null, [], { admin: true });
+  const T1_NO_GRANT = actor('T1', [], { holdsGrant: false });
+  const target = (teacherId: string, name: string, over: Partial<PointsTarget> = {}): PointsTarget =>
+    ({ teacherId, name, current: true, hasManager: true, ...over });
+  const toP = target('P', 'Puan Pauline', { hasManager: false });
+  const toS1 = target('S1', 'Siti Aminah');
+  const toS2 = target('S2', 'Sam Lee');
+  const toT1 = target('T1', 'Tan Mei Ling');
+  const toT2 = target('T2', 'Tina Wong');
+
+  it('lets a superior holding “Grant points” change the points of someone directly below them and two levels down (AC-PTS-131)', () => {
+    expect(pointsRefusalOf(P, toS1)).toBeNull();
+    expect(pointsRefusalOf(P, toT1)).toBeNull();
+    expect(pointsRefusalOf(S1, toT1)).toBeNull();
+    expect(pointsChangeRefusal(P, toT1)).toBeNull();
+  });
+
+  it('refuses a peer, and a peer’s team — S1 may not change S2’s or T2’s points (AC-PTS-131)', () => {
+    expect(pointsRefusalOf(S1, toS2)).toBe('notInLine');
+    expect(pointsRefusalOf(S1, toT2)).toBe('notInLine');
+    expect(pointsRefusalOf(S2, toT1)).toBe('notInLine');
+  });
+
+  it('refuses changing your own manager’s points — T1 holding “Grant points” may not change S1’s, nor S1 P’s', () => {
+    expect(pointsRefusalOf({ ...T1_NO_GRANT, holdsGrant: true }, toS1)).toBe('notInLine');
+    // P reports to nobody, so the reason is that only an admin may.
+    expect(pointsRefusalOf(S1, toP)).toBe('noManager');
+  });
+
+  it('refuses whole-school HR holding “Grant points” for anyone outside its own line — it doesn’t widen who they may change (AC-PTS-132)', () => {
+    expect(pointsRefusalOf(H, toT1)).toBe('notInLine');
+    expect(pointsChangeRefusal(H, toT1)).toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s points.');
+  });
+
+  it('refuses someone without “Grant points”, even with people below them (AC-PTS-131)', () => {
+    expect(pointsRefusalOf(T1_NO_GRANT, toT2)).toBe('noGrant');
+    expect(pointsRefusalOf({ ...S1, holdsGrant: false }, toT1)).toBe('noGrant');
+    expect(pointsChangeRefusal(T1_NO_GRANT, toT2)).toBe('Granting points isn’t part of your access.');
+  });
+
+  it('refuses a superior with nobody listed below them — as the server reads someone who has left (BR-PTS-118, AC-PTS-136)', () => {
+    expect(pointsRefusalOf({ ...S1, below: new Set() }, toT1)).toBe('notInLine');
+  });
+
+  it('leaves someone with no Reports-to to admins only — P, S1 and H are refused, admin Z is allowed (AC-PTS-135)', () => {
+    const toN = target('N', 'Nora Nobody', { hasManager: false });
+    for (const who of [P, S1, H]) expect(pointsRefusalOf(who, toN), who.teacherId!).toBe('noManager');
+    expect(pointsRefusalOf(Z, toN)).toBeNull();
+    expect(pointsChangeRefusal(P, toN)).toBe('Nobody is set above Nora, so only an admin can change Nora’s points.');
+  });
+
+  it('lets an admin change anyone else’s points, whoever they report to, and never their own — an admin on the staff list included (AC-PTS-137)', () => {
+    for (const t of [toP, toS1, toT1, toT2]) expect(pointsRefusalOf(Z, t), t.teacherId).toBeNull();
+    const zOnStaff = actor('Z', [], { admin: true });
+    expect(pointsRefusalOf(zOnStaff, target('Z', 'Zainab Admin'))).toBe('own');
+    expect(pointsRefusalOf(zOnStaff, toT2)).toBeNull();
+  });
+
+  it('never lets anyone change their own points — a superior, whole-school HR or someone without the function', () => {
+    expect(pointsRefusalOf(P, toP)).toBe('own');
+    expect(pointsRefusalOf(H, target('H', 'Hana HR'))).toBe('own');
+    expect(pointsRefusalOf(T1_NO_GRANT, toT1)).toBe('own');
+    expect(pointsChangeRefusal(S1, toS1)).toBe('You can’t change your own points.');
+  });
+
+  it('never lets anyone change the points of someone who has left — an admin or their own superior included', () => {
+    const left = target('T1', 'Tan Mei Ling', { current: false });
+    expect(pointsRefusalOf(Z, left)).toBe('left');
+    expect(pointsRefusalOf(S1, left)).toBe('left');
+    expect(pointsChangeRefusal(S1, left)).toBe('Tan Mei Ling has left, so their points can’t change.');
+  });
+
+  it('gives the first reason that applies, in order: own, left, then no “Grant points”, then nobody above them or not in your team (BR-PTS-121)', () => {
+    // Your own record after you've left: "own".
+    expect(pointsRefusalOf(actor('X', [], { holdsGrant: false }), target('X', 'Xavier', { current: false, hasManager: false }))).toBe('own');
+    // A leaver with no Reports-to, read by someone without the function: "left".
+    expect(pointsRefusalOf(T1_NO_GRANT, target('L', 'Lea', { current: false, hasManager: false }))).toBe('left');
+    // Someone with no Reports-to, read by someone without the function: "noGrant".
+    expect(pointsRefusalOf(T1_NO_GRANT, toP)).toBe('noGrant');
+    // An admin never gets "noGrant", "noManager" or "notInLine" — even if their account somehow lacks the function.
+    expect(pointsRefusalOf({ ...Z, holdsGrant: false }, toP)).toBeNull();
+  });
+
+  it('names the person by their first name in the two line reasons — and a one-word name or extra spaces read as they should', () => {
+    expect(notInLineReason({ name: 'Tan Mei Ling', hasManager: true }))
+      .toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s points.');
+    expect(notInLineReason({ name: 'Aisyah', hasManager: false }))
+      .toBe('Nobody is set above Aisyah, so only an admin can change Aisyah’s points.');
+    expect(notInLineReason({ name: '  Nur   Aina ', hasManager: true })).toMatch(/^Nur isn’t in your team\./);
   });
 });

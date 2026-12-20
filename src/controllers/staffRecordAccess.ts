@@ -49,6 +49,8 @@ export const HR_ONLY_TEACHER_FIELDS = [
   'employmentType',
   // Working days and hours are their contract and set hourly pay (payroll.service) — HR only, never the Planner (BR-PLAN-31).
   ...WORK_HOURS_FIELDS,
+  // On the Leaderboard (ADR 0042) — and then only whole-school HR (planner.controller's updateTeacher).
+  'onLeaderboard',
 ] as const;
 
 /** What this person may see across staff records. */

@@ -5,7 +5,7 @@ import {
 
 // The Leaderboard's rules on their own (points-rewards.md §6.5, BR-PTS-42 to 46, 49, 54; AC-PTS-36 to 38, 40, 48, 49; ADR 0037).
 // The board never shames: only the top 5 with points, the viewer's own place, rises and "New" — never anyone else's 0 or
-// drop. All time (no earlier board to compare with) has no movement, "New", climbers or team comparison.
+// drop. All time (no earlier board to compare with) has no movement, "New", climbers or team total (BR-PTS-131).
 
 const person = (teacherId: string, displayName = teacherId, isNew = false, realName = `${teacherId} Real`): BoardPerson =>
   ({ teacherId, displayName, realName, color: `#${teacherId.padEnd(6, '0').slice(0, 6)}`, isNew });
@@ -151,9 +151,11 @@ describe('Leaderboard — All time (nothing to compare with)', () => {
     expect(s.climbers).toEqual([]);
   });
 
-  it('gives the All time team card the total of the people on the board, with no comparison and nobody off the board (AC-PTS-48)', () => {
+  it('sends no team total on All time — the team card is This month only (BR-PTS-131, AC-PTS-146)', () => {
     const s = buildStandings(THREE, pts({ Cal: 500, Ben: 400, Ann: 300, Boss: 9000 }), null, pts({ Ann: 999 }), 'Ann', true);
-    expect(s.team).toEqual({ totalPts: 1200, vsPrevious: null });
+    expect(s.team).toBeNull();
+    // The people are still ranked.
+    expect(s.rows.map(r => r.teacherId)).toEqual(['Cal', 'Ben', 'Ann']);
   });
 
   it('lists six of nine staff with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points all time — the 10-point one is 7th in their own place, a 0-point one has no rank (AC-PTS-49)', () => {

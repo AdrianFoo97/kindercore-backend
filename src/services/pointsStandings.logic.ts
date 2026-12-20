@@ -42,8 +42,8 @@ export interface Standings {
   /** Whether the viewer is on the board at all (BR-PTS-47: the page says so when they aren't). */
   onBoard: boolean;
   climbers: { teacherId: string; displayName: string; realName: string; color: string; movement: number }[];
-  /** `vsPrevious` is null on a board with nothing to compare with (All time). */
-  team: { totalPts: number; vsPrevious: number | null };
+  /** The team's month total and the change on last month — null on All time, whose total only grows (BR-PTS-46, 54). */
+  team: { totalPts: number; vsPrevious: number } | null;
 }
 
 /**
@@ -66,8 +66,8 @@ export function rankByPoints(people: BoardPerson[], pts: Map<string, number>): M
 /**
  * The board for one period: `people` and `pts` are who is on it and their points granted in it; `prevPeople` and
  * `prevPts` the same for the month before — its own board, so a move compares with the ranks people saw then (someone
- * who left, or moved past the first three steps, is still counted there). `prevPeople` null = nothing to compare with
- * (All time, BR-PTS-54): no movement, no "New", no climbers, no team comparison. `viewerId` is whose place to show.
+ * who left that month is still counted there; who is on it is today's ticks). `prevPeople` null = nothing to compare with
+ * (All time, BR-PTS-54): no movement, no "New", no climbers, no team total. `viewerId` is whose place to show.
  * The caller decides who is on each board (BR-PTS-19, 53).
  */
 export function buildStandings(
@@ -112,7 +112,7 @@ export function buildStandings(
     me: mine && !rows.some(r => r.isMe) ? mine : null,
     onBoard: !!mine,
     climbers,
-    team: { totalPts, vsPrevious: prevPeople ? totalPts - total(prevPeople, prevPts) : null },
+    team: prevPeople ? { totalPts, vsPrevious: totalPts - total(prevPeople, prevPts) } : null,
   };
 }
 

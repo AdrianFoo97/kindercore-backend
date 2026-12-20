@@ -565,6 +565,9 @@ export const teachers = mysqlTable('Teacher', {
   // Switched off in the Planner's Staff to plan (ADR 0041): not planned, not given blocks, skipped by Auto-plan.
   // Set only by planners (PUT /api/planner/staff-to-plan), never from the staff record forms. New staff are planned.
   excludeFromPlanner: boolean('excludeFromPlanner').notNull().default(false),
+  // On the Leaderboard (ADR 0042): ticked on the staff record by whole-school HR or an admin. New staff are on. Points
+  // and rewards work either way.
+  onLeaderboard: boolean('onLeaderboard').notNull().default(true),
   overrideProfitShareWeight: boolean('overrideProfitShareWeight').notNull().default(false),
   customProfitShareWeight: float('customProfitShareWeight'),
   hasEpf: boolean('hasEpf').notNull().default(true),
