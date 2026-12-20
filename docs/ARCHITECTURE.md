@@ -100,7 +100,7 @@ See ADR 0009.
 | **Notifications** | `services/notifications.logic.ts` (events, wording, audience), `services/notifications.service.ts` (send, mutes) | One function per event; people can mute any event |
 | **AI** | `services/ai/` — `registry.ts` (features), `run.ts` (`runAiTask`), provider adapters | Every AI call goes through it; output checked in code (ADR 0008) |
 | **Settings** | `SystemSetting` table, `GET /api/settings`; `secret.*` keys never returned | Each secret has its own admin endpoint. `talent_matrix` is kept off too (staff could work out their own box from it) and `PATCH /api/settings/talent_matrix` is 403: its own `GET /api/appraisal-analysis/matrix-setting` and two `PUT`s behind `wholeSchoolHr()` — `…/matrix-setting` (cut-offs + box names) and `…/matrix-setting/forms/:familyId` (one form's tags) — each merged into the one row under a row lock (`changeSetting`), stamped per part (`changedByName` / `changedAt`, `formChanges`) inside the value (ADR 0028, 0030) |
-| **Uploads** | `services/privateUploads.service.ts` (`privateFolder`, `sendPrivateFile`), `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints. A device that can't sign in (today only the door reader's greeting clip) gets a 5-minute signed link from `services/signedLink.logic.ts`, the one copy (ADR 0036) |
+| **Uploads** | `services/privateUploads.service.ts` (`privateFolder`, `sendPrivateFile`), `storedImage.service.ts` | Private files outside the app folder; served only through signed-in endpoints. Signed links are made and checked only by `services/signedLink.logic.ts`, with two uses: a 5-minute link for a device that can't sign in (the door reader's greeting clip, ADR 0036), and a link to a colleague's Leaderboard photo, which also needs the session (`boardPhotoLink.logic.ts`, ADR 0038). A gate never imports a service that loads `privateUploads.service.ts`: that loads `upload.routes.ts`, which loads the gates (an import cycle). Put what the gate needs in a `*.logic.ts` |
 | **Live updates** | `src/sse.ts` | Server-sent events (e.g. a new lead) |
 | **Deadlock retry** | `db/deadlockRetry.ts` `retryOnDeadlock` | Wraps every "lock the rows, check, then write"; stays at REPEATABLE READ (ADR 0021). Used by task / notice categories, event stages, the talent matrix setting, personal tasks, and the month's enrolment count on a school news post (`postEnrolmentNews`: the month's `ENROLMENT` rows `FOR UPDATE`, count, insert; bells after the commit) and the dummy-points seed. Nothing outside the database before the commit |
 | **Test-only tools** | `middlewares/testEnv.middleware.ts` | `TEST_RUNNER_ENABLED=true` — never on production. Settings → Test tools (`pages/TestToolsPage.tsx`): wipe / seed leads, students, candidates and dummy points (`POST /api/points/seed-dummy`; `services/pointsDummy.service.ts` + pure `pointsDummy.logic.ts`). The points seed takes the ledger lock, replaces only its own marked rows, never touches real points and keeps every balance at zero or above with an "Opening points" top-up (BR-PTS-3) |
@@ -186,7 +186,8 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['points-hr', 'redemptions', view]` | Rewards to Deliver, `view` = `open` / `delivered` / `cancelled` (`redemptionsKey(view)`) |
 | `['points-hr', 'redemption-summary']` | What's left to deliver (`REDEMPTION_SUMMARY_KEY`): Rewards to Deliver and Settings → Points & rewards' To deliver card |
 | `['points-rules']`, `['points-rewards']` | Earning rules / catalog |
-| `['points-standings', teacherId, period]` | Leaderboard |
+| `['points-standings', teacherId, period]` | Leaderboard; My Profile's photo notice (`current`). A photo upload or removal invalidates it |
+| `['staff-photo', teacherId, photoId]` | A colleague's photo on the Leaderboard (`StaffAvatar`; ADR 0038), `staleTime: Infinity`: a new upload is a new `photoId`. The link stays out of the key, so a new link never downloads it again |
 | `['teacher-appraisals', teacherId]` | Appraisal history + average |
 | `['teacher-career', teacherId]` | Career readiness |
 | `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
@@ -512,6 +513,8 @@ open `rewards/history` (`POINT_HISTORY`, `notifications.logic.ts`). Pay screens 
   whole-school HR or an admin changes, never on their own record (`leaderboardTickRefusal`, `planner.controller.ts`).
   `pointsStandings.service.ts` takes everyone ticked; 0037's career-step rule survives only in the one-time carry-over
   (§9). The All time board sends `team: null`.
+- Each person the board shows comes with `photo: { id, url } | null` (`withBoardPhotos`, `boardPhotos.service.ts`; null for no
+  photo or a leaver): their profile photo, by a link signed for the viewer (ADR 0038; built 2026-12-20, not released).
 
 Releasing them (FB-102, ADR 0037) is built in pieces on `dev`; the HR side (server B10 / B11, screens F1–F3) was built
 2026-12-18:

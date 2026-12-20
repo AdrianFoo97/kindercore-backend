@@ -8,6 +8,7 @@ import {
   pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, positions, teachers, users,
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
+import { boardPhoto, withBoardPhotos } from '../services/boardPhotos.service.js';
 import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage } from '../services/notifications.logic.js';
@@ -202,7 +203,20 @@ export async function getStandings(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
   const period = req.query.period === 'all' ? 'all' : 'current';
-  res.json(await standingsFor(teacherId, period, req.user?.teacherId === teacherId));
+  const board = await standingsFor(teacherId, period, req.user!.teacherId === teacherId);
+  res.json(await withBoardPhotos(board, req.user!.id));
+}
+
+/** One person's photo, by the link the board gave this viewer (boardPhotoLink checks it; ADR 0038). */
+export async function getBoardPhoto(req: Request, res: Response): Promise<void> {
+  const { teacherId, photoId } = req.params;
+  const photo = await boardPhoto(teacherId, photoId);
+  if (!photo) { res.status(404).json({ message: 'No photo' }); return; }
+  res.setHeader('Content-Type', photo.mimeType);
+  res.setHeader('Cache-Control', 'private, no-cache');
+  res.setHeader('ETag', `"${photoId}"`);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.send(photo.data);
 }
 
 // ── Teacher: balance ───────────────────────────────────────────────────────────

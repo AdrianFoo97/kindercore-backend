@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (built 2026-12-15, not committed or released). Follows 0001 (the browser uses the session) and the
   `SECURITY.md` rule for a private file a device can't sign in for. Only as strong as the scan's own gate: see Consequences.
+  **Partly amended by 0038** (built 2026-12-20): the Leaderboard gives a signed-in browser signed links to staff photos.
 - **Recorded:** 2026-12-15
 
 ## Context

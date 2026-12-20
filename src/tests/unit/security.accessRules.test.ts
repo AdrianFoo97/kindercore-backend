@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|boardPhotoLink\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -134,6 +134,13 @@ describe('Security — every sensitive area is limited to the right role', () =>
   it('HR’s staff points list — everyone’s balance and last grant — is only for HR with “Grant points” or whole-school HR, and admins; nothing else uses that rule (B10)', () => {
     expect(gateOf('GET', '/api/points/staff')).toEqual(['pointsReader()']);
     expect(endpoints.filter(e => e.middleware.includes('pointsReader()')).map(key)).toEqual(['GET /api/points/staff']);
+  });
+
+  it('a colleague’s photo on the Leaderboard opens only by the link the board gave you, after signing in, and nothing else uses that rule (BR-PTS-58; ADR 0038)', () => {
+    const photo = '/api/points/board-photos/:teacherId/:photoId/:exp/:sig';
+    expect(endpoints.filter(e => e.middleware.includes('boardPhotoLink()')).map(key)).toEqual([`GET ${photo}`]);
+    // Sign-in comes first: the link is checked against the account, it never stands in for one.
+    expect(endpoints.find(e => e.path === photo)!.middleware).toEqual(['authMiddleware', 'boardPhotoLink()']);
   });
 
   it('HR’s redemptions list and its “To deliver” card are whole-school HR’s only, and the card’s address is registered before one redemption’s, so “summary” is never read as an id (B11)', () => {

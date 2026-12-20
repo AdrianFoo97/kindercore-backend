@@ -12,13 +12,13 @@ import { MB } from './privateUploads.service.js';
 
 export const PROFILE_PHOTO_KIND = 'profile';
 export const MAX_PROFILE_PHOTO_BYTES = 5 * MB;
-const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+export const ALLOWED_PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_PROFILE_PHOTO_BYTES, files: 1 },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME.has(file.mimetype)) { cb(new Error('Choose a photo (JPG, PNG or WebP)')); return; }
+    if (!ALLOWED_PHOTO_MIME.has(file.mimetype)) { cb(new Error('Choose a photo (JPG, PNG or WebP)')); return; }
     cb(null, true);
   },
 });

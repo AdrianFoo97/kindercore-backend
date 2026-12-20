@@ -1,6 +1,7 @@
 # 0038. Staff photos on the Leaderboard: shown to colleagues without an opt-out; each photo loads only from a link the board handed to that viewer
 
-- **Status:** Accepted (the user's decisions of 2026-12-16, relayed by the main session; **not built**). Widens who sees a
+- **Status:** Accepted (the user's decisions of 2026-12-16, relayed by the main session; **built** 2026-12-20 on `dev`,
+  not released: see "As built"). Widens who sees a
   staff photo: until now only its owner could load it. Follows **0036** (reuses `signedLink.logic.ts`, the one copy) and
   **0037** (the board and who is on it). Amends 0036's "a browser never needs a link": see Decision.
 - **Recorded:** 2026-12-16
@@ -64,6 +65,14 @@ on each image request would need a second copy of those rules, run once per imag
 - A new named gate. `security.accessRules.test.ts` `GATES` must know `boardPhotoLink(`, and the HTTP sweep sees 403 for a
   made-up link.
 - After a photo upload or removal, `['points-standings']` must be refetched, so the person's own row points at the new version.
+
+## As built (2026-12-20)
+- **The notice** on My Profile reads "All staff see your photo on the Leaderboard." It shows only to someone who is on the
+  board (`onBoard`), with or without a photo.
+- **The link's rules are in their own file**, `services/boardPhotoLink.logic.ts` (make and check), apart from
+  `services/boardPhotos.service.ts` (whose photo, and the file). The gate imports only the first. Importing the service made
+  a cycle (`teamAccess.middleware` → `boardPhotos.service` → `profilePhoto.service` → `privateUploads.service` →
+  `upload.routes` → `teamAccess.middleware`), which broke any module that loaded `privateUploads.service` first.
 
 ## Alternatives rejected
 - **Any signed-in staff member may load anyone's photo** (`/api/teachers/:id/photo`). It is simple, but it is far wider than

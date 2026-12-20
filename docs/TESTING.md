@@ -619,8 +619,23 @@ ignoring case and spaces; All time gated on `period.kind`, also when the data ca
 the other period loads; the owner's climber "You"), `staffAvatar` (`staffAvatarColor`: picked colour kept, `#94a3b8` in any
 case / empty / null → the hashed colour, pinned to the values Home always had; the circle, ring and `initialLift`),
 `teacherHomeAvatarColor` (Home's own avatar: picked colour, hashed for the grey default, grey until `planner-teachers` loads —
-the identity card mocked to print the colour it gets). Not tested: the My Profile "All staff see your photo" line and staff
-photos (later pieces); the podium's look (sizes and rings are pinned, layout isn't — no jsdom layout).
+the identity card mocked to print the colour it gets). Not tested: the podium's look (sizes and rings are pinned, layout isn't —
+no jsdom layout). Photos: next paragraph.
+
+Profile photos on the Leaderboard (BR-PTS-57 to 60; AC-PTS-53 to 55; ADR 0038). Backend: `boardPhotoLink.logic` (unit: 60 to 120
+minutes, the same link within a clock hour, bound to viewer / person / photo / purpose), `hr.boardPhotos` (over HTTP: who gets a link;
+another account's, a changed and an expired link 403; a leaver's, a replaced and a removed photo 404; 304 only for the current photo;
+badges and SVG never sent), `security.httpMatrix` (a link signed for Olive: only Olive), `security.accessRules` (`boardPhotoLink(` in
+`GATES`, used by that one route), `uploadImports` (each upload file and `teamAccess.middleware` loaded first in a fresh module registry:
+the import loop of the first version; **a new upload service that other code may load on its own goes in its list**). Frontend:
+`staffAvatar` (while loading, drawn, refused, undrawable, new photo; a new link: not downloaded again once loaded, tried once
+after a refusal, also when it came while the old request was pending, and no loop when refused too), `leaderboardPage` (podium, rows, your place, climbers),
+`myProfilePhotoNotice` (the notice by `onBoard`; adding or removing a photo refetches the board).
+Writing such tests: Node's `fetch` adds `Cache-Control: no-cache` to a request with `If-None-Match`, and Express then never answers 304, so
+send `cache-control: max-age=0` with it. jsdom has no `URL.createObjectURL` / `revokeObjectURL`: call `cleanup()` before putting the
+real ones back, since unmounting revokes. Proven able to fail by breaking 39 lines of app code in memory (a Vite plugin in a throwaway
+vitest config; no file changed). Not tested: the pictures' look in a real browser (drawn size, crop, the missing colour ring: only the
+styles are pinned); the browser's own cache sending `If-None-Match`; the links behind the production CDN.
 
 Points from above in the reporting line, and the Leaderboard per person (FB-102; points-rewards.md §6.10, BR-PTS-113 to 131;
 AC-PTS-131 to 137, 140 to 146; ADR 0042). Backend: `points.logic` (unit: `pointsRefusalOf` / `pointsChangeRefusal` /

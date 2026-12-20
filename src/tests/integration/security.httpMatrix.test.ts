@@ -6,10 +6,11 @@ import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
   authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
-  staffNotices, systemSettings, teachers, users,
+  staffNotices, storedImages, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
+import { boardPhotoUrl } from '../../services/boardPhotoLink.logic.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { SPEECH_DIR } from '../../services/speechClips.service.js';
 import { resetTables } from './testDb.js';
@@ -35,6 +36,8 @@ const EVENT = 'matrix-event';
 /** A child with a greeting voice clip (a private file: the child's name in a voice). */
 const CLIP_STUDENT = 'matrix-student';
 const CLIP_FILE = 'matrix-greeting.wav';
+/** Olive's profile photo: a Leaderboard link to it works only for the account it was signed for (here, her own). */
+const PHOTO = 'matrix-photo';
 /** A sign-in that may only track school events — sees Confirmed events, never a Planning one (ADR 0026, BR-EV-52). */
 const TRACKER = { id: 'p-events-tracker', email: 'theo.tracker@kindertech.test' };
 const TRACK_ROLE = 'role-events-track';
@@ -80,6 +83,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Every reward delivered', path: '/api/redemptions?view=delivered', allowed: ['hr', 'admin'] },
   { what: 'Every reward cancelled, and why', path: '/api/redemptions?view=cancelled', allowed: ['hr', 'admin'] },
   { what: 'How many rewards are still to deliver, and how many for leavers', path: '/api/redemptions/summary', allowed: ['hr', 'admin'] },
+  // A Leaderboard photo link signed for Olive (BR-PTS-58; ADR 0038): nobody else may use it, HR and the admin included.
+  { what: 'A photo on the Leaderboard, by the link one person was given', path: boardPhotoUrl(PERSONAS.owner.id, OWNER, PHOTO, new Date()), allowed: ['owner'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
   { what: 'User accounts', path: '/api/auth/users', allowed: ['admin'] },
   { what: 'The access log', path: '/api/admin/access-log', allowed: ['admin'] },
@@ -112,7 +117,7 @@ const callers = {} as Record<Who, Caller>;
 
 beforeAll(async () => {
   resetAccessDedupe();
-  await resetTables(speechClips, sensitiveAccessLogs, schoolEventHistory, schoolEvents, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
+  await resetTables(storedImages, speechClips, sensitiveAccessLogs, schoolEventHistory, schoolEvents, staffNoticeSeen, staffNotices, staffNoticeCategories, users, teachers, positions, authRoleViews, authRoleModules, authRoles);
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   const rows = await personaRows();
   await db.insert(authRoles).values(rows.authRoles);
@@ -121,6 +126,8 @@ beforeAll(async () => {
   await db.insert(positions).values(rows.positions);
   await db.insert(teachers).values(rows.teachers);
   await db.insert(users).values(rows.users);
+  await db.insert(storedImages).values({ id: PHOTO, kind: 'profile', mimeType: 'image/jpeg', data: Buffer.from('jpeg'), createdAt: new Date() });
+  await db.update(users).set({ photoImageId: PHOTO }).where(eq(users.id, PERSONAS.owner.id));
   // The HR officer may post staff notices (as the HR Manager / Director roles do); Tina works at the notice's branch.
   await db.insert(authRoleViews).values({ id: 'arv-hr-notices', authRoleId: 'role-hr', view: 'HR_NOTICES_POST', createdAt: new Date() });
   await db.update(teachers).set({ branchIds: [NOTICE_BRANCH] }).where(eq(teachers.id, PERSONAS.teacher.teacherId));

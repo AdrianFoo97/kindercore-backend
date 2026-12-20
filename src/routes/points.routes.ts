@@ -3,7 +3,7 @@ import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
   listRewards, listAllRewards, createReward, updateReward, deleteReward,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
-  updateTransaction, removeTransaction, listTransactionChanges, getStandings, listStaffPoints,
+  updateTransaction, removeTransaction, listTransactionChanges, getStandings, getBoardPhoto, listStaffPoints,
 } from '../controllers/points.controller.js';
 import {
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption, redemptionSummary,
@@ -11,7 +11,7 @@ import {
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
-  ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, wholeSchoolHr,
+  boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, wholeSchoolHr,
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
@@ -42,6 +42,8 @@ pointsRouter.get('/points/staff', authMiddleware, pointsReader(), asyncHandler(l
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
 pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
+// A photo on the Leaderboard: signed in, and only by the link the board gave this same account (BR-PTS-58; ADR 0038).
+pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, boardPhotoLink(), asyncHandler(getBoardPhoto));
 pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, selfOrTeam(), asyncHandler(listTransactions));
 pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.

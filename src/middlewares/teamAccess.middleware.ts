@@ -5,6 +5,7 @@ import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
 import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, lineBelow, staffScopeFor } from '../services/performanceScope.service.js';
 import { holdsGrantPoints, pointsActorOf, pointsTargetOf } from '../services/pointsAccess.service.js';
 import { pointsChangeRefusal } from '../services/points.logic.js';
+import { boardPhotoLinkIsValid } from '../services/boardPhotoLink.logic.js';
 
 // HRMS access to one staff member's record (/teachers/:teacherId/…), by
 // reporting line and by pay:
@@ -185,5 +186,14 @@ export function selfOrLineAbove(param = 'teacherId') {
     const me = req.user?.teacherId;
     if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
+  };
+}
+
+/** A photo on the Leaderboard: only by the link the board gave this same signed-in account (BR-PTS-58; ADR 0038). */
+export function boardPhotoLink() {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const { teacherId, photoId, exp, sig } = req.params;
+    if (boardPhotoLinkIsValid(req.user!.id, { teacherId, photoId, exp, sig })) { next(); return; }
+    res.status(403).json({ message: 'This link has expired or isn’t valid.' });
   };
 }

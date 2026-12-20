@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from 'crypto';
 
-// Short-lived signed links for a device that can't sign in (the attendance reader fetching a greeting clip).
+// Short-lived signed links: for a device that can't sign in (the attendance reader fetching a greeting clip), and for a
+// Leaderboard photo, where the link comes on top of signing in (boardPhotoLink.logic.ts; ADR 0038).
 // A link names one file, one purpose and an expiry; the HMAC proves the server handed it out (SECURITY.md).
 
 const SIG_HEX_LENGTH = 64; // HMAC-SHA256 as hex

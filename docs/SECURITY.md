@@ -1,7 +1,7 @@
 # KinderCore — Security rules
 
 > Maintained by the **`architect` agent**. The *why* behind the big ones is in `decisions/` (0001 session,
-> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money, 0036 signed links). The code-reviewer checks
+> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money, 0036 and 0038 signed links). The code-reviewer checks
 > every change against this file.
 
 ## Non-negotiables
@@ -39,7 +39,9 @@
     `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut);
     changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
     never one's own or a leaver's; whole-school HR doesn't widen it — and `pointsCorrector()`, a pre-gate on the function
-    whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`).
+    whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`);
+    `boardPhotoLink()` (a colleague's photo on the Leaderboard, ADR 0038): only by the signed link the board gave this same
+    account.
   - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
     may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
@@ -122,7 +124,11 @@
   that one file's id, an expiry (minutes) and an HMAC-SHA256 signature over purpose, id and expiry. The key is derived
   from `JWT_SECRET` with its own label, never the raw secret or a JWT. The response that carries the link is gated itself
   (the scan: reader key or staff), so the link is never safer than that gate. Never the public `/uploads` folder. A
-  browser never needs a link: it fetches with the session (`fetchPrivateFile`).
+  browser fetches with the session (`fetchPrivateFile`), and a link never replaces it.
+- **A colleague's photo on the Leaderboard** (ADR 0038) needs the session **and** a signed link: the one place a browser gets
+  one. The standings response gives a link for each person it shows; `services/boardPhotoLink.logic.ts` makes and checks it
+  with `signedLink.logic.ts`. It is bound to the signed-in account, the person and that one photo, and lasts 60 to 120
+  minutes. The route still answers 404 once the person has left or the photo was changed or removed.
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
   production; new wipe / seed endpoints must use `testEnvOnly` and be added to the pinned list in
   `src/tests/unit/security.testTools.test.ts` (see `TESTING.md`).

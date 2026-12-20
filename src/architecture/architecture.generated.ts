@@ -3095,6 +3095,16 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/points/board-photos/:teacherId/:photoId/:exp/:sig",
+          "middleware": [
+            "authMiddleware",
+            "boardPhotoLink()"
+          ],
+          "handler": "getBoardPhoto",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/points/transactions",
           "middleware": [
             "authMiddleware",
@@ -5590,6 +5600,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "points.controller",
       "services": [
+        "boardPhotos.service",
         "branches.service",
         "notifications.logic",
         "notifications.service",
@@ -6142,6 +6153,21 @@ export const ARCHITECTURE: Architecture = {
         "AppraisalCriterionPoint",
         "AppraisalSection",
         "AppraisalTemplate"
+      ]
+    },
+    {
+      "id": "boardPhotoLink.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "boardPhotos.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Teacher",
+        "User"
       ]
     },
     {
