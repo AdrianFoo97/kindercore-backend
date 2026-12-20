@@ -1,9 +1,10 @@
 # Branches and their opening hours — Requirements
 
-- **Status:** Agreed, not built (user decision 2026-11-30: opening hours are set on the branch; Settings → Working day keeps
-  only the lunch break). No open questions block the build.
+- **Status:** **Built (v1.217.4), in production**: opening hours are set on the branch; Settings → Working day keeps only the
+  lunch break (user decision 2026-11-30). **Not built:** the warning before saving hours that break planned blocks (BR-BRANCH-10,
+  11), which waits for `operations-planner.md` BR-PLAN-36. No open questions.
 - **Owner (business):** Admin (whoever sets up the school's locations)
-- **Last updated:** 2026-11-30
+- **Last updated:** 2026-12-20
 - **Related:** `operations-planner.md` (BR-PLAN-7, 28, 36 to 42: what opening hours do in planning); `school-lists.md`
   (BR-LIST-7 to 9, 24, 25: removing a branch; Agreed, not built); backlog FB-15.
 
@@ -185,3 +186,4 @@ Saturday half day)? Only worth it together with weekend planning (BR-BRANCH-8). 
 | 2026-11-30 | Reworded for the designer's choice: adding and editing a branch happen in an "Add branch" / "Edit branch" pop-up (Add / Done change the list on screen; the card's Save writes it) instead of the add row and inline edit. BR-BRANCH-3, 6; UC-BRANCH-1, 2; AC-BRANCH-4, 5, 6, 11; §10, §11, §13. Intent unchanged. |
 | 2026-11-30 | `school-lists.md` agreed: UC-BRANCH-3 now says what removing a branch does (assignments go, published timetable ends, scheduled cancelled, working copy and drafts deleted, past kept, removal recorded). BR-BRANCH-15 reads a class's hours at that branch (its own, else the school-wide default). |
 | 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |
+| 2026-12-20 | Status corrected: built in v1.217.4 and in production, except BR-BRANCH-10 and 11 (wait for BR-PLAN-36). No rule changed. |

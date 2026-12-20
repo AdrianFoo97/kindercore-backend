@@ -1,8 +1,8 @@
 # Appraisal forms: who a form is for — Requirements
 
-- **Status:** **Agreed (2026-12-17), being built.** No open questions.
+- **Status:** **Built (v1.244.0), in production since 2026-12-18** (agreed 2026-12-17). No open questions.
 - **Owner (business):** whole-school HR
-- **Last updated:** 2026-12-17
+- **Last updated:** 2026-12-20
 
 > **Non-negotiables**
 > - A position is appraised on **one live form** at a time. Only a **live** form holds a position.
@@ -141,3 +141,4 @@ None. Appraisal schedules on a form keep running while that form is live, even a
 | Date | Change |
 |---|---|
 | 2026-12-17 | Created and Agreed: the user's decision "Only live forms hold", the experts' advice (a retired form keeps its positions, BR-AF-9) and the designer's wording (BR-AF-3, 5, 6, 7, 10). Q1 to Q3 answered. Rule numbers follow the draft the build started from. Backlog FB-107. |
+| 2026-12-20 | Status corrected: built in v1.244.0 and in production. No rule changed. |

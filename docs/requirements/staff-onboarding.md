@@ -126,6 +126,7 @@ main session; the user hasn't been asked.
 | BR-ONB-28 | Changing a list in Settings **doesn't change anyone already onboarding** until HR updates them. | User |
 | BR-ONB-29 | After the joiner's last tick, the page says **"All done. HR will complete your onboarding."** and the Home card disappears, as today. If HR then adds a step, the card comes back. | User; coming back: as built |
 | BR-ONB-30 | **Student onboarding keeps its pop-up and its lists**, with no When and no due dates. | User |
+| BR-ONB-48 | *Built 2026-12-20.* **HR's onboarding checklist in Settings is sent only to whole-school HR and admins.** The joiner, a manager with HR for their own team only, and Finance don't receive it; they still get every other setting, the joiner's own checklist included. | As built (2026-12-20); tested: `security.onboardingLists` |
 
 ### 6.5 Completing, Home and the Staff Onboarding page
 | ID | Rule | Source |
@@ -258,3 +259,4 @@ None.
 |---|---|
 | 2026-12-20 | Written. User: "there are task to be done in e.g. week 1, week 2, or second month"; agreed the design ("ok"), then pages for staff and the pop-up kept for students ("yes go with pages for both, keep popup for student"). Date rules, start-date cases, reminder times and "Complete All Tasks" staying are defaults. "Before start" is proposed (Q1). |
 | 2026-12-20 | **"Before start" agreed (Q1).** User: "yes for both". On HR's list only, due the day before the start date. Defaults: for someone already started who is given tasks with "Create Onboarding Tasks" it counts as Any time (the architect's point); Any time tasks aren't on the Home card before the start date. Changed BR-ONB-1, 11, 12, 14, 15, 17, 35; new AC-ONB-36 to 38. |
+| 2026-12-20 | **BR-ONB-48 added, as built:** HR's onboarding checklist in Settings is sent only to whole-school HR and admins (`src/tests/integration/security.onboardingLists.test.ts`). |

@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { PLAN_TIMETABLE_VIEW } from '../constants/accessRoles.js';
+import type { teachers } from '../db/schema.js';
 import { ALL_STAFF, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../services/performanceScope.service.js';
 
 // Staff records (/api/planner/teachers): who sees and changes which fields — moved out of planner.controller as is.
@@ -104,12 +105,21 @@ export function comparable(v: unknown): unknown {
   return v;
 }
 
+/**
+ * A staff row without its two onboarding checklists. HR's list is never sent to the new joiner it's about, so no staff
+ * row carries either: Staff Onboarding and "My onboarding" have their own requests (ADR 0043). `onboardingCompleted` stays.
+ */
+export function withoutOnboardingLists<T extends { onboardingProgress?: unknown; selfOnboardingProgress?: unknown }>(row: T) {
+  const { onboardingProgress: _hr, selfOnboardingProgress: _own, ...rest } = row;
+  return rest;
+}
+
 // mysql2 occasionally returns `json(...)` columns as raw strings (driver/version
 // dependent). Normalize at the API boundary so the frontend always gets arrays.
 export const parseJson = (v: unknown) => (typeof v === 'string' ? JSON.parse(v) : v);
-export function normalizeTeacher<T extends Record<string, any>>(row: T): T {
+export function normalizeTeacher(row: typeof teachers.$inferSelect) {
   return {
-    ...row,
+    ...withoutOnboardingLists(row),
     workDays: parseJson(row.workDays),
     allowedSubjectIds: parseJson(row.allowedSubjectIds),
     allowedClassroomIds: parseJson(row.allowedClassroomIds),

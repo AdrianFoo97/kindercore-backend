@@ -7,7 +7,7 @@
   built v1.232.0. **Not built:** the change log, so BR-STAFF-3, 18
   and 47 (with FB-8). No open questions.
 - **Owner (business):** HR
-- **Last updated:** 2026-12-08
+- **Last updated:** 2026-12-20
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -423,8 +423,8 @@ Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No ru
 | # | Rule | Agreed | As released | What it is |
 |---|---|---|---|---|
 | 1 | BR-STAFF-50, AC-STAFF-41 | Staff see Seniority wages by name (user, 2026-12-06) | The same | **No difference.** Listed here first as a contradiction, from the older answer (D3) |
-| 2 | BR-STAFF-19, 20 | A confirmation date may be set | On **Add staff member**, any confirmation date is refused ("Choose a date."); leaving it blank and adding it on the record afterwards works | **Bug, fixed 2026-12-08, not released** (`createTeacherSchema` in `planner.controller.ts`: the date pattern had lost its backslashes) |
-| 3 | `DOMAIN.md` §5 (log every read of pay) | Reading someone's pay is logged | Reading a person's increments (`GET /salary/teachers/:teacherId/seniority`) isn't logged | **Bug** (privacy), **fixed 2026-12-08, not released** |
+| 2 | BR-STAFF-19, 20 | A confirmation date may be set | On **Add staff member**, any confirmation date is refused ("Choose a date."); leaving it blank and adding it on the record afterwards works | **Bug, fixed 2026-12-08, in production since 2026-12-14 (v1.234.0)** (`createTeacherSchema` in `planner.controller.ts`: the date pattern had lost its backslashes) |
+| 3 | `DOMAIN.md` §5 (log every read of pay) | Reading someone's pay is logged | Reading a person's increments (`GET /salary/teachers/:teacherId/seniority`) isn't logged | **Bug** (privacy), **fixed 2026-12-08, in production since 2026-12-14 (v1.234.0)** |
 | 4 | BR-STAFF-35, AC-STAFF-25, 28, 38; part of 48 | HR's monthly Seniority wages due list | Not built | Gap (FB-33) |
 | 5 | BR-STAFF-33, AC-STAFF-26 | Saving the setting first says how many staff it changes | Saves without saying | Gap (FB-33) |
 | 6 | BR-STAFF-16, AC-STAFF-13 | Saving a resignation date warns about direct reports | Warns on the staff record, not on the staff list's Resign | Gap (FB-33) |
@@ -454,3 +454,4 @@ Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No ru
 | 2026-12-08 | §16: the two bugs (confirmation date on Add staff member; reads of increments not logged) are fixed, not released. |
 | 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |
 | 2026-12-18 | **Bug fixed (not yet committed): "Add staff member" (`/teachers/new`) crashed** with "Rendered fewer hooks than expected" since v1.206.0, so the New staff form couldn't be used (BR-STAFF-4 to 9 depend on it). Fixed in the frontend, found during the FB-102 build. No rule changed. **Also new on the staff record (2026-12-18, built, not yet committed):** a "Points & rewards" card on the Personal tab with the **"Show on the Leaderboard"** switch, on new staff records too; only whole-school HR and admins change it, never on their own record; the server sends who may change it with each full staff row (`points-rewards.md` BR-PTS-124 to 128). |
+| 2026-12-20 | Statuses corrected: the two bugs fixed on 2026-12-08 (§16 items 2 and 3) are in production (v1.234.0). No rule changed. |

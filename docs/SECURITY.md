@@ -96,6 +96,10 @@
   (today `talent_matrix`: box names, cut-offs, section tags) is kept off it, refused on `PATCH` (403) and served by its own
   gated endpoints (`GET` / `PUT /api/appraisal-analysis/matrix-setting` and `PUT …/matrix-setting/forms/:familyId`, all
   `wholeSchoolHr()`; ADR 0028, 0030).
+  HR's checklist for a new joiner (`staff_onboarding_tasks`) goes only to admins and whole-school HR, the people who may change
+  it (`settingKeyAccess`). The joiner's own list (`staff_self_onboarding_tasks`) still goes to everyone.
+- **A new joiner is never sent HR's onboarding tasks about them** (ADR 0043). No staff row carries either onboarding list: a
+  reply that sends a whole Teacher row goes through `withoutOnboardingLists` (`staffRecordAccess.ts`; `normalizeTeacher` uses it).
 - **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
 

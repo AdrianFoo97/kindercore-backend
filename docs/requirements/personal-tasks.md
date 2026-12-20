@@ -14,9 +14,9 @@
 > - A personal task is **not a record of work**: never working time, hours, overtime, leave, attendance, appraisal or pay.
 > - It never looks like a lesson or a school task.
 
-- **Status:** **Agreed** (2026-12-09; **changed by the user the same day**: weekday, every week, no dates; working hours only).
-  Built in dev (weekday version), not yet released; becomes **Built (vX.Y.Z)** at release. Q4, Q5, Q7, Q9, Q10, Q13 and
-  Q14 to 16 are working defaults the user may change; none blocks building.
+- **Status:** **Built (v1.234.0), in production since 2026-12-14** (agreed 2026-12-09; **changed by the user the same day**:
+  weekday, every week, no dates; working hours only). Q4, Q5, Q7, Q9, Q10, Q13 and
+  Q14 to 16 are working defaults the user may change; none blocks anything.
 - **Owner (business):** Principal (the staff app); each staff member owns their own tasks
 - **Last updated:** 2026-12-09
 - **Related:** `operations-planner.md` (the published timetable and the staff day grid, BR-PLAN-16, 28, 29, unchanged: plain
@@ -265,3 +265,4 @@ change puts a task outside working hours. No report. The usage measure in §1 co
 | 2026-12-09 | **The user changed the design** after seeing the dated version: "for the timetable, no need the date, just allow them to plan for most of the day"; **"Weekday, every week"**; **"Only working hours"**. A task is a weekday and a time, shown every week until deleted; the timetable keeps its plain Monday–Friday tabs. It must fit the person's working hours on a working day. **Retired:** BR-PTASK-17, 23, 24, 25 and AC-PTASK-15, 20 to 24, 27, 28. **Changed:** BR-PTASK-1, 2, 5, 8, 9, 10, 11 (now refuses outside working hours), 12, 13, 14, 15, 16, 18 (no 30-day rule), 21; AC-PTASK-1 to 3, 6, 7, 12 to 14, 16, 17. **Added:** BR-PTASK-27 (hours changed later: the task stays, marked, Save off until fixed), AC-PTASK-29 to 32. New working defaults Q14 to Q16. Q1, Q6, Q8 answered; Q12 no longer applies. |
 | 2026-12-09 | **As built (weekday version), from the code review; BA working defaults.** (1) Add on a day they don't work: the form opens with **no day chosen**, off days can't be picked in the day choice, and a line under it always says which days they don't work; it no longer "opens on Friday" (BR-PTASK-11 c, UC-PTASK-1, AC-PTASK-32, Q16). (2) Wording: the rules and AC-PTASK-7, 31 now test the meaning (the form says why, naming the hours or the day; the server's refusal names them too) instead of exact strings; the built form texts are quoted as examples (BR-PTASK-11, 27). "…any more" dropped. Status note: built in dev, not yet released. |
 | 2026-12-14 | Supervisors may now plan the timetable (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14): the "Plan the timetable" function is named beside the Tools module in the actors and BR-PTASK-26. BR-PTASK-6 and 26 are unchanged and now cover many more planners who are also managers (BR-PLAN-57, AC-PLAN-65). |
+| 2026-12-20 | Status corrected: built and in production since 2026-12-14 (v1.234.0). No rule changed. |

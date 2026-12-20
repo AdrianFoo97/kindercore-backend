@@ -15,6 +15,8 @@ import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolN
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
+import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
+import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -51,10 +53,12 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
   // Always surface the system lost reasons, even if the stored value is
   // missing, malformed, or was written before the constant existed.
   result.lost_reasons = normalizeLostReasons(result.lost_reasons);
-  // Message templates: Common for everyone, each other group only with its module.
   if (!isAdminRole(req.user?.role)) {
-    const { modules } = await resolveGrants(req.user!.id);
-    stripHiddenTemplates(result, visibleTemplateGroups(m => modules.has(m)));
+    const grants = await resolveGrants(req.user!.id);
+    // Message templates: Common for everyone, each other group only with its module.
+    stripHiddenTemplates(result, visibleTemplateGroups(m => grants.modules.has(m)));
+    // HR's checklist for a new joiner: only whoever may change it — a joiner never sees HR's tasks (staff-onboarding.md).
+    if (!meetsAny(settingKeyAccess(STAFF_ONBOARDING_SETTING) ?? [], grants)) delete result[STAFF_ONBOARDING_SETTING];
   }
   res.json(result);
 }

@@ -5781,6 +5781,7 @@ export const ARCHITECTURE: Architecture = {
         "schoolEventStages.logic",
         "schoolNews.logic",
         "staffNotices.logic",
+        "staffOnboarding.service",
         "talentMatrix.logic"
       ],
       "controllers": [],
@@ -5965,7 +5966,9 @@ export const ARCHITECTURE: Architecture = {
         "performanceScope.service"
       ],
       "controllers": [],
-      "tables": []
+      "tables": [
+        "Teacher"
+      ]
     },
     {
       "id": "students.controller",

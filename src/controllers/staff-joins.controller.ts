@@ -8,6 +8,7 @@ import { hireCandidateSchema } from '../validators/candidate.validator.js';
 import { createStaffRecord, StaffRecordError, type NewStaffDetails } from '../services/staffRecord.service.js';
 import { notify } from '../services/notifications.service.js';
 import { newStaffJoinMessage } from '../services/notifications.logic.js';
+import { withoutOnboardingLists } from './staffRecordAccess.js';
 
 // New staff who joined without going through Recruitment fill in the public
 // "New staff" form; HR approves (→ staff record, same as Recruitment → Hire)
@@ -112,7 +113,7 @@ export async function approveStaffJoin(req: Request, res: Response): Promise<voi
   if ('status' in outcome) { res.status(outcome.status).json({ message: outcome.message }); return; }
   const [request] = await db.select().from(staffJoinRequests).where(eq(staffJoinRequests.id, id));
   const [teacher] = await db.select().from(teachers).where(eq(teachers.id, outcome.teacherId));
-  res.status(201).json({ request, teacher });
+  res.status(201).json({ request, teacher: withoutOnboardingLists(teacher) });
 }
 
 // ── HR: reject ──────────────────────────────────────────────────────────────

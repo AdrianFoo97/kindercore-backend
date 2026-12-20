@@ -1,11 +1,12 @@
 # Colours picked by the system (subjects, task categories, teachers) — Requirements
 
-- **Status:** Agreed; **partly built (v1.218.0)**, on the test site, not yet in production: the **task category** form
+- **Status:** Agreed; **partly built, in production**: the **task category** form
   (Settings → Task categories) gets its colour from the system, with Change colour and no grid, kept apart from subjects'
-  and other categories' colours (BR-COLOUR-12), with a quiet note when a colour is shared. **Also built (v1.223.0, on
-  `dev`, not yet on test):** the **notice category** form (Settings → HRMS → Employee Relations → Notice categories),
-  group C, the same way; the starting list's colours set by meaning (`staff-noticeboard.md` §14.10). **Not built:** the subject, staff
-  record and placeholder teacher forms (they still pick colours as before). The user answered questions 1 to 5 on
+  and other categories' colours (BR-COLOUR-12), with a quiet note when a colour is shared. **Also built (v1.223.0, in
+  production):** the **notice category** form (Settings → HRMS → Employee Relations → Notice categories),
+  group C, the same way; the starting list's colours set by meaning (`staff-noticeboard.md` §14.10). **Not built:** the subject form (a
+  grid), the staff record (a colour code box and "Randomize"), and Change colour for a placeholder teacher (its colour is
+  already set by the system). The user answered questions 1 to 5 on
   2026-11-30. Question 6 (editing) wasn't asked separately: the recommendation is the working default, and the user may
   still change it.
 - **Owner (business):** Whoever plans the timetable (Tools module; the "Plan the timetable" function once `operations-planner.md` BR-PLAN-47 is built); for teachers, whoever edits staff records
@@ -54,8 +55,8 @@ free one.
 **In:**
 - Subjects (always — the user's request).
 - Task categories, and teachers with placeholder teachers (user 2026-11-30, questions 2 and 3).
-- Notice categories on the staff noticeboard, their own group C (user 2026-12-01, `staff-noticeboard.md` §14, Q17; agreed,
-  not built).
+- Notice categories on the staff noticeboard, their own group C (user 2026-12-01, `staff-noticeboard.md` §14, Q17; built
+  v1.223.0).
 - The colour given to a new item, the **Change colour** button, which colours count as "used", and what happens when every
   colour in the palette is used.
 - Every way a new item is made, not only the pop-up (BR-COLOUR-9).
@@ -200,3 +201,4 @@ None open. Question 6 is a working default (below).
 | 2026-12-01 | As built (v1.218.0, on the test site, not yet in production): the task category part is built (BR-COLOUR-1, 2, 5, 10, 12 on the task category form). Subjects, teachers and placeholders not built. Status updated; no rule changed. |
 | 2026-12-01 | As built (v1.223.0, on `dev`, not yet on test): the notice category part (group C; BR-COLOUR-1, 2, 5, 10, 12 on the notice category form; starting colours by meaning, BR-COLOUR-9). Status updated; no rule changed. |
 | 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |
+| 2026-12-20 | Status corrected: the task category and notice category parts are in production; subjects, the staff record and Change colour for placeholders aren't built. No rule changed. |

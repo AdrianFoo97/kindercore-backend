@@ -12,6 +12,7 @@ import { createCandidateSchema, updateCandidateSchema, hireCandidateSchema } fro
 import { PRIVATE_UPLOAD_ROOT } from '../routes/upload.routes.js';
 import { notify } from '../services/notifications.service.js';
 import { newApplicationMessage } from '../services/notifications.logic.js';
+import { withoutOnboardingLists } from './staffRecordAccess.js';
 
 // ── Resume security knobs ────────────────────────────────────────────────────
 const RESUMES_DIR = path.join(PRIVATE_UPLOAD_ROOT, 'resumes');
@@ -840,7 +841,7 @@ export async function hireCandidate(req: Request, res: Response): Promise<void> 
 
   const [updatedCandidate] = await db.select().from(candidates).where(eq(candidates.id, id)).limit(1);
   const [createdTeacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId)).limit(1);
-  res.status(201).json({ candidate: updatedCandidate, teacher: createdTeacher });
+  res.status(201).json({ candidate: updatedCandidate, teacher: withoutOnboardingLists(createdTeacher) });
 }
 
 // Delete a candidate's calendar event. Used when a rejection cancels an

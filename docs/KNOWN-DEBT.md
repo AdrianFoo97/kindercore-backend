@@ -210,6 +210,13 @@ frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings 
 
 Raise it with the code-reviewer / security check.
 
+### Upload folder paths live in a route file, so services import a route
+`services/privateUploads.service.ts` and `services/speechClips.service.ts` import `PRIVATE_UPLOAD_ROOT` / `UPLOAD_ROOT` from
+`routes/upload.routes.ts`, which imports the gates. So a gate that imports anything loading `privateUploads.service.ts` makes
+an import cycle (it happened with the Leaderboard photos, ADR 0038 "As built"). `src/tests/unit/uploadImports.test.ts` catches a
+new one. **Fix direction:** move the folder paths into a small file with no app imports (e.g. `src/config/uploadPaths.ts`), and
+import them from there everywhere.
+
 ### "Is this a real calendar day?" exists twice
 `services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check
 inline (regex + `Date.parse` + ISO round-trip). **Fix direction:** when notices are next touched, make `showUntilProblem` use
@@ -280,11 +287,6 @@ On every settings page, the Settings side menu, the top menu and the browser's o
 **Fix direction:** move `App.tsx` to a data router (`createBrowserRouter`), then one shared "Leave without saving?" guard
 (`useBlocker` + `hooks/useWarnOnUnload.ts`) in place of each page's own copy. It touches every route, so plan it on its own.
 
-### The reward form's hints are read as part of the field's name
-In `kindercore-frontend/src/pages/settings/PointsRewardsAddPage.tsx`, `Field` puts its hint inside the `<label>`, so a screen
-reader names the input "Cost (points)What staff spend." **Fix direction:** when the form is next touched, keep only the label
-text in the `<label>` and tie the hint to the input with an id and `aria-describedby`.
-
 ### Only one of the three search pickers honours a disabled or search-only option
 `SearchOption` (frontend `components/common/SearchSelect.tsx`) gained `disabled` (listed, greyed, not pickable) and
 `searchOnly` (listed only while a search matches, e.g. staff who have left) at FB-102 F1. Only `MultiSearchSelect.tsx`
@@ -298,12 +300,6 @@ While it works, the confirm button of frontend `components/common/DeleteDialog.t
 actionLabel`). Screen readers say nothing useful and the button changes width. The UI convention is a verb in progress
 ("Removing…", "Cancelling…"). **Fix direction:** a `busyLabel` prop (default from `actionLabel`, e.g. "Delete" →
 "Deleting…"), keeping the button's width.
-
-### The Settings rewards table scrolls sideways on phones
-In `kindercore-frontend/src/pages/settings/PointsRewardsSettingsPage.tsx`, under 768 px the rewards rows get
-`min-width: 720px` inside a sideways-scrolling card (the page's other tables 600 px), so Cost, Status and the edit / delete
-buttons are a swipe away. The phone-view convention prefers stacked cards. **Fix direction:** when the page is next touched,
-show each reward as a stacked card at phone width, from the designer's spec.
 
 ## Makes selling harder later (ADR 0035, parked)
 Each entry below is fine while the app serves one school, but each one makes ADR 0035 dearer to build. The rules that stop

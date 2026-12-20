@@ -152,7 +152,7 @@ the reason order, the Changes log words), `staffPointsList` (sort in the address
 codes in words, names, limits, the pill), `lastDay`, `rewardsHrUi` (view, leavers banner, "already delivered" line), `pointsApi` (a deduction is sent
 negative; what refreshes), `rowMenu`, `multiSearchSelect` (disabled / search-only rows), `deleteDialog` (`confirmDisabled`),
 `confirmDialog` (`loadingLabel`), `requireView` (`anyOf`), `grantPointsModal` (rendered for real: AC-PTS-116, 117 — a 4xx stops the run,
-status 0 / 5xx / a thrown non-`ApiError` drops that person), `pointsRewardsToDeliverCard` (AC-PTS-129), `managerAreas` (AC-PTS-130's
+status 0 / 5xx / a thrown non-`ApiError` drops that person), `managerAreas` (AC-PTS-130's
 Manager view tiles, and a tile's `anyView` equal to its page's `RequireView anyOf`), `notificationGroups` / `notificationList` /
 `notificationRefresh` / `notificationRoutes` (REWARD_REDEEMED), and the backend's `pointsLimits.parity` (each `POINTS_LIMITS` value
 against the server: amounts against `points.logic`, text limits against what `updateTransaction` / `updateRedemption` really refuse —
@@ -461,7 +461,7 @@ unit, `hr.points`, `security.pointsGrant` (over HTTP: Team Lead, a school-built 
 HR, HR Manager, an admin on the staff list, a leaver), `security.accessRoles`, `security.accessRules`, `security.ownership` (runs the
 route's `pointsGranter()` before `grantPoints` — the self-grant refusal lives in the gate now, not the handler),
 `security.defaultTeacher`, `notifications.logic` / `notifications.personal` (the deduction bell), `startup.pointsKinds`; frontend:
-`pointsProblem`, `pointsRewardsAddPage`). `hr.points`'s `ledgerRow` makes a negative row without a redemption `deducted`, as the app
+`pointsProblem`, `pointsItemForm`). `hr.points`'s `ledgerRow` makes a negative row without a redemption `deducted`, as the app
 does. The Leaderboard has its own paragraph below. Not tested yet: the one-time "Grant
 points" for school-built HR roles (BR-PTS-32, AC-PTS-20 middle clause) — not built, by ADR 0037 only if such roles exist; a deduction
 without a reason (AC-PTS-24, first clause — `label` is required by the grant schema; no test sends an empty one).
@@ -510,8 +510,8 @@ a delivered reward kept — the made-up code is built in the test the way the ol
 lists: HR and admin only). Frontend: `rewardPages` (a reward's page for a viewer and the owner, the catalogue list, a redeemed
 reward, `useRewardsViewer` / `link()` — `link()` adds only `?preview=1`; the person is the `:id` in the path, so the hub, its three
 screens and both reward pages each take it and keep the preview, checked on every row and Back fallback), `rewardPagesBack` (rendered with the real `TeacherTopBar`, its bell, More menu and
-manager areas mocked; the chevron is the way out, "Back to …" only on "Reward not found"), `pointsRewardsSettingsPreview`
-(manage lists, `?preview=1`), `pointsRewardsAddPage` (mocks the manage lists now). Not tested: a viewer is kept from the voucher
+manager areas mocked; the chevron is the way out, "Back to …" only on "Reward not found"), `pointsItemLists` (Settings
+reads the manage lists, never the staff ones). Not tested: a viewer is kept from the voucher
 code by the server only — the redeemed reward's page shows whatever code it's sent (`rewardPages` proves it shows none when the
 server sends none); the start-up clean-up compares under the column's case-insensitive collation, so an HR-typed code that
 matched a made-up one but for letter case would be cleared too (no test — not a realistic code).
@@ -580,10 +580,10 @@ reward; no `rmValue`, `…ByName` or `…ByUserId` property in the catalogue, th
 Team Lead, HR or an admin; the days still sent; voucher code and instructions to the owner only, never once cancelled (AC-PTS-69's
 server half); HR's replies and 409s keep the value and the names), `security.pointsRead` (a Team Lead gets `instructions: null`),
 `hr.pointsDummy` (the seed copies the value), `startup.pointsKinds` (the scratch database drops both `rmValue` columns: first start adds
-them, nullable, in place). Frontend: `rmValue` (`rmValueProblem` / `rmValueUnfinished` / `formatMoney`), `pointsRewardsAddPage` (grey /
+them, nullable, in place). Frontend: `rmValue` (`rmValueProblem` / `rmValueUnfinished` / `formatMoney`), `pointsItemForm` (grey /
 amber / red lines read through `aria-describedby`, colours as `rgb(…)`, the PATCH without `rmValue`, the server's words under the field,
-"Saving…"; field names start with the label — the hint is inside the `<label>`, so match `/^RM value/`), `pointsRewardsRmValueList`
-(fakes `useIsMobile`; `scrollIntoView` and `matchMedia` don't exist in jsdom — the "Show rewards" test sets both). Proved able to fail
+"Saving…"; a box is named by its label alone — its hint and problem are read through `aria-describedby`, hint first), `pointsItemLists` (the
+RM value column, "Not set", the note). Proved able to fail
 (2026-12-17) by breaking each guarded line in the app and restoring it. Not tested: the desktop two-column / phone one-column form grid
 and the phone value line's position (layout — no jsdom layout); the staff pages showing no RM figure (they get none from the server,
 which is what's pinned); the Settings preview as its own path (it reads the same staff endpoints as HR / an admin).
@@ -636,6 +636,25 @@ send `cache-control: max-age=0` with it. jsdom has no `URL.createObjectURL` / `r
 real ones back, since unmounting revokes. Proven able to fail by breaking 39 lines of app code in memory (a Vite plugin in a throwaway
 vitest config; no file changed). Not tested: the pictures' look in a real browser (drawn size, crop, the missing colour ring: only the
 styles are pinned); the browser's own cache sending `If-None-Match`; the links behind the production CDN.
+
+Onboarding lists kept off staff records (staff-onboarding.md, first non-negotiable; ADR 0043 piece 1): `security.onboardingLists` (over
+HTTP as the joiner, HR Director, Finance Manager and an admin: the staff list, pay for all and for one, and the replies to add, edit,
+hire and approve carry neither list but still `onboardingCompleted`; `GET /staff-onboarding` and `my-onboarding` are unchanged). One test
+opens **every GET route** in the route map as the joiner and looks for the wording of HR's tasks about them, so a new route that sends a
+whole Teacher row to its owner fails it. Proven able to fail in memory: the old code as a whole, each of its four places alone, only one
+list left out, `onboardingCompleted` dropped too, and each onboarding request answering wrongly. `GET /api/settings` sends HR's
+checklist **as set up in Settings** only to those who may change it: the joiner, a Team Lead and Finance get exactly an admin's reply
+minus that key; HR Manager, HR Director and an admin still get it; the sweep looks for its wording too. Not covered: replies to changes
+(POST / PUT) made by the joiner themselves.
+
+Settings → Earning rules and Settings → Rewards (points-rewards.md §6.11, BR-PTS-138 to 147; AC-PTS-35, 96, 155 to 161): `pointsItemForm`
+(the form), `pointsItemPage` (in and out of it: old addresses, Save / Cancel / Back, a slow save, an older cached list; its copy of the
+routes is checked against `App.tsx`), `pointsItemLists` (both lists; `SettingsLayout` for who may open them — its sidebar draws only
+inside an `overflow-y: auto` box and needs a `ResizeObserver`), `settingsNav` (menu, search, access), `grantPointsModal` ("Add rules"),
+`staffPointsPage` ("See Aisyah's Rewards page"). On the server nothing changed: `security.pointsRead` and `security.httpMatrix` keep both
+manage lists to whole-school HR and admins. `MemoryRouter` keys: only the first of `initialEntries` counts as "opened directly". Proven
+able to fail in memory. Not tested: AC-PTS-162 (the preview isn't retired yet — `rewardPages` still pins it) and AC-PTS-163 (nothing is
+lost: the split has no migration or server change to test); spacing and look (no jsdom layout).
 
 Points from above in the reporting line, and the Leaderboard per person (FB-102; points-rewards.md §6.10, BR-PTS-113 to 131;
 AC-PTS-131 to 137, 140 to 146; ADR 0042). Backend: `points.logic` (unit: `pointsRefusalOf` / `pointsChangeRefusal` /

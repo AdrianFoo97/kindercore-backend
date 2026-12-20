@@ -1,10 +1,9 @@
 # Task categories kept in Settings — Requirements
 
-- **Status:** Built (v1.218.0): on the test site, not yet in production. The user answered questions 1 to 3 on 2026-11-30.
-  BR-TCAT-18's stripes and icon on the staff app's day grid and Next up were missing from v1.218.0; now built (2026-12-01,
-  not yet committed), shipping with the next version.
+- **Status:** **Built (v1.218.0), in production.** BR-TCAT-18's stripes and icon on the staff app's day grid and Next up
+  followed in v1.219.0, also in production. The user answered questions 1 to 3 on 2026-11-30.
 - **Owner (business):** Whoever plans the timetable (anyone with access to Settings → Operations → Task categories)
-- **Last updated:** 2026-12-01
+- **Last updated:** 2026-12-20
 - **Related:** `operations-planner.md` (tasks, BR-PLAN-5, 11, 34, 36; task setup in one place, BR-PLAN-45, 46); `school-lists.md`
   (tasks are school-wide, BR-LIST-3, 15); backlog FB-16. `item-colours.md` (agreed 2026-11-30): a category's colour
   is set by the system, with Change colour, apart from subjects' colours (BR-TCAT-4, 18).
@@ -252,3 +251,4 @@ None. Changing a category's colour doesn't notify staff; they simply see the new
 | 2026-12-01 | As built (v1.218.0, on the test site, not yet in production). **Status: Built (v1.218.0).** BR-TCAT-19 and AC-TCAT-18 reworded to match the build (tester's finding): searching Settings for "tasks" finds the Task categories page with its usual description; the note that tasks are set up in the Planner is on the page itself, not in the search result (designer's spec; house rule: no taglines). Edge case: the old Settings → Tasks address opens Task categories. Found not built: BR-TCAT-18's stripes and icon on the staff app's day grid and Next up (reported; rule unchanged). |
 | 2026-12-01 | BR-TCAT-18 on the staff app (stripes and icon on the day grid and Next up) built, not yet committed; status updated. |
 | 2026-12-14 | Pointer: access to task categories (BR-TCAT-3 and its actor) is moving from the Tools module to the "Plan the timetable" access function, with the rest of planning (`operations-planner.md` BR-PLAN-47, 48, agreed 2026-12-14). Who keeps the list is otherwise unchanged. |
+| 2026-12-20 | Status corrected: in production (v1.218.0; stripes v1.219.0). No rule changed. |
