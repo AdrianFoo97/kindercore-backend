@@ -15,6 +15,8 @@ import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolN
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
+import { CORE_VALUES_SETTING, coreValueNamesProblem } from '../services/coreValues.logic.js';
+import { saveCoreValues } from '../services/coreValues.service.js';
 import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
 import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
 
@@ -63,12 +65,22 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
   res.json(result);
 }
 
+/** A setting's key as the code writes it. The database also matches capitals and accents, which would slip past the checks below. */
+const SETTING_KEY = /^[a-z0-9_.-]+$/;
+
 export async function updateSetting(req: Request, res: Response): Promise<void> {
   const { key } = req.params;
+  if (!SETTING_KEY.test(key)) { res.status(400).json({ message: 'That setting doesn’t exist.' }); return; }
   // `secret.*` settings have their own endpoints (e.g. /api/admin/attendance-reader)
   // that hash what they store — never write them raw through this generic route.
   if (key.startsWith('secret.') || key === TALENT_MATRIX_SETTING) {
     res.status(403).json({ message: 'This setting can only be changed from its own settings page.' });
+    return;
+  }
+
+  // Core values keep lasting ids through their own save (ADR 0044): a page from before that would send bare names.
+  if (key === CORE_VALUES_SETTING) {
+    res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
     return;
   }
 
@@ -128,4 +140,24 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
     try { await ensureBranchIds(); } catch (e) { console.warn('[branches] Assigning unassigned rows skipped:', e instanceof Error ? e.message : e); }
   }
   res.json({ key, value: val });
+}
+
+const coreValuesSchema = z.object({
+  values: z.array(z.object({ id: z.string().optional(), name: z.string() })).max(100),
+  /** The list as the screen loaded it, so a save never undoes someone else's change. */
+  before: z.array(z.object({ id: z.string(), name: z.string() })),
+});
+
+/** PUT /api/settings/company_core_values — the whole list (Admins): 400 with the reason, 409 when it changed meanwhile. */
+export async function putCoreValues(req: Request, res: Response): Promise<void> {
+  const parsed = coreValuesSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  const problem = coreValueNamesProblem(parsed.data.values.map(v => v.name));
+  if (problem) { res.status(400).json({ message: problem }); return; }
+  const saved = await saveCoreValues(parsed.data);
+  if (!saved) {
+    res.status(409).json({ code: 'CORE_VALUES_CHANGED', message: 'Someone else changed the core values. Cancel to see the latest list, then make your change again.' });
+    return;
+  }
+  res.json({ key: CORE_VALUES_SETTING, value: saved });
 }

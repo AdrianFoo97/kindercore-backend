@@ -213,7 +213,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
 
   it('the company, integrations, AI, departments and team & access stay Admin-only', () => {
     for (const [m, p] of [
-      ['PUT', '/api/ai/settings'], ['PATCH', '/api/google/calendar'], ['PUT', '/api/salary/departments/:departmentId'],
+      ['PUT', '/api/ai/settings'], ['PUT', '/api/settings/company_core_values'], ['PATCH', '/api/google/calendar'], ['PUT', '/api/salary/departments/:departmentId'],
       ['POST', '/api/auth/invite'], ['PUT', '/api/auth/users/:id/auth-roles'], ['POST', '/api/auth-roles'],
     ] as const) {
       expect(gateOf(m, p), `${m} ${p}`).toEqual(['adminMiddleware']);

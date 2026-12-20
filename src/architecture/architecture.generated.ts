@@ -3863,6 +3863,16 @@ export const ARCHITECTURE: Architecture = {
           "controller": "settings.controller"
         },
         {
+          "method": "PUT",
+          "path": "/api/settings/company_core_values",
+          "middleware": [
+            "authMiddleware",
+            "adminMiddleware"
+          ],
+          "handler": "putCoreValues",
+          "controller": "settings.controller"
+        },
+        {
           "method": "PATCH",
           "path": "/api/settings/:key",
           "middleware": [
@@ -5777,6 +5787,8 @@ export const ARCHITECTURE: Architecture = {
         "branches.logic",
         "branches.service",
         "checklist.logic",
+        "coreValues.logic",
+        "coreValues.service",
         "messageTemplates.logic",
         "schoolEventStages.logic",
         "schoolNews.logic",
@@ -6197,6 +6209,20 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "coreValues.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "coreValues.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SystemSetting"
+      ]
     },
     {
       "id": "days.logic",

@@ -92,6 +92,10 @@
   A new reward or redemption read that staff can call goes through one of them; HR's lists add the value explicitly.
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
+- **A setting's key is checked before any rule about it:** `PATCH /api/settings/:key` refuses a key outside `[a-z0-9_.-]` with
+  400. The database matches keys whatever their capitals or accents, so `SECRET.…` or `Talent_Matrix` would get past a check
+  written in lower case and still reach the real row. Any new endpoint that takes a setting's key needs the same check.
+- **The core values** (`company_core_values`) are changed only by admins, through their own `PUT` (ADR 0044); `PATCH` is 409.
 - **`GET /api/settings` goes to every signed-in user** — a setting staff could use to work out their own appraisal standing
   (today `talent_matrix`: box names, cut-offs, section tags) is kept off it, refused on `PATCH` (403) and served by its own
   gated endpoints (`GET` / `PUT /api/appraisal-analysis/matrix-setting` and `PUT …/matrix-setting/forms/:familyId`, all

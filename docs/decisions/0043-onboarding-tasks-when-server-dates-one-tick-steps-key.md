@@ -1,8 +1,8 @@
 # 0043. Onboarding tasks store a When; the server works out the dates; a tick saves one task and is refused if the steps changed
 
 - **Status:** Accepted (user 2026-12-20: due times, pages for HR and for staff, the pop-up kept for students, "Before
-  start"; technical design by the architect). **Being built:** piece 1 built 2026-12-20
-  (not committed), the rest not yet. FB-109, `requirements/staff-onboarding.md` (BR-ONB-1 to 47).
+  start"; technical design by the architect). **Being built:** piece 1 built and
+  committed 2026-12-20 (backend `c891425`), the rest not yet. FB-109, `requirements/staff-onboarding.md` (BR-ONB-1 to 47).
   Follows 0003, 0004 and 0009. The reminders follow 0023.
 - **Recorded:** 2026-12-20
 

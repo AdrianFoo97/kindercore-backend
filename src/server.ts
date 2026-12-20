@@ -19,6 +19,7 @@ import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
 import { ensureBranchIds } from './services/branches.service.js';
+import { ensureCoreValueIds } from './services/coreValues.service.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, onLeaderboardByCareerStep, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
@@ -3458,6 +3459,10 @@ runMigrations()
   .then(() => ensureBranchIds()
     .then(r => { if (r.named || r.classes || r.subjects || r.blocks || r.teachers) console.log(`[migrate] Branches: ${r.named} given an id; under the first branch: ${r.classes} class(es), ${r.subjects} subject(s), ${r.blocks} timetable block(s), ${r.teachers} teacher(s)`); })
     .catch(e => console.warn('[migrate] Branch ids skipped:', e?.message ?? e)))
+  // Core values get lasting ids, so earning rules stay linked through a rename (ADR 0044).
+  .then(() => ensureCoreValueIds()
+    .then(named => { if (named) console.log(`[migrate] Core values: ${named} given an id`); })
+    .catch(e => console.warn('[migrate] Core value ids skipped:', e?.message ?? e)))
   // P&L import: payroll lines are skipped unless someone changes the rule (pnlImport.logic).
   .then(() => ensureDefaultImportRules()
     .catch(e => console.warn('[migrate] Default import rules skipped:', e?.message ?? e)))
