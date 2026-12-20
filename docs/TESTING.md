@@ -592,7 +592,7 @@ The staff Rewards hub and its three screens (BR-PTS-61 to 71, 75, 132 to 137; AC
 `rewardPages`, `rewardPagesBack`, `rewardsViewer` (`oldViewPath`), `teacherNavigation` (the three screens' titles); backend
 `notifications.logic` / `notifications.personal` for the `rewards/history` link). `rewardPages` renders the pages on a copy of
 App.tsx's Rewards routes (one test reads App.tsx to check it has them) — `rewards` (the hub), `rewards/catalog`
-(`RewardsAllPage`, also the old Redeem rewards address — no redirect any more), `rewards/past`, `rewards/history` — and fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as
+(`RewardsAllPage`, the Rewards catalogue; the old All rewards and Redeem rewards address), `rewards/past`, `rewards/history` — and fakes IntersectionObserver for the 20-at-a-time lists (`reachEnd()`, as
 `noticeBoardLength`). Its faked points requests count each call (`api.calls`) and record whose id they were asked for
 (`api.askedFor`): "the hub asks for no list", "an old `?view=` link asks for nothing on Rewards before it moves on" and "a viewer's
 screens ask for the person's points, never their own" are read from them. Back is played with `navigate(-1)` from a link outside
@@ -687,3 +687,21 @@ its own — without it the controller refuses with the same "Granting points isn
 pins the gate on the route); AC-PTS-141's "B can redeem" while off the board (the balance and totals are checked, not a redeem); the
 carry-over on MariaDB (only `check-migrations.cjs` before a production push); the screens (AC-PTS-138, 139, 141's wording, 147) are
 the frontend's.
+
+Core values with lasting ids (points-rewards.md §6.13 piece 1: BR-PTS-154, 156 to 158, 162; AC-PTS-174 (server), 177; ADR 0044): backend
+`coreValues.logic` (the rules), `settings.coreValues` (over HTTP: who may save, stale / unknown / repeated ids, names, two admins at
+once, the general save refusing the key however it's written, start-up) and the `PUT` in `security.accessRules`'s Admin-only list;
+frontend `companyCoreValues` (the page's Core Values and Mission cards). "Nothing was stored" compares the row's value **and** its
+`updatedAt`. The tests never use the dev database's own core values. Not tested: the rest of §6.13 (linking rules to values) isn't built.
+
+The Rewards page, the catalogue's cards and redeeming from them (points-rewards.md §6.12: BR-PTS-148 to 151, 200 to 203; AC-PTS-164 to 169, 211
+to 222): `rewardPages` (the hub and the lists), `rewardsRedeem` (its fake server takes the points off and refuses, so a screen is checked
+against what the server has now; `learn()` is the screen fetching again), `confirmDialog` (Return held down) and `toastTypes` (a
+second message's own 5 seconds). "Two confirms in the same moment" clicks the button itself twice inside one `act`, before React
+redraws: `fireEvent.click` twice would only test the switched-off button. Not tested: AC-PTS-170 (two by two and two across at 360 px, no
+sideways scrolling: jsdom has no layout, so it is checked in a browser) and AC-PTS-223 (not built).
+
+Staff Timetable → By class opens on the class taught now or next (operations-planner.md BR-PLAN-77, AC-PLAN-96 to 99): `staffTimetableView`
+(`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a
+failed load, and that a picked class wins) and backend `staffTimetable` (each block's `classId`). `timetableByClass` fakes `Date` and
+`setInterval` only, so `vi.advanceTimersByTime` moves the clock and the page's own ticks while `waitFor` still runs.

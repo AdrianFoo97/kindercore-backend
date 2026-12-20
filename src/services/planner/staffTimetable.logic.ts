@@ -29,7 +29,8 @@ export interface MyBlock {
   kind: 'lesson' | 'task';
   /** Subject or task name ("Lesson" when the subject isn't set yet). */
   title: string; color: string; icon: string | null;
-  className: string | null; branchName: string;
+  /** The class it's for (two branches may each have an "N1", so By class picks by id). */
+  classId: string | null; className: string | null; branchName: string;
 }
 
 export interface ClassBlock {
@@ -54,13 +55,14 @@ export function myTimetable(teacherId: string, published: PublishedTimetable[], 
       if (!teachersOnBlock(b).includes(teacherId)) continue;
       const task = b.taskId ? l.tasks.get(b.taskId) : undefined;
       const subject = b.subjectId ? l.subjects.get(b.subjectId) : undefined;
+      const cls = b.classroomId ? l.classes.get(b.classroomId) : undefined;
       out.push({
         dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
         kind: b.taskId ? 'task' : 'lesson',
         title: task?.name ?? subject?.name ?? (b.taskId ? 'Task' : 'Lesson'),
         color: task?.color ?? subject?.color ?? NO_SUBJECT_COLOR,
         icon: task?.icon ?? null,
-        className: b.classroomId ? l.classes.get(b.classroomId)?.name ?? null : null,
+        classId: cls ? b.classroomId : null, className: cls?.name ?? null,
         branchName: t.branchName,
       });
     }

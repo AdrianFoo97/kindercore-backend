@@ -5,7 +5,7 @@ import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
-// Who may open someone's Rewards, All rewards, Past rewards and Point history screens by their address (points-rewards.md
+// Who may open someone's Rewards, Rewards catalogue, Past rewards and Point history screens by their address (points-rewards.md
 // BR-PTS-33, 137; AC-PTS-154), over real HTTP. The screens read three things about a person — the balance, the reward
 // list and the points history — and the server refuses all three alike, so no screen can show what Rewards wouldn't.
 //

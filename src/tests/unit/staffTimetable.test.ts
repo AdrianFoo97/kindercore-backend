@@ -27,8 +27,15 @@ describe('Staff timetable — what each person sees', () => {
       '0 540 Math P1 Bukit Indah', '0 720 Lunch Break - Skudai', '1 540 Math N1 Skudai',
     ]);
     expect(mine.find(b => b.kind === 'task')?.icon).toBe('utensils');
+    // Each lesson says which class it's for by id, as two branches may each have an "N1"; a duty has none.
+    expect(mine.map(b => b.classId)).toEqual(['p1', null, 'n1']);
     // Ben's own art lesson never appears in Amy's.
     expect(mine.some(b => b.title === 'Art')).toBe(false);
+  });
+
+  it('names no class on a block whose class is gone, by name or by id', () => {
+    const gone: PublishedTimetable = { ...skudai, blocks: [block({ teacherId: 'amy', subjectId: 'math', classroomId: 'closed' })] };
+    expect(myTimetable('amy', [gone], l).map(b => [b.title, b.classId, b.className])).toEqual([['Math', null, null]]);
   });
 
   it('shows a class’s lessons with who teaches them — a placeholder teacher is never named', () => {
