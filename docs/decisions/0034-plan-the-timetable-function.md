@@ -1,6 +1,6 @@
 # 0034. Planning the timetable is an Operation function (`OPERATION_TIMETABLE_PLAN`), no longer the Tools module; a planner sees a planning row of colleagues and changes only planning fields
 
-- **Status:** Accepted (built 2026-12-14, not committed or released; proposed 2026-12-14 from
+- **Status:** Accepted (built 2026-12-14, `6baa9e6`, in production; proposed 2026-12-14 from
   `requirements/operations-planner.md` BR-PLAN-47 to 59, AC-PLAN-54 to 72; the user asked "supervisor should be able to plan
   the timetable"). The one-time grant is **not built**: it waits on the user's check of test and production (Choice 2).
   **Extends 0002** (a new function, a module losing a meaning), follows **0026** (one function per gate, no "either-or"

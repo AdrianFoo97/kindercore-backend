@@ -63,9 +63,11 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
+- **Two saves at the same moment** are ordered by the database, never by a pause: `waitingOrDone(request)` (`lockWaits.ts`) returns once a
+  request is really waiting for a lock in the test database, or has finished.
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
   server runs in the test's own process).
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
@@ -692,7 +694,18 @@ Core values with lasting ids (points-rewards.md §6.13 piece 1: BR-PTS-154, 156 
 `coreValues.logic` (the rules), `settings.coreValues` (over HTTP: who may save, stale / unknown / repeated ids, names, two admins at
 once, the general save refusing the key however it's written, start-up) and the `PUT` in `security.accessRules`'s Admin-only list;
 frontend `companyCoreValues` (the page's Core Values and Mission cards). "Nothing was stored" compares the row's value **and** its
-`updatedAt`. The tests never use the dev database's own core values. Not tested: the rest of §6.13 (linking rules to values) isn't built.
+`updatedAt`. The tests never use the dev database's own core values.
+
+Earning rules and Rewards settings (points-rewards.md §6.13 linking, §6.16: BR-PTS-152 to 157, 162, 163, 207 to 217; AC-PTS-171 to 176, 181,
+182, 226 to 230, 232 to 241; ADR 0044, 0046). Backend: `hr.pointsRuleValues` (links, the in-use question, both orders of "link" against
+"remove"), `hr.pointsUsage` (the counts with the clock at 01:30 on 1 January in Malaysia, the **exact fields** staff and HR are sent,
+one field saved at a time, deleting), `hr.pointsRmValues` (never overwrites, two people at once), `startup.pointsSettings`,
+`pointsSettings.logic`, `coreValues.logic`; their people are in `pointsSettingsPeople.ts`. Frontend: `pointsListChanges` (switch, stock,
+counts, delete question, order, table or rows), `rmValuesPage`, `pointsItemForm` / `pointsItemPage`, `companyCoreValues` (the question,
+leaving while it saves), `earnPointsPage`. The list pages are a table only from 1200 px and jsdom is 1024 px wide: a test of the table
+sets `window.innerWidth`. A test of "put back when it can't be saved" also stops the list from answering, as a fresh list would hide a
+missing put-back. Not tested: how it looks (column widths, wrapping, that rows don't move: jsdom has no layout, only the order on the
+page is checked) and the parts not built: AC-PTS-178 to 180 (values on a grant) and 231 (FB-115).
 
 The Rewards page, the catalogue's cards and redeeming from them (points-rewards.md §6.12: BR-PTS-148 to 151, 200 to 203; AC-PTS-164 to 169, 211
 to 222): `rewardPages` (the hub and the lists), `rewardsRedeem` (its fake server takes the points off and refuses, so a screen is checked

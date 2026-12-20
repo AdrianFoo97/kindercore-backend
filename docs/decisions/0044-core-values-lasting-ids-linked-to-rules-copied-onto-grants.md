@@ -2,7 +2,9 @@
 
 - **Status:** Accepted (user 2026-12-20: rules link to core values, core values replace Category, names show in points
   history, a grant from a deleted rule is refused, the server takes a rule grant's points and name from the rule; technical
-  design by the architect). **Being built:** piece 1 built 2026-12-20 (v1.255.0), the rest not yet.
+  design by the architect). **Being built:** piece 1 built 2026-12-20 (v1.255.0, `21c9ed5`), on
+  the test site, not in production; pieces 2 and 3 built in 1.257.0 (2026-12-21) with FB-119 (0046), not yet on the test site;
+  4, 4b and 5 not built.
   Piece 4b adds the same price check to redeeming a reward (FB-118, BR-PTS-204).
   Follows 0004, 0009, 0021, 0037 and 0042.
 - **Recorded:** 2026-12-20
@@ -82,14 +84,20 @@ Dropping it at once would break an old server still running during the deploy, b
 are not turned into core values; existing rules start with none. A **reward's** category is a separate field and stays.
 
 ## Build order
-Each piece is reviewed, tested and committed alone. Piece 1 goes to the test site by itself; 1 to 4 still go to
-production together.
+Changed 2026-12-21: the Settings lists and form are being redesigned (FB-119, 0046), so the two are built as one run, in this
+order. Building the old piece 3 first would mean drawing those screens twice. Piece 1 went to the test
+site by itself; 2 to 3, with all of FB-119, were built as 1.257.0 and go there together; 1 to 4 still go to production together.
 
-| # | Piece |
+| Piece | What |
 |---|---|
-| 1 | **Built 2026-12-20 (v1.255.0).** Core value ids: the start-up step, the new save, and the Company card (both repos together, as the data changes shape) |
-| 2 | Links on rules in the backend, with the clean-up on removal; the code stops using Category |
-| 3 | Screens: the rule form, the Earning rules list, How to earn points |
+| 1 | **Built 2026-12-20 (v1.255.0, `21c9ed5`).** Core value ids: the start-up step, the new save, and the Company card (both repos together, as the data changes shape) |
+| 2 | **Built in 1.257.0.** Server: links on rules, with the clean-up on removal; the code stops using Category |
+| FB-119 A | **Built in 1.257.0.** Server: how often each rule and reward is used (0046) |
+| FB-119 B | **Built in 1.257.0.** Server: setting missing RM values (0046) |
+| FB-119 C | **Built in 1.257.0.** The form, with the core values picker; Settings → Company asks before removing a value that rules use |
+| FB-119 D | **Built in 1.257.0.** Both lists; core values take Category's place |
+| FB-119 E | **Built in 1.257.0.** The missing RM values page (0046) |
+| 3 | **Built in 1.257.0.** How to earn points shows core values, A to Z within the same points (the form and the list moved to C and D) |
 | 4 | Grants from the rule; `coreValues` and `createdByUserId` on the row; names in staff and HR history; the dummy points tool |
 | 4b | A redeem sends the price the person saw (FB-118): server and `useRedeem` together. Own commit; needs nothing from 1 to 4 |
 | 5 | A later release: drop `PointsEarningRule.category` |

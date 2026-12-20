@@ -124,9 +124,11 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Points ledger | `controllers/points.controller.ts` (rules, rewards, grants, history) and `controllers/redemptions.controller.ts` (redeem, HR's moves and cancel), sharing `controllers/pointsShared.ts` (`computeBalance`, `lockTeacherLedger`, `todayISO`, `ensureTeacher`, `refuse`, `reasonField`). Manual grant only — ADR 0006. Balance changes under `lockTeacherLedger` — that person's Teacher row `FOR UPDATE`; any other ledger writer takes the same row lock first — the test-only dummy-points seed locks every Teacher row in id order; a redemption's own row is locked after it — a cancel takes the ledger lock, then the redemption `FOR UPDATE`; a status move with no balance change locks only the redemption. Ledger kinds and sums, the balance replay, what a corrected row first said and a valid RM value: pure `services/points.logic.ts` (`LEDGER_KINDS`, `totalBalance`, `replayBalances`, `firstVersions`, `isRmValue` / `RM_VALUE_MAX` — browser mirror `rmValueProblem` / `RM_VALUE_MAX` in the frontend's `api/points.ts`; kept in step by `src/tests/unit/rmValue.parity.test.ts`). A ledger row leaves the server only as `ledgerColumns` (every column but the writer's email). The one grant kind is `EARNED_KIND` (also the board's `earnedIn`); HR's staff list is `services/pointsStaff.service.ts` (`staffPointsFor`) over pure `pointsStaffRows` / `latestGrantByPerson`. Who may change whose points is the next row | Settings → Earning rules and Settings → Rewards, HRMS → Staff Points and Rewards to Deliver (`pages/hr/`), the staff Rewards pages and Leaderboard (the staff app's Ranking tab, `/teachers/:id/leaderboard`) (ADR 0037) |
 | Who may grant, deduct, correct or remove someone's points (never one's own or a leaver's, admins included; admins anyone else; otherwise "Grant points" and above them in Reports to) and why not | pure `services/points.logic.ts` `pointsRefusalOf` (the reason kind: `own` / `left` / `noGrant` / `noManager` / `notInLine`) and `pointsChangeRefusal` (the 403 words); its facts from `services/pointsAccess.service.ts` (`holdsGrantPoints`, `pointsActorOf`, `pointsTargetOf`). Screens get the kind (`changeRefusal`), never its inputs; the browser words it in the frontend's `pages/hr/points/pointsHrUi.tsx` `refusalText` | `pointsGranter()`; `pointsCorrector()` (function pre-gate) then `changeAdjustment` on the row's owner; each `GET /api/points/staff` row and `GET /teachers/:id/points`' `viewer` (ADR 0042) |
 | Who is current staff / has left (an active record whose Last Working Day hasn't passed, Malaysian day; a removed record counts as left) and their Last Working Day as a Malaysian date | `services/staffAccess.service.ts` `isCurrentStaff` (on `hasLeft`), `lastWorkingDayOf`; `plannerStaff.logic.ts` re-exports `isCurrentStaff` | Planner staff, reports-to (`reportsTo.service.ts`), the dummy-points seed, points (grant / correct refusals, HR's staff list and person page, HR's redemptions list, the `REWARD_REDEEMED` bell). **Still on `hasLeft` alone** (a removed record isn't "left" there): sign-in and the session check, personal tasks, the Leaderboard's All time board, an event's person in charge — `KNOWN-DEBT.md` |
-| The company's core values: `[{ id, name }]` with lasting ids (a rename keeps the id), what makes a list unsavable, and its one save path (row lock, 409 if the list changed since it was loaded) | `services/coreValues.logic.ts` + `services/coreValues.service.ts` (`saveCoreValues`; `ensureCoreValueIds` at start-up) — ADR 0044, piece 1 built 2026-12-20 (v1.255.0), rules not linked yet | `PUT /api/settings/company_core_values` (Settings → Company) |
+| The company's core values: `[{ id, name }]` with lasting ids (a rename keeps the id), what makes a list unsavable, its one save path (row lock, 409 `CORE_VALUES_CHANGED` if the list changed since it was loaded, 409 `CORE_VALUES_IN_USE` while earning rules use a removed value the admin hasn't agreed to take off them), and which values a rule is linked to. Lock order: the setting row, then the rules | `services/coreValues.logic.ts` (`linkedCoreValues`, `removalFromRules`) + `services/coreValues.service.ts` (`saveCoreValues`, `lockCoreValues`; `ensureCoreValueIds` at start-up) — ADR 0044; grants don't keep them yet (piece 4) | `PUT /api/settings/company_core_values` (Settings → Company); the next row |
+| Earning rules and rewards as they're sent. HR's Settings: on or off, with how often each is used and what still needs delivering, counted on read. Staff: live ones only, columns named one by one, never the uses. Also saving a rule (409 `CORE_VALUES_GONE` when a chosen core value was removed) and setting missing RM values (`POST /api/points/manage/rewards/rm-values`; one set meanwhile is kept) | `services/pointsSettings.service.ts` (`managedRules`, `managedRewards`, `staffRules`, `staffRewards`, `createEarningRule`, `updateEarningRule`, `setMissingRmValues`) over pure `services/pointsSettings.logic.ts` (`usageOf`, `usageSince`) — ADR 0044, 0046 | `points.controller.ts`: `GET /api/points/manage/rules` and `/rewards`, every rule and reward create / edit reply, `GET /api/points/rules` and `/rewards` |
+| The order of earning rules (most points) and rewards (lowest cost), then A to Z | frontend `utils/pointsOrder.ts` (`byMostPoints`, `byLowestCost`; `onFirst` for Settings) | How to earn, the Rewards catalogue, Settings → Earning rules and Rewards, Set RM values |
 | Redeeming a reward: the question, the request and what is refreshed after it | frontend `pages/rewards/useRedeem.tsx` (`useRedeem`) | The catalogue's cards (`RewardsAllPage`) and the reward's own page (`TeacherRewardDetailsPage`) |
-| A row's ⋯ menu (icon + label items, separators, a red destructive last item, disabled items with their reason; an action sheet on phones) | frontend `components/common/RowMenu.tsx` (older pages still draw their own) | HRMS → Staff Points, a person's points page, Rewards to Deliver |
+| A row's ⋯ menu (icon + label items, separators, a red destructive last item, disabled items with their reason; an action sheet on phones) | frontend `components/common/RowMenu.tsx` (older pages still draw their own) | HRMS → Staff Points, a person's points page, Rewards to Deliver, Settings → Earning rules and Rewards |
 | An RM figure in the browser ("RM 1,116.56", always two decimals) | frontend `utils/money.ts` `formatMoney` (older copies: `KNOWN-DEBT.md`) | P&L import, Operating costs' import notices, Settings → AI's P&L reading compare, Settings → Rewards, `rmValueProblem` |
 | Who is in someone's team | `teamOf()`; loaded once per request by `lineBelow()` (`services/performanceScope.service.ts`), the one "everyone below me" loader | HRMS scope (`staffScopeFor`), `selfOrLineAbove` / `selfOrLineManager`, who may change points (`pointsActorOf`), appraisal stages, staff timetable |
 | What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
@@ -187,7 +189,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['points-hr', 'staff', 'current' \| 'left']` | HR's staff points list (`staffPointsKey(left)`, `api/points.ts`): HRMS → Staff Points and the Grant pop-up's people picker |
 | `['points-hr', 'redemptions', view]` | Rewards to Deliver, `view` = `open` / `delivered` / `cancelled` (`redemptionsKey(view)`) |
 | `['points-hr', 'redemption-summary']` | What's left to deliver (`REDEMPTION_SUMMARY_KEY`): Rewards to Deliver |
-| `['points-rules']`, `['points-rewards']` | Earning rules / catalog. Saving the core values invalidates `['points-rules']`, as rules will show their names (ADR 0044) |
+| `['points-rules']`, `['points-rewards']` | Earning rules / catalog. Saving the core values invalidates `['points-rules']`, as rules show their names (ADR 0044). Settings' lists are the same keys plus `'all'`, so refreshing the short key refreshes both |
 | `['points-standings', teacherId, period]` | Leaderboard; My Profile's photo notice (`current`). A photo upload or removal invalidates it |
 | `['staff-photo', teacherId, photoId]` | A colleague's photo on the Leaderboard (`StaffAvatar`; ADR 0038), `staleTime: Infinity`: a new upload is a new `photoId`. The link stays out of the key, so a new link never downloads it again |
 | `['teacher-appraisals', teacherId]` | Appraisal history + average |
@@ -341,7 +343,7 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   (`PlannerTaskCategory`; `controllers/task-categories.controller.ts`, pure `services/planner/taskCategories.logic.ts`). A task's
   colour is its category's, worked out on the server (`taskCategories.service.ts`); the browser never maps one. The Planner's
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
-- **Who may plan (built 2026-12-14, not released) — decision 0034; BR-PLAN-47 to 59.** The Operation function
+- **Who may plan (built 2026-12-14) — decision 0034; BR-PLAN-47 to 59.** The Operation function
   `OPERATION_TIMETABLE_PLAN` ("Plan the timetable"; built-in Supervisor, Operations Manager, Principal; admins), never the
   Tools module: `requireView` on every planner route, `plannerOrHr()` on the three HR shares (`GET /classrooms`,
   `GET /subjects`, `PUT /teachers/:id`), and the same function in `selfOrLineManager` and for `planner_lunch_minutes`. A
@@ -370,7 +372,7 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   - **Opening and publishing.** Opening a saved timetable keeps a not-planned person's blocks, marked. Publish, schedule,
     whole-week replace and copy-week refuse them (409 `NOT_PLANNED` with who and how many).
   - **Later** (`KNOWN-DEBT.md`): the rest of BR-PLAN-63, BR-PLAN-69's count across every timetable, and BR-PLAN-70 and 72.
-- **Personal tasks on the staff timetable (built 2026-12-14, not released) — decision 0033;
+- **Personal tasks on the staff timetable (built 2026-12-14) — decision 0033;
   `requirements/personal-tasks.md`.** Own `PersonalTask` table and `/api/teachers/:teacherId/personal-tasks` routes
   (`services/personalTasks.service.ts`, pure `personalTasks.logic.ts`), outside `services/planner/`; the Planner never reads
   them. A task sits on a weekday and time, every week, like a block, with no dates, inside the person's working hours
@@ -396,7 +398,7 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   `countToReach` / `countKeeping` in `pages/staffNotices/noticeDisplay.ts`). The count shown is in the address (`?shown=`)
   and the scroll place in history state (`pages/staffNotices/useShownRows.ts`, which Past notices uses too), so Back restores
   both; a fresh entry starts at 15. School news is marked seen only when its row is drawn.
-- **School news (§16–17, BR-NB-77 to 87; built 2026-12-15, not released):**
+- **School news (§16–17, BR-NB-77 to 87; built 2026-12-15):**
   - **How long it shows:** one setting, `school_news_show_days` (whole days 1–30, default 4; Settings → Students → School
     news; written by the Students module through `PATCH /api/settings/:key`, checked by `newsShowDaysProblem`). It is read
     once per request (`newsShowDaysSetting`, `schoolNews.service.ts`) and passed down, so Home, the board and the unread
@@ -407,7 +409,7 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
     the insert are one locked transaction (§3 Deadlock retry, ADR 0021), counted in the Malaysian month
     (`malaysiaMonthStart`, §4); hidden posts don't count. Bells go after the commit.
 
-### School events (FB-20) — built v1.225.0–v1.230.0, not released; decisions 0022–0026
+### School events (FB-20) — built v1.225.0–v1.230.0; decisions 0022–0026
 Requirement `requirements/school-events.md`. Two Operation functions (ADR 0026): **Plan** (`OPERATION_EVENTS_MANAGE`,
 "Plan school events"; Principal) and **Track** (`OPERATION_EVENTS_TRACK`; Supervisor, Operations Manager). Plan includes Track
 (§4). Pages: **Upcoming Events** `/operations/school-events` and the event page `/:eventId` (Track); **Event Planning**
@@ -435,7 +437,7 @@ in one transaction (ADR 0025). Staff open an event at
   on the locked row, claims with a conditional update, and writes the history line and bells in the same transaction
   (`notifyEachPerson(…, { tx })`, which rethrows inside a transaction). ADR 0023.
 
-### Talent matrix — built 2026-12-06, not released; decisions 0028, 0029
+### Talent matrix — built 2026-12-06; decisions 0028, 0029, 0030
 Requirement `requirements/appraisal-analysis.md` Part B. The only view on HRMS → Appraisal analysis (`/hr/appraisal-analysis`;
 the "Two sections" X–Y view of v1.216.0 was removed 2026-12-06, and an old `?view=` in a link is ignored):
 current staff in the asker's scope (never the asker) on the ticked forms, on a 3 × 3 grid, Values across, Performance up, from
@@ -497,7 +499,7 @@ who delivered or cancelled it as a name (`nameOf`, never the email) plus their u
 through `staffRedemptionView`, which also drops the two names and the RM value and sends the voucher code and HR's instructions
 to the owner only, and to nobody once cancelled (BR-PTS-70) — the dates stay). A reward has an RM value (`rmValue`, BR-PTS-26): required on create, changeable but never
 cleared (a reward made before B9 may stay null), copied onto each redemption at redeem (null if none, BR-PTS-15). Only
-whole-school HR and admins get it; the live catalogue staff read is `staffRewardColumns` (`points.controller.ts`). A ledger row likewise keeps who wrote it as a name (`createdByName`: the
+whole-school HR and admins get it; the live catalogue staff read is `staffRewards` (`pointsSettings.service.ts`, §4). A ledger row likewise keeps who wrote it as a name (`createdByName`: the
 granter, the owner for a redemption, the canceller for a refund, none for a lapse); `createdBy` (their email) stays in the table and is
 never sent (`ledgerColumns`). Point history (`GET /api/teachers/:id/points/transactions`) gives the person no name, note or
 `was`; a manager in the line gets the name and note; whole-school HR and admins also get `was`, what a corrected grant first
@@ -518,9 +520,9 @@ open `rewards/history` (`POINT_HISTORY`, `notifications.logic.ts`). Pay screens 
   `pointsStandings.service.ts` takes everyone ticked; 0037's career-step rule survives only in the one-time carry-over
   (§9). The All time board sends `team: null`.
 - Each person the board shows comes with `photo: { id, url } | null` (`withBoardPhotos`, `boardPhotos.service.ts`; null for no
-  photo or a leaver): their profile photo, by a link signed for the viewer (ADR 0038; built 2026-12-20, not released).
+  photo or a leaver): their profile photo, by a link signed for the viewer (ADR 0038; built 2026-12-20, on test, not in production).
 
-Releasing them (FB-102, ADR 0037) is built in pieces on `dev`; the HR side (server B10 / B11, screens F1–F3) was built
+Releasing them (FB-102, ADR 0037) is built in pieces; the HR side (server B10 / B11, screens F1–F3) was built
 2026-12-18:
 - **Staff Points** (HRMS → Compensation & Benefits; `/hr/points` and a person's page `/hr/points/:teacherId` with the Grant,
   Deduct, Correct and Changes pop-ups, `pages/hr/points/`). `GET /api/points/staff[?left=1]` behind `pointsReader()`

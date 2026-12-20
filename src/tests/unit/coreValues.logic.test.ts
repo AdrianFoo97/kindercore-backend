@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { coreValueNamesProblem, coreValuesOf, isUnreadable, nextCoreValues, withCoreValueIds } from '../../services/coreValues.logic.js';
+import {
+  coreValueNamesProblem, coreValuesOf, idsOrNone, isUnreadable, linkedCoreValues, nextCoreValues, removalFromRules, withCoreValueIds,
+} from '../../services/coreValues.logic.js';
 
-// The company's core values (Settings → Company): the rules on their own, no database (ADR 0044 piece 1; points-rewards.md
-// BR-PTS-156, 158, 162). Each value has a lasting id, which a rename or a move keeps.
+// The company's core values (Settings → Company): the rules on their own, no database (ADR 0044 pieces 1 and 2;
+// points-rewards.md BR-PTS-156 to 158, 162). Each value has a lasting id, which a rename or a move keeps; earning rules link
+// to it by that id.
 
 const INTEGRITY = { id: 'cv-1', name: 'Integrity' };
 const KINDNESS = { id: 'cv-2', name: 'Kindness' };
@@ -77,5 +80,35 @@ describe('Core values — the list to store for a save', () => {
   it('refuses an id that isn’t in the list, or the same id twice', () => {
     expect(nextCoreValues(stored, stored, [{ id: 'cv-9', name: 'Love' }], ids())).toBeNull();
     expect(nextCoreValues(stored, stored, [INTEGRITY, { id: 'cv-1', name: 'Honesty' }], ids())).toBeNull();
+  });
+});
+
+describe('Core values — the rules linked to them', () => {
+  const stored = [INTEGRITY, KINDNESS];
+
+  it('names a rule’s values in the company’s order, reads links stored as text, and leaves out a value that’s gone', () => {
+    expect(linkedCoreValues(stored, ['cv-2', 'cv-1'])).toEqual([INTEGRITY, KINDNESS]);
+    expect(linkedCoreValues(stored, '["cv-2"]')).toEqual([KINDNESS]);
+    expect(linkedCoreValues(stored, ['cv-9', 'cv-1'])).toEqual([INTEGRITY]);
+    for (const none of [null, undefined, [], 'not a list', {}]) expect(linkedCoreValues(stored, none), String(none)).toEqual([]);
+  });
+
+  it('stores each link once, and nothing rather than an empty list', () => {
+    expect(idsOrNone(['cv-1', 'cv-2', 'cv-1'])).toEqual(['cv-1', 'cv-2']);
+    expect(idsOrNone([])).toBeNull();
+  });
+
+  it('counts the rules using each removed value that the admin hasn’t agreed to take off — not one no rule uses (BR-PTS-157)', () => {
+    const rules = [{ id: 'a', coreValueIds: ['cv-1', 'cv-2'] }, { id: 'b', coreValueIds: '["cv-2"]' }, { id: 'c', coreValueIds: null }];
+    const inUse = (removed: typeof stored, agreed: string[]) => removalFromRules(removed, rules, agreed).inUse;
+    expect(inUse(stored, [])).toEqual([{ ...INTEGRITY, rules: 1 }, { ...KINDNESS, rules: 2 }]);
+    expect(inUse(stored, ['cv-2'])).toEqual([{ ...INTEGRITY, rules: 1 }]);
+    expect(inUse(stored, ['cv-1', 'cv-2'])).toEqual([]);
+    expect(inUse([{ id: 'cv-3', name: 'Love' }], [])).toEqual([]);
+  });
+
+  it('takes removed values off the rules that had them, keeping their other links, and leaves every other rule out', () => {
+    const rules = [{ id: 'a', coreValueIds: ['cv-1', 'cv-2'] }, { id: 'b', coreValueIds: ['cv-2'] }, { id: 'c', coreValueIds: ['cv-1'] }, { id: 'd', coreValueIds: null }];
+    expect(removalFromRules([KINDNESS], rules, ['cv-2']).changed).toEqual([{ id: 'a', coreValueIds: ['cv-1'] }, { id: 'b', coreValueIds: null }]);
   });
 });

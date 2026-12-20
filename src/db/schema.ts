@@ -437,7 +437,9 @@ export const pointsEarningRules = mysqlTable('PointsEarningRule', {
   label: varchar('label', { length: 191 }).notNull(),
   description: text('description'),
   amount: int('amount').notNull(),
-  category: varchar('category', { length: 20 }).notNull().default('other'),
+  // The core values it's linked to, by id (ADR 0044); null = none. The database still has an unused `category` column:
+  // an older server running during a deploy reads it, so it is dropped one release later.
+  coreValueIds: jsonColumn('coreValueIds'),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -479,7 +481,9 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   // null for a lapse, or when they had no name. Never their email.
   createdByName: varchar('createdByName', { length: 191 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
-});
+}, (t) => [
+  index('PointsTransaction_rule_idx').on(t.ruleId, t.kind, t.date),
+]);
 
 // Every correction or removal of a grant or deduction, append-only: written in the same transaction as the change,
 // never updated or deleted (BR-PTS-36). `newDelta` / `newLabel` are null when the row was removed.
@@ -533,6 +537,7 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   deliveredByUserId: varchar('deliveredByUserId', { length: 36 }),
 }, (t) => [
   index('RewardRedemption_status_idx').on(t.status, t.redeemedDate),
+  index('RewardRedemption_reward_idx').on(t.rewardId, t.status, t.redeemedDate),
 ]);
 
 export const teachers = mysqlTable('Teacher', {

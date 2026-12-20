@@ -1,6 +1,6 @@
 # 0040. Only a live appraisal form holds a position; a retired form keeps its positions as a record
 
-- **Status:** Accepted (user 2026-12-17); being built. Requirement: `requirements/appraisal-forms.md` (Agreed 2026-12-17;
+- **Status:** Accepted (user 2026-12-17); built 2026-12-17 (`18492d8`), in production. Requirement: `requirements/appraisal-forms.md` (Agreed 2026-12-17;
   BR-AF-1 to 11).
 - **Recorded:** 2026-12-17
 

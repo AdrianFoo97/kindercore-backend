@@ -749,6 +749,7 @@ async function runMigrations() {
       \`description\` TEXT NULL,
       \`amount\` INT NOT NULL,
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
+      \`coreValueIds\` JSON NULL,
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
@@ -784,7 +785,8 @@ async function runMigrations() {
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_pt_teacher\` (\`teacherId\`),
-      INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`)
+      INDEX \`PointsTransaction_kind_date_idx\` (\`kind\`, \`date\`, \`teacherId\`, \`delta\`),
+      INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)
     )`,
     // The correction log (BR-PTS-36): append-only, written with the change it records.
     `CREATE TABLE IF NOT EXISTS \`PointsTransactionChange\` (
@@ -829,7 +831,8 @@ async function runMigrations() {
       \`deliveredByUserId\` VARCHAR(36) NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_rr_teacher\` (\`teacherId\`),
-      INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`)
+      INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`),
+      INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)
     )`,
     // Free-text bug reports — any signed-in user can submit one (currently
     // only exposed from the teacher mobile app's Settings page), an admin
@@ -1652,6 +1655,11 @@ async function runMigrations() {
     // On the Leaderboard, per person (ADR 0042): added empty — NULL = not carried over yet — and made NOT NULL DEFAULT 1
     // by the carry-over below.
     `ALTER TABLE \`Teacher\` ADD COLUMN \`onLeaderboard\` TINYINT(1) NULL`,
+    // The core values an earning rule is linked to, by id (ADR 0044).
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`coreValueIds\` JSON NULL`,
+    // How often each rule and reward is used, for HR's Settings (ADR 0046): counted from the index alone.
+    `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)`,
+    `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */

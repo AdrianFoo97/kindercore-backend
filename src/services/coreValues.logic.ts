@@ -1,3 +1,4 @@
+import { parseList } from '../utils/jsonList.js';
 import { nameKey } from './branches.logic.js';
 
 // The company's core values (Settings → Company; ADR 0044). Each has a lasting id, so earning rules stay linked to it when
@@ -68,3 +69,33 @@ export function nextCoreValues(
   }
   return next;
 }
+
+/** The values a rule is linked to, in the company's order; a link to a value that isn't in the list is left out. */
+export function linkedCoreValues(values: CoreValue[], ids: unknown): CoreValue[] {
+  const linked = new Set(parseList(ids));
+  return values.filter(v => linked.has(v.id));
+}
+
+export interface RuleLinks { id: string; coreValueIds: unknown }
+export interface CoreValueInUse extends CoreValue { rules: number }
+
+/**
+ * What removing `removed` does to the rules linked to them: the values still in use that the admin hasn't agreed to take
+ * off (`confirmed`), and each linked rule with the links it keeps (null = none left).
+ */
+export function removalFromRules(removed: CoreValue[], rules: RuleLinks[], confirmed: string[]) {
+  const links = rules.map(r => ({ id: r.id, ids: parseList(r.coreValueIds) }));
+  const gone = new Set(removed.map(v => v.id));
+  const agreed = new Set(confirmed);
+  const inUse: CoreValueInUse[] = removed
+    .filter(v => !agreed.has(v.id))
+    .map(v => ({ ...v, rules: links.filter(r => r.ids.includes(v.id)).length }))
+    .filter(v => v.rules > 0);
+  const changed = links
+    .filter(r => r.ids.some(id => gone.has(id)))
+    .map(r => ({ id: r.id, coreValueIds: idsOrNone(r.ids.filter(id => !gone.has(id))) }));
+  return { inUse, changed };
+}
+
+/** Links as stored: each id once, and null rather than an empty list. */
+export const idsOrNone = (ids: string[]): string[] | null => (ids.length ? [...new Set(ids)] : null);

@@ -1,7 +1,7 @@
 # 0025. School event statuses simplified: Planning → Confirmed → Completed (worked out), or Cancelled; no Tentative, Share or Postponed; old rows moved once at start-up
 
-- **Status:** Accepted 2026-12-03 by the user (`requirements/school-events.md` §15.1). **Built** in the working tree on `dev`
-  (not yet committed). **Supersedes in part 0022** (the `POSTPONED` status, Postpone and "back on") **and 0024** (`TENTATIVE`,
+- **Status:** Accepted 2026-12-03 by the user (`requirements/school-events.md` §15.1). **Built**
+  2026-12-04 (v1.230.0, `98f4f6c`), in production. **Supersedes in part 0022** (the `POSTPONED` status, Postpone and "back on") **and 0024** (`TENTATIVE`,
   Share / Share plan, an overdue Tentative event). Everything else in 0022 and 0024 stands (told snapshot, version / 409,
   month as first / last day + `monthOnly`, stages, stage move, notes, Copy plan).
 - **Recorded:** 2026-12-03

@@ -9,6 +9,10 @@ import {
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { boardPhoto, withBoardPhotos } from '../services/boardPhotos.service.js';
+import {
+  createEarningRule, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
+  type MissingRmValue, type RuleSave,
+} from '../services/pointsSettings.service.js';
 import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
 import { myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage } from '../services/notifications.logic.js';
@@ -35,16 +39,11 @@ import { patchOf } from '../validators/patchOf.js';
 
 // Staff read only what's live; Settings reads everything through the Whole-school HR "manage" routes (ADR 0037).
 export async function listRules(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(pointsEarningRules)
-    .where(eq(pointsEarningRules.active, true))
-    .orderBy(desc(pointsEarningRules.createdAt));
-  res.json(rows);
+  res.json(await staffRules());
 }
 
 export async function listAllRules(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(pointsEarningRules)
-    .orderBy(desc(pointsEarningRules.createdAt));
-  res.json(rows);
+  res.json(await managedRules());
 }
 
 const ruleSchema = z.object({
@@ -52,7 +51,7 @@ const ruleSchema = z.object({
   label: z.string().min(1).max(191),
   description: z.string().max(2000).nullable().optional(),
   amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
-  category: z.string().min(1).max(20).optional(),
+  coreValueIds: z.array(z.string().min(1).max(36)).max(100).optional(),
   active: z.boolean().optional(),
 });
 
@@ -62,43 +61,28 @@ export async function createRule(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const now = new Date();
-  const id = randomUUID();
-  await db.insert(pointsEarningRules).values({
-    id,
-    icon: parsed.data.icon,
-    label: parsed.data.label,
-    description: parsed.data.description ?? null,
-    amount: parsed.data.amount,
-    category: parsed.data.category ?? 'other',
-    active: parsed.data.active ?? true,
-    createdAt: now,
-    updatedAt: now,
-  });
-  const [created] = await db.select().from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
-  res.status(201).json(created);
+  sendSavedRule(res, await createEarningRule(parsed.data), 201);
 }
 
 export async function updateRule(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
   const parsed = patchOf(ruleSchema).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select().from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
-  if (!existing) { res.status(404).json({ message: 'Rule not found' }); return; }
-  await db.update(pointsEarningRules).set({
-    ...(parsed.data.icon !== undefined ? { icon: parsed.data.icon } : {}),
-    ...(parsed.data.label !== undefined ? { label: parsed.data.label } : {}),
-    ...(parsed.data.description !== undefined ? { description: parsed.data.description ?? null } : {}),
-    ...(parsed.data.amount !== undefined ? { amount: parsed.data.amount } : {}),
-    ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
-    ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
-    updatedAt: new Date(),
-  }).where(eq(pointsEarningRules.id, id));
-  const [updated] = await db.select().from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
-  res.json(updated);
+  sendSavedRule(res, await updateEarningRule(req.params.id, parsed.data), 200);
+}
+
+function sendSavedRule(res: Response, result: RuleSave, status: 200 | 201): void {
+  if (!result) { res.status(404).json({ message: 'Rule not found' }); return; }
+  if ('goneCoreValueIds' in result) {
+    res.status(409).json({
+      code: 'CORE_VALUES_GONE', coreValueIds: result.goneCoreValueIds,
+      message: 'A core value you chose was removed. Choose again. Nothing was saved.',
+    });
+    return;
+  }
+  res.status(status).json(result.rule);
 }
 
 export async function deleteRule(req: Request, res: Response): Promise<void> {
@@ -109,20 +93,12 @@ export async function deleteRule(req: Request, res: Response): Promise<void> {
 
 // ── Reward catalog (admin global CRUD) ───────────────────────────────────────
 
-// A reward as staff get it: everything but its RM value (BR-PTS-26, 30).
-const { rmValue: _rmValue, ...staffRewardColumns } = getTableColumns(pointsRewardItems);
-
 export async function listRewards(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select(staffRewardColumns).from(pointsRewardItems)
-    .where(eq(pointsRewardItems.active, true))
-    .orderBy(desc(pointsRewardItems.createdAt));
-  res.json(rows);
+  res.json(await staffRewards());
 }
 
 export async function listAllRewards(_req: Request, res: Response): Promise<void> {
-  const rows = await db.select().from(pointsRewardItems)
-    .orderBy(desc(pointsRewardItems.createdAt));
-  res.json(rows);
+  res.json(await managedRewards());
 }
 
 const rewardSchema = z.object({
@@ -162,7 +138,7 @@ export async function createReward(req: Request, res: Response): Promise<void> {
     createdAt: now,
     updatedAt: now,
   });
-  const [created] = await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, id));
+  const [created] = await managedRewards(id);
   res.status(201).json(created);
 }
 
@@ -186,8 +162,25 @@ export async function updateReward(req: Request, res: Response): Promise<void> {
     ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
     updatedAt: new Date(),
   }).where(eq(pointsRewardItems.id, id));
-  const [updated] = await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, id));
+  const [updated] = await managedRewards(id);
+  if (!updated) { res.status(404).json({ message: 'Reward not found' }); return; }
   res.json(updated);
+}
+
+const missingRmValuesSchema = z.object({
+  values: z.array(z.object({ id: z.string().min(1).max(36), rmValue: rmValueField })).min(1).max(500)
+    .refine(list => new Set(list.map(v => v.id)).size === list.length, 'Each reward can be listed only once.'),
+});
+
+/** Settings → Rewards → Set RM values: only for rewards that have none yet; `kept` and `gone` say which weren't saved. */
+export async function setRmValues(req: Request, res: Response): Promise<void> {
+  const parsed = missingRmValuesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
+    return;
+  }
+  // Zod types a transformed field as optional while the project isn't in strict mode; the schema does require it.
+  res.json(await setMissingRmValues(parsed.data.values as MissingRmValue[]));
 }
 
 export async function deleteReward(req: Request, res: Response): Promise<void> {

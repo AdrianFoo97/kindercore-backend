@@ -1,6 +1,6 @@
 # 0029. Talent matrix: ticked forms, one place per person per form, and a one-month period; the server lists the forms and months and resolves what is shown
 
-- **Status:** Accepted (built 2026-12-06, not released; extends 0028 and replaces its "legacy appraisals count as on a form
+- **Status:** Accepted (built 2026-12-06, `bbd6b12`, in production; extends 0028 and replaces its "legacy appraisals count as on a form
   not set up" rule; requirement `requirements/appraisal-analysis.md` BR-AA-50 to 53 and 55 to 60)
 - **Recorded:** 2026-12-06
 

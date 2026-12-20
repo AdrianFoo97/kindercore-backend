@@ -85,11 +85,16 @@
   history's `ledgerColumns`, HR's redemptions list) or a strip function every other reply goes through (redemptions:
   `withoutUserIds` for HR's move / cancel replies, `staffRedemptionView` for staff reads and the redeem reply).
 - **A reward's RM value** (`rmValue` on `PointsRewardItem` and `RewardRedemption`, BR-PTS-26 f) leaves the server only on
-  `wholeSchoolHr()` routes: Settings' reward list and the reward create / edit replies, HR's redemptions list
-  (`GET /api/redemptions`, Rewards to Deliver) and HR's redemption move / cancel replies. Staff answers drop it in one place each — the live catalogue's column list (`staffRewardColumns`,
-  `points.controller.ts`) and `staffRedemptionView` (`redemptions.controller.ts`: every staff redemption read and the redeem
+  `wholeSchoolHr()` routes: Settings' reward list, the reward create / edit replies and the reply to setting missing values
+  (`POST /api/points/manage/rewards/rm-values`), HR's redemptions list
+  (`GET /api/redemptions`, Rewards to Deliver) and HR's redemption move / cancel replies. Staff answers drop it in one place each — the live catalogue (`staffRewards`,
+  `pointsSettings.service.ts`, whose columns are named one by one) and `staffRedemptionView` (`redemptions.controller.ts`: every staff redemption read and the redeem
   reply; it also sends the voucher code and HR's instructions to the owner only, and to nobody once cancelled, BR-PTS-70).
   A new reward or redemption read that staff can call goes through one of them; HR's lists add the value explicitly.
+  Only whole-school HR and admins may set one.
+- **How often an earning rule or reward is used, and how many still need delivering** (`usage`, `waiting`; BR-PTS-217, ADR 0046)
+  go only to whole-school HR and admins: Settings' lists and the create / edit replies. The staff lists (`staffRules`,
+  `staffRewards`) never count them, and leave out what is switched off. A new column stays out until it is named there.
 - **`secret.*` settings** are never returned by `GET /api/settings` and can't be written via `PATCH /api/settings/:key` —
   each gets its own admin endpoint.
 - **A setting's key is checked before any rule about it:** `PATCH /api/settings/:key` refuses a key outside `[a-z0-9_.-]` with

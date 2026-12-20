@@ -1,7 +1,7 @@
 # 0038. Staff photos on the Leaderboard: shown to colleagues without an opt-out; each photo loads only from a link the board handed to that viewer
 
-- **Status:** Accepted (the user's decisions of 2026-12-16, relayed by the main session; **built** 2026-12-20 on `dev`,
-  not released: see "As built"). Widens who sees a
+- **Status:** Accepted (the user's decisions of 2026-12-16, relayed by the main session; **built** 2026-12-20,
+  `0f0faf8`, on the test site, not in production: see "As built"). Widens who sees a
   staff photo: until now only its owner could load it. Follows **0036** (reuses `signedLink.logic.ts`, the one copy) and
   **0037** (the board and who is on it). Amends 0036's "a browser never needs a link": see Decision.
 - **Recorded:** 2026-12-16

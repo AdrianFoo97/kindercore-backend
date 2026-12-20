@@ -1,6 +1,6 @@
 # 0028. Talent matrix: sections tagged by name per form, in one HR-only setting kept off `GET /api/settings`; scores worked out on read
 
-- **Status:** Accepted (built 2026-12-06, not released; requirement `requirements/appraisal-analysis.md` Part B; extended by
+- **Status:** Accepted (built 2026-12-06, `bbd6b12`, in production; requirement `requirements/appraisal-analysis.md` Part B; extended by
   0029 — built 2026-12-06: ticked forms with one place per person per form, a one-month period outside the 12-month window, and legacy appraisals no longer
   counted as "on a form not set up"; how it is **saved** — one PUT for everything, refused until nine names — replaced
   by 0030, built 2026-12-06: cut-offs + names and each form's tags saved separately, merged on the server)

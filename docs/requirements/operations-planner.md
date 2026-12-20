@@ -1,12 +1,12 @@
 # Operations Planner & staff timetable — Requirements
 
-- **Status (checked against the code and git, 2026-12-20):**
+- **Status (checked against the code and git, 2026-12-20; BR-PLAN-77 on 2026-12-21):**
 
   | Part | State |
   |---|---|
   | The Planner, publishing, the staff timetable (BR-PLAN-1 to 30); the Details menu, naming, the day grid, Next up | **Built, in production** (v1.215.0 to v1.217.0) |
   | Working days and hours are HR-only (BR-PLAN-31); a planned task can't be deleted (BR-PLAN-34, 35); tasks set up in one place (BR-PLAN-45, 46) | **Built, in production** (v1.217.0 to v1.219.0) |
-  | By class opens on the class the person teaches now or next (BR-PLAN-77) | **Being built** 2026-12-21 (v1.256.0) |
+  | By class opens on the class the person teaches now or next (BR-PLAN-77) | **Built, on the test site** since 2026-12-21 (v1.256.0). **Not in production** |
   | Who may plan (BR-PLAN-47 to 59; ADR 0034) | **Built, in production** since 2026-12-14 (v1.234.0). Question 21 rests on working answer (a) |
   | Who is planned, first slice: leavers out of the Planner; Publish and scheduling refused while a block is on someone not planned (BR-PLAN-61, 62, 63 (1) for these blocks, (2) and (5), 73, 74, 76, and the chip note of 71) | **Built, in production** since 2026-12-18 (v1.243.0) |
   | Staff to plan, per person, in the Planner (BR-PLAN-60, 64 to 69, 75; ADR 0041) | **Built, on the test site** since 2026-12-18 (v1.250.0). **Not in production**, which still has the Settings page with position ticks |
@@ -115,7 +115,7 @@ dropdown beside the title → picks a day (Monday to Friday; today is marked) �
 - *Mine:* their own published lessons and tasks, across every branch they work at. Time outside their working hours is a
   plain grey band with no visible label; a screen reader reads it as "Not working". On a day they don't work, it says
   "You don't work on Wednesdays." above the grid.
-- *By class:* opens on the class they teach now or next (BR-PLAN-77; being built, v1.256.0), or picks another → its lessons with teacher names. Time outside the class's hours is a plain grey band with no
+- *By class:* opens on the class they teach now or next (BR-PLAN-77; built, v1.256.0), or picks another → its lessons with teacher names. Time outside the class's hours is a plain grey band with no
   visible label; a screen reader reads it as "Outside class hours".
 - *My team (line managers only):* picks a person → that person's timetable, worded "They don't work on …".
 
@@ -360,7 +360,7 @@ choice per person, made in the Staff to plan pop-up in the Planner editor; BR-PL
 | BR-PLAN-74 | **Finding the blocks on staff who aren't planned.** In the editor, a red header chip, "N break(s) a rule", goes to the next such block on each tap. A refused Publish offers "Go to the first" (in the editor) or "Open in the editor" (on the Planner home). Both walk the blocks in day, time, then class-row order. If a day filter hides the block, it's cleared (every day shown again). Publish stays off, with the reason (e.g. "3 blocks are on A, who has left — give them to another teacher to publish"). Each marked block says "Give it to another teacher, or delete it." | As built v1.243.0 |
 | BR-PLAN-75 | **Two planners at once.** Saving Staff to plan saves only the people this planner changed: changes to different people never overwrite each other. Two changes to the **same** person: the last save wins. **Someone who left or was removed meanwhile:** Save skips them and saves everyone else; the pop-up stays open and says "Saved. Not changed: ⟨name⟩ (has left)." Who changed a person's tick, and when, **isn't stored**, as with other Details edits. | Changed 2026-12-18 to people, from the as-built rule for positions (v1.243.0: changes kept over the latest saved list; a deleted position refreshed the list; who saved the whole list last was shown); per person and not storing who changed it: architect's plan 2026-12-18; skip and save the rest: main session decision 2026-12-18, as built |
 | BR-PLAN-76 | **A future leaver's last day** shows on their chip, at the top of their Details → Teachers page and under their name in Staff to plan (BR-PLAN-64): "Last day today", "Last day 31 Dec", with the year only outside the current Malaysian year. On the chip and in Details → Teachers, planners get it only for planned staff whose last day is still ahead; in Staff to plan, for **any current staff member** whose last day is still ahead, ticked or not (BR-PLAN-64 (2)). | As built v1.243.0 (BR-PLAN-71, Q24 (a)); Staff to plan, ticked or not: main session decision 2026-12-18, as built (ADR 0041) |
-| BR-PLAN-77 | *Being built 2026-12-21 (v1.256.0).* **By class opens on the class the person is teaching now; else their next lesson today; else the first lesson of their next school day** (the order of Next up, BR-PLAN-29). Only lessons count, not tasks, and only classes with a published timetable. It's worked out when the view opens and doesn't change with the clock while they read. A class they pick stays picked, also when the page is reloaded. The day stays the one already chosen (today at first), even when the next lesson is tomorrow. Someone who teaches no class still sees "Choose a class". On someone else's timetable page it's that person's class. | User (2026-12-21): "when go to the class timetable, by default should choose the class that the teacher is currently or going to teach next"; the day staying, tasks left out, no change while reading: default, not asked |
+| BR-PLAN-77 | *Built 2026-12-21 (v1.256.0).* **By class opens on the class the person is teaching now; else their next lesson today; else the first lesson of their next school day** (the order of Next up, BR-PLAN-29). Only lessons count, not tasks, and only classes with a published timetable. It's worked out when the view opens and doesn't change while they read, neither with the clock nor when a new timetable is published; leaving By class and coming back works it out again. A class they pick stays picked, also when the page is reloaded. The day stays the one already chosen (today at first), even when the next lesson is tomorrow. Someone who teaches no class still sees "Choose a class", as does anyone whose timetable couldn't be loaded. On someone else's timetable page it's that person's class. | User (2026-12-21): "when go to the class timetable, by default should choose the class that the teacher is currently or going to teach next"; the day staying, tasks left out, no change while reading: default, not asked |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -692,6 +692,9 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
   now return `workHours` (days, start, end) and the branch's `openMinute` / `closeMinute`. Frontend:
   `pages/timetable/TeacherTimetablePage.tsx`, `timetableView.ts` (`hourSpan`, `offHours`, `sideBySide`, `nextUp`), `useNow.ts`.
 - Next up: `pages/teacherHome/NextUpCard.tsx`.
+- The class By class opens on (BR-PLAN-77, v1.256.0): `useClassNowOrNext` in `TeacherTimetablePage.tsx`, `classNowOrNext` in
+  `timetableView.ts` (the same `nextUp`), and `classId` on each block from the server. Tests for AC-PLAN-96 to 99:
+  `timetableByClass`, `staffTimetableView`; backend `staffTimetable`.
 - Details menu: `pages/planner/PlanningDetailsModal.tsx`, `planningDetails.ts`; saves via `PUT /api/planner/teachers/:id`
   (HR or Tools; HR-only fields and pay fields checked in `planner.controller.ts`), `/subjects/:id` and `/classrooms/:id` (Tools).
   Subject by name: `pages/settings/teacherPlanning.ts` (`allowedToSave`).
@@ -795,3 +798,4 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
 | 2026-12-18 | **Aligned with the build (tester's finding):** BR-PLAN-69's line before Save counts only the blocks in the timetable open in the editor ("6 blocks on K in this timetable will need another teacher."), as the designer chose; the count across every branch's working copy and the published and scheduled timetables is a possible later improvement (`KNOWN-DEBT.md`). BR-PLAN-69, AC-PLAN-83, UC-PLAN-13 step 5 and a §11 case reworded. |
 | 2026-12-20 | **Statuses checked against the code and git.** Found built and in production though this document said otherwise: BR-PLAN-31, 34, 35 and 47 to 59, and the teacher's part of 40. Staff to plan per person (60, 64 to 69, 75) is built and on the test site, not in production. Marked partly built: 37 to 40. Confirmed not built: 33, 36, 41 to 44, 63 (3) and (4), 70, 72 and the planners' notice of 71; listed for the user to pick from in backlog FB-111. No rule changed. |
 | 2026-12-21 | **By class opens on the class they teach now or next (user; being built, v1.256.0).** New BR-PLAN-77, AC-PLAN-96 to 99; UC-PLAN-4 changed. |
+| 2026-12-21 | **BR-PLAN-77 built (v1.256.0)** and on the test site; AC-PLAN-96 to 99 are tested. As built, added to the rule: a newly published timetable doesn't change the class while they read, and someone whose timetable couldn't be loaded chooses a class. |

@@ -146,18 +146,28 @@ const coreValuesSchema = z.object({
   values: z.array(z.object({ id: z.string().optional(), name: z.string() })).max(100),
   /** The list as the screen loaded it, so a save never undoes someone else's change. */
   before: z.array(z.object({ id: z.string(), name: z.string() })),
+  /** Removed values the admin agreed to take off the earning rules that use them. */
+  takeOffRules: z.array(z.string()).max(100).optional(),
 });
 
-/** PUT /api/settings/company_core_values — the whole list (Admins): 400 with the reason, 409 when it changed meanwhile. */
+/**
+ * PUT /api/settings/company_core_values — the whole list (Admins): 400 with the reason; 409 when it changed meanwhile, or
+ * when earning rules use a removed value (`inUse` says how many; sent again with `takeOffRules`, it comes off them).
+ */
 export async function putCoreValues(req: Request, res: Response): Promise<void> {
   const parsed = coreValuesSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const problem = coreValueNamesProblem(parsed.data.values.map(v => v.name));
   if (problem) { res.status(400).json({ message: problem }); return; }
-  const saved = await saveCoreValues(parsed.data);
-  if (!saved) {
+  const result = await saveCoreValues(parsed.data);
+  if ('inUse' in result) {
+    const names = result.inUse.map(v => `“${v.name}”`).join(', ');
+    res.status(409).json({ code: 'CORE_VALUES_IN_USE', inUse: result.inUse, message: `Earning rules still use ${names}. Nothing was saved.` });
+    return;
+  }
+  if ('changed' in result) {
     res.status(409).json({ code: 'CORE_VALUES_CHANGED', message: 'Someone else changed the core values. Cancel to see the latest list, then make your change again.' });
     return;
   }
-  res.json({ key: CORE_VALUES_SETTING, value: saved });
+  res.json({ key: CORE_VALUES_SETTING, value: result.saved });
 }

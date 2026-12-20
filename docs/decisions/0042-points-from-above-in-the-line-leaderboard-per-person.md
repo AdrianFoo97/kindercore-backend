@@ -1,7 +1,7 @@
 # 0042. Points are changed only from above in the reporting line (or by an admin); who is on the Leaderboard is a per-person flag on the staff record
 
 - **Status:** Accepted (the user's decisions of 2026-12-18 for FB-102, relayed by the main session). **Built 2026-12-18**
-  on `dev` in both repos, not committed or released then; the requirement is `requirements/points-rewards.md` §6.10,
+  in both repos (backend `9d26557`, 2026-12-20), on the test site, not in production; the requirement is `requirements/points-rewards.md` §6.10,
   BR-PTS-113 to 131. The parts marked *(architect's default)* below are still the user's to change. A few details were settled in
   the build; they are written in below and listed under "As built" at the end.
   **Supersedes 0037 in part:**

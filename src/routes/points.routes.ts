@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
-  listRewards, listAllRewards, createReward, updateReward, deleteReward,
+  listRewards, listAllRewards, createReward, updateReward, deleteReward, setRmValues,
   getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
   updateTransaction, removeTransaction, listTransactionChanges, getStandings, getBoardPhoto, listStaffPoints,
 } from '../controllers/points.controller.js';
@@ -24,6 +24,7 @@ export const pointsRouter = Router();
 pointsRouter.post('/points/seed-dummy', authMiddleware, adminMiddleware, testEnvOnly, asyncHandler(seedDummyPoints));
 pointsRouter.get('/points/manage/rules', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRules));
 pointsRouter.get('/points/manage/rewards', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRewards));
+pointsRouter.post('/points/manage/rewards/rm-values', authMiddleware, wholeSchoolHr(), asyncHandler(setRmValues));
 pointsRouter.get('/points/rules', authMiddleware, asyncHandler(listRules));
 pointsRouter.post('/points/rules', authMiddleware, wholeSchoolHr(), asyncHandler(createRule));
 pointsRouter.patch('/points/rules/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateRule));

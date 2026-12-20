@@ -1,6 +1,6 @@
 # 0033. Personal tasks: a weekly pattern in its own table; the owner writes, the line above reads; clashes worked out in the browser
 
-- **Status:** Accepted (built 2026-12-14, the weekday version; not committed or released). Requirement `requirements/personal-tasks.md`, changed by the user on 2026-12-09: no dates,
+- **Status:** Accepted (built 2026-12-14, the weekday version; `6baa9e6`, in production). Requirement `requirements/personal-tasks.md`, changed by the user on 2026-12-09: no dates,
   only inside working hours. The defaults for working hours that aren't set, or that change later, are the BA's.
 - **Recorded:** 2026-12-09 (revised the same day, before anything was built or committed)
 

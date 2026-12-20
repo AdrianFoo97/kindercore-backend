@@ -2986,6 +2986,16 @@ export const ARCHITECTURE: Architecture = {
           "controller": "points.controller"
         },
         {
+          "method": "POST",
+          "path": "/api/points/manage/rewards/rm-values",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "setRmValues",
+          "controller": "points.controller"
+        },
+        {
           "method": "GET",
           "path": "/api/points/rules",
           "middleware": [
@@ -5616,6 +5626,7 @@ export const ARCHITECTURE: Architecture = {
         "notifications.service",
         "points.logic",
         "pointsAccess.service",
+        "pointsSettings.service",
         "pointsStaff.service",
         "pointsStandings.service",
         "staffAccess.service",
@@ -6221,6 +6232,7 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": [
+        "PointsEarningRule",
         "SystemSetting"
       ]
     },
@@ -6418,6 +6430,23 @@ export const ARCHITECTURE: Architecture = {
         "PointsTransactionChange",
         "RewardRedemption",
         "Teacher"
+      ]
+    },
+    {
+      "id": "pointsSettings.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsSettings.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsEarningRule",
+        "PointsRewardItem",
+        "PointsTransaction",
+        "RewardRedemption"
       ]
     },
     {

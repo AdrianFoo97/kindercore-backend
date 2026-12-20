@@ -843,6 +843,7 @@ CREATE TABLE `PointsEarningRule` (
   `active` tinyint(1) NOT NULL DEFAULT '1',
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `coreValueIds` json DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -881,7 +882,8 @@ CREATE TABLE `PointsTransaction` (
   `createdAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_pt_teacher` (`teacherId`),
-  KEY `PointsTransaction_kind_date_idx` (`kind`,`date`,`teacherId`,`delta`)
+  KEY `PointsTransaction_kind_date_idx` (`kind`,`date`,`teacherId`,`delta`),
+  KEY `PointsTransaction_rule_idx` (`ruleId`,`kind`,`date`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1014,7 +1016,8 @@ CREATE TABLE `RewardRedemption` (
   `deliveredByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_rr_teacher` (`teacherId`),
-  KEY `RewardRedemption_status_idx` (`status`,`redeemedDate`)
+  KEY `RewardRedemption_status_idx` (`status`,`redeemedDate`),
+  KEY `RewardRedemption_reward_idx` (`rewardId`,`status`,`redeemedDate`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

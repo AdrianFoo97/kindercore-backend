@@ -1,7 +1,7 @@
 # 0022. School events: their own table and statuses; staff see only what they were told; Events is the third built-in category; the seen table gains an event kind
 
 - **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-1 to 32, AC-EV-1 to 26;
-  `staff-noticeboard.md` BR-NB-62). **Built** 2026-12-01, not released (see "As built"). Taken by the main session on the user's standing instruction
+  `staff-noticeboard.md` BR-NB-62). **Built** 2026-12-01 (`7671b80`, `f5edfbe`, `dbfbb65`), in production (see "As built"). Taken by the main session on the user's standing instruction
   ("do anything, no need to ask"), with every recommendation in the architect's plan. **Extends 0018** (seen table, unread
   again, version / 409) and **0020** (a third built-in marker). Access follows 0002. Reminders are decision 0023.
   **Superseded in part by 0025** (no `POSTPONED`, Postpone or "back on") and, once built, **0026** (who manages events).

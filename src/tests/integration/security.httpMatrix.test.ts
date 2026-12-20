@@ -180,6 +180,18 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     expect(wrong).toEqual([]);
   }, 120_000);
 
+  it('lets only whole-school HR and admins set rewards’ RM values — signed out is 401, everyone else 403', async () => {
+    // A reward that isn't there: those let in are told so, and nothing is changed.
+    const body = { values: [{ id: 'matrix-no-such-reward', rmValue: '15' }] };
+    const answers: Record<string, unknown> = {};
+    for (const who of EVERYONE) {
+      const r = await callers[who].call('POST', '/api/points/manage/rewards/rm-values', body);
+      answers[who] = r.status === 200 ? r.body : r.status;
+    }
+    const done = { set: [], kept: [], gone: ['matrix-no-such-reward'] };
+    expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: done, finance: 403, analysis: 403, admin: done });
+  });
+
   it('shows a teacher their colleagues by name only — never pay, phone or date of birth', async () => {
     const asTeacher = (await callers.teacher.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const olive = asTeacher.find(t => t.id === OWNER)!;

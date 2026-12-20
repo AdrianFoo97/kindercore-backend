@@ -156,6 +156,12 @@ year and `OFFSET` gets slower with each page. **Fix direction:** when it shows, 
 `(status, cancelledAt)` indexes (a start-up `ALTER` in `server.ts`, `schema.ts`, re-dump `schema.sql`, `npm run arch:gen`),
 or move the pages to a keyset cursor on the sort columns.
 
+### `PointsEarningRule.category` is still in the database
+No code uses it since 1.257.0 (core values replaced it, ADR 0044) and it has left `schema.ts`. The column stays one release,
+because an older server still running during a deploy reads it. **Fix direction:** in the first release after 1.257.0 is in
+production, drop it in `server.ts` (and from the `CREATE TABLE`), then re-dump `schema.sql`. A reward's `category`
+(`PointsRewardItem`) is a different column and stays.
+
 ### A bell for "everyone who can act" checks each account's roles one at a time
 `notify` (`services/notifications.service.ts`) reads every activated account, then calls `rolesHeldBy` for each one in a
 loop (`may`). `rolesHeldBy` is 2–4 queries plus 3 per role held, so a school of 40 accounts with two roles each is about 400
@@ -268,12 +274,6 @@ Upcoming and Past aren't per year: Past is every past and cancelled event, newes
 (`PAST_PAGE`, `pages/schoolEvents/SchoolEventsPage.tsx`) from one full load. Fine for tens of events a year; it grows every
 year. **Fix direction:** bound each view in SQL (Upcoming by status and last day, Year by first day, Past by year with a
 server page), keeping the tracker's `status <> 'PLANNING'` filter at the source (ADR 0026).
-
-### The role editor doesn't show an included function
-ADR 0026 says the access-role editor shows Track ticked and fixed when Plan school events is ticked, from `includes` in
-`GET /auth-roles/catalog`. Not built: the catalog doesn't send it, so an admin sees Plan ticked and Track unticked although
-the role does track. Access itself is right (`withIncluded` in `rolesHeldBy`). **Fix direction:** add `includes` to the
-catalog's functions and show the included box ticked and disabled with "Included in Plan school events".
 
 ### Leaving a settings page can lose unsaved changes without asking
 On every settings page, the Settings side menu, the top menu and the browser's or phone's own Back leave without asking:

@@ -1,6 +1,6 @@
 # 0030. Talent matrix setting saved in parts: cut-offs + box names, and one form's tags; merged on the server under a row lock
 
-- **Status:** Accepted (built 2026-12-06, not released; amends how 0028's setting is saved — the stored row, its key, who may
+- **Status:** Accepted (built 2026-12-06, `bbd6b12`, in production; amends how 0028's setting is saved — the stored row, its key, who may
   read / save it and how scores are worked out are unchanged; requirement `requirements/appraisal-analysis.md` Part B)
 - **Recorded:** 2026-12-06
 

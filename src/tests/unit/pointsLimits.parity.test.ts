@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { existsSync } from 'fs';
 import path from 'path';
 import { COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN } from '../../services/points.logic.js';
-import { updateTransaction } from '../../controllers/points.controller.js';
+import { updateReward, updateRule, updateTransaction } from '../../controllers/points.controller.js';
 import { updateRedemption } from '../../controllers/redemptions.controller.js';
 import { reqWith, res } from '../integration/http.js';
 
-// HR's points screens keep Save off with the reason while what was typed is past a limit (kindercore-frontend
-// api/points.ts POINTS_LIMITS; FB-102 F1, F2), so HR is never refused on save. If a limit differs from the server's, HR
+// HR's points screens and the Settings forms keep Save off with the reason while what was typed is past a limit
+// (kindercore-frontend api/points.ts POINTS_LIMITS; FB-102 F1, F2; FB-119), so HR is never refused on save. If a limit differs from the server's, HR
 // either sees Save on and is refused, or Save off for text the server would take. This reads the form's limits and checks
 // each against the server: the amounts against points.logic, the text limits against what the handlers really refuse —
 // one character over is refused on that field, exactly at the limit isn't. The handlers refuse before reading the
@@ -51,5 +51,14 @@ describe.skipIf(!existsSync(FORM))('HR’s points screens — the form’s limit
     expect(await refusedFields(updateRedemption, { status: 'lost', voucherCode: x(form.voucherCodeMax), instructions: x(form.instructionsMax) })).toEqual(['status']);
     expect(await refusedFields(updateRedemption, { status: 'lost', voucherCode: x(form.voucherCodeMax + 1), instructions: x(form.instructionsMax + 1) }))
       .toEqual(['instructions', 'status', 'voucherCode']);
+  });
+
+  it('refuses an earning rule’s and a reward’s name and description exactly one character past the form’s limits — and takes each at its limit', async () => {
+    const form = await loadForm();
+    // 0 points for a rule and a cost below 0 are always refused, so the calls stop at the check.
+    expect(await refusedFields(updateRule, { amount: 0, label: x(form.itemLabelMax), description: x(form.ruleDescriptionMax) })).toEqual(['amount']);
+    expect(await refusedFields(updateRule, { amount: 0, label: x(form.itemLabelMax + 1), description: x(form.ruleDescriptionMax + 1) })).toEqual(['amount', 'description', 'label']);
+    expect(await refusedFields(updateReward, { cost: -1, label: x(form.itemLabelMax), sub: x(form.rewardDescriptionMax) })).toEqual(['cost']);
+    expect(await refusedFields(updateReward, { cost: -1, label: x(form.itemLabelMax + 1), sub: x(form.rewardDescriptionMax + 1) })).toEqual(['cost', 'label', 'sub']);
   });
 });

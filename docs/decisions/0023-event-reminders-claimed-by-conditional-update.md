@@ -1,7 +1,7 @@
 # 0023. Event reminders: a job every few minutes sends each one at 07:00 Malaysia time, claimed by a conditional update on the event, together with its bells
 
 - **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-28, AC-EV-20; non-functional §10). **Built**
-  2026-12-01, not released (see "As built"). Taken by the main session on the user's standing instruction, with the architect's recommendations (07:00;
+  2026-12-01 (`dbfbb65`), in production (see "As built"). Taken by the main session on the user's standing instruction, with the architect's recommendations (07:00;
   a bell on a reminder's own day counts as that reminder). Builds on 0022 (events) and 0009 (jobs started by `server.ts`).
 - **Recorded:** 2026-12-01
 
