@@ -376,6 +376,9 @@ describe('Who did it is kept by name, never by email (BR-PTS-84; AC-PTS-80)', ()
   });
 });
 
+/** These play many rounds against the real database: 2 to 8 s measured on the dev laptop, so vitest's 5 s default is too short. */
+const RACE_LIMIT = 60_000;
+
 describe('At the same moment (AC-PTS-86)', () => {
   it('gives the points back only once when two people cancel the same reward at the same moment', async () => {
     for (let round = 0; round < 6; round++) {
@@ -390,7 +393,7 @@ describe('At the same moment (AC-PTS-86)', () => {
       expect((await ledgerOf()).map(r => r.balanceAfter), `round ${round}`).toEqual([120, 20, 120]);
       expect(await told(MIA.id), `round ${round}`).toHaveLength(1);
     }
-  });
+  }, RACE_LIMIT);
 
   it('ends with one outcome when HR delivers and cancels the same reward at the same moment — never both', async () => {
     // The deliver starts a little later each round, so in some rounds it arrives while the cancel holds the reward.
@@ -418,5 +421,5 @@ describe('At the same moment (AC-PTS-86)', () => {
         expect((await told(MIA.id)).map(n => n.title)).toEqual(['Reward cancelled: Coffee voucher — 100 points back']);
       }
     }
-  });
+  }, RACE_LIMIT);
 });

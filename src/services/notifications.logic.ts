@@ -219,8 +219,11 @@ export function myAppraisalMessage(a: { id: string; formName: string }): Notific
   };
 }
 
-/** Grants, deductions and their corrections open Rewards on Point history, where the row is (BR-PTS-68). */
-const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards?view=history');
+/**
+ * Grants, deductions and their corrections open Rewards → Point history, where the row is (BR-PTS-68, 135). Links already
+ * sent as rewards?view=history still land there (the Rewards page redirects).
+ */
+const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards/history');
 
 export function myPointsMessage(p: { teacherId: string; amount: number; label: string }): NotificationMessage {
   return {
