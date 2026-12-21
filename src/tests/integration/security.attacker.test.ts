@@ -76,11 +76,13 @@ describe('Attacker — AI and P&L import', () => {
     expect(status).toBeLessThan(500);
   });
 
+  // Ten real PDF readings before the limiter answers 429: about 3 s alone, more while the full run loads the machine,
+  // so it has its own timeout rather than vitest's 5 s default.
   it('one account can’t run up the AI bill by hammering the P&L reader', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 25; i++) statuses.push(await uploadPnl(finance, PDF));
     expect(statuses).toContain(429);
-  });
+  }, 30_000);
 });
 
 describe('Attacker — the front door', () => {
@@ -101,5 +103,5 @@ describe('Attacker — the front door', () => {
     for (let i = 0; i < tries; i++) { known += await time(FIN.email); unknown += await time(`nobody-${i}@kindertech.test`); }
     // A real account costs a password hash check; an unknown email must cost the same.
     expect(unknown / known).toBeGreaterThan(0.5);
-  });
+  }, 30_000); // Ten deliberate password checks: near vitest's 5 s default on a loaded machine.
 });

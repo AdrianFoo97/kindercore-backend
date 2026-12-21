@@ -5668,6 +5668,7 @@ export const ARCHITECTURE: Architecture = {
         "pointsAccess.service",
         "pointsGrant.service",
         "pointsLedger.service",
+        "pointsRequests.logic",
         "pointsSettings.service",
         "pointsStaff.service",
         "pointsStandings.service",

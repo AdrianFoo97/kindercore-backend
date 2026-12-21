@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 
-// What start-up adds for a colleague's points request (ADR 0045 piece 2), on the real server start-up: `src/server.ts` is
-// run as the app runs it, against a scratch database shaped like the release before — no `PointsRequest` table and no
-// `PointsEarningRule.staffCanRequest` — with two rules already in it.
-//   • first start — the table, with its once-a-month key, and the column are added; every rule starts switched off;
-//   • a second start — nothing is added again and nothing changes, a switch and a request saved since included.
+// What start-up adds for a colleague's points request (ADR 0045 piece 2, ADR 0049), on the real server start-up:
+// `src/server.ts` is run as the app runs it, against a scratch database shaped like the release before — no `PointsRequest`
+// table, no `PointsEarningRule.staffCanRequest` and no `PointsEarningRule.requestLimit` — with two rules already in it.
+//   • first start — the table, with its plain counting index (no unique key), and both columns are added; every rule starts
+//     switched off, with a request limit of 1 (AC-PTS-254);
+//   • a second start — nothing is added again and nothing changes: a switch, a limit and a request saved since included.
 // Its own database (`…_startup_preq_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -42,10 +43,12 @@ function startServer(): Promise<string> {
 }
 
 const rows = async <T>(sql: string, args: unknown[] = []) => (await conn.query(sql, args))[0] as T[];
-const switchColumn = async () => (await rows<{ type: string; nullable: string; dflt: string | null }>(
+const ruleColumn = async (name: string) => (await rows<{ type: string; nullable: string; dflt: string | null }>(
   'SELECT `COLUMN_TYPE` AS type, `IS_NULLABLE` AS nullable, `COLUMN_DEFAULT` AS dflt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
-  [DB, 'PointsEarningRule', 'staffCanRequest'],
+  [DB, 'PointsEarningRule', name],
 ))[0];
+const switchColumn = () => ruleColumn('staffCanRequest');
+const limitColumn = () => ruleColumn('requestLimit');
 const requestTable = async () => (await rows<{ name: string }>(
   'SELECT `TABLE_NAME` AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?', [DB, 'PointsRequest'],
 )).length === 1;
@@ -61,7 +64,7 @@ const requestIndexes = async () => {
 };
 const INDEXES = {
   PRIMARY: { unique: true, columns: ['id'] },
-  PointsRequest_once_month: { unique: true, columns: ['requesterTeacherId', 'teacherId', 'ruleId', 'onceMonth'] },
+  PointsRequest_count_idx: { unique: false, columns: ['requesterTeacherId', 'teacherId', 'ruleId', 'sentMonth'] },
   PointsRequest_requester_idx: { unique: false, columns: ['requesterTeacherId', 'createdAt'] },
   PointsRequest_status_idx: { unique: false, columns: ['status', 'createdAt'] },
 };
@@ -81,6 +84,7 @@ beforeAll(async () => {
   // Shaped like the release before.
   await conn.query('DROP TABLE `PointsRequest`');
   await conn.query('ALTER TABLE `PointsEarningRule` DROP COLUMN `staffCanRequest`');
+  await conn.query('ALTER TABLE `PointsEarningRule` DROP COLUMN `requestLimit`');
   for (const [id, label, active] of [['rule-on', 'Love children', 1], ['rule-off', 'Old rule', 0]] as const) {
     await conn.query(
       'INSERT INTO `PointsEarningRule` (`id`, `icon`, `label`, `amount`, `active`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -95,47 +99,53 @@ afterAll(async () => {
 });
 
 describe('Start-up — what a colleague’s points request needs, added to the release before', () => {
-  it('adds the request table with its once-a-month key, and the switch on every rule, off — and changes nothing that was there', async () => {
+  it('adds the request table with its counting index, the switch on every rule, off, and the request limit on every rule, 1 — and changes nothing that was there (AC-PTS-254)', async () => {
     expect(await requestTable()).toBe(false);
     expect(await switchColumn()).toBeUndefined();
+    expect(await limitColumn()).toBeUndefined();
     const rulesBefore = await rows('SELECT * FROM `PointsEarningRule` ORDER BY `id`');
     const log = await startServer();
     expect(log).toContain('Added column: staffCanRequest');
+    expect(log).toContain('Added column: requestLimit');
     expect(await requestTable()).toBe(true);
     expect(await requestIndexes()).toEqual(INDEXES);
     expect(await switchColumn()).toEqual({ type: 'tinyint(1)', nullable: 'NO', dflt: '0' });
+    // Null is no limit; a rule saved without one gets 1.
+    expect(await limitColumn()).toEqual({ type: 'int', nullable: 'YES', dflt: '1' });
     expect(await everything()).toEqual({
-      rules: rulesBefore.map(r => ({ ...(r as object), staffCanRequest: 0 })),
+      rules: rulesBefore.map(r => ({ ...(r as object), staffCanRequest: 0, requestLimit: 1 })),
       requests: [],
     });
   }, 180_000);
 
-  it('adds nothing the second time, and keeps a switch and a request saved since', async () => {
-    await conn.query('UPDATE `PointsEarningRule` SET `staffCanRequest` = 1 WHERE `id` = ?', ['rule-on']);
+  it('adds nothing the second time, and keeps a switch, a limit (a number or none) and a request saved since', async () => {
+    await conn.query('UPDATE `PointsEarningRule` SET `staffCanRequest` = 1, `requestLimit` = 10 WHERE `id` = ?', ['rule-on']);
+    await conn.query('UPDATE `PointsEarningRule` SET `requestLimit` = NULL WHERE `id` = ?', ['rule-off']);
     await conn.query(
-      'INSERT INTO `PointsRequest` (`id`, `requesterUserId`, `requesterTeacherId`, `requesterName`, `teacherId`, `ruleId`, `ruleLabel`, `note`, `onceMonth`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO `PointsRequest` (`id`, `requesterUserId`, `requesterTeacherId`, `requesterName`, `teacherId`, `ruleId`, `ruleLabel`, `note`, `sentMonth`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ['req-1', 'u-mei', 't-mei', 'Mei Ling', 't-ai', 'rule-on', 'Love children', 'Stayed late with a child.', '2026-12', NOW, NOW],
     );
     const before = await everything();
     const log = await startServer();
     expect(log).not.toContain('Added column: staffCanRequest');
+    expect(log).not.toContain('Added column: requestLimit');
     expect(await requestIndexes()).toEqual(INDEXES);
     expect(await everything()).toEqual(before);
     expect(before.rules).toEqual([
-      expect.objectContaining({ id: 'rule-off', staffCanRequest: 0 }), expect.objectContaining({ id: 'rule-on', staffCanRequest: 1 }),
+      expect.objectContaining({ id: 'rule-off', staffCanRequest: 0, requestLimit: null }), expect.objectContaining({ id: 'rule-on', staffCanRequest: 1, requestLimit: 10 }),
     ]);
-    expect(before.requests).toEqual([expect.objectContaining({ id: 'req-1', status: 'WAITING', onceMonth: '2026-12' })]);
+    expect(before.requests).toEqual([expect.objectContaining({ id: 'req-1', status: 'WAITING', sentMonth: '2026-12' })]);
   }, 180_000);
 
-  it('keeps once a month in the database: the same requester, colleague, rule and month twice is refused, a withdrawn one (no month) never clashes', async () => {
-    const insert = (id: string, onceMonth: string | null) => conn.query(
-      'INSERT INTO `PointsRequest` (`id`, `requesterUserId`, `requesterTeacherId`, `requesterName`, `teacherId`, `ruleId`, `ruleLabel`, `note`, `onceMonth`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, 'u-mei', 't-mei', 'Mei Ling', 't-ai', 'rule-on', 'Love children', 'Again.', onceMonth, NOW, NOW],
+  it('leaves the limit to the server, not a unique key: the same requester, colleague, rule and month can be stored again, and every request must have its month (ADR 0049)', async () => {
+    const insert = (id: string, sentMonth: string | null) => conn.query(
+      'INSERT INTO `PointsRequest` (`id`, `requesterUserId`, `requesterTeacherId`, `requesterName`, `teacherId`, `ruleId`, `ruleLabel`, `note`, `sentMonth`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, 'u-mei', 't-mei', 'Mei Ling', 't-ai', 'rule-on', 'Love children', 'Again.', sentMonth, NOW, NOW],
     );
-    await expect(insert('req-2', '2026-12')).rejects.toMatchObject({ code: 'ER_DUP_ENTRY' });
-    await insert('req-3', null);
-    await insert('req-4', null);
-    await insert('req-5', '2027-01');
-    expect((await rows<{ id: string }>('SELECT `id` FROM `PointsRequest` ORDER BY `id`')).map(r => r.id)).toEqual(['req-1', 'req-3', 'req-4', 'req-5']);
+    await insert('req-2', '2026-12');
+    await insert('req-3', '2026-12');
+    await insert('req-4', '2027-01');
+    await expect(insert('req-5', null)).rejects.toMatchObject({ code: 'ER_BAD_NULL_ERROR' });
+    expect((await rows<{ id: string }>('SELECT `id` FROM `PointsRequest` ORDER BY `id`')).map(r => r.id)).toEqual(['req-1', 'req-2', 'req-3', 'req-4']);
   });
 });

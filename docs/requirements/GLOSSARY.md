@@ -10,6 +10,7 @@
 | **Day care** | After-school care that extends a child's day beyond the teaching programme (a fee add-on). |
 | **KSPK** | *Kurikulum Standard Prasekolah Kebangsaan* — the national preschool curriculum. |
 | **Programme / package** | What a child is enrolled in (e.g. half day, full day) for an age and a school year, with its monthly fee. |
+| **Class age** | A child's age for a package year: that year minus their birth year, plus any class-age override. It decides which age's packages the enrolment forms offer (`DOMAIN.md` §6). |
 | **Intake** | Children starting in a school year — mostly January; mid-year joiners are the exception. |
 | **EPF / SOCSO / EIS / PCB** | Statutory deductions and contributions on pay: provident fund (KWSP), social security (PERKESO), employment insurance, monthly tax (LHDN). |
 | **PDPA** | Personal Data Protection Act 2010 — rules for collecting, using and keeping personal data (children's data especially). |

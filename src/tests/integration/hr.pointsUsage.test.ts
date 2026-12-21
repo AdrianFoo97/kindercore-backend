@@ -250,7 +250,7 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     await db.insert(rewardRedemptions).values(redemption('r-coffee', 'redeemed', '2026-12-01'));
   });
 
-  it('sends the staff lists with these fields and no others, and nothing switched off — to a teacher, a Team Lead who grants points, whole-school HR and an admin alike', async () => {
+  it('sends the staff lists with these fields and no others — never a rule’s request limit — and nothing switched off, to a teacher, a Team Lead who grants points, whole-school HR and an admin alike', async () => {
     for (const name of ['mia', 'lead', 'hope', 'ada'] as const) {
       const rules = (await who[name].call('GET', '/api/points/rules')).body as Row[];
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2']);
@@ -264,11 +264,13 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     }
   });
 
-  it('sends HR’s Settings the same plus the uses — and for a reward its RM value and what waits — and never who they were', async () => {
+  it('sends HR’s Settings the same plus the uses — for a rule its request limit, for a reward its RM value and what waits — and never who they were', async () => {
     for (const name of ['hope', 'ada'] as const) {
       const rules = await manage('rules', who[name]);
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2', 'rule-off']);
-      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'usage'].sort());
+      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'requestLimit', 'usage'].sort());
+      // Every rule starts at 1 (ADR 0049).
+      expect(rules.map(r => r.requestLimit), name).toEqual([1, 1, 1]);
       const rewards = await manage('rewards', who[name]);
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch', 'r-off']);
       for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_REWARD, 'rmValue', 'usage', 'waiting'].sort());

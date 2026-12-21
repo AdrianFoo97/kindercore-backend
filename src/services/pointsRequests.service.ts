@@ -10,7 +10,8 @@ import { pointsRefusalOf } from './points.logic.js';
 import { pointsActorOf } from './pointsAccess.service.js';
 import { decidersOf } from './pointsDeciders.service.js';
 import { refuse, type Refusal } from './pointsLedger.service.js';
-import { colleagueLabels, onceMonthOf, type Colleague, type PickBlock } from './pointsRequests.logic.js';
+import { colleagueLabels, countsTowardsLimit, limitReachedMessage, sentMonthOf, underLimit, type Colleague, type PickBlock } from './pointsRequests.logic.js';
+import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import { isCurrentStaff } from './staffAccess.service.js';
 import { nameOf } from './userNames.service.js';
 
@@ -19,7 +20,6 @@ import { nameOf } from './userNames.service.js';
 
 type Asker = { id: string; role: string; teacherId?: string | null };
 
-const DUPLICATE_KEY = 'ER_DUP_ENTRY';
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** Current staff with the name colleagues see (their display name, else their name), branch and position. */
@@ -53,7 +53,7 @@ async function requestableRules() {
   const [rows, values] = await Promise.all([
     db.select({
       id: pointsEarningRules.id, icon: pointsEarningRules.icon, label: pointsEarningRules.label,
-      amount: pointsEarningRules.amount, coreValueIds: pointsEarningRules.coreValueIds,
+      amount: pointsEarningRules.amount, coreValueIds: pointsEarningRules.coreValueIds, requestLimit: pointsEarningRules.requestLimit,
     }).from(pointsEarningRules)
       .where(and(eq(pointsEarningRules.active, true), eq(pointsEarningRules.staffCanRequest, true))),
     readCoreValues(),
@@ -71,25 +71,38 @@ async function blocksFor(asker: Asker, people: readonly (Colleague & { hasManage
 }
 
 /**
- * What the request form offers: the rules; every other current colleague with why they can't be picked; and what this
- * person has already asked for this month (waiting, approved or declined), so the form can say so before sending.
+ * What the request form offers: the rules, each with its limit (null = none); every other current colleague with why they
+ * can't be picked; how many this person has asked this month for each colleague and rule (counted ones only, BR-PTS-222);
+ * and the Malaysian month, so the form's "in December" doesn't depend on the phone's clock (ADR 0049).
  */
 export async function requestOptions(asker: Asker, now = new Date()) {
-  const [rules, staff, asked] = await Promise.all([
+  const month = sentMonthOf(now);
+  const [rules, staff, sent] = await Promise.all([
     requestableRules(), currentStaff(),
-    db.select({ teacherId: pointsRequests.teacherId, ruleId: pointsRequests.ruleId }).from(pointsRequests)
-      .where(and(eq(pointsRequests.requesterTeacherId, asker.teacherId!), eq(pointsRequests.onceMonth, onceMonthOf(now)))),
+    db.select({ teacherId: pointsRequests.teacherId, ruleId: pointsRequests.ruleId, status: pointsRequests.status }).from(pointsRequests)
+      .where(and(eq(pointsRequests.requesterTeacherId, asker.teacherId!), eq(pointsRequests.sentMonth, month))),
   ]);
   const others = staff.filter(p => p.teacherId !== asker.teacherId);
   const blocks = await blocksFor(asker, others);
+  const counts = new Map<string, { teacherId: string; ruleId: string; count: number }>();
+  for (const r of sent) {
+    if (!countsTowardsLimit(r.status)) continue;
+    const key = `${r.teacherId}:${r.ruleId}`;
+    counts.set(key, { teacherId: r.teacherId, ruleId: r.ruleId, count: (counts.get(key)?.count ?? 0) + 1 });
+  }
   return {
     rules,
     colleagues: colleagueLabels(others).map(c => ({ ...c, blocked: blocks.get(c.teacherId) ?? null })),
-    askedThisMonth: asked,
+    askedThisMonth: [...counts.values()],
+    month,
   };
 }
 
-/** Sends a request, after every check the form shows (BR-PTS-165 to 169, 174). Once a month is the database's unique key. */
+/**
+ * Sends a request, after every check the form shows (BR-PTS-165 to 169), within its rule's limit (BR-PTS-220 to 224). With a
+ * limit, this person's requests for this colleague, rule and month are locked FOR UPDATE (the range, gaps included) and
+ * counted before the insert, so two sent at once can't both pass; the deadlock that can cause is retried (ADR 0049).
+ */
 export async function sendRequest(asker: Asker, input: { teacherId: string; ruleId: string; note: string }, now = new Date()): Promise<Refusal | { id: string }> {
   const me = asker.teacherId!;
   if (input.teacherId === me) return refuse(400, 'You can’t ask for points for yourself.');
@@ -105,19 +118,30 @@ export async function sendRequest(asker: Asker, input: { teacherId: string; rule
   if (block === 'noDecider') return refuse(409, `Nobody can decide points for ${first} at the moment.`, { code: 'NO_DECIDER' });
 
   const id = randomUUID();
-  try {
-    await db.insert(pointsRequests).values({
-      id, requesterUserId: asker.id, requesterTeacherId: me, requesterName: (await nameOf(asker.id, '')) || staffName(staff, me),
-      teacherId: colleague.teacherId, ruleId: rule.id, ruleLabel: rule.label, note: input.note, status: 'WAITING',
-      onceMonth: onceMonthOf(now), createdAt: now, updatedAt: now,
-    });
-  } catch (e) {
-    if ((e as { code?: string }).code === DUPLICATE_KEY || (e as { cause?: { code?: string } }).cause?.code === DUPLICATE_KEY) {
-      return refuse(409, `You’ve already asked for “${rule.label}” for ${first} this month.`, { code: 'ONCE_A_MONTH' });
+  const month = sentMonthOf(now);
+  const row = {
+    id, requesterUserId: asker.id, requesterTeacherId: me, requesterName: (await nameOf(asker.id, '')) || staffName(staff, me),
+    teacherId: colleague.teacherId, ruleId: rule.id, ruleLabel: rule.label, note: input.note, status: 'WAITING' as const,
+    sentMonth: month, createdAt: now, updatedAt: now,
+  };
+  // No limit: nothing to count, so no lock (ADR 0049).
+  if (rule.requestLimit == null) { await db.insert(pointsRequests).values(row); return { id }; }
+  const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
+    const mine = await tx.select({ status: pointsRequests.status }).from(pointsRequests).where(and(
+      eq(pointsRequests.requesterTeacherId, me), eq(pointsRequests.teacherId, colleague.teacherId),
+      eq(pointsRequests.ruleId, rule.id), eq(pointsRequests.sentMonth, month),
+    )).for('update');
+    // The limit as it is now, in the same transaction: HR may have just changed it.
+    const [current] = await tx.select({ requestLimit: pointsEarningRules.requestLimit }).from(pointsEarningRules).where(eq(pointsEarningRules.id, rule.id));
+    const limit = current?.requestLimit ?? null;
+    const count = mine.filter(r => countsTowardsLimit(r.status)).length;
+    if (limit != null && !underLimit(limit, count)) {
+      return refuse(409, limitReachedMessage(first, rule.label, limit, month, count), { code: 'REQUEST_LIMIT', limit, count, month });
     }
-    throw e;
-  }
-  return { id };
+    await tx.insert(pointsRequests).values(row);
+    return null;
+  }));
+  return refusal ?? { id };
 }
 
 const staffName = (staff: readonly Colleague[], id: string) => staff.find(p => p.teacherId === id)?.name ?? '';
@@ -141,10 +165,10 @@ export async function myRequests(teacherId: string) {
   return rows.map(r => ({ ...r, colleagueName: nameOfColleague.get(r.teacherId) ?? '' }));
 }
 
-/** Withdraws one that still waits (BR-PTS-173); it then no longer counts towards once a month. */
+/** Withdraws one that still waits (BR-PTS-173); it then no longer counts towards its rule's limit. */
 export async function withdrawRequest(teacherId: string, id: string, now = new Date()): Promise<Refusal | null> {
   const [result] = await db.update(pointsRequests)
-    .set({ status: 'WITHDRAWN', onceMonth: null, endedAt: now, updatedAt: now })
+    .set({ status: 'WITHDRAWN', endedAt: now, updatedAt: now })
     .where(and(eq(pointsRequests.id, id), eq(pointsRequests.requesterTeacherId, teacherId), eq(pointsRequests.status, 'WAITING')));
   if (result.affectedRows === 1) return null;
   const [row] = await db.select({ status: pointsRequests.status }).from(pointsRequests)

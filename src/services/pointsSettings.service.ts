@@ -26,6 +26,8 @@ const staffRewardColumns = {
   active: pointsRewardItems.active, createdAt: pointsRewardItems.createdAt, updatedAt: pointsRewardItems.updatedAt,
 };
 const withLinks = { ...ruleColumns, coreValueIds: pointsEarningRules.coreValueIds };
+// HR's Settings also gets the request limit; staff's How to earn doesn't (ADR 0049).
+const managedColumns = { ...withLinks, requestLimit: pointsEarningRules.requestLimit };
 
 /** The live rules as staff get them, newest first, with the names of their core values. */
 export async function staffRules() {
@@ -40,7 +42,7 @@ export async function staffRules() {
 /** Every rule, on or off, as HR's Settings gets it: newest first, with its uses. Only `id`, when given. */
 export async function managedRules(id?: string) {
   const [rows, values, uses] = await Promise.all([
-    db.select(withLinks).from(pointsEarningRules)
+    db.select(managedColumns).from(pointsEarningRules)
       .where(id ? eq(pointsEarningRules.id, id) : undefined).orderBy(desc(pointsEarningRules.createdAt)),
     readCoreValues(),
     ruleUses(id),
@@ -91,6 +93,8 @@ const namedRule = <T extends { coreValueIds: unknown }>({ coreValueIds, ...rule 
 export interface RuleFields {
   icon: string; label: string; description?: string | null; amount: number; active?: boolean; coreValueIds?: string[];
   staffCanRequest?: boolean;
+  /** Null = no limit (ADR 0049). */
+  requestLimit?: number | null;
 }
 
 /** The rule as saved; or the ids of chosen core values removed meanwhile — nothing is saved then. Null: no such rule. */

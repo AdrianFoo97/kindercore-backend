@@ -30,6 +30,7 @@ import { writeGrant } from '../services/pointsGrant.service.js';
 import { ensureTeacher, reasonField } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
 import { patchOf } from '../validators/patchOf.js';
+import { REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN } from '../services/pointsRequests.logic.js';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Points & Rewards. Points only ever move via a manual supervisor grant
@@ -55,6 +56,8 @@ const ruleSchema = z.object({
   amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
   coreValueIds: z.array(z.string().min(1).max(36)).max(100).optional(),
   staffCanRequest: z.boolean().optional(),
+  // Null = no limit (ADR 0049).
+  requestLimit: z.number().int().min(REQUEST_LIMIT_MIN).max(REQUEST_LIMIT_MAX).nullable().optional(),
   active: z.boolean().optional(),
 });
 

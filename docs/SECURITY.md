@@ -112,7 +112,7 @@
 - **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
 
-## Production hosting (Hostinger) — three traps
+## Production hosting (Hostinger) — traps
 - Production sits behind **Hostinger's CDN**: any URL ending in a file extension (`.jpg`, `.png`…) is answered as a static file,
   and its CORS preflight drops credentials — so signed-in requests to it fail. **Never end a private / signed-in API route with a
   file extension** (serve by id / stem). When something works locally but not on production, compare `curl -i` with and without
@@ -126,6 +126,10 @@
   KEY ScheduleBlock_teacherId_fkey` succeeded on 2026-12-17. **A start-up migration finds a constraint or key from `SHOW CREATE
   TABLE`** (as `teacherForeignKeysIn` in `db/migrationSql.logic.ts` does), never from those views; an empty answer there proves
   nothing. `COLUMNS` and `TABLES` lookups do work on production.
+- **Not yet checked: the isolation level on the test site and production.** Every `retryOnDeadlock` lock (ADR 0021), and the
+  points-request limit (0049), depend on REPEATABLE READ. It is the MariaDB default, but nobody has confirmed it there. Check
+  with `SELECT @@transaction_isolation, @@innodb_snapshot_isolation;` (older MariaDB: `@@tx_isolation`), then make this line say
+  what was found.
 
 ## Special cases
 - **Attendance scanner (`POST /api/attendance/scan`)** — `readerOrStaffMiddleware`: the RFID reader's `X-Reader-Key` or a

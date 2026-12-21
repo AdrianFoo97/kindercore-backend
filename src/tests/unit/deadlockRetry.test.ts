@@ -35,6 +35,15 @@ describe('Running a transaction again after a deadlock', () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it('runs again when MariaDB refuses a locking read of a row changed since the transaction began (ER_CHECKREAD), straight or wrapped (ADR 0049)', async () => {
+    const checkRead = () => Object.assign(new Error('Record has changed since last read'), { code: 'ER_CHECKREAD' });
+    for (const refused of [checkRead(), Object.assign(new Error('Failed query: select … for update'), { cause: checkRead() })]) {
+      const run = vi.fn().mockRejectedValueOnce(refused).mockResolvedValueOnce('saved');
+      await expect(retryOnDeadlock(run)).resolves.toBe('saved');
+      expect(run).toHaveBeenCalledTimes(2);
+    }
+  });
+
   it('tells a deadlock from anything else — nothing thrown, a plain error or another MySQL code isn’t one', () => {
     expect(isDeadlock(deadlock())).toBe(true);
     expect(isDeadlock(wrappedDeadlock())).toBe(true);

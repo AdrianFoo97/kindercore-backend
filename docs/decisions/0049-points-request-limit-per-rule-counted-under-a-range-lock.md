@@ -44,17 +44,26 @@ in `retryOnDeadlock(() => db.transaction(...))`, the same pattern as 0021's "loc
 1. Read this requester's rows for this colleague, rule and month **`FOR UPDATE`**, through `PointsRequest_count_idx`. At
    REPEATABLE READ this locks the range, gaps included, so no other request can be inserted into it until the commit.
 2. Read the rule's `requestLimit` in the same transaction.
-3. Count with the pure rule. At or over the limit: 409 `REQUEST_LIMIT` with `{ limit, count, month }`, and the screen words it
-   (BR-PTS-225). Otherwise insert.
+3. Count with the pure rule. At or over the limit: 409 `REQUEST_LIMIT` with `{ code, limit, count, month }` and a message in the
+   form's words (BR-PTS-225), from `limitReachedMessage` in `pointsRequests.logic.ts`; its last argument, `used`, is the
+   counted total. Otherwise insert.
 
 - **Two sends at the same moment** both take the range lock, then each waits on the other's insert. The database stops one with a
   deadlock, `retryOnDeadlock` runs it again, and it counts the other's row. The same holds on MySQL 8 and MariaDB. Use
   `FOR UPDATE`, never `FOR SHARE`.
+  - MariaDB 11.6.2 and later, with `innodb_snapshot_isolation` on, may instead refuse the locking read with `ER_CHECKREAD`
+    (1020). `retryOnDeadlock` runs that again too, so the second send gets the 409 and never a 500.
+  - The lock depends on REPEATABLE READ, which is the default but not yet checked on the test site or production (see
+    `SECURITY.md`, production hosting).
 - The lock covers only one requester, colleague, rule and month (and the gap next to it). Approving locks the receiver's ledger,
   then the request by id, and never waits on this range. No new lock order.
 - **The checks before the transaction stay as they are:** yourself, current staff, a rule that can be asked for, a colleague who
   can't be granted directly and has someone to decide.
 - A lowered limit refuses new requests only. Requests already sent stay and can be decided (BR-PTS-224).
+  - When the count is over a limit above 1, the refusal says so: "You’ve asked for X under “R” 5 times in December; this rule
+    now allows 3. You can ask again in January." Lowered to 1, it keeps the "already asked" words.
+  - The request form builds the same words from `askedThisMonth.count` (`requestForm.ts`), so the server's and the screen's
+    must be changed together.
 - Withdraw and the hourly close change only `status` and `endedAt`, no longer `onceMonth`.
 
 ### What the screens get

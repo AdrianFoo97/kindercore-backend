@@ -63,11 +63,18 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`, `startup.pointsRequests.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Two saves at the same moment** are ordered by the database, never by a pause: `waitingOrDone(request)` (`lockWaits.ts`) returns once a
-  request is really waiting for a lock in the test database, or has finished.
+  request is really waiting for a lock in the test database, or has finished. Where two sends must wait **together** (two at once against
+  a request limit), the test holds the range in its own transaction, starts both, polls `performance_schema.data_locks` until both wait,
+  checks neither answered, then lets go (`whileRangeHeld` in `hr.pointsRequests`) — so a missing lock fails every run, not by luck.
+- **A test that does slow work on purpose** (many real PDF readings, many password checks) gives itself a timeout (e.g. `30_000`)
+  instead of vitest's 5 s default: alone it may take 3 s, and the full run's load has pushed it past 5 s
+  (`security.attacker`, 2026-12-21). The same goes for a frontend test that drives a whole page through many steps: its
+  waits get `{ timeout: 5000 }` and the file a longer test timeout, since under load a step can pass the 1 s wait default
+  (`studentPackageYear`, 2026-12-21).
 - **Auto-plan picks a random seed per run**: a test comparing two weeks fixes it with `vi.spyOn(Math, 'random')` (the live
   server runs in the test's own process).
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
@@ -731,20 +738,28 @@ balance or the catalogue can be held back to play a refresh that is slow or neve
 refusal: a plain `Error` now reads as "we couldn't confirm". Not tested: the scroll margin that keeps a moved card's Redeem clear of
 the bars (jsdom has no layout; checked in a browser).
 
-Asking for points for a colleague (ADR 0045 pieces 1 and 2; points-rewards.md BR-PTS-164 to 177; AC-PTS-183, 184, 190, 191 — the asking
-side). Who decides: `pointsDeciders.logic` (each branch of the rule) and `hr.pointsDeciders` (`decidersOf` on the real database). Asking:
-`pointsRequests.logic` (the Malaysian month, how colleagues are named) and `hr.pointsRequests` (the form, sending and each refusal, once a
-month, My requests, withdrawing, the four addresses at someone else's `:teacherId`, the rule's switch), `startup.pointsRequests` (the table
-and the switch, twice; the once-a-month key itself), the two owner-only addresses in `security.httpMatrix`, and the four in
-`security.accessRules`. The month boundary is tested by calling `sendRequest` / `requestOptions` with a `now`, as the routes have none. A
-declined or approved request is made by setting its row: deciding is piece 3. The staff screens (piece 5, frontend): `requestForm`
+Asking for points for a colleague (ADR 0045 pieces 1 and 2, ADR 0049; points-rewards.md BR-PTS-164 to 177, 220 to 225; AC-PTS-183, 184,
+190, 191, 250 to 257, 259 — the asking side). Who decides: `pointsDeciders.logic` (each branch of the rule) and `hr.pointsDeciders`
+(`decidersOf` on the real database). Asking: `pointsRequests.logic` (the Malaysian month, what counts, `underLimit`, the at-limit words,
+how colleagues are named), `hr.pointsRequests` (the form, sending and each refusal, the request limit — counted per requester, colleague
+and rule, what counts, no limit, lowered / raised, New Year in Malaysia, two at once, the limit re-read while a send waits — the rule save's
+limit, My requests, withdrawing, the four addresses at someone else's `:teacherId`, the rule's switch), `startup.pointsRequests` (the table
+with its plain counting index, the switch and the limit, twice; no unique key, `sentMonth` required), `deadlockRetry` (ER_CHECKREAD),
+`pointsLimits.parity` (1 to 31, and the form's at-limit words against the server's for every month), `hr.pointsUsage` (staff never get
+`requestLimit`; HR does), the two owner-only addresses in `security.httpMatrix`, and the four in `security.accessRules`. The month
+boundary and the limit's counts are tested by calling `sendRequest` / `requestOptions` with a `now`, as the routes have none; over HTTP
+the server's clock decides the month, so an HTTP send in those tests goes to another colleague or rule. A declined, approved or closed
+request is made by setting its row: deciding is piece 3, closing for leavers piece 4. The staff screens (piece 5, frontend): `requestForm`
 (the colleague list, what keeps Send off, the in-memory draft — cleared in `beforeEach`, as it outlives a test), `requestPointsPage` (its
 fake server refuses with the real codes; `scrollIntoView` is faked and watched), `myRequestsPage` (a cut-off is faked through
 `scrollHeight` / `clientHeight` on the paragraph; ResizeObserver is faked, or stubbed as undefined for an old browser),
-`earnPointsRequests` (the card on How to earn), `searchSelectDisabled` (options that are off), plus the rule switch in `pointsItemForm`
-and `pointsItemLists`, the calls in `pointsApi` and the titles in `teacherNavigation`. Not tested yet: deciding, the bells, closing for
-leavers and deleting old ones (pieces 3, 4 and 6), and Q38 (a second request while one waits from an earlier month) — open, so no test
-pins either answer.
+`earnPointsRequests` (the card on How to earn), `searchSelectDisabled` (options that are off), plus the rule switch and the request limit
+field in `pointsItemForm`, the row's "· once a month / · 10 times a month / · no limit" in `pointsItemLists` and `pointsProblem`, the
+calls in `pointsApi` and the titles in `teacherNavigation`; `requestForm` and `requestPointsPage` also cover the limit's count line,
+at-limit line, For list and the REQUEST_LIMIT refusal. Not tested yet: deciding, the bells, closing for leavers and deleting old ones
+(pieces 3, 4 and 6) — so AC-PTS-258 (the approver's "How often" row, `ordinal`) and "can still be approved" in AC-PTS-256 / 259 wait for
+piece 3; two sends at once on MariaDB (ADR 0049 asks for it before release; no test here reaches MariaDB) and REPEATABLE READ on the test
+site and production (the lock depends on it; SECURITY.md).
 
 Staff Timetable → By class opens on the class taught now or next (operations-planner.md BR-PLAN-77, AC-PLAN-96 to 99): `staffTimetableView`
 (`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a

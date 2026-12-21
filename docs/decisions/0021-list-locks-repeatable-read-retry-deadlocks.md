@@ -3,7 +3,8 @@
 - **Status:** Accepted 2026-12-01 (built with notice categories, v1.222.0; applied to task categories too). Extends decisions
   0017 and 0020. Also used by event stages (0024), the talent matrix setting (0030), personal tasks (0033) and, since 2026-12-15, the month's enrolment count
   on school news posts (`postEnrolmentNews`: the month's `ENROLMENT` rows `FOR UPDATE`, count, insert; bells after the
-  commit).
+  commit). Since 2026-12-21 the wrapper also runs again on MariaDB's `ER_CHECKREAD` (1020), which a locking read can raise
+  when `innodb_snapshot_isolation` is on (11.6.2 and later); added for 0049. The decision is unchanged.
 - **Recorded:** 2026-12-01
 
 ## Context

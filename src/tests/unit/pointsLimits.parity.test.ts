@@ -4,7 +4,7 @@ import path from 'path';
 import { COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN } from '../../services/points.logic.js';
 import { updateReward, updateRule, updateTransaction } from '../../controllers/points.controller.js';
 import { updateRedemption } from '../../controllers/redemptions.controller.js';
-import { REQUEST_NOTE_MAX } from '../../services/pointsRequests.logic.js';
+import { REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN, REQUEST_NOTE_MAX, limitReachedMessage } from '../../services/pointsRequests.logic.js';
 import { reqWith, res } from '../integration/http.js';
 
 // HR's points screens and the Settings forms keep Save off with the reason while what was typed is past a limit
@@ -65,5 +65,36 @@ describe.skipIf(!existsSync(FORM))('HR’s points screens — the form’s limit
 
   it('has the server’s limit on what someone saw, when asking for points for a colleague: 500 (ADR 0045)', async () => {
     expect((await loadForm()).requestNoteMax).toBe(REQUEST_NOTE_MAX);
+  });
+
+  it('has the server’s request limit on an earning rule, 1 to 31 a month — one past either end is refused on that field, each end is taken (ADR 0049)', async () => {
+    const form = await loadForm();
+    expect([form.requestLimitMin, form.requestLimitMax]).toEqual([REQUEST_LIMIT_MIN, REQUEST_LIMIT_MAX]);
+    // 0 points for a rule is always refused, so the calls stop at the check.
+    for (const limit of [form.requestLimitMin, form.requestLimitMax, null]) {
+      expect(await refusedFields(updateRule, { amount: 0, requestLimit: limit }), String(limit)).toEqual(['amount']);
+    }
+    for (const limit of [form.requestLimitMin - 1, form.requestLimitMax + 1]) {
+      expect(await refusedFields(updateRule, { amount: 0, requestLimit: limit }), String(limit)).toEqual(['amount', 'requestLimit']);
+    }
+  });
+});
+
+// The request form says the at-limit words itself, before anything is sent (kindercore-frontend pages/rewards/requestForm.ts
+// limitReachedText); the server refuses in the same words (limitReachedMessage). ADR 0049: the two must change together.
+const REQUEST_FORM = path.resolve('../kindercore-frontend/src/pages/rewards/requestForm.ts');
+type FormWords = { limitReachedText: typeof limitReachedMessage };
+
+describe.skipIf(!existsSync(REQUEST_FORM))('Asking for points for a colleague — the form’s words at the limit are the server’s', () => {
+  it('words a limit of 1, a limit above 1, one lowered below what was asked and one lowered to 1 exactly as the server does, in every month (BR-PTS-225)', async () => {
+    const { limitReachedText } = (await import(/* @vite-ignore */ REQUEST_FORM.split(path.sep).join('/'))) as FormWords;
+    const cases: [number, number][] = [[1, 1], [10, 10], [3, 5], [1, 5], [31, 31]];
+    for (let m = 1; m <= 12; m++) {
+      const month = `2026-${String(m).padStart(2, '0')}`;
+      for (const [limit, used] of cases) {
+        expect(limitReachedText('Ali', 'Help a colleague', limit, month, used), `${month} ${limit}/${used}`)
+          .toBe(limitReachedMessage('Ali', 'Help a colleague', limit, month, used));
+      }
+    }
   });
 });

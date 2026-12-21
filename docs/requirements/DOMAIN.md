@@ -83,7 +83,7 @@
 | Business concept | In KinderCore |
 |---|---|
 | Enquiry → enrolment funnel | **Leads** (statuses New → Contacted → Appointment booked → Follow-up → Enrolled / Lost / Rejected, with lost reasons), **marketing campaigns**, enquiry form, WhatsApp templates |
-| Fees | **Packages** per school year: programme + age + monthly price; a student's fee can be overridden; revenue counts from the enrolment month and stops for the year the child turns 7 |
+| Fees | **Packages** per school year: programme + age + monthly price; a student's fee can be overridden; revenue counts from the enrolment month and stops for the year the child turns 7. *Package and year on the enrolment forms (as built 2026-12-21, not released; a production bug fix):* a child's class age for a package year is that year minus the birth year, plus any class-age override. The list offers that age's packages and always the package on record. Opening a form never changes the package on record. Changing Year moves it to the same programme at the new age, or to none (the user must then choose), never to another programme or age. Changing an existing student's class age doesn't move it. There's no enrolment requirement doc yet |
 | Children | **Students** (from a lead): package, start date, withdraw with reason, reactivate, RFID **attendance**, onboarding checklist |
 | Classes & teaching | **Branches** (address, optional opening hours), **classes** (days / hours), **subjects** (length, lessons per week per class), the **Operations Planner** and the published timetable |
 | Staff | **Teachers** (staff records), positions, departments, reporting line, access roles; recruitment (**candidates**, job form), new-staff join + onboarding |

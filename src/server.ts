@@ -1357,7 +1357,7 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
     )`,
-    // A colleague's points request (ADR 0045): one a month for the same people and rule, by the unique key.
+    // A colleague's points request (ADR 0045): counted against its rule's limit by sentMonth, under a range lock (ADR 0049).
     `CREATE TABLE IF NOT EXISTS \`PointsRequest\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`requesterUserId\` VARCHAR(36) NOT NULL,
@@ -1368,7 +1368,7 @@ async function runMigrations() {
       \`ruleLabel\` VARCHAR(191) NOT NULL,
       \`note\` VARCHAR(500) NOT NULL,
       \`status\` ENUM('WAITING','APPROVED','DECLINED','WITHDRAWN','CLOSED') NOT NULL DEFAULT 'WAITING',
-      \`onceMonth\` VARCHAR(7) NULL,
+      \`sentMonth\` VARCHAR(7) NOT NULL,
       \`endedAt\` DATETIME(3) NULL,
       \`decidedByUserId\` VARCHAR(36) NULL,
       \`decidedByName\` VARCHAR(191) NULL,
@@ -1378,7 +1378,7 @@ async function runMigrations() {
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
-      UNIQUE KEY \`PointsRequest_once_month\` (\`requesterTeacherId\`, \`teacherId\`, \`ruleId\`, \`onceMonth\`),
+      INDEX \`PointsRequest_count_idx\` (\`requesterTeacherId\`, \`teacherId\`, \`ruleId\`, \`sentMonth\`),
       INDEX \`PointsRequest_requester_idx\` (\`requesterTeacherId\`, \`createdAt\`),
       INDEX \`PointsRequest_status_idx\` (\`status\`, \`createdAt\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -1686,6 +1686,8 @@ async function runMigrations() {
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`coreValueIds\` JSON NULL`,
     // Staff may ask for a rule for a colleague (ADR 0045): off for every rule at first.
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`staffCanRequest\` TINYINT(1) NOT NULL DEFAULT 0`,
+    // How often one person may ask for the same colleague under it each month; null = no limit (ADR 0049). 1 at first.
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`requestLimit\` INT NULL DEFAULT 1`,
     // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,

@@ -6,8 +6,37 @@ import { malaysiaDate } from './staffAccess.service.js';
 /** The most a request's "what they saw" may say. */
 export const REQUEST_NOTE_MAX = 500;
 
-/** The Malaysian month a request is sent in ('YYYY-MM'): one a month for the same people and rule (BR-PTS-174). */
-export const onceMonthOf = (at: Date): string => malaysiaDate(at).slice(0, 7);
+/** The Malaysian month a request is sent in ('YYYY-MM'): what its rule's limit counts by (BR-PTS-220). */
+export const sentMonthOf = (at: Date): string => malaysiaDate(at).slice(0, 7);
+
+/** A rule's request limit: 1 to 31 a month, or null for no limit (BR-PTS-223, Q39). */
+export const REQUEST_LIMIT_MIN = 1;
+export const REQUEST_LIMIT_MAX = 31;
+
+export type RequestStatus = 'WAITING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'CLOSED';
+/** Whether a request counts towards its rule's limit: waiting, approved or declined; never withdrawn or closed (BR-PTS-222). */
+export const countsTowardsLimit = (status: RequestStatus): boolean => status === 'WAITING' || status === 'APPROVED' || status === 'DECLINED';
+
+/** Whether one more may be sent: no limit, or fewer counted this month than the limit (BR-PTS-220, 224). */
+export const underLimit = (limit: number | null, counted: number): boolean => limit == null || counted < limit;
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** 'YYYY-MM' → its name, and the next month's: '2026-12' → ['December', 'January']. */
+export function monthNames(month: string): [string, string] {
+  const m = Number(month.slice(5, 7)) - 1;
+  return [MONTHS[m] ?? month, MONTHS[(m + 1) % 12] ?? ''];
+}
+
+/** The refusal at the limit, in the form's words (BR-PTS-225). `used` is above the limit when it was lowered later (BR-PTS-224). */
+export function limitReachedMessage(colleague: string, rule: string, limit: number, month: string, used = limit): string {
+  const [now, next] = monthNames(month);
+  if (limit > 1 && used > limit) {
+    return `You’ve asked for ${colleague} under “${rule}” ${used} times in ${now}; this rule now allows ${limit}. You can ask again in ${next}.`;
+  }
+  return limit === 1
+    ? `You’ve already asked for ${colleague} under “${rule}” in ${now}. You can ask again in ${next}.`
+    : `You’ve asked for ${colleague} under “${rule}” ${limit} times in ${now}, the most this rule allows. You can ask again in ${next}.`;
+}
 
 /** Why a colleague can't be picked: you may grant them yourself (BR-PTS-167), or nobody can decide (BR-PTS-169). */
 export type PickBlock = 'canGrant' | 'noDecider';

@@ -1,26 +1,73 @@
 import { describe, it, expect } from 'vitest';
-import { REQUEST_NOTE_MAX, colleagueLabels, onceMonthOf, type Colleague } from '../../services/pointsRequests.logic.js';
+import {
+  REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN, REQUEST_NOTE_MAX, colleagueLabels, countsTowardsLimit, limitReachedMessage, monthNames,
+  sentMonthOf, underLimit, type Colleague, type RequestStatus,
+} from '../../services/pointsRequests.logic.js';
 
-// The rules of a colleague's points request that need no database (ADR 0045 piece 2; points-rewards.md BR-PTS-165, 166,
-// 174): the Malaysian month that counts for once a month, and how colleagues are named on the form.
+// The rules of a colleague's points request that need no database (ADR 0045 piece 2, ADR 0049; points-rewards.md
+// BR-PTS-165, 166, 220 to 225): the Malaysian month a request counts in, what counts towards a rule's request limit, the
+// refusal's words at the limit, and how colleagues are named on the form.
 
 const person = (teacherId: string, name: string, branch: string | null = null, position: string | null = null): Colleague =>
   ({ teacherId, name, branch, position });
 
-describe('Once a month — which month a request counts in', () => {
-  it('is the month in Malaysia, which starts at 16:00 UTC the day before (BR-PTS-174)', () => {
-    expect(onceMonthOf(new Date('2026-11-30T15:59:59.999Z'))).toBe('2026-11');
-    expect(onceMonthOf(new Date('2026-11-30T16:00:00Z'))).toBe('2026-12');
-    expect(onceMonthOf(new Date('2026-01-31T15:59:59.999Z'))).toBe('2026-01');
+describe('The request limit — which month a request counts in', () => {
+  it('is the month in Malaysia, which starts at 16:00 UTC the day before (BR-PTS-220)', () => {
+    expect(sentMonthOf(new Date('2026-11-30T15:59:59.999Z'))).toBe('2026-11');
+    expect(sentMonthOf(new Date('2026-11-30T16:00:00Z'))).toBe('2026-12');
+    expect(sentMonthOf(new Date('2026-01-31T15:59:59.999Z'))).toBe('2026-01');
   });
 
   it('moves to January of the next year at midnight on New Year in Malaysia, still 31 December in UTC', () => {
-    expect(onceMonthOf(new Date('2026-12-31T15:59:59.999Z'))).toBe('2026-12');
-    expect(onceMonthOf(new Date('2026-12-31T16:00:00Z'))).toBe('2027-01');
+    expect(sentMonthOf(new Date('2026-12-31T15:59:59.999Z'))).toBe('2026-12');
+    expect(sentMonthOf(new Date('2026-12-31T16:00:00Z'))).toBe('2027-01');
   });
 
   it('lets what they saw be up to 500 characters (BR-PTS-165)', () => {
     expect(REQUEST_NOTE_MAX).toBe(500);
+  });
+});
+
+describe('The request limit — what counts and when one more may be sent', () => {
+  it('counts waiting, approved and declined requests, never withdrawn or closed ones (BR-PTS-222)', () => {
+    const all: RequestStatus[] = ['WAITING', 'APPROVED', 'DECLINED', 'WITHDRAWN', 'CLOSED'];
+    expect(all.filter(countsTowardsLimit)).toEqual(['WAITING', 'APPROVED', 'DECLINED']);
+  });
+
+  it('lets one more be sent while fewer than the limit are counted, never at or over it, and always with no limit (BR-PTS-220, 224)', () => {
+    expect([0, 1].map(n => underLimit(1, n))).toEqual([true, false]);
+    expect([0, 9, 10, 11].map(n => underLimit(10, n))).toEqual([true, true, false, false]);
+    expect([0, 40, 10_000].map(n => underLimit(null, n))).toEqual([true, true, true]);
+  });
+
+  it('allows a limit from 1 to 31 a month (BR-PTS-223)', () => {
+    expect([REQUEST_LIMIT_MIN, REQUEST_LIMIT_MAX]).toEqual([1, 31]);
+  });
+});
+
+describe('The request limit — the words at the limit', () => {
+  it('names the month and the next one, December going on to January', () => {
+    expect(monthNames('2026-12')).toEqual(['December', 'January']);
+    expect(monthNames('2027-01')).toEqual(['January', 'February']);
+    expect(monthNames('2026-06')).toEqual(['June', 'July']);
+  });
+
+  it('says “already asked” for a limit of 1 (BR-PTS-225)', () => {
+    expect(limitReachedMessage('Ali', 'Help a colleague', 1, '2026-12'))
+      .toBe('You’ve already asked for Ali under “Help a colleague” in December. You can ask again in January.');
+  });
+
+  it('says how many times, the most the rule allows, for a limit above 1 (AC-PTS-250)', () => {
+    expect(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12'))
+      .toBe('You’ve asked for Ali under “Help a colleague” 10 times in December, the most this rule allows. You can ask again in January.');
+    expect(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12', 10)).toBe(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12'));
+  });
+
+  it('says how many were asked and what the rule now allows when the limit was lowered below them — but keeps “already asked” when it was lowered to 1 (AC-PTS-256)', () => {
+    expect(limitReachedMessage('Ali', 'Help a colleague', 3, '2026-12', 5))
+      .toBe('You’ve asked for Ali under “Help a colleague” 5 times in December; this rule now allows 3. You can ask again in January.');
+    expect(limitReachedMessage('Ali', 'Help a colleague', 1, '2026-12', 5))
+      .toBe('You’ve already asked for Ali under “Help a colleague” in December. You can ask again in January.');
   });
 });
 

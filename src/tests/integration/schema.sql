@@ -845,6 +845,7 @@ CREATE TABLE `PointsEarningRule` (
   `updatedAt` datetime(3) NOT NULL,
   `coreValueIds` json DEFAULT NULL,
   `staffCanRequest` tinyint(1) NOT NULL DEFAULT '0',
+  `requestLimit` int DEFAULT '1',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -860,7 +861,7 @@ CREATE TABLE `PointsRequest` (
   `ruleLabel` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `note` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
   `status` enum('WAITING','APPROVED','DECLINED','WITHDRAWN','CLOSED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'WAITING',
-  `onceMonth` varchar(7) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sentMonth` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
   `endedAt` datetime(3) DEFAULT NULL,
   `decidedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `decidedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -870,7 +871,7 @@ CREATE TABLE `PointsRequest` (
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `PointsRequest_once_month` (`requesterTeacherId`,`teacherId`,`ruleId`,`onceMonth`),
+  KEY `PointsRequest_count_idx` (`requesterTeacherId`,`teacherId`,`ruleId`,`sentMonth`),
   KEY `PointsRequest_requester_idx` (`requesterTeacherId`,`createdAt`),
   KEY `PointsRequest_status_idx` (`status`,`createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

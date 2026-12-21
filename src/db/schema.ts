@@ -442,14 +442,16 @@ export const pointsEarningRules = mysqlTable('PointsEarningRule', {
   coreValueIds: jsonColumn('coreValueIds'),
   // Staff may ask for it for a colleague (ADR 0045). Off at first.
   staffCanRequest: boolean('staffCanRequest').notNull().default(false),
+  // How often one person may ask for the same colleague under it in a Malaysian month; null = no limit (ADR 0049).
+  requestLimit: int('requestLimit').default(1),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
 // A colleague's points request (ADR 0045; points-rewards.md §6.14): who asked, for whom, which rule and what they saw.
-// Final once it leaves WAITING. `onceMonth` (the Malaysian month sent) is in a unique key with the people and the rule,
-// so one is sent once a month; it is cleared when the request is withdrawn or closed, which then don't count.
+// Final once it leaves WAITING. `sentMonth` (the Malaysian month sent) is never cleared: whether a request counts towards
+// its rule's limit is read from its status (ADR 0049).
 export const pointsRequests = mysqlTable('PointsRequest', {
   id: varchar('id', { length: 36 }).primaryKey(),
   requesterUserId: varchar('requesterUserId', { length: 36 }).notNull(),
@@ -460,7 +462,7 @@ export const pointsRequests = mysqlTable('PointsRequest', {
   ruleLabel: varchar('ruleLabel', { length: 191 }).notNull(),
   note: varchar('note', { length: 500 }).notNull(),
   status: mysqlEnum('status', ['WAITING', 'APPROVED', 'DECLINED', 'WITHDRAWN', 'CLOSED']).notNull().default('WAITING'),
-  onceMonth: varchar('onceMonth', { length: 7 }),
+  sentMonth: varchar('sentMonth', { length: 7 }).notNull(),
   endedAt: datetime('endedAt', { mode: 'date', fsp: 3 }),
   decidedByUserId: varchar('decidedByUserId', { length: 36 }),
   decidedByName: varchar('decidedByName', { length: 191 }),
@@ -470,7 +472,7 @@ export const pointsRequests = mysqlTable('PointsRequest', {
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({
-  onceAMonth: uniqueIndex('PointsRequest_once_month').on(t.requesterTeacherId, t.teacherId, t.ruleId, t.onceMonth),
+  byCount: index('PointsRequest_count_idx').on(t.requesterTeacherId, t.teacherId, t.ruleId, t.sentMonth),
   byRequester: index('PointsRequest_requester_idx').on(t.requesterTeacherId, t.createdAt),
   byStatus: index('PointsRequest_status_idx').on(t.status, t.createdAt),
 }));
