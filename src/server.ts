@@ -782,6 +782,8 @@ async function runMigrations() {
       \`note\` TEXT NULL,
       \`createdBy\` VARCHAR(191) NULL,
       \`createdByName\` VARCHAR(191) NULL,
+      \`createdByUserId\` VARCHAR(36) NULL,
+      \`coreValues\` JSON NULL,
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_pt_teacher\` (\`teacherId\`),
@@ -1657,6 +1659,9 @@ async function runMigrations() {
     `ALTER TABLE \`Teacher\` ADD COLUMN \`onLeaderboard\` TINYINT(1) NULL`,
     // The core values an earning rule is linked to, by id (ADR 0044).
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`coreValueIds\` JSON NULL`,
+    // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,
     // How often each rule and reward is used, for HR's Settings (ADR 0046): counted from the index alone.
     `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)`,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)`,

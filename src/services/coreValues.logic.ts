@@ -97,5 +97,8 @@ export function removalFromRules(removed: CoreValue[], rules: RuleLinks[], confi
   return { inUse, changed };
 }
 
+/** What a grant keeps: the values as they are now, and null rather than an empty list. */
+export const valuesOrNone = (values: CoreValue[]): CoreValue[] | null => (values.length ? values : null);
+
 /** Links as stored: each id once, and null rather than an empty list. */
 export const idsOrNone = (ids: string[]): string[] | null => (ids.length ? [...new Set(ids)] : null);

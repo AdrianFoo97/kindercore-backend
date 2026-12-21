@@ -1,0 +1,58 @@
+import { randomUUID } from 'crypto';
+import { eq } from 'drizzle-orm';
+import { pointsEarningRules, pointsTransactions } from '../db/schema.js';
+import { linkedCoreValues, valuesOrNone, type CoreValue } from './coreValues.logic.js';
+import { readCoreValues } from './coreValues.service.js';
+import { kindForAdjustment } from './points.logic.js';
+import { computeBalance, lockTeacherLedger, refuse, todayISO, type Refusal, type Tx } from './pointsLedger.service.js';
+
+// Writing a grant or a deduction (ADR 0044). The one place that does, so a grant made any other way follows the same rules.
+
+export interface NewGrant {
+  teacherId: string;
+  /** Negative: a deduction. */
+  amount: number;
+  /** Null: "Other reason" or a deduction, whose points and `label` are the writer's own. */
+  ruleId: string | null;
+  label: string;
+  note: string | null;
+}
+/** Who writes it. `name` is what HR's history shows: a name or nothing, never their email. */
+export interface Granter { id: string; email: string; name: string | null }
+export interface Granted { id: string; amount: number; label: string; coreValues: CoreValue[] }
+
+/**
+ * Add it to the person's ledger, under their ledger lock. From a rule, the points, the name and the core values are the
+ * rule's own as it is now; when the points asked for aren't the rule's, or it was deleted, nothing is written, so nobody
+ * grants an amount they didn't see (BR-PTS-161). A rule only switched off meanwhile still grants.
+ *
+ * Call it before any plain read in the transaction: the first one fixes what the transaction sees, and that must be after
+ * the ledger lock, or the balance and the rule could be out of date.
+ */
+export async function writeGrant(tx: Tx, { teacherId, amount, ruleId, label, note }: NewGrant, by: Granter, now = new Date()): Promise<Refusal | Granted> {
+  await lockTeacherLedger(tx, teacherId);
+  const rule = ruleId === null ? null : await ruleNow(tx, ruleId);
+  if (rule === undefined) return refuse(409, 'This earning rule was deleted.', { code: 'RULE_GONE' });
+  if (rule && rule.amount !== amount) {
+    return refuse(409, `The points changed to ${rule.amount.toLocaleString('en-MY')}. Check before you grant.`, { code: 'RULE_CHANGED', rule });
+  }
+  const { current } = await computeBalance(teacherId, tx);
+  if (current + amount < 0) return refuse(400, 'Adjustment would make the balance negative');
+  const granted: Granted = { id: randomUUID(), amount, label: rule?.label ?? label, coreValues: rule?.coreValues ?? [] };
+  await tx.insert(pointsTransactions).values({
+    id: granted.id, teacherId, kind: kindForAdjustment(amount), label: granted.label, delta: amount, balanceAfter: current + amount,
+    date: todayISO(), ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
+    createdBy: by.email, createdByUserId: by.id, createdByName: by.name, createdAt: now,
+  });
+  return granted;
+}
+
+/** The rule as it is now, with its core values; undefined when it was deleted. */
+async function ruleNow(tx: Tx, id: string) {
+  const [rule] = await tx.select({
+    amount: pointsEarningRules.amount, label: pointsEarningRules.label, coreValueIds: pointsEarningRules.coreValueIds,
+  }).from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
+  if (!rule) return undefined;
+  const { coreValueIds, ...rest } = rule;
+  return { ...rest, coreValues: linkedCoreValues(await readCoreValues(tx), coreValueIds) };
+}

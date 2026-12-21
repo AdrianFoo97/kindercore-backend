@@ -25,7 +25,9 @@ import {
   COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, pointsChangeRefusal,
   pointsRefusalOf, replayBalances,
 } from '../services/points.logic.js';
-import { computeBalance, ensureTeacher, lockTeacherLedger, reasonField, todayISO, type Refusal } from './pointsShared.js';
+import { computeBalance, lockTeacherLedger, type Refusal } from '../services/pointsLedger.service.js';
+import { writeGrant } from '../services/pointsGrant.service.js';
+import { ensureTeacher, reasonField } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
 import { patchOf } from '../validators/patchOf.js';
 
@@ -277,8 +279,8 @@ export async function markPointsSeen(req: Request, res: Response): Promise<void>
   res.json({ pointsLastSeenAt: now });
 }
 
-// A history row as it's sent: who wrote it by name only — the email (createdBy) is never sent.
-const { createdBy: _writerEmail, ...ledgerColumns } = getTableColumns(pointsTransactions);
+// A history row as it's sent: who wrote it by name only — the email and the account id are never sent.
+const { createdBy: _writerEmail, createdByUserId: _writerId, ...ledgerColumns } = getTableColumns(pointsTransactions);
 
 export async function listTransactions(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
@@ -308,8 +310,9 @@ export async function listTransactions(req: Request, res: Response): Promise<voi
 const adjustmentAmount = z.number().int().min(-GRANT_MAX).max(GRANT_MAX).refine(n => n !== 0, 'Amount cannot be zero');
 const grantSchema = z.object({
   amount: adjustmentAmount,
+  /** What for. With a rule, the rule's own name is used instead (BR-PTS-161). */
   label: z.string().min(1).max(191),
-  ruleId: z.string().max(36).nullable().optional(),
+  ruleId: z.string().min(1).max(36).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
 });
 
@@ -321,41 +324,15 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const now = new Date();
-  const id = randomUUID();
+  const { amount, label, ruleId = null, note = null } = parsed.data;
   // A name or nothing — never their email: HR's history shows it.
-  const createdByName = (await nameOf(req.user!.id, '')) || null;
-  const ok = await db.transaction(async (tx) => {
-    await lockTeacherLedger(tx, teacherId);
-    const { current } = await computeBalance(teacherId, tx);
-    const balanceAfter = current + parsed.data.amount;
-    if (balanceAfter < 0) return false;
-    await tx.insert(pointsTransactions).values({
-      id,
-      teacherId,
-      kind: kindForAdjustment(parsed.data.amount),
-      label: parsed.data.label,
-      delta: parsed.data.amount,
-      balanceAfter,
-      date: todayISO(),
-      ruleId: parsed.data.ruleId ?? null,
-      redemptionId: null,
-      note: parsed.data.note ?? null,
-      createdBy: req.user?.email ?? null,
-      createdByName,
-      createdAt: now,
-    });
-    return true;
-  });
-  if (!ok) {
-    res.status(400).json({ message: 'Adjustment would make the balance negative' });
-    return;
-  }
-  const [created] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, id));
-  const { amount, label } = parsed.data;
+  const granter = { id: req.user!.id, email: req.user!.email, name: (await nameOf(req.user!.id, '')) || null };
+  const result = await db.transaction(tx => writeGrant(tx, { teacherId, amount, ruleId, label, note }, granter));
+  if ('status' in result) { res.status(result.status).json({ message: result.message, ...result.extra }); return; }
+  const [created] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, result.id));
   await notifyOwner(tid => (amount > 0
-    ? myPointsMessage({ teacherId: tid, amount, label })
-    : myPointsDeductedMessage({ teacherId: tid, amount: -amount, label })), { teacherId }, { actorUserId: req.user?.id ?? null });
+    ? myPointsMessage({ teacherId: tid, amount, label: result.label, coreValues: result.coreValues.map(v => v.name) })
+    : myPointsDeductedMessage({ teacherId: tid, amount: -amount, label: result.label })), { teacherId }, { actorUserId: req.user!.id });
   res.status(201).json(created);
 }
 

@@ -5,6 +5,8 @@ import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardRedemptions, teachers,
 } from '../db/schema.js';
+import { linkedCoreValues, valuesOrNone } from './coreValues.logic.js';
+import { readCoreValues } from './coreValues.service.js';
 import { replayBalances } from './points.logic.js';
 import {
   DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, OPENING_LABEL, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts,
@@ -74,8 +76,12 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       teacherId: pointsTransactions.teacherId, total: sql<string>`SUM(${pointsTransactions.delta})`,
     }).from(pointsTransactions).groupBy(pointsTransactions.teacherId)).map(r => [r.teacherId, Number(r.total)]));
     for (const o of openings) balances.set(o.teacherId, (balances.get(o.teacherId) ?? 0) + o.amount);
-    const rules = await tx.select({ id: pointsEarningRules.id, label: pointsEarningRules.label, amount: pointsEarningRules.amount })
-      .from(pointsEarningRules).where(eq(pointsEarningRules.active, true));
+    const rules = await tx.select({
+      id: pointsEarningRules.id, label: pointsEarningRules.label, amount: pointsEarningRules.amount, coreValueIds: pointsEarningRules.coreValueIds,
+    }).from(pointsEarningRules).where(eq(pointsEarningRules.active, true));
+    const companyValues = await readCoreValues(tx);
+    // As a real grant keeps them (ADR 0044).
+    const valuesOf = new Map(rules.map(r => [r.id, valuesOrNone(linkedCoreValues(companyValues, r.coreValueIds))]));
     const rewards = await tx.select({
       id: pointsRewardItems.id, label: pointsRewardItems.label, icon: pointsRewardItems.icon, cost: pointsRewardItems.cost,
       rmValue: pointsRewardItems.rmValue,
@@ -99,7 +105,7 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
     for (const g of [...plan.grants].sort((a, b) => a.date.localeCompare(b.date))) {
       ledger.push({
         id: randomUUID(), teacherId: g.teacherId, kind: g.kind, label: g.label, delta: g.delta, balanceAfter: 0,
-        date: g.date, ruleId: g.ruleId, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: writtenAt(g.date),
+        date: g.date, ruleId: g.ruleId, coreValues: (g.ruleId && valuesOf.get(g.ruleId)) || null, redemptionId: null, note: NOTE, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: writtenAt(g.date),
       });
     }
     const redemptions: (typeof rewardRedemptions.$inferInsert)[] = [];

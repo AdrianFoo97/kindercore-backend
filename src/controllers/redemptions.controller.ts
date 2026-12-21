@@ -9,9 +9,8 @@ import { myRewardCancelledMessage, myRewardMessage, rewardRedeemedMessage } from
 import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.service.js';
 import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import { nameOf } from '../services/userNames.service.js';
-import {
-  computeBalance, ensureTeacher, lockTeacherLedger, reasonField, refuse, todayISO, type Refusal,
-} from './pointsShared.js';
+import { ensureTeacher, reasonField } from './pointsShared.js';
+import { computeBalance, lockTeacherLedger, refuse, todayISO, type Refusal } from '../services/pointsLedger.service.js';
 
 // Rewards redeemed: the person's own list and one redemption, redeeming (the owner only), and HR moving one forward or
 // cancelling it (BR-PTS-14, 25, 39, 40; ADR 0037). Split from points.controller.ts at B9.

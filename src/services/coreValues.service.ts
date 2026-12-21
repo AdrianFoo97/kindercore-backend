@@ -22,8 +22,8 @@ const store = (tx: Tx, values: CoreValue[], now: Date) =>
   tx.update(systemSettings).set({ value: values, updatedAt: now }).where(eq(systemSettings.key, CORE_VALUES_SETTING));
 
 /** The core values as they are now. */
-export async function readCoreValues(): Promise<CoreValue[]> {
-  const [row] = await db.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, CORE_VALUES_SETTING));
+export async function readCoreValues(exec: Pick<Tx, 'select'> = db): Promise<CoreValue[]> {
+  const [row] = await exec.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, CORE_VALUES_SETTING));
   return coreValuesOf(row?.value);
 }
 

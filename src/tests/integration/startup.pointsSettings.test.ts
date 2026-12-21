@@ -5,11 +5,12 @@ import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 
-// What start-up adds for the Earning rules and Rewards settings (ADR 0044 piece 2, ADR 0046), on the real server start-up:
-// `src/server.ts` is run as the app runs it, against a scratch database shaped like the release before — no
-// `PointsEarningRule.coreValueIds` and neither count index, with a rule, a grant and a redemption already in it.
-//   • first start — the column and both indexes are added; what was there is unchanged, the rule linked to nothing;
-//   • a second start — nothing is added again and nothing changes, links made since included;
+// What start-up adds for core values on earning rules and on grants, and for the settings' counts (ADR 0044 pieces 2 and 4,
+// ADR 0046), on the real server start-up: `src/server.ts` is run as the app runs it, against a scratch database shaped like
+// the release before them — no `PointsEarningRule.coreValueIds`, no `PointsTransaction.createdByUserId` or `coreValues`, and
+// neither count index, with a rule, a grant and a redemption already in it.
+//   • first start — the columns and both indexes are added; what was there is unchanged, with nothing in the new columns;
+//   • a second start — nothing is added again and nothing changes, links and values saved since included;
 //   • the old `category` column stays, and still has a default: an older server running during a deploy reads it.
 // Its own database (`…_startup_pset_test`), so the shared test database is never touched; dropped at the end.
 
@@ -44,9 +45,9 @@ function startServer(): Promise<string> {
 
 const rows = async <T>(sql: string, args: unknown[] = []) => (await conn.query(sql, args))[0] as T[];
 /** A column as the database describes it: its type, whether it takes NULL, and its default. */
-const column = async (name: string) => (await rows<{ type: string; nullable: string; dflt: string | null }>(
+const column = async (name: string, table = 'PointsEarningRule') => (await rows<{ type: string; nullable: string; dflt: string | null }>(
   'SELECT `DATA_TYPE` AS type, `IS_NULLABLE` AS nullable, `COLUMN_DEFAULT` AS dflt FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ?',
-  [DB, 'PointsEarningRule', name],
+  [DB, table, name],
 ))[0];
 /** The columns of an index, in order. */
 const indexOf = async (table: string, index: string) => (await rows<{ col: string }>(
@@ -58,9 +59,11 @@ const everything = async () => ({
   ledger: await rows('SELECT * FROM `PointsTransaction`'),
   redemptions: await rows('SELECT * FROM `RewardRedemption`'),
 });
-const ADDED = ['Added column: coreValueIds', 'Added index: PointsTransaction_rule_idx', 'Added index: RewardRedemption_reward_idx'];
+const ADDED = ['Added column: coreValueIds', 'Added column: createdByUserId', 'Added column: coreValues', 'Added index: PointsTransaction_rule_idx', 'Added index: RewardRedemption_reward_idx'];
 const expectAdded = async () => {
   expect(await column('coreValueIds')).toEqual({ type: 'json', nullable: 'YES', dflt: null });
+  expect(await column('coreValues', 'PointsTransaction')).toEqual({ type: 'json', nullable: 'YES', dflt: null });
+  expect(await column('createdByUserId', 'PointsTransaction')).toEqual({ type: 'varchar', nullable: 'YES', dflt: null });
   expect(await indexOf('PointsTransaction', 'PointsTransaction_rule_idx')).toEqual(['ruleId', 'kind', 'date']);
   expect(await indexOf('RewardRedemption', 'RewardRedemption_reward_idx')).toEqual(['rewardId', 'status', 'redeemedDate']);
 };
@@ -75,7 +78,7 @@ beforeAll(async () => {
   await conn.query(readFileSync(resolve(ROOT, 'src/tests/integration/schema.sql'), 'utf8'));
   // Shaped like the release before.
   await conn.query('ALTER TABLE `PointsEarningRule` DROP COLUMN `coreValueIds`');
-  await conn.query('ALTER TABLE `PointsTransaction` DROP INDEX `PointsTransaction_rule_idx`');
+  await conn.query('ALTER TABLE `PointsTransaction` DROP COLUMN `createdByUserId`, DROP COLUMN `coreValues`, DROP INDEX `PointsTransaction_rule_idx`');
   await conn.query('ALTER TABLE `RewardRedemption` DROP INDEX `RewardRedemption_reward_idx`');
   await conn.query(
     'INSERT INTO `PointsEarningRule` (`id`, `icon`, `label`, `amount`, `category`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -97,26 +100,33 @@ afterAll(async () => {
 });
 
 describe('Start-up — what the Earning rules and Rewards settings need, added to the release before', () => {
-  it('adds the column for a rule’s core values and the two indexes for the counts, and changes nothing that was there', async () => {
+  it('adds the columns for a rule’s core values, a grant’s values and who granted it, and the two indexes for the counts, and changes nothing that was there', async () => {
     expect(await column('coreValueIds')).toBeUndefined();
+    for (const name of ['coreValues', 'createdByUserId']) expect(await column(name, 'PointsTransaction'), name).toBeUndefined();
     expect(await indexOf('PointsTransaction', 'PointsTransaction_rule_idx')).toEqual([]);
     expect(await indexOf('RewardRedemption', 'RewardRedemption_reward_idx')).toEqual([]);
     const before = await everything();
     const log = await startServer();
     for (const line of ADDED) expect(log).toContain(line);
     await expectAdded();
-    // The rule from before is linked to no core value (its category isn't converted), and keeps the rest.
-    expect(await everything()).toEqual({ ...before, rules: before.rules.map(r => ({ ...(r as object), coreValueIds: null })) });
+    // The rule from before is linked to no core value (its category isn't converted) and the grant has none; both keep the rest.
+    expect(await everything()).toEqual({
+      ...before,
+      rules: before.rules.map(r => ({ ...(r as object), coreValueIds: null })),
+      ledger: before.ledger.map(r => ({ ...(r as object), coreValues: null, createdByUserId: null })),
+    });
   }, 180_000);
 
-  it('adds nothing the second time, and keeps a link made since', async () => {
+  it('adds nothing the second time, and keeps a link, and a grant’s values and granter, saved since', async () => {
     await conn.query('UPDATE `PointsEarningRule` SET `coreValueIds` = ? WHERE `id` = ?', ['["cv-1"]', 'rule-old']);
+    await conn.query('UPDATE `PointsTransaction` SET `coreValues` = ?, `createdByUserId` = ? WHERE `id` = ?', ['[{"id":"cv-1","name":"Integrity"}]', 'u-hope', 'tx-old']);
     const before = await everything();
     const log = await startServer();
     for (const line of ADDED) expect(log).not.toContain(line);
     await expectAdded();
     expect(await everything()).toEqual(before);
     expect(before.rules).toEqual([expect.objectContaining({ coreValueIds: ['cv-1'] })]);
+    expect(before.ledger).toEqual([expect.objectContaining({ coreValues: [{ id: 'cv-1', name: 'Integrity' }], createdByUserId: 'u-hope' })]);
   }, 180_000);
 
   it('keeps the old category column, with its default — an older server still running during a deploy reads it', async () => {

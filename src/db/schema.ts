@@ -480,6 +480,10 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   // Who wrote it, by name, kept at the time (B8): the granter, the owner for a redemption, the canceller for a refund;
   // null for a lapse, or when they had no name. Never their email.
   createdByName: varchar('createdByName', { length: 191 }),
+  // Who granted or deducted, by account id; null on other rows, dummy ones and those from before it was kept. Never sent out.
+  createdByUserId: varchar('createdByUserId', { length: 36 }),
+  // [{ id, name }]: the core values of the rule it was granted from, as they were that day; nothing changes them later.
+  coreValues: jsonColumn('coreValues'),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, (t) => [
   index('PointsTransaction_rule_idx').on(t.ruleId, t.kind, t.date),

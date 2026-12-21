@@ -85,6 +85,15 @@ describe('Notifications — what each one says and where it opens', () => {
       .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', body: null, link: '/teachers/t1/rewards/my/rd-1' });
   });
 
+  it('says what points were for, then the core values they came with, as far as it fits; with none, only what for', () => {
+    const body = (label: string, coreValues?: string[]) => myPointsMessage({ teacherId: 't1', amount: 20, label, coreValues }).body;
+    expect(body('Helped a colleague', ['Kindness', 'Respect'])).toBe('Helped a colleague · Kindness · Respect');
+    expect([body('Helped a colleague', []), body('Helped a colleague')]).toEqual(['Helped a colleague', 'Helped a colleague']);
+    const long = body('x'.repeat(191), ['y'.repeat(191)])!;
+    expect(long.length).toBeLessThanOrEqual(300);
+    expect(long.startsWith(`${'x'.repeat(191)} · yyy`)).toBe(true);
+  });
+
   it('tells someone their reward was cancelled and how many points came back — “1 point” or “350 points” — with HR’s reason, opening that reward’s page', () => {
     expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher', points: 350, reason: 'The café has closed' }))
       .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Lunch voucher — 350 points back', body: 'The café has closed', link: '/teachers/t1/rewards/my/rd-1' });

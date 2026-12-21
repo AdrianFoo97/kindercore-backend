@@ -225,11 +225,12 @@ export function myAppraisalMessage(a: { id: string; formName: string }): Notific
  */
 const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards/history');
 
-export function myPointsMessage(p: { teacherId: string; amount: number; label: string }): NotificationMessage {
+export function myPointsMessage(p: { teacherId: string; amount: number; label: string; coreValues?: string[] }): NotificationMessage {
   return {
     kind: 'MY_POINTS',
     title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
-    body: clip(p.label, 300),
+    // What for, then the core values it shows (BR-PTS-160).
+    body: clip([p.label, ...(p.coreValues ?? [])].join(' · '), 300),
     link: POINT_HISTORY(p.teacherId),
   };
 }
