@@ -6415,6 +6415,21 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsDeciders.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsDeciders.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Teacher",
+        "User"
+      ]
+    },
+    {
       "id": "pointsDummy.logic",
       "services": [],
       "controllers": [],
