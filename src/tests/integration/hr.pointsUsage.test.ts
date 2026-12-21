@@ -117,7 +117,7 @@ describe('Rewards — how often each was redeemed, and how many wait', () => {
 
   it('follows a reward from redeemed to pending to delivered, then one cancelled: waiting goes down, the uses only for the cancelled one', async () => {
     await grants(null, ['2026-12-01'], { delta: 500 });
-    const redeem = async () => (await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).body.id as string;
+    const redeem = async () => (await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).body.id as string;
     const now = async () => { const r = await rewardRow('r-coffee'); return [r.usage.last12Months, r.usage.total, r.usage.lastOn, r.waiting]; };
     const [a, b] = [await redeem(), await redeem()];
     expect(await now()).toEqual([2, 2, '2027-01-01', 2]);
@@ -169,12 +169,12 @@ describe('Earning rules and Rewards — changing one thing from the list', () =>
     await grants(null, ['2026-12-01'], { delta: 500 });
     const ledger = await db.select().from(pointsTransactions);
     expect((await who.hope.call('PATCH', '/api/points/rewards/r-coffee', { active: false })).status).toBe(200);
-    expect(await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).toEqual({ status: 404, body: { message: 'Reward not available' } });
+    expect(await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).toEqual({ status: 404, body: { message: 'It was taken off the list. Nothing was spent.' } });
     expect(await db.select().from(rewardRedemptions)).toEqual([]);
     expect(await db.select().from(pointsTransactions)).toEqual(ledger);
     // It was the switch that stopped it: back on, the same redeem goes through.
     expect((await who.hope.call('PATCH', '/api/points/rewards/r-coffee', { active: true })).status).toBe(200);
-    expect((await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).status).toBe(201);
+    expect((await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).status).toBe(201);
   });
 
   it('sets a reward to Out of stock, changing nothing else: staff still see it, sold out, and can’t redeem it (AC-PTS-232)', async () => {
@@ -184,7 +184,7 @@ describe('Earning rules and Rewards — changing one thing from the list', () =>
     expect((await who.hope.call('PATCH', '/api/points/rewards/r-coffee', { stock: 'out' })).body).toMatchObject({ stock: 'out', waiting: 1 });
     expect(await storedReward('r-coffee')).toEqual({ ...before, stock: 'out', updatedAt: expect.any(Date) });
     expect(((await who.mia.call('GET', '/api/points/rewards')).body as Row[]).find(x => x.id === 'r-coffee')).toMatchObject({ stock: 'out' });
-    expect(await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).toEqual({ status: 409, body: { message: 'Reward is out of stock' } });
+    expect(await who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).toEqual({ status: 409, body: { message: 'It has just sold out. Nothing was spent.' } });
     expect(await db.select().from(rewardRedemptions)).toEqual(history);
   });
 

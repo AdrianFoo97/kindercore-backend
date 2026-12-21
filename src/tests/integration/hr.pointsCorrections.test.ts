@@ -233,7 +233,7 @@ describe('Correcting points — at the same moment as something else', () => {
       await row('g1', 100); // enough for one 80-point reward — but not once the 100 is removed
       const [removed, redeemed] = await Promise.all([
         remove('g1'),
-        (async () => { const r = res(); await redeemReward(reqWith({ params: { teacherId: 't-mia' }, body: { rewardId: 'r-coffee' }, user: MIA }), r); return r; })(),
+        (async () => { const r = res(); await redeemReward(reqWith({ params: { teacherId: 't-mia' }, body: { rewardId: 'r-coffee', cost: 80 }, user: MIA }), r); return r; })(),
       ]);
       const ok = [removed.statusCode === 200, redeemed.statusCode === 201];
       expect(ok.filter(Boolean), `round ${round}: ${removed.statusCode} / ${redeemed.statusCode}`).toHaveLength(1);

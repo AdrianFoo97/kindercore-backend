@@ -3,8 +3,8 @@
 - **Status:** Accepted (user 2026-12-20: rules link to core values, core values replace Category, names show in points
   history, a grant from a deleted rule is refused, the server takes a rule grant's points and name from the rule; technical
   design by the architect). **Being built:** piece 1 built 2026-12-20 (v1.255.0, `21c9ed5`), on
-  the test site, not in production; pieces 2 and 3 built in 1.257.0 (2026-12-21) with FB-119 (0046), not yet on the test site;
-  4, 4b and 5 not built.
+  the test site, not in production; pieces 2 and 3 built in 1.257.0 with FB-119 (0046; backend `d6c15a4`, frontend
+  `28de76d`), on the test site since 2026-12-21, not in production; 4 and 4b drafted, not released; 5 not built.
   Piece 4b adds the same price check to redeeming a reward (FB-118, BR-PTS-204).
   Follows 0004, 0009, 0021, 0037 and 0042.
 - **Recorded:** 2026-12-20
@@ -58,15 +58,22 @@ The user wants each earning rule tied to the company's core values, in place of 
 The same check as a grant's points, on `POST /teachers/:teacherId/rewards/redeem`. It isn't about core values; it is here because
 it has the same shape and is built beside piece 4.
 - The screen sends `{ rewardId, cost }`, the cost shown in the question when they confirmed.
-- It differs from the reward's cost, higher or lower: 409 `PRICE_CHANGED`, "The price changed to ⟨N⟩ pts. Check it and try
-  again.", nothing spent.
-- **No `cost` sent** (a page opened before this): 409, "This page is out of date. Reload it and try again.", nothing spent.
+- It differs from the reward's cost, higher or lower: 409 `PRICE_CHANGED`, nothing spent.
+- **No `cost` sent** (a page opened before this): 409, nothing spent.
   Charging today's price would be the very thing this stops. Pages already released show the server's words.
-- Order of refusals: reward not available, sold out, no cost, price changed, not enough points. A price they never saw must not
-  come out as "Not enough points".
+- The refusals, in this order, so a price they never saw doesn't come out as too few points (words: the designer's, 2026-12-21):
+
+  | Refused because | Status | Words |
+  |---|---|---|
+  | Not on the list any more | 404 | "It was taken off the list. Nothing was spent." |
+  | Sold out | 409 | "It has just sold out. Nothing was spent." |
+  | No `cost` sent | 409 | "This page is out of date. Reload it and try again." |
+  | Another price | 409 `PRICE_CHANGED` | "The price changed to ⟨N⟩ pts. Nothing was spent." |
+  | Too few points | 409 | "Your balance has changed. Nothing was spent." |
+
 - The amount taken is the cost that was checked. If HR changes the price in that same moment, they still pay what they saw.
-- The screen needs little: `useRedeem` sends the cost, and already shows the server's words and refreshes the catalogue when a
-  redeem is refused.
+- `useRedeem` sends the cost, shows the server's words and refreshes the catalogue when a redeem is refused. When no answer
+  comes, the redeem may have gone through: the screen says to check before trying again. Counting it once is 0047.
 
 ### What a grant keeps
 - `PointsTransaction.coreValues` (nullable JSON): `[{ id, name }]` as they were that day. The name is what history shows, to
@@ -86,7 +93,7 @@ are not turned into core values; existing rules start with none. A **reward's** 
 ## Build order
 Changed 2026-12-21: the Settings lists and form are being redesigned (FB-119, 0046), so the two are built as one run, in this
 order. Building the old piece 3 first would mean drawing those screens twice. Piece 1 went to the test
-site by itself; 2 to 3, with all of FB-119, were built as 1.257.0 and go there together; 1 to 4 still go to production together.
+site by itself; 2 to 3, with all of FB-119, went there together as 1.257.0; 1 to 4 still go to production together.
 
 | Piece | What |
 |---|---|
@@ -114,8 +121,8 @@ Neither of these is designed here.
 
 ## Consequences
 - A rename reaches every rule at once. History keeps the old name.
-- A rewards page still open from before piece 4b can't redeem until it is reloaded. Release the frontend with the backend, or just
-  before it: an older server ignores `cost`.
+- A rewards page still open from before piece 4b can't redeem on the new server until it is reloaded. The new page works with the
+  old server, which ignores `cost`. **So release the frontend with the backend or just before it, never after.**
 - An old tab that reloads its settings can crash on the Company page until the page is reloaded.
 - Going back to the version before piece 1 means turning the setting back into plain names by hand.
 - If the start-up step fails, it is logged and tried at the next start. The card must show a load error, not an empty list.

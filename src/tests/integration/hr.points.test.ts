@@ -44,9 +44,10 @@ async function grant(amount: number, teacherId = T) {
   if (next.called) await grantPoints(q, r);
   return r;
 }
-async function redeem(rewardId: string) {
+/** Redeems at the price on the screen: r-coffee's 80, unless another is given. */
+async function redeem(rewardId: string, cost = 80) {
   const r = res();
-  await redeemReward(reqWith({ params: { teacherId: T }, body: { rewardId }, user: { ...HR, teacherId: T, role: 'USER' } }), r);
+  await redeemReward(reqWith({ params: { teacherId: T }, body: { rewardId, cost }, user: { ...HR, teacherId: T, role: 'USER' } }), r);
   return r;
 }
 async function balance() {
@@ -121,8 +122,8 @@ describe('HR — redeeming rewards', () => {
 
   it('refuses a reward that is out of stock or no longer offered', async () => {
     await grant(100);
-    expect((await redeem('r-gone')).statusCode).toBe(409);
-    expect((await redeem('r-hidden')).statusCode).toBe(404);
+    expect((await redeem('r-gone', 10)).statusCode).toBe(409);
+    expect((await redeem('r-hidden', 10)).statusCode).toBe(404);
     expect((await balance()).current).toBe(100);
   });
 

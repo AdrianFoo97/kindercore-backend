@@ -217,7 +217,7 @@ describe('Staff are never sent an RM value, or who delivered or cancelled a rewa
   });
 
   it('sends nobody — not even its owner — the voucher code or instructions of a reward once it’s cancelled (BR-PTS-70)', async () => {
-    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect((await hope.call('PATCH', `/api/redemptions/${r.body.id}`, { status: 'pending', voucherCode: 'KC-SOON-0001', instructions: 'Collect it from the office.' })).status).toBe(200);
     expect((await mia.call('GET', `/api/redemptions/${r.body.id}`)).body).toMatchObject({ voucherCode: 'KC-SOON-0001', instructions: 'Collect it from the office.' });
     expect((await ada.call('POST', `/api/redemptions/${r.body.id}/cancel`, { reason: 'Out of stock' })).status).toBe(200);
@@ -232,14 +232,14 @@ describe('Staff are never sent an RM value, or who delivered or cancelled a rewa
   });
 
   it('sends the person who redeems a reward no RM value in the reply', async () => {
-    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(r.status).toBe(201);
     expectNothingHidden(r.body, 'redeem reply');
   });
 
   it('keeps the RM value and who did it, by name, in HR’s own replies when they deliver or cancel a reward — never their account (AC-PTS-98)', async () => {
-    const a = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
-    const b = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const a = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
+    const b = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     const delivered = await hope.call('PATCH', `/api/redemptions/${a.body.id}`, { status: 'delivered' });
     expect(delivered.status).toBe(200);
     expect(delivered.body).toMatchObject({ status: 'delivered', rmValue: '15.00', deliveredByName: 'Hope HR' });
@@ -277,7 +277,7 @@ describe('Staff are never sent an RM value, or who delivered or cancelled a rewa
 
 describe('A redemption keeps the RM value of the day it was redeemed (BR-PTS-15, 26 d, e; AC-PTS-31, 95)', () => {
   it('copies the reward’s RM value onto the redemption, and keeps it when HR changes the reward’s value later', async () => {
-    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(r.status).toBe(201);
     expect((await storedRedemption(r.body.id)).rmValue).toBe('15.00');
     expect((await hope.call('PATCH', '/api/points/rewards/r-coffee', { rmValue: '20' })).status).toBe(200);
@@ -285,8 +285,8 @@ describe('A redemption keeps the RM value of the day it was redeemed (BR-PTS-15,
   });
 
   it('lets staff redeem a reward with no RM value just like any other — the same reply — and the redemption keeps none, even after HR sets one (AC-PTS-95)', async () => {
-    const valued = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
-    const old = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-old' });
+    const valued = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
+    const old = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-old', cost: 80 });
     expect(old.status).toBe(201);
     expect(old.body).toMatchObject({ label: 'Lunch voucher', pointsSpent: 80, status: 'redeemed', voucherCode: null });
     // Staff see no difference: the same fields come back for both.

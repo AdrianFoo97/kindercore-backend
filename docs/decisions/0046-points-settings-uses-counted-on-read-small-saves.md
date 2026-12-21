@@ -1,7 +1,9 @@
 # 0046. Settings → Earning rules and Rewards: uses counted on read, for HR only; each list change is one small save
 
-- **Status:** Built in 1.257.0 (2026-12-21), not yet on the test site: FB-119 A to E (`requirements/points-rewards.md` §6.16,
-  BR-PTS-207 to 217, AC-PTS-226 to 241). `waitingRequests` and the request mark wait for FB-115. The user asked for the redesign on 2026-12-21 and left the details to us; the BA's rules are defaults they can still change.
+- **Status:** Built in 1.257.0 (backend `d6c15a4`, frontend `28de76d`), on the test site since 2026-12-21, not in production:
+  FB-119 A to E (`requirements/points-rewards.md` §6.16, BR-PTS-207 to 217, AC-PTS-226 to 241). `waitingRequests` and the
+  request mark wait for FB-115. The user asked for the redesign on 2026-12-21 and left the details to us; the BA's rules are
+  defaults they can still change.
   Follows 0004, 0009, 0021, 0037 and 0044.
 - **Recorded:** 2026-12-21
 
@@ -88,7 +90,7 @@ twice. Empty boxes aren't sent. The screen is its own page, `/settings/rewards/r
 
 ## Build order
 The same order as in 0044, whose pieces are the "core values" rows. **Built in 1.257.0:** core values 2, FB-119 A to E and core
-values 3. **Not built:** core values 4 and 4b.
+values 3. **Not released:** core values 4 and 4b.
 
 | Piece | What | Main files |
 |---|---|---|

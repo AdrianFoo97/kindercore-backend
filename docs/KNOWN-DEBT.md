@@ -156,6 +156,12 @@ year and `OFFSET` gets slower with each page. **Fix direction:** when it shows, 
 `(status, cancelledAt)` indexes (a start-up `ALTER` in `server.ts`, `schema.ts`, re-dump `schema.sql`, `npm run arch:gen`),
 or move the pages to a keyset cursor on the sort columns.
 
+### A redeem or a grant whose answer is lost can be made twice
+The server may have saved it when the screen shows a failure, and a second confirm is a new redeem or grant. The screens can
+only say to check first, and Deduct points (`DeductPointsModal.tsx`) doesn't say even that. The ledger lock doesn't help, as
+both sends are valid. **Fix direction:** ADR 0047 (proposed): the screen picks the ledger row's id, so the same confirm
+counts once.
+
 ### `PointsEarningRule.category` is still in the database
 No code uses it since 1.257.0 (core values replaced it, ADR 0044) and it has left `schema.ts`. The column stays one release,
 because an older server still running during a deploy reads it. **Fix direction:** in the first release after 1.257.0 is in

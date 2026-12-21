@@ -245,8 +245,8 @@ describe('HR’s staff points list — what each row adds up to (B10)', () => {
     expect((await by.lead.call('POST', '/api/teachers/t-member/points/grant', { amount: 50, label: 'Open day help' })).status).toBe(201);
     expect((await by.lead.call('POST', '/api/teachers/t-member/points/grant', { amount: -20, label: 'Granted twice' })).status).toBe(201);
     await ledgerRow('last-month', 't-member', 'earned', 25, LAST_MONTH);
-    expect((await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).status).toBe(201);
-    const tea = await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-tea' });
+    expect((await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).status).toBe(201);
+    const tea = await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-tea', cost: 40 });
     expect(tea.status).toBe(201);
     expect((await by.hope.call('POST', `/api/redemptions/${tea.body.id}/cancel`, { reason: 'Out of stock' })).status).toBe(200);
     // Every kind of row the person can have so far is on their ledger.

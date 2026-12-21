@@ -705,14 +705,31 @@ counts, delete question, order, table or rows), `rmValuesPage`, `pointsItemForm`
 leaving while it saves), `earnPointsPage`. The list pages are a table only from 1200 px and jsdom is 1024 px wide: a test of the table
 sets `window.innerWidth`. A test of "put back when it can't be saved" also stops the list from answering, as a fresh list would hide a
 missing put-back. Not tested: how it looks (column widths, wrapping, that rows don't move: jsdom has no layout, only the order on the
-page is checked) and the parts not built: AC-PTS-178 to 180 (values on a grant) and 231 (FB-115).
+page is checked) and the part not built: AC-PTS-231 (FB-115).
+
+A grant comes from its rule (points-rewards.md BR-PTS-159 to 161; AC-PTS-178 to 180, 210; ADR 0044 "grants"; v1.258.0). Backend:
+`hr.pointsGrantRule` (the rule's points, name and values over what the screen sent; a changed or deleted rule refused, also while the
+grant waits for the person's ledger, with `lockWaits.ts`; what a grant keeps through renames, removals, moves and corrections; the
+granter's account id and email in **no** reply, to any reader; dummy points), `startup.pointsSettings` (the two new columns, twice) and
+`notifications.logic` (the message with its values). Frontend: `grantPointsRule` (the pop-up: the values line, a picked rule kept as
+picked, fields off while sending, the two refusals' words and focus) and `pointsCoreValues` (the values on Point history and Staff
+points rows). jsdom doesn't take the focus off a field that's turned off, as a browser does: the focus test does it by hand. Not
+tested: reading `coreValues` on MariaDB (it comes back as text there; `jsonColumn` reads both, which `jsonColumn.test` checks).
 
 The Rewards page, the catalogue's cards and redeeming from them (points-rewards.md §6.12: BR-PTS-148 to 151, 200 to 203; AC-PTS-164 to 169, 211
 to 222): `rewardPages` (the hub and the lists), `rewardsRedeem` (its fake server takes the points off and refuses, so a screen is checked
 against what the server has now; `learn()` is the screen fetching again), `confirmDialog` (Return held down) and `toastTypes` (a
 second message's own 5 seconds). "Two confirms in the same moment" clicks the button itself twice inside one `act`, before React
 redraws: `fireEvent.click` twice would only test the switched-off button. Not tested: AC-PTS-170 (two by two and two across at 360 px, no
-sideways scrolling: jsdom has no layout, so it is checked in a browser) and AC-PTS-223 (not built).
+sideways scrolling: jsdom has no layout, so it is checked in a browser).
+
+A redeem is at the price the person saw, and every refusal says why (FB-118; points-rewards.md BR-PTS-204, 218; AC-PTS-221, 223, 242 to 248;
+v1.259.0). Backend `hr.pointsRedeemPrice` (each refusal's words and their order, no price sent, the price changing while the redeem waits
+its turn); every other test that redeems sends the price. Frontend `redeemRefused` (its fake server refuses in the real one's order; the
+balance or the catalogue can be held back to play a refresh that is slow or never finishes, and the 5 seconds use fake `setTimeout` only),
+`deductPointsModal` (and `wasRefused`: only a 4xx is a refusal). A screen test's fake server throws an `ApiError` with a 4xx for a
+refusal: a plain `Error` now reads as "we couldn't confirm". Not tested: the scroll margin that keeps a moved card's Redeem clear of
+the bars (jsdom has no layout; checked in a browser).
 
 Staff Timetable → By class opens on the class taught now or next (operations-planner.md BR-PLAN-77, AC-PLAN-96 to 99): `staffTimetableView`
 (`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a

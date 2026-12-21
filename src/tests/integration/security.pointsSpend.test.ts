@@ -62,7 +62,7 @@ afterAll(async () => { await server?.close(); await pool.end(); });
 
 /** The two ways to spend someone's points: redeem, mark the points seen. */
 const spend = (who: Caller, teacherId: string) => ({
-  redeem: () => who.call('POST', `/api/teachers/${teacherId}/rewards/redeem`, { rewardId: 'r-coffee' }),
+  redeem: () => who.call('POST', `/api/teachers/${teacherId}/rewards/redeem`, { rewardId: 'r-coffee', cost: 80 }),
   seen: () => who.call('POST', `/api/teachers/${teacherId}/points/seen`),
 });
 

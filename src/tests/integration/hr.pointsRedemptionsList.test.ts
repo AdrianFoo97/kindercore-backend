@@ -235,7 +235,7 @@ describe('The “Reward redeemed” notification (B11; BR-PTS-24, 37)', () => {
     id: `g-${teacherId}`, teacherId, kind: 'earned', label: 'Great term', delta: 500, balanceAfter: 500, date: '2026-12-01', createdAt: STAMP,
   });
   const redeemAs = async (who: Who, teacherId: string) => {
-    const r = await by[who].call('POST', `/api/teachers/${teacherId}/rewards/redeem`, { rewardId: 'r-coffee' });
+    const r = await by[who].call('POST', `/api/teachers/${teacherId}/rewards/redeem`, { rewardId: 'r-coffee', cost: 80 });
     expect(r.status).toBe(201);
     return r.body.id as string;
   };
@@ -265,14 +265,14 @@ describe('The “Reward redeemed” notification (B11; BR-PTS-24, 37)', () => {
     // A leaver can't sign in, so the redeem is called directly, as for a session that outlived their last day.
     await earn('t-lee');
     const r = res();
-    await redeemReward(reqWith({ params: { teacherId: 't-lee' }, body: { rewardId: 'r-coffee' }, user: { id: USER.lee.id, email: 'lee@kindertech.test', role: 'USER', teacherId: 't-lee' } }), r);
+    await redeemReward(reqWith({ params: { teacherId: 't-lee' }, body: { rewardId: 'r-coffee', cost: 80 }, user: { id: USER.lee.id, email: 'lee@kindertech.test', role: 'USER', teacherId: 't-lee' } }), r);
     expect(r.statusCode).toBe(201);
     expect(await told(USER.hope.id)).toEqual([{ title: 'Reward redeemed: Coffee treat — Lee Left', body: '80 points spent · Left 30 Nov', link: `/hr/rewards?r=${r.body.id}` }]);
   });
 
   it('answers the redeem with the reward as it was written — the owner’s view, with no RM value and no account ids', async () => {
     await earn('t-member');
-    const r = await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const r = await by.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ teacherId: 't-member', rewardId: 'r-coffee', label: 'Coffee treat', pointsSpent: 80, status: 'redeemed', voucherCode: null });
     expect(r.body).not.toHaveProperty('rmValue');

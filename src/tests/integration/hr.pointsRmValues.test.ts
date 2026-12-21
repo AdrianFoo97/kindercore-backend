@@ -86,7 +86,7 @@ describe('Rewards — setting the missing RM values in one go', () => {
     await db.insert(pointsTransactions).values({
       id: 'tx-mia', teacherId: 't-member', kind: 'earned', label: 'Great term', delta: 500, balanceAfter: 500, date: '2026-01-02', createdAt: NOW,
     });
-    const redeem = () => who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-1' });
+    const redeem = () => who.mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-1', cost: 80 });
     const past = [await redeem(), await redeem()].map(r => r.body.id);
     expect((await set([{ id: 'r-1', rmValue: '15' }])).body.set).toEqual(['r-1']);
     const next = (await redeem()).body.id;

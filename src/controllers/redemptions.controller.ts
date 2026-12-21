@@ -131,7 +131,11 @@ function withoutUserIds<T extends { deliveredByUserId?: string | null; cancelled
   return rest;
 }
 
-const redeemSchema = z.object({ rewardId: z.string().min(1).max(36) });
+const redeemSchema = z.object({
+  rewardId: z.string().min(1).max(36),
+  /** The cost in the question they confirmed. Optional only so a page opened before this gets its own message. */
+  cost: z.number().int().optional(),
+});
 
 export async function redeemReward(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
@@ -143,8 +147,21 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   }
   const [item] = await db.select().from(pointsRewardItems)
     .where(eq(pointsRewardItems.id, parsed.data.rewardId));
-  if (!item || !item.active) { res.status(404).json({ message: 'Reward not available' }); return; }
-  if (item.stock === 'out') { res.status(409).json({ message: 'Reward is out of stock' }); return; }
+  if (!item || !item.active) { res.status(404).json({ message: 'It was taken off the list. Nothing was spent.' }); return; }
+  if (item.stock === 'out') { res.status(409).json({ message: 'It has just sold out. Nothing was spent.' }); return; }
+  // Nobody pays a price they didn't see (BR-PTS-204), and it isn't reported as too few points.
+  const { cost } = parsed.data;
+  if (cost === undefined) {
+    res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
+    return;
+  }
+  if (cost !== item.cost) {
+    res.status(409).json({
+      code: 'PRICE_CHANGED',
+      message: `The price changed to ${item.cost.toLocaleString('en-MY')} pts. Nothing was spent.`,
+    });
+    return;
+  }
 
   const now = new Date();
   const today = todayISO();
@@ -197,7 +214,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
     });
     return person ?? { name: null, resignedAt: null, isActive: true };
   });
-  if (!who) { res.status(409).json({ message: 'Not enough points' }); return; }
+  if (!who) { res.status(409).json({ message: 'Your balance has changed. Nothing was spent.' }); return; }
 
   // Whole-school HR is told, to deliver it — never the person who redeemed it (BR-PTS-24). notify never throws.
   await notify(rewardRedeemedMessage({

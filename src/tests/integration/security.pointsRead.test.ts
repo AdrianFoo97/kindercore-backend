@@ -255,10 +255,10 @@ describe('Who wrote each history row, and what a corrected grant said first (BR-
 
   it('records the granter on a grant, the owner on a redemption and the canceller on its refund — by name, or nothing for an account with no name', async () => {
     const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
-    const redeemed = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const redeemed = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(redeemed.status).toBe(201);
     expect((await hope.call('POST', `/api/redemptions/${redeemed.body.id}/cancel`, { reason: 'Out of stock' })).status).toBe(200);
-    const ottoRedeemed = await otto.call('POST', '/api/teachers/t-out/rewards/redeem', { rewardId: 'r-coffee' });
+    const ottoRedeemed = await otto.call('POST', '/api/teachers/t-out/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(ottoRedeemed.status).toBe(201);
     const stored = await db.select().from(pointsTransactions);
     const by = (pick: (r: typeof stored[number]) => boolean) => {
@@ -293,7 +293,7 @@ describe('Who wrote each history row, and what a corrected grant said first (BR-
 
 describe('Redeeming, and HR’s notes on a reward', () => {
   it('saves a new redemption with no voucher code and no instructions — HR types the real ones when it’s delivered (AC-PTS-32)', async () => {
-    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' });
+    const r = await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ label: 'Coffee voucher', voucherCode: null, instructions: null, status: 'redeemed' });
     const [saved] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, r.body.id));
@@ -338,7 +338,7 @@ describe('Cancelling a reward, and who did it (BR-PTS-25, 39, 85; AC-PTS-30, 81)
 
   it('refuses an HR Manager cancelling or moving a reward they redeemed themselves, over the app (AC-PTS-30)', async () => {
     await db.insert(pointsTransactions).values({ id: 'tx-hope', teacherId: 't-hope', kind: 'earned', label: 'Great term', delta: 100, balanceAfter: 100, date: '2026-01-02', createdAt: NOW });
-    const mine = await hope.call('POST', '/api/teachers/t-hope/rewards/redeem', { rewardId: 'r-coffee' });
+    const mine = await hope.call('POST', '/api/teachers/t-hope/rewards/redeem', { rewardId: 'r-coffee', cost: 80 });
     expect(mine.status).toBe(201);
     const OWN = { status: 403, body: { message: 'You can’t deliver or cancel your own reward — someone else in HR does.' } };
     expect(await hope.call('POST', `/api/redemptions/${mine.body.id}/cancel`, { reason: 'Changed my mind' })).toEqual(OWN);
@@ -374,7 +374,7 @@ describe('Cancelling a reward, and who did it (BR-PTS-25, 39, 85; AC-PTS-30, 81)
     const answers: unknown[] = [
       (await hope.call('POST', '/api/redemptions/rd-p1/cancel', { reason: 'Out of stock' })).body,
       (await ada.call('PATCH', '/api/redemptions/rd-p2', { status: 'delivered' })).body,
-      (await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee' })).body,
+      (await mia.call('POST', '/api/teachers/t-member/rewards/redeem', { rewardId: 'r-coffee', cost: 80 })).body,
       ...await Promise.all(['open', 'delivered', 'cancelled'].map(async view => (await hope.call('GET', `/api/redemptions?view=${view}`)).body)),
     ];
     for (const who of [mia, lead, hope, ada]) {

@@ -66,10 +66,11 @@ async function grant(amount: number, teacherId = 't-mia') {
     date: '2026-12-03', createdAt: new Date(Date.UTC(2026, 11, 3, 9, minute % 60)),
   });
 }
-/** The person redeems a reward themselves (BR-PTS-33); returns the new redemption's id. */
+const COST: Record<string, number> = { 'r-coffee': 100, 'r-hamper': 350 };
+/** The person redeems a reward themselves, at its price (BR-PTS-33); returns the new redemption's id. */
 async function redeem(rewardId: string, who: User = MIA): Promise<string> {
   const r = res();
-  await redeemReward(reqWith({ params: { teacherId: who.teacherId! }, body: { rewardId }, user: who }), r);
+  await redeemReward(reqWith({ params: { teacherId: who.teacherId! }, body: { rewardId, cost: COST[rewardId] }, user: who }), r);
   expect(r.statusCode).toBe(201);
   return r.body.id;
 }

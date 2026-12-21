@@ -87,10 +87,10 @@ async function realGrant(teacherId: string, amount: number) {
   expect(r.statusCode).toBe(201);
   return r.body as { id: string };
 }
-/** A real redemption, by the staff member themselves (BR-PTS-33). */
+/** A real redemption of the 10-point mug, by the staff member themselves (BR-PTS-33). */
 async function realRedeem(teacherId: string, rewardId: string) {
   const r = res();
-  await redeemReward(reqWith({ params: { teacherId }, body: { rewardId }, user: { ...HR, id: `u-${teacherId}`, role: 'USER', teacherId } }), r);
+  await redeemReward(reqWith({ params: { teacherId }, body: { rewardId, cost: 10 }, user: { ...HR, id: `u-${teacherId}`, role: 'USER', teacherId } }), r);
   expect(r.statusCode).toBe(201);
   return r.body as { id: string };
 }
