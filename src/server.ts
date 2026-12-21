@@ -1357,6 +1357,31 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`)
     )`,
+    // A colleague's points request (ADR 0045): one a month for the same people and rule, by the unique key.
+    `CREATE TABLE IF NOT EXISTS \`PointsRequest\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`requesterUserId\` VARCHAR(36) NOT NULL,
+      \`requesterTeacherId\` VARCHAR(36) NOT NULL,
+      \`requesterName\` VARCHAR(191) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`ruleId\` VARCHAR(36) NOT NULL,
+      \`ruleLabel\` VARCHAR(191) NOT NULL,
+      \`note\` VARCHAR(500) NOT NULL,
+      \`status\` ENUM('WAITING','APPROVED','DECLINED','WITHDRAWN','CLOSED') NOT NULL DEFAULT 'WAITING',
+      \`onceMonth\` VARCHAR(7) NULL,
+      \`endedAt\` DATETIME(3) NULL,
+      \`decidedByUserId\` VARCHAR(36) NULL,
+      \`decidedByName\` VARCHAR(191) NULL,
+      \`reason\` VARCHAR(500) NULL,
+      \`amount\` INT NULL,
+      \`transactionId\` VARCHAR(36) NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`PointsRequest_once_month\` (\`requesterTeacherId\`, \`teacherId\`, \`ruleId\`, \`onceMonth\`),
+      INDEX \`PointsRequest_requester_idx\` (\`requesterTeacherId\`, \`createdAt\`),
+      INDEX \`PointsRequest_status_idx\` (\`status\`, \`createdAt\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Personal tasks (personal-tasks.md, ADR 0033): a staff member's own plans on their timetable — a weekday and a time,
     // every week, inside their working hours. Never read by the planner.
     `CREATE TABLE IF NOT EXISTS \`PersonalTask\` (
@@ -1659,6 +1684,8 @@ async function runMigrations() {
     `ALTER TABLE \`Teacher\` ADD COLUMN \`onLeaderboard\` TINYINT(1) NULL`,
     // The core values an earning rule is linked to, by id (ADR 0044).
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`coreValueIds\` JSON NULL`,
+    // Staff may ask for a rule for a colleague (ADR 0045): off for every rule at first.
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`staffCanRequest\` TINYINT(1) NOT NULL DEFAULT 0`,
     // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,

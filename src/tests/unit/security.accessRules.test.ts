@@ -151,11 +151,14 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(at('/api/redemptions/summary')).toBeLessThan(at('/api/redemptions/:id'));
   });
 
-  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points shares the owner-only rule (ADR 0037)', () => {
+  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points and asking for points for a colleague share the owner-only rule (ADR 0037, 0045)', () => {
     expect(gateOf('GET', '/api/teachers/:teacherId/personal-tasks')).toEqual(['selfOrLineAbove()']);
     for (const [m, p] of [
       ['POST', '/api/teachers/:teacherId/personal-tasks'], ['PATCH', '/api/teachers/:teacherId/personal-tasks/:taskId'],
       ['DELETE', '/api/teachers/:teacherId/personal-tasks/:taskId'],
+      // A points request for a colleague (ADR 0045): `:teacherId` is the one asking — only they see, send and withdraw theirs.
+      ['GET', '/api/teachers/:teacherId/points/requests/options'], ['GET', '/api/teachers/:teacherId/points/requests'],
+      ['POST', '/api/teachers/:teacherId/points/requests'], ['POST', '/api/teachers/:teacherId/points/requests/:id/withdraw'],
     ] as const) {
       expect(gateOf(m, p), `${m} ${p}`).toEqual(['ownTeacher()']);
     }
@@ -163,8 +166,10 @@ describe('Security — every sensitive area is limited to the right role', () =>
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
       'DELETE /api/teachers/:teacherId/personal-tasks/:taskId',
-      'GET /api/teachers/:teacherId/personal-tasks', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
-      'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/seen',
+      'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
+      'GET /api/teachers/:teacherId/points/requests/options', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
+      'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/requests',
+      'POST /api/teachers/:teacherId/points/requests/:id/withdraw', 'POST /api/teachers/:teacherId/points/seen',
       'POST /api/teachers/:teacherId/rewards/redeem',
     ]);
   });

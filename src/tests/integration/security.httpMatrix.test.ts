@@ -64,6 +64,9 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // Personal tasks (ADR 0033): the person and those above them in the reporting line only — no persona here is above Olive,
   // so whole-school HR and the admin are refused too (unlike her school timetable).
   { what: 'One person’s personal tasks on their timetable (their own plans)', path: `/api/teachers/${OWNER}/personal-tasks`, allowed: ['owner'] },
+  // A colleague's points request (ADR 0045): only the one asking sees theirs and the form — HR and the admin are refused too.
+  { what: 'One person’s own points requests for colleagues, with what they wrote', path: `/api/teachers/${OWNER}/points/requests`, allowed: ['owner'] },
+  { what: 'The points request form: the rules, the colleagues and what they asked for this month', path: `/api/teachers/${OWNER}/points/requests/options`, allowed: ['owner'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
   { what: 'Every appraisal the schedule has created', path: '/api/appraisal-schedules/created', allowed: ['hr', 'admin'] },
   // Talent matrix (ADR 0028): the grid for anyone with HR (their team, or everyone); its setting only for whole-school HR (HR + "See every staff member") and admins.

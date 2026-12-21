@@ -844,7 +844,35 @@ CREATE TABLE `PointsEarningRule` (
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
   `coreValueIds` json DEFAULT NULL,
+  `staffCanRequest` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PointsRequest` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requesterUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requesterTeacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requesterName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ruleId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `ruleLabel` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('WAITING','APPROVED','DECLINED','WITHDRAWN','CLOSED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'WAITING',
+  `onceMonth` varchar(7) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `endedAt` datetime(3) DEFAULT NULL,
+  `decidedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `decidedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `amount` int DEFAULT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `PointsRequest_once_month` (`requesterTeacherId`,`teacherId`,`ruleId`,`onceMonth`),
+  KEY `PointsRequest_requester_idx` (`requesterTeacherId`,`createdAt`),
+  KEY `PointsRequest_status_idx` (`status`,`createdAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

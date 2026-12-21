@@ -4,7 +4,8 @@
   history, a grant from a deleted rule is refused, the server takes a rule grant's points and name from the rule; technical
   design by the architect). **Being built:** piece 1 built 2026-12-20 (v1.255.0, `21c9ed5`), on
   the test site, not in production; pieces 2 and 3 built in 1.257.0 with FB-119 (0046; backend `d6c15a4`, frontend
-  `28de76d`), on the test site since 2026-12-21, not in production; 4 and 4b drafted, not released; 5 not built.
+  `28de76d`), on the test site since 2026-12-21, not in production; 4 (`33eae85`, 1.258.0) and 4b (`ab3525a`, 1.259.0) on the test site since
+  2026-12-21, not in production; 5 not built.
   Piece 4b adds the same price check to redeeming a reward (FB-118, BR-PTS-204).
   Follows 0004, 0009, 0021, 0037 and 0042.
 - **Recorded:** 2026-12-20
@@ -105,8 +106,8 @@ site by itself; 2 to 3, with all of FB-119, went there together as 1.257.0; 1 to
 | FB-119 D | **Built in 1.257.0.** Both lists; core values take Category's place |
 | FB-119 E | **Built in 1.257.0.** The missing RM values page (0046) |
 | 3 | **Built in 1.257.0.** How to earn points shows core values, A to Z within the same points (the form and the list moved to C and D) |
-| 4 | Grants from the rule; `coreValues` and `createdByUserId` on the row; names in staff and HR history; the dummy points tool |
-| 4b | A redeem sends the price the person saw (FB-118): server and `useRedeem` together. Own commit; needs nothing from 1 to 4 |
+| 4 | **Built in 1.258.0 (`33eae85`).** Grants from the rule; `coreValues` and `createdByUserId` on the row; names in staff and HR history; the dummy points tool |
+| 4b | **Built in 1.259.0 (`ab3525a`).** A redeem sends the price the person saw (FB-118): server and `useRedeem` together. Own commit; needs nothing from 1 to 4 |
 | 5 | A later release: drop `PointsEarningRule.category` |
 
 ## Room for what comes next

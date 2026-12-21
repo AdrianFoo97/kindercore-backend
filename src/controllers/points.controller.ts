@@ -54,6 +54,7 @@ const ruleSchema = z.object({
   description: z.string().max(2000).nullable().optional(),
   amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
   coreValueIds: z.array(z.string().min(1).max(36)).max(100).optional(),
+  staffCanRequest: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 

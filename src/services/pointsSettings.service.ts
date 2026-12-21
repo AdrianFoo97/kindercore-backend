@@ -16,6 +16,7 @@ import { malaysiaDate } from './staffAccess.service.js';
 const ruleColumns = {
   id: pointsEarningRules.id, icon: pointsEarningRules.icon, label: pointsEarningRules.label,
   description: pointsEarningRules.description, amount: pointsEarningRules.amount, active: pointsEarningRules.active,
+  staffCanRequest: pointsEarningRules.staffCanRequest,
   createdAt: pointsEarningRules.createdAt, updatedAt: pointsEarningRules.updatedAt,
 };
 // The same for a reward: no RM value.
@@ -89,6 +90,7 @@ const namedRule = <T extends { coreValueIds: unknown }>({ coreValueIds, ...rule 
 
 export interface RuleFields {
   icon: string; label: string; description?: string | null; amount: number; active?: boolean; coreValueIds?: string[];
+  staffCanRequest?: boolean;
 }
 
 /** The rule as saved; or the ids of chosen core values removed meanwhile — nothing is saved then. Null: no such rule. */

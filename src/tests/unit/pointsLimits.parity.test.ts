@@ -4,6 +4,7 @@ import path from 'path';
 import { COST_MAX, GRANT_MAX, REASON_MAX, RULE_MAX, RULE_MIN } from '../../services/points.logic.js';
 import { updateReward, updateRule, updateTransaction } from '../../controllers/points.controller.js';
 import { updateRedemption } from '../../controllers/redemptions.controller.js';
+import { REQUEST_NOTE_MAX } from '../../services/pointsRequests.logic.js';
 import { reqWith, res } from '../integration/http.js';
 
 // HR's points screens and the Settings forms keep Save off with the reason while what was typed is past a limit
@@ -60,5 +61,9 @@ describe.skipIf(!existsSync(FORM))('HR’s points screens — the form’s limit
     expect(await refusedFields(updateRule, { amount: 0, label: x(form.itemLabelMax + 1), description: x(form.ruleDescriptionMax + 1) })).toEqual(['amount', 'description', 'label']);
     expect(await refusedFields(updateReward, { cost: -1, label: x(form.itemLabelMax), sub: x(form.rewardDescriptionMax) })).toEqual(['cost']);
     expect(await refusedFields(updateReward, { cost: -1, label: x(form.itemLabelMax + 1), sub: x(form.rewardDescriptionMax + 1) })).toEqual(['cost', 'label', 'sub']);
+  });
+
+  it('has the server’s limit on what someone saw, when asking for points for a colleague: 500 (ADR 0045)', async () => {
+    expect((await loadForm()).requestNoteMax).toBe(REQUEST_NOTE_MAX);
   });
 });

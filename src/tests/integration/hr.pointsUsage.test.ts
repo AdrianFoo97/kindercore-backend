@@ -243,7 +243,7 @@ describe('Earning rules and Rewards — deleting one that was used', () => {
 });
 
 describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS-217; AC-PTS-240)', () => {
-  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'updatedAt'];
+  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'updatedAt'];
   const STAFF_REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'stock', 'sub', 'updatedAt'];
   beforeEach(async () => {
     await grants('rule-1', ['2026-12-01'], { note: 'Private note', createdByName: 'Hope HR' });

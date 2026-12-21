@@ -1,6 +1,6 @@
 # 0047. One confirm counts once: the screen picks the id of the points row, for redeems and grants alike
 
-- **Status:** Proposed (architect, 2026-12-21). **Not built.** No business rule covers it yet: BR-PTS-13 only says that tapping
+- **Status:** Accepted (user, 2026-12-21: "adr-ok", relayed by the main session; design by the architect). **Not built.** No business rule covers it yet: BR-PTS-13 only says that tapping
   Redeem twice charges once. Needs 0044's pieces 4 and 4b. Follows 0004, 0006, 0037 and 0044. Changes nothing in 0045.
 - **Recorded:** 2026-12-21
 

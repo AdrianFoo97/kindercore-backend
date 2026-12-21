@@ -90,7 +90,7 @@ twice. Empty boxes aren't sent. The screen is its own page, `/settings/rewards/r
 
 ## Build order
 The same order as in 0044, whose pieces are the "core values" rows. **Built in 1.257.0:** core values 2, FB-119 A to E and core
-values 3. **Not released:** core values 4 and 4b.
+values 3. Core values 4 and 4b followed in 1.258.0 and 1.259.0.
 
 | Piece | What | Main files |
 |---|---|---|

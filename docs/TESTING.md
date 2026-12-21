@@ -731,6 +731,21 @@ balance or the catalogue can be held back to play a refresh that is slow or neve
 refusal: a plain `Error` now reads as "we couldn't confirm". Not tested: the scroll margin that keeps a moved card's Redeem clear of
 the bars (jsdom has no layout; checked in a browser).
 
+Asking for points for a colleague (ADR 0045 pieces 1 and 2; points-rewards.md BR-PTS-164 to 177; AC-PTS-183, 184, 190, 191 — the asking
+side). Who decides: `pointsDeciders.logic` (each branch of the rule) and `hr.pointsDeciders` (`decidersOf` on the real database). Asking:
+`pointsRequests.logic` (the Malaysian month, how colleagues are named) and `hr.pointsRequests` (the form, sending and each refusal, once a
+month, My requests, withdrawing, the four addresses at someone else's `:teacherId`, the rule's switch), `startup.pointsRequests` (the table
+and the switch, twice; the once-a-month key itself), the two owner-only addresses in `security.httpMatrix`, and the four in
+`security.accessRules`. The month boundary is tested by calling `sendRequest` / `requestOptions` with a `now`, as the routes have none. A
+declined or approved request is made by setting its row: deciding is piece 3. The staff screens (piece 5, frontend): `requestForm`
+(the colleague list, what keeps Send off, the in-memory draft — cleared in `beforeEach`, as it outlives a test), `requestPointsPage` (its
+fake server refuses with the real codes; `scrollIntoView` is faked and watched), `myRequestsPage` (a cut-off is faked through
+`scrollHeight` / `clientHeight` on the paragraph; ResizeObserver is faked, or stubbed as undefined for an old browser),
+`earnPointsRequests` (the card on How to earn), `searchSelectDisabled` (options that are off), plus the rule switch in `pointsItemForm`
+and `pointsItemLists`, the calls in `pointsApi` and the titles in `teacherNavigation`. Not tested yet: deciding, the bells, closing for
+leavers and deleting old ones (pieces 3, 4 and 6), and Q38 (a second request while one waits from an earlier month) — open, so no test
+pins either answer.
+
 Staff Timetable → By class opens on the class taught now or next (operations-planner.md BR-PLAN-77, AC-PLAN-96 to 99): `staffTimetableView`
 (`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a
 failed load, and that a picked class wins) and backend `staffTimetable` (each block's `classId`). `timetableByClass` fakes `Date` and

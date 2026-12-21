@@ -3175,6 +3175,46 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/teachers/:teacherId/points/requests/options",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "requestOptions",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/points/requests",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "listMyRequests",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/points/requests",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "sendRequest",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/points/requests/:id/withdraw",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "withdrawRequest",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/rewards",
           "middleware": [
             "authMiddleware",
@@ -5655,6 +5695,16 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "pointsRequests.controller",
+      "services": [
+        "pointsLedger.service",
+        "pointsRequests.logic",
+        "pointsRequests.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "pointsShared",
       "services": [
         "points.logic"
@@ -6467,6 +6517,24 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsRequests.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsRequests.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsEarningRule",
+        "PointsRequest",
+        "Position",
+        "Teacher",
+        "User"
+      ]
+    },
+    {
       "id": "pointsSettings.logic",
       "services": [],
       "controllers": [],
@@ -6946,6 +7014,7 @@ export const ARCHITECTURE: Architecture = {
     "PlannerTask",
     "PlannerTaskCategory",
     "PointsEarningRule",
+    "PointsRequest",
     "PointsRewardItem",
     "PointsTransaction",
     "PointsTransactionChange",

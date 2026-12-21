@@ -15,6 +15,7 @@ import {
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
+import { listMyRequests, requestOptions, sendRequest, withdrawRequest } from '../controllers/pointsRequests.controller.js';
 
 export const pointsRouter = Router();
 
@@ -56,6 +57,13 @@ pointsRouter.patch('/transactions/:id', authMiddleware, pointsCorrector(), async
 pointsRouter.post('/transactions/:id/remove', authMiddleware, pointsCorrector(), asyncHandler(removeTransaction));
 // The correction log: Whole-school HR and admins (BR-PTS-36).
 pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSchoolHr(), asyncHandler(listTransactionChanges));
+
+// A points request for a colleague (ADR 0045): the person themselves asks, sees their own and withdraws one that waits.
+// `:teacherId` is the one asking, never the colleague.
+pointsRouter.get('/teachers/:teacherId/points/requests/options', authMiddleware, ownTeacher(), asyncHandler(requestOptions));
+pointsRouter.get('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(listMyRequests));
+pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(sendRequest));
+pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddleware, ownTeacher(), asyncHandler(withdrawRequest));
 
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));

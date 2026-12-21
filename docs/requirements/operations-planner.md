@@ -13,6 +13,7 @@
   | The setup flag on a **teacher** with no working hours (BR-PLAN-40) | **Built, in production** (v1.217.0). The flag on a **class** isn't built |
   | Marking and refusing blocks that break a rule (BR-PLAN-37, 38, 39) | **Partly built** (see each rule) |
   | BR-PLAN-33, 36, 41 to 44, 63 (3) and (4), 70, 72, and the planners' notice of 71 | **Agreed, not built.** In the order they matter to the school: backlog FB-111 |
+  | Preferred days for a subject (BR-PLAN-78 to 89; FB-121) | **Agreed** 2026-12-21, not built. The user answered Q33 (b) and Q34 (per class) |
 
   **Open questions:** 7 to 11, 16 and 32 (11, 16 and 32 have working answers); Q29 and Q30 stand as working answers.
 - **Owner (business):** Principal / whoever plans the timetable (the "Plan the timetable" function, BR-PLAN-47)
@@ -35,6 +36,13 @@ teacher, which is a child-safety and ratio risk. Non-teaching staff also clutter
 warnings. **Goal:** the Planner shows and plans only the people who are really planned: staff who haven't left, and whom
 the planners have chosen to plan. On 2026-12-18 the user moved that choice from positions to people, and from Settings into
 the Planner: "staff to plan should be in the planner, not in the settings"; "they choose the staff to plan, not the position".
+
+**Preferred days for a subject (agreed 2026-12-21).** The user: "for the subject, allow user to choose a preffered day. and when
+during auto plan, it should try to fulfil the prefered day." Some subjects work better on certain days. Typical examples: PE on the day
+the hall or field is free, Art on Friday, Show and tell on Monday. Today Auto-plan spreads each subject over the week without
+knowing that, so the planner moves those lessons by hand after every run, or locks them. **Goal:** Auto-plan puts each class's
+lessons of a subject on that class's preferred days whenever the hard rules allow, and says which lessons it couldn't, and why. A preferred day is
+a wish, never a rule: it never refuses anything and never stops Publish.
 
 ## 2. Actors
 | Actor | What they do here |
@@ -69,6 +77,10 @@ Auto-plan; **Staff to plan**, a Planned / Not planned choice for each staff memb
 planned; future leavers; placeholders; the defaults for new staff and on the switch-over. *Out / later:* a
 different choice per branch (the user chose one tick, Q28 (a)); not asked for: HR choosing Planned / Not planned when adding a staff member; someone whose Join
 Date is still to come (they're planned as today; see §11); who gets the "New timetable" notification (unchanged, BR-PLAN-17).
+**Preferred days for a subject (agreed 2026-12-21, BR-PLAN-78 to 89):** a subject's preferred days for each class, set with its other details; Auto-plan
+trying them first; the report of lessons it couldn't put on them; a quiet marker in the editor. *Out / later, not asked for:* "only
+on these days" as a hard rule; a preferred time of day (e.g. mornings); a shared room or hall as
+something the Planner plans; tasks (they already have their own days, BR-PLAN-11).
 
 ## 4. User stories
 - As a planner, I want the planner to refuse anything impossible, so the published timetable is always workable.
@@ -92,6 +104,8 @@ Date is still to come (they're planned as today; see §11); who gets the "New ti
 - As a planner, I want to choose, person by person and from inside the Planner, who is planned (the teachers yes, the cook
   no, the admin clerk who covers gate duty yes), so the Planner lists only the people I actually plan.
 - As a planner, I want to know when someone on the live timetable is leaving, so I can plan their classes before they go.
+- As a planner, I want to give each class preferred days for a subject and have Auto-plan put its lessons there when it can, so I don't move
+  them by hand after every run, and I want to be told which lessons it couldn't put there, and why.
 
 ## 5. Use cases
 ### UC-PLAN-1 Plan a week by hand
@@ -104,6 +118,9 @@ above the day column (display only — BR-PLAN-30).
 Planner presses Auto-plan → the system re-plans all unlocked lessons and the tasks with a set number included in Auto-plan
 (BR-PLAN-46) of the branch around locked blocks,
 other branches' bookings and the rules → reports anything it couldn't place and why. Each run may give a different valid week.
+*Agreed, not built (BR-PLAN-78 to 89):* a class's lessons of a subject go on that class's preferred days first, within every rule. *Alt:* a lesson
+can't go on a preferred day → it goes on another day, and the report names the class, the subject, the day used and why
+(BR-PLAN-84). A lesson is never left unplaced to keep a preference.
 
 ### UC-PLAN-3 Publish or schedule
 Planner publishes now, or picks a date → on that date the timetable goes live; the previously published one becomes past. Staff
@@ -362,6 +379,23 @@ choice per person, made in the Staff to plan pop-up in the Planner editor; BR-PL
 | BR-PLAN-76 | **A future leaver's last day** shows on their chip, at the top of their Details → Teachers page and under their name in Staff to plan (BR-PLAN-64): "Last day today", "Last day 31 Dec", with the year only outside the current Malaysian year. On the chip and in Details → Teachers, planners get it only for planned staff whose last day is still ahead; in Staff to plan, for **any current staff member** whose last day is still ahead, ticked or not (BR-PLAN-64 (2)). | As built v1.243.0 (BR-PLAN-71, Q24 (a)); Staff to plan, ticked or not: main session decision 2026-12-18, as built (ADR 0041) |
 | BR-PLAN-77 | *Built 2026-12-21 (v1.256.0).* **By class opens on the class the person is teaching now; else their next lesson today; else the first lesson of their next school day** (the order of Next up, BR-PLAN-29). Only lessons count, not tasks, and only classes with a published timetable. It's worked out when the view opens and doesn't change while they read, neither with the clock nor when a new timetable is published; leaving By class and coming back works it out again. A class they pick stays picked, also when the page is reloaded. The day stays the one already chosen (today at first), even when the next lesson is tomorrow. Someone who teaches no class still sees "Choose a class", as does anyone whose timetable couldn't be loaded. On someone else's timetable page it's that person's class. | User (2026-12-21): "when go to the class timetable, by default should choose the class that the teacher is currently or going to teach next"; the day staying, tasks left out, no change while reading: default, not asked |
 
+**Agreed 2026-12-21, not built: preferred days for a subject (FB-121).** User (2026-12-21): "for the subject, allow user to choose a preffered day. and when during auto plan, it should try to fulfil the prefered day." "Try to fulfil" makes a preferred day a wish, below every hard rule. Per class: the user (2026-12-21, Q34 "Per class"). The quiet marker for lessons placed by hand: the user (2026-12-21, "Quiet marker"). Once subjects are school-wide, a branch may set its own: the user (2026-12-21, Q33 "yes", option b). Rules not marked as the user's are BA defaults, not asked.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-PLAN-78 | **Each class may have preferred days for a subject:** any of Monday to Friday, or none. They're set **for each class separately**, e.g. PE with N1 on Monday and N2 on Tuesday, because they share the hall. There's no value for the subject as a whole that classes follow. **No preference** works per class: a class with no day picked is planned as today, whatever the other classes have. No preference is where every class starts, also a class added later, so nothing changes until someone sets it. Several days may be picked for one class (e.g. Monday and Thursday for twice a week). They can be set only for a class that has the subject (lessons a week above 0). If its lessons a week is later set to 0, its days are kept but do nothing. It's a wish, not a rule: no path refuses a lesson because of it (BR-PLAN-1 stays about the hard rules). *Once subjects are school-wide (`school-lists.md`):* each class's preferred days are a school-wide value that a branch may replace with its own for that class, like lessons a week (BR-LIST-14, 36; Q33 (b), user 2026-12-21). Until then each branch's subject has its own. | User (2026-12-21) "for the subject, allow user to choose a preffered day. and when during auto plan, it should try to fulfil the prefered day."; per class: user (2026-12-21, Q34 "Per class"); several days, no value for the subject as a whole, where classes start: default, not asked |
+| BR-PLAN-79 | **Where it's set, and by whom.** On the subject's form wherever subject details are kept, **beside each class's lessons a week**: Settings → Timetable → Subjects and the Planner's Details → Subjects. A quick way to give every class the same days may be offered (the designer's), but it sets each class; it doesn't create a value for the subject. Anyone who may change subject details may set it: the "Plan the timetable" function and admins (BR-PLAN-48 (6), (7)). It saves like the other details (BR-PLAN-24): only what changed is saved; no day picked is valid for any class. What's picked is kept as picked: all five days stays all five, and works the same as no preference. Changing it **moves no lesson** and makes no block break a rule, so there's no warning before saving (BR-PLAN-36). The next Auto-plan uses it. | Default, not asked; who and how it saves: as the other subject details |
+| BR-PLAN-80 | **The hard rules always win.** Auto-plan meets a preference only inside every hard rule: the teacher's branches, working days and hours, subjects and classes (BR-PLAN-3); no double-booking at any branch (4); lunch (5); the class's days and hours (6); the branch's opening hours (7); the lesson length (8); exactly the lessons a week (9); the daily limit (10); tasks (11); locked blocks (12); planner staff only (62). A preference never makes Auto-plan place a lesson that breaks one of them. | User (2026-12-21), "try to fulfil"; the hard rules: user 2026-11-27 |
+| BR-PLAN-81 | **Every lesson comes before a preferred day.** Auto-plan weighs things in this order: (1) every hard rule; (2) each class gets its lessons a week; (3) preferred days; (4) spreading over the week and sharing lessons fairly between teachers, as today. When no preferred day has room for a lesson, it goes on another day. A preference **never** leaves a lesson unplaced that could have been placed without it. | Default, not asked; a class short of a lesson matters more to the school than a lesson on another day |
+| BR-PLAN-82 | **How Auto-plan uses it.** Each lesson of a class with preferred days for that subject tries **that class's** preferred days, the ones it runs on, first: a preferred day without this subject yet comes first, then the class's emptiest, as today, up to the daily limit (BR-PLAN-10). Only when those are full does it try the other days, spread as today. Classes with no preference are planned as today. Examples, for a class that runs Monday to Friday with room: 2 a week, once a day, Monday and Thursday preferred → one Monday, one Thursday. 3 a week, once a day, Friday preferred → one Friday, two on other days. 2 a week, up to twice a day, Monday preferred → both on Monday. Each run may still give a different week (UC-PLAN-2), but each run uses the preferred days first. | Default, not asked |
+| BR-PLAN-83 | **What "met" means.** For a class, the lessons of a subject that **can** be on the class's preferred days for it are the smaller of: its lessons a week, and the daily limit × the number of those days the class runs on. The preference is met when that many are on preferred days. Lessons above that number on other days are expected and aren't a miss (in the second example of BR-PLAN-82, nothing is missed). A class that runs on none of the preferred days can't meet it at all (BR-PLAN-84). | Default, not asked |
+| BR-PLAN-84 | **When it can't, Auto-plan says so.** After the run, next to what it couldn't place at all (reported first), Auto-plan lists each class and subject that missed the class's preferred days: the class, the subject, how many lessons, the day(s) used instead and why, in plain words. The reasons: the class doesn't run on the preferred day; no teacher who may teach it works, or is free, then; the class's time on those days is already taken (locked blocks, tasks or other lessons); the branch is closed then. E.g. "N1 · Music: 1 lesson on Wednesday, not Friday. No teacher who may teach Music works on Fridays." Classes with no preference are never listed. With nothing missed, it says nothing about preferred days. The exact words and where the list shows are the designer's. | Default, not asked; follows BR-PLAN-1 (never silently) |
+| BR-PLAN-85 | **Locked lessons stay where they are.** Auto-plan never moves a locked lesson to a preferred day (BR-PLAN-12). It counts towards the class's lessons a week. It isn't in Auto-plan's list, which covers what Auto-plan placed; the editor marks it (BR-PLAN-86). | BR-PLAN-12 (user 2026-11-27); default, not asked |
+| BR-PLAN-86 | **By hand, it's the planner's choice.** Placing, moving or swapping a lesson onto a day that isn't preferred is allowed, with no question and no warning first. In the editor, a lesson that isn't on one of its class's preferred days for that subject carries a **quiet marker**, and hovering says which days are preferred (e.g. "N1's preferred day for Music: Friday"; the words are the designer's). A class with no preference for the subject never shows it. It's **not** "breaking a rule" (BR-PLAN-37, 39): it isn't counted in the red "N break a rule" chip, never stops Publish or scheduling, never makes a live or scheduled timetable break, and sends no notification. | User (2026-12-21), "Quiet marker"; marker's look: the designer's |
+| BR-PLAN-87 | **Staff never see it.** Preferred days and the marker are for planners only. They aren't in Mine, By class, My team, Next up, the week's export or the staff timetable the server sends. Preferred days are school planning data, not personal data. | Default, not asked; staff follow the timetable, not the planner's wishes |
+| BR-PLAN-88 | **Two subjects wanting the same days in one class.** No subject's preference outranks another's. Auto-plan meets as many as the hard rules and the class's time allow, and lists the rest (BR-PLAN-84). Which subject gets the day is Auto-plan's choice and may differ between runs. A planner who needs one subject on that day locks it. | Default, not asked |
+| BR-PLAN-89 | **Copying a branch's set-up copies preferred days**, for each class, together with that class's lessons a week (Copy to branch, BR-PLAN-48 (6)). *Found 2026-12-21:* Copy to branch today drops a subject's daily limit (BR-PLAN-10), so the copy gets the default of once a day. That's a bug, to be fixed in the first piece of this work: the copy keeps the daily limit too. | Default, not asked; the daily limit: a bug, main session and architect (2026-12-21) |
+
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
 |---|---|---|
@@ -481,6 +515,25 @@ Where an AC rests on a working answer, it names the question.
 | AC-PLAN-98 | Given By class opened on Tulip at 9:55 AM, when it turns 10 AM while they read, then Tulip stays. Given they pick Daisy, then Daisy stays after a change of day or a reload. | 77 |
 | AC-PLAN-99 | Given a staff member who teaches no class, when they open By class, then it says "Choose a class". Given someone opens a colleague's timetable page they may see, then By class opens on the colleague's class, not their own. | 77 |
 
+**Agreed 2026-12-21, not built: preferred days for a subject (FB-121).** Made-up examples. Unless an AC says otherwise: class N1 runs Monday to Friday, 8 AM to 12 PM, with room; a teacher allowed to teach the subject works Monday to Friday.
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-PLAN-100 | Given no class at the branch has preferred days for any subject, when Auto-plan runs with a given seed, then it plans the same week as before this change, and says nothing about preferred days. | 78, 81 |
+| AC-PLAN-101 | Given Music at 2 a week for N1, once a day, with Monday and Thursday preferred for N1, when Auto-plan runs (several times, with different seeds), then each time N1 has one Music lesson on Monday and one on Thursday, and nothing is listed as missed. | 82, 83 |
+| AC-PLAN-102 | Given Music at 3 a week, once a day, with Friday preferred for N1, when Auto-plan runs, then N1 has exactly one Music lesson on Friday and two on other days, and N1's Music isn't listed as missed. Given Music at 2 a week, up to twice a day, with Monday preferred for N1, then both are on Monday. | 82, 83, 10 |
+| AC-PLAN-103 | Given Music at 1 a week with Friday preferred for N1, and the only teacher allowed to teach Music works Monday to Thursday, when Auto-plan runs, then Music is placed on Monday to Thursday, nothing is refused or left unplaced, and the list says N1 · Music: 1 lesson on ⟨that day⟩, not Friday, because no teacher who may teach Music works on Fridays. | 80, 81, 84 |
+| AC-PLAN-104 | Given Art at 1 a week with Monday preferred for N1, and N1's Monday is taken by locked lessons, when Auto-plan runs, then the locked lessons don't move, Art goes on another day, and the list says N1's Monday is already taken. Given a locked N1 Art lesson on Wednesday, then Auto-plan leaves it on Wednesday, it isn't in the list, and the editor marks it. | 84, 85, 86, 12 |
+| AC-PLAN-105 | Given N1 runs on Monday and Tuesday with one free hour each day; Art at 1 a week with Monday preferred for N1; Chinese at 1 a week, whose only allowed teacher works Mondays only, when Auto-plan runs, then Chinese is on Monday and Art on Tuesday. Nothing is unplaced, and Art is listed as missed. | 81, 84 |
+| AC-PLAN-106 | Given preferred days for several classes and subjects, when Auto-plan runs, then every block it places passes every hard rule (no double-booking at any branch, inside teacher, class and branch hours, the lesson length, the daily limit, no more than the lessons a week), as in AC-PLAN-3. | 80 |
+| AC-PLAN-107 | Given Settings → Timetable → Subjects or the Planner's Details → Subjects, when a planner picks Monday and Thursday for N1 and Tuesday for N2 on Music, leaves N3 with no day, and saves, then each class's days are saved as picked, N3 has no preference, no planned lesson moves, and no "would break" warning shows. Given all five are picked for N1, then all five are kept. Given N4 has 0 Music lessons a week, then its days can't be set. Given a class is added later, then it starts with no preference for every subject. Given someone without "Plan the timetable" (and not an admin), when they send the change straight to the server, then it's refused. | 78, 79 |
+| AC-PLAN-108 | Given Music with Friday preferred for N1, when a planner drags an N1 Music lesson onto Wednesday, then it's placed with no question, it carries the quiet marker, and hovering says N1's preferred day for Music is Friday. Given N2 has no preference for Music, then an N2 Music lesson on any day has no marker. The red "N break a rule" count doesn't change, and the timetable publishes. Given the lesson is moved to Friday, then the marker goes. | 86 |
+| AC-PLAN-109 | Given a published timetable with a Music lesson off its preferred day, when a staff member opens Mine, By class or My team, or Next up shows, or the week is exported, then no preferred day or marker shows, and the server's staff timetable holds no preferred days. | 87 |
+| AC-PLAN-110 | Given N2 runs Monday to Thursday and has Friday preferred for Music, when Auto-plan runs, then N2's Music is planned on Monday to Thursday as without a preference, and the list says N2 doesn't run on Friday, its preferred day for Music. | 83, 84 |
+| AC-PLAN-111 | Given Art and Music, each at 1 a week with Friday preferred for N1, and N1's Friday has room for one lesson only, when Auto-plan runs, then one of them is on Friday, the other is on another day and listed as missed, and both are planned. | 88, 84 |
+| AC-PLAN-112 | Given Music at branch A with Monday and Thursday preferred for N1, nothing for N2, and up to twice a day, when its set-up is copied to branch B, then at branch B, N1 has Monday and Thursday preferred for Music, N2 has no preference, and Music's daily limit is twice a day. | 89, 10 |
+| AC-PLAN-113 | Given PE at 1 a week with Monday preferred for N1, Tuesday for N2 and no preference for N3, and room on every day, when Auto-plan runs, then N1's PE is on Monday and N2's on Tuesday, every run. N3's PE is placed as today, and N3 is never listed. | 78, 82, 84 |
+
 ## 8. Data, privacy and audit
 - Timetables are stored per branch with their status and dates. Staff receive only their own blocks (and class timetables);
   colleagues' timetables are not sent to them. No pay or personal data is part of a timetable.
@@ -520,6 +573,9 @@ Where an AC rests on a working answer, it names the question.
   kept quiet until it's announced; the user chose to show it (question 24 (a), 2026-12-17). A leaver's past timetables keep their name, as
   the school's record.
 
+- **Preferred days (agreed 2026-12-21):** a list of weekdays for each class of each subject. School planning data, no personal data. Kept with
+  the subject, changed like its other details, not logged (as other Details edits). Never sent to staff (BR-PLAN-87).
+
 ## 9. Notifications and reports
 "New timetable" notification (category School, switch-off-able) to the branch's staff on go-live; opens their Timetable. Export
 of the week (Excel) with a class sheet per class (subject only). Staff Home shows "Next up" (no notification).
@@ -531,6 +587,8 @@ timetable break a rule, or stop a scheduled one going live, the people who may p
 notification). **Q24 (a)** adds one: when HR saves a Last Working Day for someone on a published or scheduled timetable, the
 people who may plan are told who, their last day and which branches (BR-PLAN-71). The "New timetable" notification still goes
 to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
+**Preferred days (agreed 2026-12-21):** no notification. After each Auto-plan run, the planner sees which classes and subjects
+missed their preferred days, and why (BR-PLAN-84).
 
 ## 10. Non-functional needs
 - Rules are checked in the browser for instant feedback (grey closed time, "can't drop" cursor) **and** on the server, which is
@@ -649,6 +707,21 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
   - *Mine for someone not planned:* they keep seeing any blocks still on the published timetable until it's fixed; a leaver
     can't sign in anyway (`staff-records.md`).
 
+- **Preferred days for a subject (agreed 2026-12-21), cases the build must handle:**
+  - *Preferred days changed after planning:* nothing moves. The editor's markers follow the new days at once. The next
+    Auto-plan uses them (BR-PLAN-79).
+  - *All five days picked:* kept as picked, and works like no preference; no marker anywhere.
+  - *A teacher who works the preferred day but only at another branch, or is booked there:* that day has no free teacher;
+    Auto-plan places the lesson elsewhere and says why (BR-PLAN-80, 84).
+  - *Lessons placed by hand but not locked* are re-planned by Auto-plan, as today (UC-PLAN-2), so they may move to a preferred
+    day. To keep one where it is, the planner locks it.
+  - *A preferred day that's a public holiday or a school holiday:* the Planner plans a usual week, so it's planned as usual
+    (open question 7).
+  - *A class whose lessons a week of the subject is 0:* nothing to plan and nothing listed. Its days can't be set; days set before it went to 0 are kept but do nothing (BR-PLAN-78).
+  - *A class added later* starts with no preference for every subject. *A class deleted:* its preferred days go with it.
+  - *Subjects become school-wide* (`school-lists.md`, agreed, not built): each class's preferred days are then a school-wide
+    value that a branch may replace with its own (Q33 (b), user 2026-12-21; `school-lists.md` BR-LIST-14, 36).
+
 ## 12. Open questions
 | # | Question | Options | Recommendation | Answer |
 |---|---|---|---|---|
@@ -684,6 +757,8 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
 | 30 | **How do today's position ticks carry over?** On test and production the position ticks have been live since v1.243.0, and a school may have unticked some (e.g. Cook). | (a) Carry them over: each person in an unticked position (or with no position, while "Staff with no position" is unticked) starts Not planned; everyone else Planned. (b) Everyone starts Planned; planners set the others again. | **(a)** (the main session's proposal). Nobody appears in or disappears from any Planner on the day of the change. Before release, the user is shown who would start Not planned on each site. | **Working answer: (a)**, main session proposal 2026-12-18; put to the user, not objected to (2026-12-18), not explicitly confirmed → BR-PLAN-67 (2), AC-PLAN-82 |
 | 31 | **What do planners see about each person in Staff to plan?** With positions gone from planning, a long list of names (30 to 60 staff in a group) is harder to scan. But planners without HR access aren't given anyone's position today (BR-PLAN-53, user 2026-12-14, "Planning fields only"). | (a) Name and branches only, as BR-PLAN-53 stands. (b) Also each person's position title (not grade or pay), to group or sort the list: widens BR-PLAN-53 by one field. | **(a)**, unless planners find the list hard to use. Planners know the people they plan, and (a) keeps your "planning fields only" decision. The designer can still sort by branch and name. | **(b) "Show position too"** — user, 2026-12-18 (against the recommendation): the position name shows under each name in Staff to plan only; never grade or pay. BR-PLAN-53 gains it as an exception → BR-PLAN-53, 64, AC-PLAN-90, 95 |
 | 32 | **Should Staff to plan show staff who have left recently?** A planner looking for someone who just left won't find them, and may think the list is wrong. Showing them sends planners a list of leavers, which is HR data. | (a) Yes: for people who left in the last 90 days, their name and "Has left", with no tick. (b) As (a), with the date they left. (c) None (as built). | **(a)**. It answers "where is she?" without a tick to change, and a name and "Has left" tells a planner no more than the empty teacher row already does. (b) adds the leaving date, which BR-PLAN-53 keeps from planners for past leavers; (c) is the most private. | Open. **Working answer: (c), as built** (the architect's cautious default; main session 2026-12-18, the user away) → BR-PLAN-64 (5), AC-PLAN-90, 95 |
+| 33 | **When subjects become school-wide (`school-lists.md`), may a branch set its own preferred days?** Today every subject belongs to one branch, so its preferred days are that branch's. Once subjects are kept once for the school, the same Music would have one set of days everywhere, unless a branch can set its own. What drives a preferred day is usually local: when that branch's hall is free, or which day suits its families. | (a) School-wide only, like lesson length and daily limit (BR-LIST-13). (b) A school-wide default that a branch may replace, like lessons a week (BR-LIST-14, which today says it's "the only subject setting a branch can change", so that sentence would change). | **(b)**: it follows your rule of 2026-11-30, "branches can differ in timing, not in the subject itself" (DOMAIN.md §8). It only matters when `school-lists.md` is built. | **(b) "Q33, yes"**: the user, 2026-12-21 → BR-PLAN-78; `school-lists.md` BR-LIST-14, 36 |
+| 34 | **Preferred days per subject, or per class too?** You asked "for the subject". But two classes sharing one hall may need PE on different days (N1 on Monday, N2 on Tuesday). | (a) Per subject: the same days for every class that has it. (b) Per subject, and a class may have its own days. | **(a) for now.** It's what you asked for, and the form stays simple. A class that needs another day can have its lesson placed and locked by hand. (b) can be added later without changing (a)'s settings. | **Per class** (against the recommendation): the user, 2026-12-21. Each class has its own preferred days; no value for the subject as a whole → BR-PLAN-78, 79, AC-PLAN-107, 113 |
 
 ## 13. Implementation notes (for developers)
 - Rules: `services/planner/rules.logic.ts` (server) + `pages/planner/plannerRules.ts`, `taskRules.ts`, `dropCheck.ts` (browser) —
@@ -759,6 +834,20 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
     it; who changed a tick isn't stored. ADR 0039 ("stores only the unticked positions", the `position` reason, "planners
     mustn't read positions") is the architect's to update: Q31 (b) now lets planners read the position **name** in Staff to
     plan only (BR-PLAN-53).
+- **Preferred days (BR-PLAN-78 to 89), as found in the code 2026-12-21:**
+  - Subjects are per branch today (`Subject.branchId`), with `defaultDuration`, `maxPerDay` and `classLessons`; no day field.
+    Two forms edit them: `pages/settings/TimetableSettingsPage.tsx` (Settings → Timetable → Subjects: "Default Duration", "Most per
+    day, per class", "Weekly Lessons per Class") and `pages/planner/PlanningDetailsModal.tsx` (Details → Subjects: "Lesson length",
+    "Daily limit", "Lessons a week"). Both need the new field (BR-PLAN-79).
+  - Auto-plan: `services/planner/autoPlan.logic.ts`. `placeOne` orders a class's days by "fewest lessons of this subject, then the
+    emptiest day", then tries each start time and teacher; lessons are taken hardest first (fewest teachers, then most to place).
+    Preferred days fit in that day order (BR-PLAN-82). They're per class, like `classLessons` (a value per class id). BR-PLAN-81 (a preference never leaves a lesson unplaced) isn't guaranteed
+    by placing one lesson at a time; AC-PLAN-105 is the case to design for. `planner.service.ts` re-plans unlocked lessons from
+    scratch each run.
+  - The Auto-plan result already carries `unplaced` (class, subject, missing, reason), but the Planner shows only a short toast
+    ("N lessons planned"), so lessons it couldn't place aren't shown today either. Where BR-PLAN-84's list goes is the designer's.
+  - Copy to branch (`services/branches.logic.ts` `CopySubject`) copies name, colour, lessons a week, length and lessons per class,
+    **but not `maxPerDay`**. Found 2026-12-21; the main session and architect treat it as a bug, fixed in piece 1. BR-PLAN-89 adds preferred days to the copy.
 - Tests: `tests/unit/plannerDetails.test.ts`, `staffTimetableView.test.ts`, `plannerBranchHours.test.ts` (frontend);
   `tests/integration/planner.staffTimetable.test.ts` (backend).
 
@@ -799,3 +888,6 @@ to every staff member at the branch, planned or not (BR-PLAN-17, unchanged).
 | 2026-12-20 | **Statuses checked against the code and git.** Found built and in production though this document said otherwise: BR-PLAN-31, 34, 35 and 47 to 59, and the teacher's part of 40. Staff to plan per person (60, 64 to 69, 75) is built and on the test site, not in production. Marked partly built: 37 to 40. Confirmed not built: 33, 36, 41 to 44, 63 (3) and (4), 70, 72 and the planners' notice of 71; listed for the user to pick from in backlog FB-111. No rule changed. |
 | 2026-12-21 | **By class opens on the class they teach now or next (user; being built, v1.256.0).** New BR-PLAN-77, AC-PLAN-96 to 99; UC-PLAN-4 changed. |
 | 2026-12-21 | **BR-PLAN-77 built (v1.256.0)** and on the test site; AC-PLAN-96 to 99 are tested. As built, added to the rule: a newly published timetable doesn't change the class while they read, and someone whose timetable couldn't be loaded chooses a class. |
+| 2026-12-21 | **Preferred days for a subject (Draft, not built; FB-121).** User (2026-12-21): "for the subject, allow user to choose a preffered day. and when during auto plan, it should try to fulfil the prefered day." New BR-PLAN-78 to 89 and AC-PLAN-100 to 112. Also changed: status, §1, §3, §4, UC-PLAN-2, §8, §9, §11 and §13. BA defaults, not asked: several days may be picked; they apply to every class that has the subject; a preference is a wish below every hard rule and below placing every lesson; Auto-plan lists what missed, and why; by hand there's no warning, only a quiet marker that never stops Publish; staff never see it. Open: Q33 (a branch's own preferred days once subjects are school-wide) and Q34 (per class), with working answer (a). Found: Copy to branch doesn't copy a subject's daily limit (§13). |
+| 2026-12-21 | **Preferred days: the user's answers.** Q34 "Per class": each class has its own preferred days for a subject (e.g. PE with N1 on Monday, N2 on Tuesday). There's no value for the subject as a whole; a class with no day is planned as today; classes start with none. BR-PLAN-78, 79, 82 to 84, 86, 88, 89 and AC-PLAN-100 to 112 reworded; new AC-PLAN-113. "Quiet marker" for lessons placed by hand: BR-PLAN-86 confirmed. BR-PLAN-89: Copy to branch dropping the daily limit is a bug, fixed in piece 1 (AC-PLAN-112). Q33 stays open. |
+| 2026-12-21 | **Preferred days agreed (not built).** The user answered Q33, "Q33, yes" (b): once subjects are school-wide, each class's preferred days are a school-wide value a branch may replace, like lessons a week (BR-PLAN-78; `school-lists.md` BR-LIST-14, 36 changed to match). No open question is left for preferred days. |
