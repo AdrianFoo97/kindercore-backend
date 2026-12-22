@@ -1,4 +1,4 @@
-import { blockProblems, teachersOn, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
+import { blockProblems, branchTimeProblems, teacherProblems, teachersOn, overlaps, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
 
 // Operations Planner → "Auto-plan": plan a branch's week — exactly the
 // lessons each class has per week (Settings → Subjects), never more, spread
@@ -11,6 +11,9 @@ import { blockProblems, teachersOn, type PlanBlock, type PlanClass, type PlanCon
 // Locked lessons missing a subject or teacher are completed first — their
 // start and class stay; the missing part is filled (a subject brings its own
 // length), within the rules.
+// A subject's preferred days for a class (FB-121, ADR 0048) are never a rule: they only come first in the day order,
+// and a run that uses them is never allowed to cost a lesson — if it leaves one unplaced, the week is planned
+// again without them and the one that places more is kept. What it couldn't meet comes back as codes.
 
 /** Lessons start on the half hour. */
 export const SLOT_MINUTES = 30;
@@ -30,7 +33,30 @@ export interface ClassLoad {
   noSubjects: boolean;
 }
 
-export interface Unplaced { classId: string; className: string; subjectId: string; subjectName: string; missing: number; reason: string }
+export type UnplacedCode = 'NO_TEACHER_ALLOWED' | 'NO_FREE_TIME';
+export interface Unplaced { classId: string; className: string; subjectId: string; subjectName: string; missing: number; code: UnplacedCode; reason: string }
+
+/** Why a preferred day wasn't used, checked in this order (ADR 0048). */
+export type MissCode = 'CLASS_DAY_OFF' | 'BRANCH_CLOSED' | 'TIME_TAKEN' | 'NO_TEACHER_WORKS' | 'NO_TEACHER_FREE' | 'FOR_OTHER_LESSONS';
+/** A class and subject that missed the class's preferred days (BR-PLAN-83, 84). */
+export interface MissedPreference {
+  classId: string; className: string; subjectId: string; subjectName: string;
+  /** How many lessons missed (BR-PLAN-83); only lessons Auto-plan placed. */
+  lessons: number;
+  preferred: number[];
+  /** The other days those lessons went on. */
+  used: number[];
+  /** One for each preferred day not used to the full. */
+  reasons: { day: number; code: MissCode }[];
+  /** The lessons placed off the preferred days. */
+  blockIds: string[];
+}
+
+/** A class's preferred days for a subject that act: one to four (none, or all five, means any day — BR-PLAN-79). */
+export function activePreferredDays(subject: PlanSubject, classId: string): number[] {
+  const days = [...new Set(subject.classPreferredDays?.[classId] ?? [])].filter(d => DEFAULT_DAYS.includes(d)).sort((a, b) => a - b);
+  return days.length > 0 && days.length < DEFAULT_DAYS.length ? days : [];
+}
 
 /** A small seeded random number source (mulberry32) — the same seed gives the same numbers. */
 function seeded(seed: number) {
@@ -47,7 +73,11 @@ function seeded(seed: number) {
 /** A locked lesson Auto-plan completed: what it filled in. */
 export interface Completed { id: string; subjectId: string | null; teacherId: string | null; durationMinutes: number }
 
-interface Need { cls: PlanClass; subject: PlanSubject; duration: number; missing: number; teachers: PlanTeacher[] }
+interface Need { cls: PlanClass; subject: PlanSubject; duration: number; missing: number; teachers: PlanTeacher[]; days: number }
+
+/** How many of the class's days at least one of these teachers works: the fewer, the sooner it must be placed. */
+const openDays = (cls: PlanClass, teachers: readonly PlanTeacher[]) =>
+  (cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS).filter(d => teachers.some(t => !t.workDays.length || t.workDays.includes(d))).length;
 
 /** Teachers who could ever take this lesson (branch, subject, class) — before time is considered. */
 function candidates(cls: PlanClass, subject: PlanSubject, branchId: string, ctx: PlanContext): PlanTeacher[] {
@@ -62,8 +92,27 @@ function candidates(cls: PlanClass, subject: PlanSubject, branchId: string, ctx:
  * branches — so a teacher busy elsewhere isn't double-booked). `fill`: after
  * the minimum lessons, fill the rest of each class's hours too.
  */
-export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanContext, opts: { seed?: number } = {}) {
+export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanContext, opts: { seed?: number; newId?: () => string } = {}) {
+  const withPrefs = planWeek(branchId, existing, ctx, opts, true);
+  const anyPrefs = [...ctx.subjects.values()].some(s => s.branchId === branchId && [...ctx.classes.values()].some(c => c.branchId === branchId && activePreferredDays(s, c.id).length));
+  // A preference never leaves a lesson unplaced that could have been placed without it (BR-PLAN-81).
+  // Only lessons short of free time can gain from a run without them; "no teacher allowed" is the same in both.
+  if (!anyPrefs || !withPrefs.unplaced.some(u => u.code === 'NO_FREE_TIME')) return finish(withPrefs, null);
+  const without = planWeek(branchId, existing, ctx, opts, false);
+  const short = (r: Run) => r.unplaced.reduce((n, u) => n + u.missing, 0);
+  return short(without) < short(withPrefs) ? finish(without, 'FOR_OTHER_LESSONS') : finish(withPrefs, null);
+}
+
+type Run = ReturnType<typeof planWeek>;
+/** The run's result, with what it couldn't meet of the preferred days. `roomCode`: a day that had room (the run without preferences was kept). */
+function finish(r: Run, roomCode: MissCode | null) {
+  const { missedOf, ...rest } = r;
+  return { ...rest, missedPreferences: missedOf(roomCode) };
+}
+
+function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opts: { seed?: number; newId?: () => string }, usePrefs: boolean) {
   // Tie-breaks: a fixed random rank per teacher / subject / day for this run (no seed → by name, the old order).
+  // A fresh source each run, so the run without preferences is the week it would have been without them.
   const random = opts.seed == null ? null : seeded(opts.seed);
   const ranks = new Map<string, number>();
   const rank = (key: string) => { if (!random) return 0; if (!ranks.has(key)) ranks.set(key, random()); return ranks.get(key)!; };
@@ -79,6 +128,34 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
   const classes = [...ctx.classes.values()].filter(c => c.branchId === branchId).sort((a, b) => a.name.localeCompare(b.name));
   const branchSubjects = [...ctx.subjects.values()].filter(s => s.branchId === branchId);
   const durationOf = (s: PlanSubject) => s.defaultDuration ?? DEFAULT_LESSON_MINUTES;
+  const perDayOf = (s: PlanSubject) => s.maxPerDay ?? 1;
+  /** A new block gets its id here, so the report can point at it ("Show"). */
+  const withId = (b: PlanBlock): PlanBlock => (opts.newId ? { ...b, id: opts.newId() } : b);
+  /** Each class and subject's preferred days that missed, with why — the first reason found for each day. */
+  const reasonsFor = new Map<string, Map<number, MissCode>>();
+  const whyMissed = (cls: PlanClass, subject: PlanSubject) => {
+    const key = `${cls.id}:${subject.id}`;
+    if (!reasonsFor.has(key)) reasonsFor.set(key, new Map());
+    return reasonsFor.get(key)!;
+  };
+
+  /** Why a preferred day can't take one more lesson of `subject` for `cls`, in the week `week` (the order of ADR 0048). */
+  const missCode = (cls: PlanClass, subject: PlanSubject, day: number, teachers: PlanTeacher[], week: PlanBlock[], roomCode: MissCode | null): MissCode => {
+    const classDays = cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS;
+    if (!classDays.includes(day)) return 'CLASS_DAY_OFF';
+    const duration = durationOf(subject);
+    const start = cls.startMinute ?? DEFAULT_START, end = cls.endMinute ?? DEFAULT_END;
+    const at = (m: number): PlanBlock => ({ branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: null, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id });
+    const starts: number[] = [];
+    for (let m = start; m + duration <= end; m += SLOT_MINUTES) starts.push(m);
+    const open = starts.filter(m => !branchTimeProblems(at(m), ctx).length);
+    if (!open.length) return 'BRANCH_CLOSED';
+    const free = open.filter(m => !week.some(o => o.branchId === branchId && o.classroomId === cls.id && overlaps(o, at(m))));
+    if (!free.length) return 'TIME_TAKEN';
+    if (!free.some(m => teachers.some(t => !teacherProblems(t, { ...at(m), teacherId: t.id }).length))) return 'NO_TEACHER_WORKS';
+    if (roomCode && free.some(m => teachers.some(t => !blockProblems({ ...at(m), teacherId: t.id }, week, ctx).length))) return roomCode;
+    return 'NO_TEACHER_FREE';
+  };
 
   /**
    * One lesson of `subject` for `cls`: spread over the week (days without this
@@ -92,13 +169,23 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
     const end = cls.endMinute ?? DEFAULT_END;
     const lessonsOn = (d: number) => all().filter(b => b.classroomId === cls.id && b.subjectId === subject.id && b.dayOfWeek === d).length;
     const classMinutesOn = (d: number) => all().filter(b => b.classroomId === cls.id && b.dayOfWeek === d).reduce((s, b) => s + b.durationMinutes, 0);
-    const dayOrder = [...days].sort((a, b) => lessonsOn(a) - lessonsOn(b) || classMinutesOn(a) - classMinutesOn(b) || byRank(`day:${cls.id}:${a}`, `day:${cls.id}:${b}`) || a - b);
+    const preferred = usePrefs ? activePreferredDays(subject, cls.id) : [];
+    // Days another subject of this class prefers come later, so both can get theirs (BR-PLAN-88).
+    const wantedByOthers = (d: number) => usePrefs ? branchSubjects.filter(s => s.id !== subject.id && (s.classLessons[cls.id] ?? 0) > 0 && activePreferredDays(s, cls.id).includes(d)).length : 0;
+    const dayOrder = [...days].sort((a, b) => Number(preferred.includes(b)) - Number(preferred.includes(a)) || lessonsOn(a) - lessonsOn(b) || wantedByOthers(a) - wantedByOthers(b)
+      || classMinutesOn(a) - classMinutesOn(b) || byRank(`day:${cls.id}:${a}`, `day:${cls.id}:${b}`) || a - b);
     const byLoad = [...teachers].sort((a, b) => realFirst(a, b) || minutesOf(a.id) - minutesOf(b.id) || byRank(`t:${a.id}`, `t:${b.id}`) || a.name.localeCompare(b.name));
     for (const day of dayOrder) {
       for (let m = start; m + duration <= end; m += SLOT_MINUTES) {
         for (const t of byLoad) {
           const block: PlanBlock = { branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id };
-          if (!blockProblems(block, all(), ctx).length) return block;
+          if (blockProblems(block, all(), ctx).length) continue;
+          // Off the preferred days: why each one not used to the full couldn't take it, as the week is now (ADR 0048).
+          if (preferred.length && !preferred.includes(day)) {
+            const why = whyMissed(cls, subject);
+            for (const d of preferred) if (!why.has(d) && lessonsOn(d) < perDayOf(subject)) why.set(d, missCode(cls, subject, d, teachers, all(), null));
+          }
+          return block;
         }
       }
     }
@@ -197,7 +284,7 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
           const part = onDayCount(task, day, owner?.id);
           for (const t of order) { done = placeTask(task, t, day, part, perDay, task.requiredForAll ? Math.max(0, staggerOrder.indexOf(t)) : 0, task.requiredForAll ? staggerOrder.length : 1); if (done) break; }
           if (!done) break;
-          placed.push(done);
+          placed.push(withId(done));
         }
       }
     }
@@ -211,28 +298,30 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
       if (wanted <= 0) continue;
       const have = countIn(cls.id, subject.id);
       if (have >= wanted) continue;
-      needs.push({ cls, subject, duration: subject.defaultDuration ?? DEFAULT_LESSON_MINUTES, missing: wanted - have, teachers: candidates(cls, subject, branchId, ctx) });
+      const teachers = candidates(cls, subject, branchId, ctx);
+      needs.push({ cls, subject, duration: subject.defaultDuration ?? DEFAULT_LESSON_MINUTES, missing: wanted - have, teachers, days: openDays(cls, teachers) });
     }
   }
-  // Hardest first: the fewest teachers who could take it, then the most lessons to place.
-  needs.sort((a, b) => a.teachers.length - b.teachers.length || b.missing - a.missing
+  // Hardest first: the fewest teachers who could take it, then the fewest days it could go on (so a lesson whose
+  // teachers work one day gets that day before one that could go elsewhere, AC-PLAN-105), then the most lessons to place.
+  needs.sort((a, b) => a.teachers.length - b.teachers.length || a.days - b.days || b.missing - a.missing
     || byRank(`n:${a.cls.id}:${a.subject.id}`, `n:${b.cls.id}:${b.subject.id}`) || a.cls.name.localeCompare(b.cls.name) || a.subject.name.localeCompare(b.subject.name));
 
   for (const need of needs) {
     const { cls, subject, duration } = need;
     if (!need.teachers.length) {
-      unplaced.push({ classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: need.missing, reason: 'No teacher at this branch is allowed to teach it.' });
+      unplaced.push({ classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: need.missing, code: 'NO_TEACHER_ALLOWED', reason: 'No teacher at this branch is allowed to teach it.' });
       continue;
     }
     let left = need.missing;
     while (left > 0) {
       const done = placeOne(cls, subject, need.teachers);
       if (!done) break;
-      placed.push(done);
+      placed.push(withId(done));
       left -= 1;
     }
     if (left > 0) {
-      unplaced.push({ classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: left, reason: 'No free time when an allowed teacher is working and the class is free.' });
+      unplaced.push({ classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: left, code: 'NO_FREE_TIME', reason: 'No free time when an allowed teacher is working and the class is free.' });
     }
   }
   const subjectsOf = (cls: PlanClass) => branchSubjects.filter(s => (s.classLessons[cls.id] ?? 0) > 0);
@@ -244,5 +333,42 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
     const plannedMinutes = all().filter(b => b.branchId === branchId && b.classroomId === c.id).reduce((s, b) => s + b.durationMinutes, 0);
     return { classId: c.id, className: c.name, plannedMinutes, openMinutes, noSubjects: subjectsOf(c).length === 0 };
   });
-  return { placed, unplaced, load, completed };
+  /**
+   * Each class and subject that missed its preferred days (BR-PLAN-83, 84): "met" is the smaller of its lessons a week
+   * and the daily limit × the preferred days the class runs on (all of them when it runs on none). Only lessons this
+   * run placed count as missed; locked ones aren't listed (BR-PLAN-85).
+   */
+  const missedOf = (roomCode: MissCode | null): MissedPreference[] => {
+    const out: MissedPreference[] = [];
+    for (const cls of classes) {
+      const classDays = cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS;
+      for (const subject of [...branchSubjects].sort((a, b) => a.name.localeCompare(b.name))) {
+        const wanted = subject.classLessons[cls.id] ?? 0;
+        const preferred = activePreferredDays(subject, cls.id);
+        if (wanted <= 0 || !preferred.length) continue;
+        const runsOn = preferred.filter(d => classDays.includes(d));
+        const canMeet = Math.min(wanted, perDayOf(subject) * (runsOn.length || preferred.length));
+        const lessonsOf = all().filter(b => b.branchId === branchId && b.classroomId === cls.id && b.subjectId === subject.id && !b.taskId);
+        const onPreferred = lessonsOf.filter(b => preferred.includes(b.dayOfWeek)).length;
+        const off = placed.filter(b => b.classroomId === cls.id && b.subjectId === subject.id && !preferred.includes(b.dayOfWeek));
+        const lessons = Math.min(canMeet - onPreferred, off.length);
+        if (lessons <= 0) continue;
+        const shown = off.slice(0, lessons);
+        const recorded = reasonsFor.get(`${cls.id}:${subject.id}`);
+        const teachers = candidates(cls, subject, branchId, ctx);
+        // "Could it have gone there?" asks about one of the lessons that went elsewhere — so that lesson is taken out
+        // first, or the week's count (all planned) refuses every slot and the reason given is wrong.
+        const without = all().filter(b => b !== shown[0]);
+        const reasons = preferred
+          .filter(d => lessonsOf.filter(b => b.dayOfWeek === d).length < perDayOf(subject))
+          .map(d => ({ day: d, code: (!roomCode && recorded?.get(d)) || missCode(cls, subject, d, teachers, without, roomCode) }));
+        out.push({
+          classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, lessons, preferred,
+          used: [...new Set(shown.map(b => b.dayOfWeek))].sort((a, b) => a - b), reasons, blockIds: shown.map(b => b.id).filter((id): id is string => !!id),
+        });
+      }
+    }
+    return out;
+  };
+  return { placed, unplaced, load, completed, missedOf };
 }

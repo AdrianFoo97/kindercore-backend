@@ -20,6 +20,11 @@ export interface NewGrant {
 /** Who writes it. `name` is what HR's history shows: a name or nothing, never their email. */
 export interface Granter { id: string; email: string; name: string | null }
 export interface Granted { id: string; amount: number; label: string; coreValues: CoreValue[] }
+/**
+ * A grant from a colleague's request (ADR 0045): it names who suggested it, and the rule must still be on — a request can
+ * wait for weeks, so approving it is a new decision, not one made moments ago in an open pop-up.
+ */
+export interface FromRequest { suggestedBy: { userId: string; name: string } }
 
 /**
  * Add it to the person's ledger, under their ledger lock. From a rule, the points, the name and the core values are the
@@ -29,9 +34,13 @@ export interface Granted { id: string; amount: number; label: string; coreValues
  * Call it before any plain read in the transaction: the first one fixes what the transaction sees, and that must be after
  * the ledger lock, or the balance and the rule could be out of date.
  */
-export async function writeGrant(tx: Tx, { teacherId, amount, ruleId, label, note }: NewGrant, by: Granter, now = new Date()): Promise<Refusal | Granted> {
+export async function writeGrant(
+  tx: Tx, { teacherId, amount, ruleId, label, note }: NewGrant, by: Granter, now = new Date(), request?: FromRequest,
+): Promise<Refusal | Granted> {
   await lockTeacherLedger(tx, teacherId);
   const rule = ruleId === null ? null : await ruleNow(tx, ruleId);
+  // A request: switched off and deleted are one answer — it can't be approved any more (ADR 0045).
+  if (request && !rule?.active) return refuse(409, 'This earning rule is switched off or was deleted.', { code: 'RULE_OFF' });
   if (rule === undefined) return refuse(409, 'This earning rule was deleted.', { code: 'RULE_GONE' });
   if (rule && rule.amount !== amount) {
     return refuse(409, `The points changed to ${rule.amount.toLocaleString('en-MY')}. Check before you grant.`, { code: 'RULE_CHANGED', rule });
@@ -42,7 +51,8 @@ export async function writeGrant(tx: Tx, { teacherId, amount, ruleId, label, not
   await tx.insert(pointsTransactions).values({
     id: granted.id, teacherId, kind: kindForAdjustment(amount), label: granted.label, delta: amount, balanceAfter: current + amount,
     date: todayISO(), ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
-    createdBy: by.email, createdByUserId: by.id, createdByName: by.name, createdAt: now,
+    createdBy: by.email, createdByUserId: by.id, createdByName: by.name,
+    suggestedByUserId: request?.suggestedBy.userId ?? null, suggestedByName: request?.suggestedBy.name ?? null, createdAt: now,
   });
   return granted;
 }
@@ -51,6 +61,7 @@ export async function writeGrant(tx: Tx, { teacherId, amount, ruleId, label, not
 async function ruleNow(tx: Tx, id: string) {
   const [rule] = await tx.select({
     amount: pointsEarningRules.amount, label: pointsEarningRules.label, coreValueIds: pointsEarningRules.coreValueIds,
+    active: pointsEarningRules.active,
   }).from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
   if (!rule) return undefined;
   const { coreValueIds, ...rest } = rule;

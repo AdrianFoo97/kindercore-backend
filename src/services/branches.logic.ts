@@ -35,7 +35,12 @@ export function removedBranchIds(before: Branch[], after: Branch[]): string[] {
 }
 
 export interface CopyClass { id: string; name: string; capacity: number | null; startMinute: number | null; endMinute: number | null; daysOfWeek: unknown }
-export interface CopySubject { id: string; name: string; color: string; lessonsPerWeek: number | null; defaultDuration: number | null; classLessons: Record<string, number> | null }
+export interface CopySubject {
+  id: string; name: string; color: string; lessonsPerWeek: number | null; defaultDuration: number | null; classLessons: Record<string, number> | null;
+  maxPerDay: number | null;
+  /** Each class's preferred days (FB-121): they follow the class by name, as its lessons a week do. */
+  classPreferredDays: Record<string, number[]> | null;
+}
 
 /** Names compared the way people read them: spaces and case don't make a different item (class, subject, task category). */
 export const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -48,7 +53,8 @@ export interface CopyPick { classIds?: string[]; subjectIds?: string[] }
  * Copy the classes and subjects of one branch (all, or the picked ones) to
  * another, adding only what's missing there (same name = already there, left
  * as it is). A copied subject's "lessons per class" point at the target
- * branch's class of the same name — dropped for a class it doesn't have.
+ * branch's class of the same name — dropped for a class it doesn't have — and so do its preferred days. The daily
+ * limit comes along as it is.
  */
 export function planBranchCopy(
   source: { classes: CopyClass[]; subjects: CopySubject[] },
@@ -73,13 +79,18 @@ export function planBranchCopy(
   for (const s of sourceSubjects) {
     if (targetSubjects.has(key(s.name))) continue;
     targetSubjects.add(key(s.name));
+    const toTarget = (classId: string) => { const name = sourceClassName.get(classId); return name ? targetClassByName.get(name) : undefined; };
     let classLessons: Record<string, number> | null = null;
     for (const [classId, lessons] of Object.entries(s.classLessons ?? {})) {
-      const name = sourceClassName.get(classId);
-      const to = name ? targetClassByName.get(name) : undefined;
+      const to = toTarget(classId);
       if (to) (classLessons ??= {})[to] = lessons;
     }
-    subjects.push({ ...s, id: newId(), classLessons });
+    let classPreferredDays: Record<string, number[]> | null = null;
+    for (const [classId, days] of Object.entries(s.classPreferredDays ?? {})) {
+      const to = toTarget(classId);
+      if (to && days.length) (classPreferredDays ??= {})[to] = [...days];
+    }
+    subjects.push({ ...s, id: newId(), classLessons, classPreferredDays });
   }
   return {
     classes,

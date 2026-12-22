@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { REQUEST_NOTE_MAX } from '../services/pointsRequests.logic.js';
 import { myRequests, requestOptions as optionsFor, sendRequest as send, withdrawRequest as withdraw } from '../services/pointsRequests.service.js';
 import type { Refusal } from '../services/pointsLedger.service.js';
+import { approveRequest as approve, declineRequest as decline, waitingRequests } from '../services/pointsDecide.service.js';
+import { GRANT_MAX } from '../services/points.logic.js';
+import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { reasonField } from './pointsShared.js';
 
 // A colleague's points request, asking side (ADR 0045, piece 2). Every route is the person themselves (ownTeacher):
 // `:teacherId` is the one asking.
@@ -37,6 +41,33 @@ export async function sendRequest(req: Request, res: Response): Promise<void> {
 
 export async function withdrawRequest(req: Request, res: Response): Promise<void> {
   const result = await withdraw(req.params.teacherId, req.params.id);
+  if (result) { refused(res, result); return; }
+  res.json({ ok: true });
+}
+
+// ── Deciding (ADR 0045, piece 3) ─────────────────────────────────────────────
+// The route lets in anyone who holds "Grant points" (pointsCorrector) or reads staff points (pointsReader); whose request
+// they may decide is the grant rule on its colleague, checked by the service.
+
+const approveSchema = z.object({ amount: z.number().int().min(1).max(GRANT_MAX) });
+const declineSchema = z.object({ reason: reasonField });
+
+export async function listWaitingRequests(req: Request, res: Response): Promise<void> {
+  res.json(await waitingRequests(req.user!, await isWholeSchoolHr(req)));
+}
+
+export async function approveRequest(req: Request, res: Response): Promise<void> {
+  const parsed = approveSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  const result = await approve(req.user!, req.params.id, parsed.data.amount);
+  if ('status' in result) { refused(res, result); return; }
+  res.json({ ok: true, transactionId: result.id });
+}
+
+export async function declineRequest(req: Request, res: Response): Promise<void> {
+  const parsed = declineSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  const result = await decline(req.user!, req.params.id, parsed.data.reason);
   if (result) { refused(res, result); return; }
   res.json({ ok: true });
 }

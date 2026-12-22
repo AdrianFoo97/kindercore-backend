@@ -67,6 +67,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // A colleague's points request (ADR 0045): only the one asking sees theirs and the form — HR and the admin are refused too.
   { what: 'One person’s own points requests for colleagues, with what they wrote', path: `/api/teachers/${OWNER}/points/requests`, allowed: ['owner'] },
   { what: 'The points request form: the rules, the colleagues and what they asked for this month', path: `/api/teachers/${OWNER}/points/requests/options`, allowed: ['owner'] },
+  // Colleagues' waiting points requests, with what each requester wrote (ADR 0045): those who read staff points only.
+  { what: 'Colleagues’ waiting points requests, with what the requester wrote', path: '/api/points/requests', allowed: ['hr', 'admin'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
   { what: 'Every appraisal the schedule has created', path: '/api/appraisal-schedules/created', allowed: ['hr', 'admin'] },
   // Talent matrix (ADR 0028): the grid for anyone with HR (their team, or everyone); its setting only for whole-school HR (HR + "See every staff member") and admins.

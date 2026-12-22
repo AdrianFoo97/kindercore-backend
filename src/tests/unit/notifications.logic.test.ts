@@ -61,7 +61,7 @@ describe('Notifications — what each one says and where it opens', () => {
   });
 
   it('offers the “about you” notifications to every staff member, whatever their roles — and to no one without a staff record', () => {
-    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
+    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'MY_POINTS_REQUEST', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED'];
     const teacher = notificationSettings([{ name: 'Teacher', modules: ['OPERATION'], functions: [] }], false, [], true);
     expect(teacher.map(e => e.kind)).toEqual(personal);
     // School news, staff notices, school events and a new timetable come from being on the staff; the rest are about your own work.

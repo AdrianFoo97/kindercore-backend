@@ -1,3 +1,4 @@
+import { cleanPreferredDays } from '../services/planner/preferredDays.logic.js';
 import { checkReportsTo, lineInputs } from '../services/reportsTo.service.js';
 import { managerIssue } from '../services/orgStructure.logic.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
@@ -355,6 +356,12 @@ export async function getSubjects(_req: Request, res: Response): Promise<void> {
   res.json(rows);
 }
 
+/** Each class's preferred days: Monday (0) to Friday (4), each once (FB-121; BR-PLAN-78); a bounded number of classes. */
+export const MAX_PREFERRED_CLASSES = 200;
+const preferredDaysSchema = z.record(z.string().min(1).max(36),
+  z.array(z.number().int().min(0).max(4)).max(5).refine(days => new Set(days).size === days.length, 'Each day once.'))
+  .refine(m => Object.keys(m).length <= MAX_PREFERRED_CLASSES, `At most ${MAX_PREFERRED_CLASSES} classes.`);
+
 const createSubjectSchema = z.object({
   name: z.string().min(1),
   branchId: z.string().min(1).max(36).nullable().optional(),
@@ -363,6 +370,7 @@ const createSubjectSchema = z.object({
   defaultDuration: z.number().int().min(15).optional(),
   classLessons: z.record(z.string(), z.number().int().min(0)).optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
+  classPreferredDays: preferredDaysSchema.nullable().optional(),
 });
 
 export async function createSubject(req: Request, res: Response): Promise<void> {
@@ -372,7 +380,7 @@ export async function createSubject(req: Request, res: Response): Promise<void> 
     return;
   }
   const id = randomUUID();
-  await db.insert(subjects).values({ id, name: parsed.data.name, color: parsed.data.color, lessonsPerWeek: parsed.data.lessonsPerWeek ?? null, defaultDuration: parsed.data.defaultDuration ?? 60, classLessons: parsed.data.classLessons ?? null, maxPerDay: parsed.data.maxPerDay ?? null, branchId: parsed.data.branchId ?? null, createdAt: new Date() });
+  await db.insert(subjects).values({ id, name: parsed.data.name, color: parsed.data.color, lessonsPerWeek: parsed.data.lessonsPerWeek ?? null, defaultDuration: parsed.data.defaultDuration ?? 60, classLessons: parsed.data.classLessons ?? null, maxPerDay: parsed.data.maxPerDay ?? null, classPreferredDays: cleanPreferredDays(parsed.data.classPreferredDays), branchId: parsed.data.branchId ?? null, createdAt: new Date() });
   const [created] = await db.select().from(subjects).where(eq(subjects.id, id));
   res.status(201).json(created);
 }
@@ -385,6 +393,7 @@ const updateSubjectSchema = z.object({
   defaultDuration: z.number().int().min(15).nullable().optional(),
   classLessons: z.record(z.string(), z.number().int().min(0)).nullable().optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
+  classPreferredDays: preferredDaysSchema.nullable().optional(),
 });
 
 export async function updateSubject(req: Request, res: Response): Promise<void> {
@@ -397,7 +406,9 @@ export async function updateSubject(req: Request, res: Response): Promise<void> 
   const [existing] = await db.select().from(subjects).where(eq(subjects.id, id));
   if (!existing) { res.status(404).json({ message: 'Subject not found' }); return; }
 
-  await db.update(subjects).set(parsed.data).where(eq(subjects.id, id));
+  // Preferred days are saved tidied; left out of the save, they stay as they were (an older page never sends them).
+  const { classPreferredDays, ...rest } = parsed.data;
+  await db.update(subjects).set({ ...rest, ...(classPreferredDays !== undefined ? { classPreferredDays: cleanPreferredDays(classPreferredDays) } : {}) }).where(eq(subjects.id, id));
   const [updated] = await db.select().from(subjects).where(eq(subjects.id, id));
   res.json(updated);
 }

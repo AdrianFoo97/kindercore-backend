@@ -117,8 +117,11 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/teachers/:teacherId/points/changes')).toEqual(['wholeSchoolHr()']);
     // No way left to delete a ledger row outright — a removal carries its reason; and nothing else corrects points unnoticed.
     expect(endpoints.some(e => e.method === 'DELETE' && e.path === '/api/transactions/:id')).toBe(false);
+    // Approving or declining a colleague's request has the same first gate, "Grant points"; the line rule is the service's (ADR 0045).
+    expect(gateOf('POST', '/api/points/requests/:id/approve')).toEqual(['pointsCorrector()']);
+    expect(gateOf('POST', '/api/points/requests/:id/decline')).toEqual(['pointsCorrector()']);
     expect(endpoints.filter(e => e.middleware.includes('pointsCorrector()')).map(key).sort())
-      .toEqual(['PATCH /api/transactions/:id', 'POST /api/transactions/:id/remove']);
+      .toEqual(['PATCH /api/transactions/:id', 'POST /api/points/requests/:id/approve', 'POST /api/points/requests/:id/decline', 'POST /api/transactions/:id/remove']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/rewards')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points/standings')).toEqual(['selfOrTeam()']);
@@ -131,9 +134,10 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(endpoints.filter(e => e.path.includes('/points/goal')).map(key)).toEqual([]);
   });
 
-  it('HR’s staff points list — everyone’s balance and last grant — is only for HR with “Grant points” or whole-school HR, and admins; nothing else uses that rule (B10)', () => {
+  it('HR’s staff points list — everyone’s balance and last grant — and the waiting points requests are only for HR with “Grant points” or whole-school HR, and admins; nothing else uses that rule (B10; ADR 0045)', () => {
     expect(gateOf('GET', '/api/points/staff')).toEqual(['pointsReader()']);
-    expect(endpoints.filter(e => e.middleware.includes('pointsReader()')).map(key)).toEqual(['GET /api/points/staff']);
+    expect(gateOf('GET', '/api/points/requests')).toEqual(['pointsReader()']);
+    expect(endpoints.filter(e => e.middleware.includes('pointsReader()')).map(key).sort()).toEqual(['GET /api/points/requests', 'GET /api/points/staff']);
   });
 
   it('a colleague’s photo on the Leaderboard opens only by the link the board gave you, after signing in, and nothing else uses that rule (BR-PTS-58; ADR 0038)', () => {

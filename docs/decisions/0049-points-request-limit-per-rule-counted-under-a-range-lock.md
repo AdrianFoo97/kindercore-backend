@@ -1,6 +1,6 @@
 # 0049. A colleague request's monthly limit is set on each rule and counted under a range lock, replacing the once-a-month key
 
-- **Status:** Accepted (user, 2026-12-21: "Approve", relayed by the main session; design by the architect). **Not built.** The rule is the user's (2026-12-21): "colleague can request for a
+- **Status:** Accepted (user, 2026-12-21: "Approve", relayed by the main session; design by the architect). **Built:** committed as `e8599ca`, on the test site with frontend 1.262.0; not in production. The rule is the user's (2026-12-21): "colleague can request for a
   colleague multiple times, we want to build good habits by allowing each people to praise them"; "i think can provide user to
   enter the allowed maximum limit a collague can request for". Requirement `requirements/points-rewards.md` §6.14,
   BR-PTS-220 to 226 and AC-PTS-250 to 258. Q39, answered by the user on 2026-12-21: a rule may also have **no limit**.

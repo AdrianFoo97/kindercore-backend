@@ -17,8 +17,9 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // notification it gets. The expected list per role is written out below so a
 // change to roles or notifications that breaks it shows up here.
 
-// Whole-school HR is also told of each reward redeemed, to deliver it (BR-PTS-24) — a Team Lead isn't.
-const HR = ['NEW_APPLICATION', 'NEW_STAFF_JOIN', 'ONBOARDING_SELF_DONE', 'REWARD_REDEEMED', 'APPRAISAL_SIGN_OFF'];
+// Whole-school HR is also told of each reward redeemed, to deliver it (BR-PTS-24) — a Team Lead isn't. Whoever holds
+// "Grant points" may be told of a colleague's points request they could decide (ADR 0045; targeted, never broadcast).
+const HR = ['NEW_APPLICATION', 'NEW_STAFF_JOIN', 'ONBOARDING_SELF_DONE', 'REWARD_REDEEMED', 'POINTS_REQUESTED', 'APPRAISAL_SIGN_OFF'];
 const ALL: NotificationKind[] = NOTIFICATION_KINDS;
 /** “About you” — every staff member gets these, whatever their roles (shown last in settings). */
 const PERSONAL = NOTIFICATION_EVENTS.filter(e => e.audience.personal).map(e => e.kind);
@@ -35,8 +36,8 @@ const EXPECTED: Record<string, string[]> = {
   'builtin:FRONT_DESK_OFFICER': ['NEW_STUDENT', 'STUDENT_WITHDRAWN'],
   'builtin:HR_MANAGER': HR,
   'builtin:HR_DIRECTOR': HR,
-  // A Team Lead only manages their team: no recruitment / new-staff news, just sign-offs.
-  'builtin:TEAM_LEAD': ['APPRAISAL_SIGN_OFF'],
+  // A Team Lead only manages their team: no recruitment / new-staff news, just points requests for their team and sign-offs.
+  'builtin:TEAM_LEAD': ['POINTS_REQUESTED', 'APPRAISAL_SIGN_OFF'],
   'builtin:ACCOUNTS_EXECUTIVE': ['ITEM_BOUGHT'],
   'builtin:FINANCE_MANAGER': ['ITEM_BOUGHT', 'COSTS_RECORDED'],
   // A plain teacher: only the “About you” ones (added below for every staff account).

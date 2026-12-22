@@ -1,3 +1,4 @@
+import { cleanPreferredDays, readPreferredDays } from './planner/preferredDays.logic.js';
 import { randomUUID } from 'crypto';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -64,7 +65,8 @@ async function branchContents(branchId: string) {
   ]);
   return {
     classes: cls.map(c => ({ id: c.id, name: c.name, capacity: c.capacity, startMinute: c.startMinute, endMinute: c.endMinute, daysOfWeek: c.daysOfWeek })),
-    subjects: subs.map((s): CopySubject => ({ id: s.id, name: s.name, color: s.color, lessonsPerWeek: s.lessonsPerWeek, defaultDuration: s.defaultDuration, classLessons: asLessons(s.classLessons) })),
+    subjects: subs.map((s): CopySubject => ({ id: s.id, name: s.name, color: s.color, lessonsPerWeek: s.lessonsPerWeek, defaultDuration: s.defaultDuration, classLessons: asLessons(s.classLessons),
+      maxPerDay: s.maxPerDay, classPreferredDays: cleanPreferredDays(readPreferredDays(s.classPreferredDays)) })),
   };
 }
 
@@ -83,7 +85,7 @@ export async function copyBranch(fromBranchId: string, toBranchId: string, pick:
     if (plan.subjects.length) {
       await tx.insert(subjects).values(plan.subjects.map(s => ({
         id: s.id, name: s.name, color: s.color, lessonsPerWeek: s.lessonsPerWeek, defaultDuration: s.defaultDuration,
-        classLessons: s.classLessons as never, branchId: toBranchId, createdAt: now,
+        classLessons: s.classLessons as never, maxPerDay: s.maxPerDay, classPreferredDays: s.classPreferredDays as never, branchId: toBranchId, createdAt: now,
       })));
     }
   });

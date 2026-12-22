@@ -516,6 +516,10 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   createdByUserId: varchar('createdByUserId', { length: 36 }),
   // [{ id, name }]: the core values of the rule it was granted from, as they were that day; nothing changes them later.
   coreValues: jsonColumn('coreValues'),
+  // Who suggested it, when it came from a colleague's request (ADR 0045): their account id (never sent out) and their name,
+  // which everyone reading the person's points sees, the person included (BR-PTS-171).
+  suggestedByUserId: varchar('suggestedByUserId', { length: 36 }),
+  suggestedByName: varchar('suggestedByName', { length: 191 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, (t) => [
   index('PointsTransaction_rule_idx').on(t.ruleId, t.kind, t.date),
@@ -1733,6 +1737,8 @@ export const subjects = mysqlTable('Subject', {
   classLessons: jsonColumn('classLessons'),
   /** Most lessons of it a class has in one day; null = 1 (no repeats in a day). */
   maxPerDay: int('maxPerDay'),
+  /** Each class's preferred days (FB-121, ADR 0048): class id → weekdays, 0 = Monday. A wish Auto-plan tries first; null = none. */
+  classPreferredDays: jsonColumn('classPreferredDays'),
   /** The branch it's taught at (Settings → Company → Branches, by id). */
   branchId: varchar('branchId', { length: 36 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),

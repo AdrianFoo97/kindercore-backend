@@ -36,6 +36,8 @@ export interface PlanSubject {
   id: string; name: string; branchId: string | null; defaultDuration: number | null; classLessons: Record<string, number>;
   /** Most lessons of it a class has in one day; null / absent = 1. */
   maxPerDay?: number | null;
+  /** Each class's preferred days (0 = Monday): Auto-plan tries them first; never a rule (ADR 0048). */
+  classPreferredDays?: Record<string, number[]>;
 }
 
 export interface PlanBlock {
@@ -287,7 +289,7 @@ export function lessonCountProblems(b: PlanBlock, others: PlanBlock[], ctx: Plan
   return [`${cls?.name ?? 'This class'} has ${subject.name} ${limit}× a week — that’s all planned.`];
 }
 
-/** The same block: the same object, or the same saved id (Auto-plan's new blocks have no id yet). */
+/** The same block: the same object, or the same saved id (Auto-plan's new blocks carry the id it gave them, if any). */
 const sameBlock = (a: PlanBlock, b: PlanBlock) => a === b || (a.id != null && a.id === b.id);
 
 /** A teacher's day can't be booked so full there's no time left for lunch (counting every branch). */

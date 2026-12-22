@@ -7,7 +7,7 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
 
 export interface NotificationMessage { kind: NotificationKind; title: string; body: string | null; link: string }
 
@@ -65,6 +65,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'NEW_STAFF_JOIN', category: 'Recruitment & HR', label: 'New staff joining', description: 'A new joiner sends the New staff form and waits for approval.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'ONBOARDING_SELF_DONE', category: 'Recruitment & HR', label: 'New staff finished their checklist', description: 'A new joiner ticks off their own onboarding checklist — ready for HR to complete.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'REWARD_REDEEMED', category: 'Recruitment & HR', label: 'Reward redeemed', description: 'A staff member redeems a reward for you to deliver.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
+  { kind: 'POINTS_REQUESTED', category: 'Recruitment & HR', label: 'Points suggested for a colleague', description: 'A staff member suggests points for someone you can grant points to.', audience: { anyOf: [{ module: MODULES.HR, fn: 'HR_POINTS_GRANT' }], targeted: true } },
   { kind: 'APPRAISAL_SIGN_OFF', category: 'Recruitment & HR', label: 'Appraisal ready for sign-off', description: 'An appraisal you sign off has been scored and is waiting for you.', audience: SIGN_OFF_AUDIENCE },
   { kind: 'INCIDENT_REPORTED', category: 'Operation', label: 'Incident reported', description: 'A staff member reports an incident involving a child.', audience: only(MODULES.OPERATION, 'OPERATION_INCIDENT_MANAGE') },
   { kind: 'FACILITY_REPORTED', category: 'Operation', label: 'Facility issue reported', description: 'Something broken or unsafe is reported (door, furniture, plumbing…).', audience: only(MODULES.OPERATION, 'OPERATION_FACILITY_MANAGE') },
@@ -78,6 +79,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_REPORT_UPDATE', category: 'About you', label: 'Your reports', description: 'An incident or facility issue you reported changes status.', audience: PERSONAL },
   { kind: 'MY_APPRAISAL_READY', category: 'About you', label: 'Your appraisal', description: 'Your appraisal is signed off and waiting for you to confirm.', audience: PERSONAL },
   { kind: 'MY_POINTS', category: 'About you', label: 'Your points', description: 'You’re granted points, points are taken off, or one of these is corrected.', audience: PERSONAL },
+  { kind: 'MY_POINTS_REQUEST', category: 'About you', label: 'Points you suggested', description: 'Points you suggested for a colleague are approved or declined, or the request is closed because they left.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
@@ -225,13 +227,43 @@ export function myAppraisalMessage(a: { id: string; formName: string }): Notific
  */
 const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards/history');
 
-export function myPointsMessage(p: { teacherId: string; amount: number; label: string; coreValues?: string[] }): NotificationMessage {
+export function myPointsMessage(p: { teacherId: string; amount: number; label: string; coreValues?: string[]; suggestedBy?: string | null }): NotificationMessage {
   return {
     kind: 'MY_POINTS',
     title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
-    // What for, then the core values it shows (BR-PTS-160).
-    body: clip([p.label, ...(p.coreValues ?? [])].join(' · '), 300),
+    // What for, the core values it shows (BR-PTS-160), and who suggested it, when a colleague did (BR-PTS-171).
+    body: clip([p.label, ...(p.coreValues ?? [])].join(' · ') + (p.suggestedBy ? `. Suggested by ${p.suggestedBy}.` : ''), 300),
     link: POINT_HISTORY(p.teacherId),
+  };
+}
+
+/**
+ * Points suggested for a colleague, to whoever may decide it (ADR 0045): who suggested it, for whom, and the rule — never
+ * what they wrote, which may mention a child.
+ */
+export function pointsRequestedMessage(r: { requestId: string; requesterName: string; colleagueName: string; ruleLabel: string }): NotificationMessage {
+  return {
+    kind: 'POINTS_REQUESTED',
+    // "Subject: name", so grouped bells can list the names (subjectOf).
+    title: clip(`Points request: ${r.colleagueName}`, 191),
+    body: clip(`${r.ruleLabel} · suggested by ${r.requesterName}`, 300),
+    link: `/hr/points/requests?r=${encodeURIComponent(r.requestId)}`,
+  };
+}
+
+/** What became of points you suggested (BR-PTS-172, 178): never who decided. */
+export function myPointsRequestMessage(r: {
+  teacherId: string; outcome: 'approved' | 'declined' | 'closed'; colleague: string; ruleLabel: string;
+  amount?: number; reason?: string | null;
+}): NotificationMessage {
+  const body = r.outcome === 'declined' ? `Why: ${r.reason ?? ''}`
+    : r.outcome === 'closed' ? `${r.colleague} has left.`
+    : `${r.ruleLabel} · ${r.amount ?? 0} point${r.amount === 1 ? '' : 's'}`;
+  return {
+    kind: 'MY_POINTS_REQUEST',
+    title: clip(`Request ${r.outcome}: ${r.colleague}`, 191),
+    body: clip(body, 300),
+    link: teacherPage(r.teacherId, 'rewards/requests'),
   };
 }
 

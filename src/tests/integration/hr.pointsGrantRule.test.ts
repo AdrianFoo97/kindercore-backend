@@ -83,7 +83,7 @@ describe('A grant from an earning rule', () => {
         status: 409,
         body: {
           code: 'RULE_CHANGED', message: `The points changed to ${text}. Check before you grant.`,
-          rule: { amount, label: 'Went out of their way', coreValues: [INTEGRITY] },
+          rule: { amount, label: 'Went out of their way', coreValues: [INTEGRITY], active: true },
         },
       });
     }

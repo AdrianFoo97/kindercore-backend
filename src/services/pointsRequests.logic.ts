@@ -14,8 +14,10 @@ export const REQUEST_LIMIT_MIN = 1;
 export const REQUEST_LIMIT_MAX = 31;
 
 export type RequestStatus = 'WAITING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'CLOSED';
-/** Whether a request counts towards its rule's limit: waiting, approved or declined; never withdrawn or closed (BR-PTS-222). */
-export const countsTowardsLimit = (status: RequestStatus): boolean => status === 'WAITING' || status === 'APPROVED' || status === 'DECLINED';
+/** The statuses that count towards a rule's limit: waiting, approved or declined; never withdrawn or closed (BR-PTS-222). */
+export const COUNTED_STATUSES = ['WAITING', 'APPROVED', 'DECLINED'] as const satisfies readonly RequestStatus[];
+/** Whether a request counts towards its rule's limit (COUNTED_STATUSES). */
+export const countsTowardsLimit = (status: RequestStatus): boolean => (COUNTED_STATUSES as readonly RequestStatus[]).includes(status);
 
 /** Whether one more may be sent: no limit, or fewer counted this month than the limit (BR-PTS-220, 224). */
 export const underLimit = (limit: number | null, counted: number): boolean => limit == null || counted < limit;

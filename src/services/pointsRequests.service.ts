@@ -14,9 +14,11 @@ import { colleagueLabels, countsTowardsLimit, limitReachedMessage, sentMonthOf, 
 import { retryOnDeadlock } from '../db/deadlockRetry.js';
 import { isCurrentStaff } from './staffAccess.service.js';
 import { nameOf } from './userNames.service.js';
+import { notifyPeople } from './notifications.service.js';
+import { pointsRequestedMessage } from './notifications.logic.js';
 
 // A colleague's points request, asking side (ADR 0045, piece 2): what can be asked for and of whom, sending, the
-// person's own requests and withdrawing one. Deciding is piece 3; nobody is told yet (piece 4).
+// person's own requests and withdrawing one. Deciding is pointsDecide.service; the people who decide are told when one is sent (piece 4).
 
 type Asker = { id: string; role: string; teacherId?: string | null };
 
@@ -62,12 +64,13 @@ async function requestableRules() {
     .map(({ coreValueIds, ...r }) => ({ ...r, coreValues: linkedCoreValues(values, coreValueIds) }));
 }
 
-/** Why each colleague can't be picked by this person, or null (BR-PTS-166, 167, 169). */
-async function blocksFor(asker: Asker, people: readonly (Colleague & { hasManager: boolean })[]): Promise<Map<string, PickBlock | null>> {
+/** Why each colleague can't be picked by this person, or null (BR-PTS-166, 167, 169); and who would decide for each. */
+async function blocksFor(asker: Asker, people: readonly (Colleague & { hasManager: boolean })[]) {
   const [actor, deciders] = await Promise.all([pointsActorOf(asker), decidersOf(people.map(p => p.teacherId), asker.id)]);
-  return new Map(people.map(p => [p.teacherId,
+  const blocks = new Map<string, PickBlock | null>(people.map(p => [p.teacherId,
     pointsRefusalOf(actor, { teacherId: p.teacherId, name: p.name, current: true, hasManager: p.hasManager }) === null ? 'canGrant'
       : deciders.get(p.teacherId) ? null : 'noDecider']));
+  return { blocks, deciders };
 }
 
 /**
@@ -83,7 +86,7 @@ export async function requestOptions(asker: Asker, now = new Date()) {
       .where(and(eq(pointsRequests.requesterTeacherId, asker.teacherId!), eq(pointsRequests.sentMonth, month))),
   ]);
   const others = staff.filter(p => p.teacherId !== asker.teacherId);
-  const blocks = await blocksFor(asker, others);
+  const { blocks } = await blocksFor(asker, others);
   const counts = new Map<string, { teacherId: string; ruleId: string; count: number }>();
   for (const r of sent) {
     if (!countsTowardsLimit(r.status)) continue;
@@ -112,36 +115,44 @@ export async function sendRequest(asker: Asker, input: { teacherId: string; rule
   if (!colleague) return refuse(409, 'This colleague has left or can’t be found.', { code: 'COLLEAGUE_GONE' });
   const rule = (await requestableRules()).find(r => r.id === input.ruleId);
   if (!rule) return refuse(409, 'This earning rule can’t be asked for any more.', { code: 'RULE_OFF' });
-  const block = (await blocksFor(asker, [colleague])).get(colleague.teacherId);
+  const { blocks, deciders } = await blocksFor(asker, [colleague]);
+  const block = blocks.get(colleague.teacherId);
   const first = firstName(colleague.name);
   if (block === 'canGrant') return refuse(409, `You can grant ${first} points yourself, in Grant points.`, { code: 'CAN_GRANT' });
   if (block === 'noDecider') return refuse(409, `Nobody can decide points for ${first} at the moment.`, { code: 'NO_DECIDER' });
 
   const id = randomUUID();
   const month = sentMonthOf(now);
+  const requesterName = (await nameOf(asker.id, '')) || staffName(staff, me);
   const row = {
-    id, requesterUserId: asker.id, requesterTeacherId: me, requesterName: (await nameOf(asker.id, '')) || staffName(staff, me),
+    id, requesterUserId: asker.id, requesterTeacherId: me, requesterName,
     teacherId: colleague.teacherId, ruleId: rule.id, ruleLabel: rule.label, note: input.note, status: 'WAITING' as const,
     sentMonth: month, createdAt: now, updatedAt: now,
   };
   // No limit: nothing to count, so no lock (ADR 0049).
-  if (rule.requestLimit == null) { await db.insert(pointsRequests).values(row); return { id }; }
-  const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
-    const mine = await tx.select({ status: pointsRequests.status }).from(pointsRequests).where(and(
-      eq(pointsRequests.requesterTeacherId, me), eq(pointsRequests.teacherId, colleague.teacherId),
-      eq(pointsRequests.ruleId, rule.id), eq(pointsRequests.sentMonth, month),
-    )).for('update');
-    // The limit as it is now, in the same transaction: HR may have just changed it.
-    const [current] = await tx.select({ requestLimit: pointsEarningRules.requestLimit }).from(pointsEarningRules).where(eq(pointsEarningRules.id, rule.id));
-    const limit = current?.requestLimit ?? null;
-    const count = mine.filter(r => countsTowardsLimit(r.status)).length;
-    if (limit != null && !underLimit(limit, count)) {
-      return refuse(409, limitReachedMessage(first, rule.label, limit, month, count), { code: 'REQUEST_LIMIT', limit, count, month });
-    }
-    await tx.insert(pointsRequests).values(row);
-    return null;
-  }));
-  return refusal ?? { id };
+  if (rule.requestLimit == null) await db.insert(pointsRequests).values(row);
+  else {
+    const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
+      const mine = await tx.select({ status: pointsRequests.status }).from(pointsRequests).where(and(
+        eq(pointsRequests.requesterTeacherId, me), eq(pointsRequests.teacherId, colleague.teacherId),
+        eq(pointsRequests.ruleId, rule.id), eq(pointsRequests.sentMonth, month),
+      )).for('update');
+      // The limit as it is now, in the same transaction: HR may have just changed it.
+      const [current] = await tx.select({ requestLimit: pointsEarningRules.requestLimit }).from(pointsEarningRules).where(eq(pointsEarningRules.id, rule.id));
+      const limit = current?.requestLimit ?? null;
+      const count = mine.filter(r => countsTowardsLimit(r.status)).length;
+      if (limit != null && !underLimit(limit, count)) {
+        return refuse(409, limitReachedMessage(first, rule.label, limit, month, count), { code: 'REQUEST_LIMIT', limit, count, month });
+      }
+      await tx.insert(pointsRequests).values(row);
+      return null;
+    }));
+    if (refusal) return refusal;
+  }
+  // Told after the request is saved, outside the lock (ADR 0045, piece 4).
+  await notifyPeople(pointsRequestedMessage({ requestId: id, requesterName: staffName(staff, me) || requesterName, colleagueName: colleague.name, ruleLabel: rule.label }),
+    deciders.get(colleague.teacherId)?.userIds ?? [], { actorUserId: asker.id });
+  return { id };
 }
 
 const staffName = (staff: readonly Colleague[], id: string) => staff.find(p => p.teacherId === id)?.name ?? '';

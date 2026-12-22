@@ -756,10 +756,49 @@ fake server refuses with the real codes; `scrollIntoView` is faked and watched),
 `earnPointsRequests` (the card on How to earn), `searchSelectDisabled` (options that are off), plus the rule switch and the request limit
 field in `pointsItemForm`, the row's "· once a month / · 10 times a month / · no limit" in `pointsItemLists` and `pointsProblem`, the
 calls in `pointsApi` and the titles in `teacherNavigation`; `requestForm` and `requestPointsPage` also cover the limit's count line,
-at-limit line, For list and the REQUEST_LIMIT refusal. Not tested yet: deciding, the bells, closing for leavers and deleting old ones
-(pieces 3, 4 and 6) — so AC-PTS-258 (the approver's "How often" row, `ordinal`) and "can still be approved" in AC-PTS-256 / 259 wait for
-piece 3; two sends at once on MariaDB (ADR 0049 asks for it before release; no test here reaches MariaDB) and REPEATABLE READ on the test
+at-limit line, For list and the REQUEST_LIMIT refusal. Not tested yet: two sends at once on MariaDB (ADR 0049 asks for it before release; no test here reaches MariaDB) and REPEATABLE READ on the test
 site and production (the lock depends on it; SECURITY.md).
+
+Deciding a colleague's points request, its bells and the hourly tidy-up (ADR 0045 pieces 3, 4 and 6; points-rewards.md BR-PTS-170 to
+182, 205, 206, 222, 226; AC-PTS-185 to 189, 192 to 196, 224, 225, 258). Backend `hr.pointsDecide` (real HTTP, real login, real database):
+who sees which (a request about the reader or sent by them never shows — also one sent from an account since replaced, by its staff
+record; HR sees the rest view only with why), the facts (`ordinal` per sent month without withdrawn or closed ones, the same-instant
+tie broken by id, `approvedThisYear` each way from Malaysian midnight on 1 January — called through `waitingRequests(…, now)`), approving
+as an ordinary grant with `suggestedBy*` (the receiver's history has `suggestedByName` but no note or approver; no
+`suggestedByUserId` goes out), RULE_CHANGED / RULE_OFF, 404 to the person it's about (admin and HR too), 403 to the requester and to
+someone outside the line, ALREADY_DECIDED with `byYou` each way, three approvals at once give one grant, declining (reason required, still
+counts toward the limit), the bells (POINTS_REQUESTED to the nearest decider or the admins, none for a refused send, once for a send retried
+after a deadlock — `db.transaction` is spied so its first run commits and then throws ER_LOCK_DEADLOCK; MY_POINTS with "Suggested by";
+MY_POINTS_REQUEST approved / declined / closed, never the note or the decider), `closeLeaversRequests` (resigned or switched off; a second
+run changes nothing) and `purgeEndedRequests` (the Malaysian day a year back; approved and waiting kept), both called with a `now`. The
+access rows: `security.httpMatrix` (GET /api/points/requests: HR and admin) and `security.defaultTeacher` MANAGER_ACTIONS (the list,
+approve and decline), and `security.accessRules` (the list behind `pointsReader`, approve and decline behind `pointsCorrector`, and
+nothing else new on either). `notifications.roles` / `notifications.logic` list the two new kinds. A direct grant's RULE_CHANGED reply now
+carries `rule.active` too (`hr.pointsGrantRule`, AC-PTS-210). Frontend: `requestFacts` (the words), `toApprove` (the To approve view and
+Review pop-up for real, server faked: each refusal worded by the screen, a lost answer, `byYou`, the bell's `?r`, and what reloads after
+Approve), `staffPointsListPage` (the Staff / To approve switch, its count of decidable ones), `staffPointsPage` and `rewardPages` ("Suggested
+by"), `notificationRoutes` (the /hr/points/requests route's `anyOf`), `notificationRefresh` (the To approve key, My requests), `notificationGroups`
+and `notificationList`. Proved able to fail (2026-12-21) by breaking each guarded line and restoring it. Not tested: `startPointsRequestsCleanup`
+in `server.ts` (the hourly timer itself — its two jobs are tested directly); AC-PTS-189's "Priya is notified" for a request about a Team Lead
+is covered by `decidersOf` (`hr.pointsDeciders`), not by a bell test of its own.
+
+Preferred days for a subject, per class (FB-121; ADR 0048; operations-planner.md BR-PLAN-78 to 89, AC-PLAN-100 to 113). Backend:
+`preferredDays` (cleaning and reading, MySQL's object or MariaDB's text), `preferredDays.parity` (the screen's `cleanPreferred` against
+the server's over many maps; skipped when the frontend isn't beside the backend), `autoPlanPreferredDays` (AC-PLAN-100 to 106, 110, 111,
+113 and every reason code, through `autoPlan` with fixed seeds and a `newId`), `branches` (the copy plan keeps days and the daily limit),
+`planner.preferredDays` (save, keep when not sent, clear, refusals, who may, Auto-plan over HTTP with the saved block's id, copy to branch).
+Frontend: `preferredDays`, `classLessonsRows` (the day picker and "All classes"), `plannerDetails` (Details → Subjects' patch),
+`timetableSettingsSubjects` (Settings → Subjects for real: chip, save only when changed, Save off with the reason), `plannerWeekBlocks`
+(AC-PLAN-108's quiet marker and hover line) and `autoPlanReport` (the banner and its details). AC-PLAN-105 (Chinese, whose teacher works Mondays only, gets the Monday before Art's preference; Art listed as TIME_TAKEN), the "hardest first"
+order's days key with no preference at all, and the fallback to the week planned without preferences (`FOR_OTHER_LESSONS`, a Monday
+with room left after the lesson it would have cost) each have a test that breaking that line turns red. AC-PLAN-109 (no preferred days to staff) holds by construction —
+the staff timetable selects only a subject's id, name and colour — and has no test of its own. The marker's "never in the Task view" guard
+can't be broken from a test: the Task view draws no lessons.
+
+The Student page's Save and the package (the 3Y/4Y fix, its 2028 case): frontend `studentPackageYear` — with no package held (the
+year left on one with none), Save sends none of `packageId`, `enrolmentYear`, `enrolmentMonth`, `monthlyFee`, `feeOverridden` (red on
+the page before the fix); with one held, all five together — and backend `students.updateKeepsPackage` (a save without them leaves the
+student's and the current period's package and fee alone; with them, both change).
 
 Staff Timetable → By class opens on the class taught now or next (operations-planner.md BR-PLAN-77, AC-PLAN-96 to 99): `staffTimetableView`
 (`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a

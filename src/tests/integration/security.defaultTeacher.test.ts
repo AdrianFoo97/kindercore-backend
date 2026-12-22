@@ -139,6 +139,10 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     // Spending a colleague's points — only the person themselves may (BR-PTS-33).
     ['POST', `/api/teachers/${COLLEAGUE}/rewards/redeem`, { rewardId: 'any' }],
     ['POST', `/api/teachers/${COLLEAGUE}/points/seen`],
+    // Deciding a colleague's points request — whoever may grant that person points (ADR 0045).
+    ['GET', '/api/points/requests'],
+    ['POST', '/api/points/requests/any/approve', { amount: 10 }],
+    ['POST', '/api/points/requests/any/decline', { reason: 'No' }],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
     // Rewriting a new joiner's own onboarding steps — even their own.
     ['PUT', `/api/teachers/${ME.teacherId}/onboarding/own-steps`, { progress: [{ task: 'x', done: true }] }],

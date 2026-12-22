@@ -910,6 +910,8 @@ CREATE TABLE `PointsTransaction` (
   `createdByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `coreValues` json DEFAULT NULL,
+  `suggestedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `suggestedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_pt_teacher` (`teacherId`),
@@ -1579,6 +1581,7 @@ CREATE TABLE `Subject` (
   `classLessons` json DEFAULT NULL,
   `branchId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `maxPerDay` int DEFAULT NULL,
+  `classPreferredDays` json DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

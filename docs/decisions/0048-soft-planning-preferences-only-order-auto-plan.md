@@ -1,6 +1,6 @@
 # 0048. A subject's preferred days, per class, are soft: they only order Auto-plan's choices and mark a lesson quietly
 
-- **Status:** Proposed (architect, 2026-12-21). **Not built** (FB-121, `requirements/operations-planner.md` BR-PLAN-78 to 89).
+- **Status:** Proposed (architect, 2026-12-21). **Built in dev,** not yet committed, going out in 1.263.0 (FB-121, `requirements/operations-planner.md` BR-PLAN-78 to 89).
   User, 2026-12-21: "for the subject, allow user to choose a preffered day. and when during auto plan, it should try to fulfil
   the prefered day." Then: the days are **per class**; a preference beats spreading the lessons, within the daily limit; a
   lesson moved by hand gets a quiet marker. Follows 0010 and 0011; changes neither.

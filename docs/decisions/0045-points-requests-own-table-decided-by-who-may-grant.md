@@ -1,8 +1,8 @@
 # 0045. A colleague's points request is its own record, decided by whoever may grant that person; approving makes an ordinary rule grant
 
 - **Status:** Accepted (user 2026-12-20: a switch on each earning rule, staff ask for a colleague, a superior approves;
-  technical design by the architect; its open questions answered by the BA the same day). **Being built:** piece 1 committed (`1e58776`), not on the test site; the rest not
-  built. FB-115,
+  technical design by the architect; its open questions answered by the BA the same day). **Built:** pieces 1 (`1e58776`), 2 (`eba1606`) and 5 (frontend 1.261.0) are on the test site; pieces 3, 4 and 6 are in dev,
+  not yet committed, going out in 1.263.0. None in production. FB-115,
   `requirements/points-rewards.md` §6.14 (BR-PTS-164 to 182, 205, 206; AC-PTS-183 to 196, 224, 225).
   **Superseded in part by 0049**: a limit on each rule, counted under a range lock, replaces the once-a-month
   unique key and the clearing of `onceMonth`. Needs 0044 piece 4. Follows 0003, 0004, 0006, 0009, 0023 and 0042; changes none of them.

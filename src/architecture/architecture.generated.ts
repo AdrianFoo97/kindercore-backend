@@ -3215,6 +3215,36 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/points/requests",
+          "middleware": [
+            "authMiddleware",
+            "pointsReader()"
+          ],
+          "handler": "listWaitingRequests",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/points/requests/:id/approve",
+          "middleware": [
+            "authMiddleware",
+            "pointsCorrector()"
+          ],
+          "handler": "approveRequest",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/points/requests/:id/decline",
+          "middleware": [
+            "authMiddleware",
+            "pointsCorrector()"
+          ],
+          "handler": "declineRequest",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/rewards",
           "middleware": [
             "authMiddleware",
@@ -5624,6 +5654,7 @@ export const ARCHITECTURE: Architecture = {
         "plannedWhere.logic",
         "planner.service",
         "plannerStaff.service",
+        "preferredDays.logic",
         "publishing.service",
         "reportsTo.service",
         "rules.logic",
@@ -5698,6 +5729,8 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "pointsRequests.controller",
       "services": [
+        "points.logic",
+        "pointsDecide.service",
         "pointsLedger.service",
         "pointsRequests.logic",
         "pointsRequests.service"
@@ -6466,6 +6499,18 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsDecide.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsEarningRule",
+        "PointsRequest",
+        "Position",
+        "Teacher",
+        "User"
+      ]
+    },
+    {
       "id": "pointsDeciders.logic",
       "services": [],
       "controllers": [],
@@ -6531,6 +6576,16 @@ export const ARCHITECTURE: Architecture = {
         "PointsEarningRule",
         "PointsRequest",
         "Position",
+        "Teacher",
+        "User"
+      ]
+    },
+    {
+      "id": "pointsRequestsJob.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsRequest",
         "Teacher",
         "User"
       ]

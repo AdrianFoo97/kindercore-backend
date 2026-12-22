@@ -29,6 +29,7 @@ import { DUMMY_BY_NAME, DUMMY_CREATED_BY } from './services/pointsDummy.logic.js
 import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 import { purgePersonalTasks } from './services/personalTasks.service.js';
+import { closeLeaversRequests, purgeEndedRequests } from './services/pointsRequestsJob.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1413,6 +1414,8 @@ async function runMigrations() {
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`autoPlanned\` TINYINT(1) NOT NULL DEFAULT 1`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timesPerDay\` INT NULL`,
     `ALTER TABLE \`Subject\` ADD COLUMN \`maxPerDay\` INT NULL`,
+    // Each class's preferred days for a subject (FB-121, ADR 0048): none at first.
+    `ALTER TABLE \`Subject\` ADD COLUMN \`classPreferredDays\` JSON NULL`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`icon\` VARCHAR(32) NULL`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`timeWindows\` JSON NULL`,
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`maxAtOnce\` INT NULL`,
@@ -1691,6 +1694,9 @@ async function runMigrations() {
     // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,
+    // Who suggested a grant made from a colleague's request (ADR 0045).
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`suggestedByUserId\` VARCHAR(36) NULL AFTER \`coreValues\``,
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`suggestedByName\` VARCHAR(191) NULL AFTER \`suggestedByUserId\``,
     // How often each rule and reward is used, for HR's Settings (ADR 0046): counted from the index alone.
     `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)`,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)`,
@@ -3451,6 +3457,18 @@ function startEventReminders() {
   setInterval(tick, EVENT_REMINDERS_EVERY_MS).unref();
 }
 
+/** Colleagues' points requests (ADR 0045): close those for leavers, then delete ended ones a year on — now, then hourly. */
+function startPointsRequestsCleanup() {
+  const tick = () => closeLeaversRequests()
+    .then(async closed => {
+      const purged = await purgeEndedRequests();
+      if (closed || purged) console.log(`[points-requests] Closed ${closed}, deleted ${purged}`);
+    })
+    .catch(e => console.warn('[points-requests] Cleanup failed:', e?.message ?? e));
+  void tick();
+  setInterval(tick, PERSONAL_TASK_CLEANUP_EVERY_MS).unref();
+}
+
 /** How often leavers' personal tasks are cleared — hourly, so none outlives the leaving day by more than an hour. */
 const PERSONAL_TASK_CLEANUP_EVERY_MS = 60 * 60 * 1000;
 
@@ -3539,6 +3557,7 @@ runMigrations()
       startTimetablePublisher();
       startEventReminders();
       startPersonalTaskCleanup();
+      startPointsRequestsCleanup();
     });
   })
   .catch(err => {

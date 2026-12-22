@@ -284,7 +284,7 @@ export async function markPointsSeen(req: Request, res: Response): Promise<void>
 }
 
 // A history row as it's sent: who wrote it by name only — the email and the account id are never sent.
-const { createdBy: _writerEmail, createdByUserId: _writerId, ...ledgerColumns } = getTableColumns(pointsTransactions);
+const { createdBy: _writerEmail, createdByUserId: _writerId, suggestedByUserId: _suggesterId, ...ledgerColumns } = getTableColumns(pointsTransactions);
 
 export async function listTransactions(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;

@@ -6,7 +6,7 @@ import { branchHoursProblem, planBranchCopy, removedBranchIds, withBranchIds, ty
 let n = 0;
 const nextId = () => `new-${++n}`;
 const cls = (id: string, name: string): CopyClass => ({ id, name, capacity: 20, startMinute: 480, endMinute: 780, daysOfWeek: [0, 1, 2, 3, 4] });
-const sub = (id: string, name: string, classLessons: Record<string, number> | null): CopySubject => ({ id, name, color: '#22c55e', lessonsPerWeek: null, defaultDuration: 60, classLessons });
+const sub = (id: string, name: string, classLessons: Record<string, number> | null): CopySubject => ({ id, name, color: '#22c55e', lessonsPerWeek: null, defaultDuration: 60, classLessons, maxPerDay: null, classPreferredDays: null });
 
 describe('Branches', () => {
   it('gives every branch a lasting id, keeping the ones it has — and spots a removed branch', () => {
@@ -55,5 +55,23 @@ describe('Branches', () => {
     expect(plan).toMatchObject({ skippedClasses: 1, skippedSubjects: 1 });
     const again = planBranchCopy(source, { classes: [...target.classes, ...plan.classes], subjects: [...target.subjects, ...plan.subjects] }, nextId);
     expect(again.classes.length + again.subjects.length).toBe(0);
+  });
+
+  it('copies a subject’s preferred days for each class to that class at the other branch, and its daily limit — a class with none stays with none (AC-PLAN-112, BR-PLAN-89)', () => {
+    const music = { ...sub('mu', 'Music', { n1: 2, n2: 2, p1: 1 }), maxPerDay: 2, classPreferredDays: { n1: [0, 3], n2: [], p1: [4] } };
+    const source = { classes: [cls('n1', 'N1'), cls('n2', 'N2'), cls('p1', 'P1')], subjects: [music] };
+    // The other branch already has N1; N2 is copied; P1 isn't picked, so its days go nowhere.
+    const target = { classes: [cls('t-n1', 'N1')], subjects: [] };
+    const plan = planBranchCopy(source, target, nextId, { classIds: ['n2'] });
+    const n2 = plan.classes.find(c => c.name === 'N2')!.id;
+    expect(plan.subjects).toHaveLength(1);
+    expect(plan.subjects[0]).toMatchObject({ name: 'Music', maxPerDay: 2, classLessons: { 't-n1': 2, [n2]: 2 }, classPreferredDays: { 't-n1': [0, 3] } });
+    // Exactly that: N2, copied with no days, gets none — not an empty list.
+    expect(plan.subjects[0].classPreferredDays).toEqual({ 't-n1': [0, 3] });
+    // A copy of its own: changing the copy never changes the branch it came from.
+    plan.subjects[0].classPreferredDays!['t-n1'].push(4);
+    expect(music.classPreferredDays.n1).toEqual([0, 3]);
+    // No preferred days at all → none.
+    expect(planBranchCopy({ classes: [cls('n1', 'N1')], subjects: [sub('a', 'Art', { n1: 1 })] }, { classes: [], subjects: [] }, nextId).subjects[0].classPreferredDays).toBeNull();
   });
 });

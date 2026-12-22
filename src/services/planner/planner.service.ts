@@ -1,3 +1,4 @@
+import { readPreferredDays } from './preferredDays.logic.js';
 import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
@@ -63,7 +64,7 @@ export async function planContext(): Promise<PlanContext> {
       lunchMinutes: r.lunchBreakMinutes ?? lunch,
     }] as const)]),
     classes: new Map(c.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, startMinute: r.startMinute, endMinute: r.endMinute, daysOfWeek: nums(r.daysOfWeek) }])),
-    subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay }])),
+    subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay, classPreferredDays: readPreferredDays(r.classPreferredDays) }])),
     tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce }])),
   };
 }
@@ -197,7 +198,8 @@ export async function runAutoPlan(weekDate: Date, branchId: string) {
   const replanned = new Set(rows.filter(r => r.branchId === branchId && !r.isLocked && (!r.taskId || ctx.tasks?.get(r.taskId)?.autoPlanned)).map(r => r.id));
   const kept = rows.filter(r => !replanned.has(r.id)).map(toPlanBlock);
   // A fresh seed each run — pressing Auto-plan again gives a different (equally valid) week.
-  const { placed, unplaced, load, completed } = autoPlan(branchId, kept, ctx, { seed: Math.floor(Math.random() * 2 ** 32) });
+  // Each new block gets its id now, so the preferred-days report can point at it (ADR 0048).
+  const { placed, unplaced, load, completed, missedPreferences } = autoPlan(branchId, kept, ctx, { seed: Math.floor(Math.random() * 2 ** 32), newId: randomUUID });
   const now = new Date();
   await db.transaction(async tx => {
     if (replanned.size) await tx.delete(scheduleBlocks).where(inArray(scheduleBlocks.id, [...replanned]));
@@ -205,11 +207,13 @@ export async function runAutoPlan(weekDate: Date, branchId: string) {
     for (const c of completed) await tx.update(scheduleBlocks).set({ subjectId: c.subjectId, teacherId: c.teacherId, durationMinutes: c.durationMinutes, updatedAt: now }).where(eq(scheduleBlocks.id, c.id));
     if (placed.length) {
       await tx.insert(scheduleBlocks).values(placed.map(b => ({
-        id: randomUUID(), weekDate, branchId, dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
+        id: b.id ?? randomUUID(), weekDate, branchId, dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
         teacherId: b.teacherId, subjectId: b.subjectId, taskId: b.taskId, classroomId: b.classroomId, assignedTeacherIds: null as never, // keep the task (a lunch break is a task, not an empty lesson)
         notes: null, createdAt: now, updatedAt: now,
       })));
     }
   });
-  return { added: placed.length, completed: completed.length, unplaced, load };
+  // `added` counts lessons and tasks together, for older pages; `lessons` / `tasks` say which (ADR 0048).
+  const tasks = placed.filter(b => b.taskId).length;
+  return { added: placed.length, lessons: placed.length - tasks, tasks, completed: completed.length, unplaced, load, missedPreferences };
 }

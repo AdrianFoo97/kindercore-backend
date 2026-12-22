@@ -15,7 +15,9 @@ import {
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
-import { listMyRequests, requestOptions, sendRequest, withdrawRequest } from '../controllers/pointsRequests.controller.js';
+import {
+  approveRequest, declineRequest, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
+} from '../controllers/pointsRequests.controller.js';
 
 export const pointsRouter = Router();
 
@@ -64,6 +66,12 @@ pointsRouter.get('/teachers/:teacherId/points/requests/options', authMiddleware,
 pointsRouter.get('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(listMyRequests));
 pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(sendRequest));
 pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddleware, ownTeacher(), asyncHandler(withdrawRequest));
+
+// Deciding a colleague's request (ADR 0045): the waiting list for whoever reads staff points; approve and decline for
+// whoever holds "Grant points" — whose request, the grant rule on its colleague, is the service's.
+pointsRouter.get('/points/requests', authMiddleware, pointsReader(), asyncHandler(listWaitingRequests));
+pointsRouter.post('/points/requests/:id/approve', authMiddleware, pointsCorrector(), asyncHandler(approveRequest));
+pointsRouter.post('/points/requests/:id/decline', authMiddleware, pointsCorrector(), asyncHandler(declineRequest));
 
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));

@@ -274,7 +274,7 @@ describe('Planner — Auto-plan', () => {
     const elsewhere = block({ branchId: B, teacherId: 'amy', startMinute: 540 });
     const { placed, unplaced } = autoPlan(A, [already, elsewhere], ctx);
     expect(placed).toEqual([]); // Monday 8–10 is used up: 8–9 here, 9–10 at the other branch
-    expect(unplaced).toEqual([{ classId: 'n1', className: 'n1', subjectId: 'math', subjectName: 'math', missing: 1, reason: 'No free time when an allowed teacher is working and the class is free.' }]);
+    expect(unplaced).toEqual([{ classId: 'n1', className: 'n1', subjectId: 'math', subjectName: 'math', missing: 1, code: 'NO_FREE_TIME', reason: 'No free time when an allowed teacher is working and the class is free.' }]);
   });
 
   it('says why a lesson can’t be planned when no teacher at the branch may teach it', () => {
