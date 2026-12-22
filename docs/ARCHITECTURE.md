@@ -80,9 +80,10 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 | **Service** | `src/services/*.service.ts` | Database work (Drizzle), orchestration, notifications | UI concerns |
 | **Logic** | `src/services/*.logic.ts` (+ a few pure services) | Pure rules and maths — no DB, no Express — unit-tested | I/O |
 
-Start-up (`server.ts`): idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old notifications, seen records
+Start-up (`server.ts`) listens at once and holds every request until start-up has finished (`ready`; a failed start-up
+answers 503 and exits; hosting trap in `SECURITY.md`). Start-up is: idempotent migrations (CREATE / ALTER, then data fixes), clean-ups (old notifications, seen records
 of school news posted over 60 days ago, access log), the move of greeting clips made while they were public
-(`moveSpeechClipsPrivate`; ADR 0036), then listen and start the **jobs** (each runs once at start, then on its interval): appraisal
+(`moveSpeechClipsPrivate`; ADR 0036). Then it logs "Server running" and starts the **jobs** (each runs once at start, then on its interval): appraisal
 scheduler (hourly; creates due appraisals), timetable publisher (hourly; publishes scheduled timetables), school event
 reminders (`startEventReminders`, every 5 minutes, so they go out at 07:00 Malaysia time; ADR 0023) and the personal-task
 clean-up (`startPersonalTaskCleanup` → `purgePersonalTasks`, hourly; deletes the tasks of people who have left; ADR 0033) and the

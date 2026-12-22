@@ -7,8 +7,10 @@
 - Every test added / renamed / removed updates the Test Catalog in the same change (`check-test-catalog.cjs` checks it).
 - Every acceptance criterion (`AC-…`) has a test; every new test is proven able to fail.
 - Tests that touch data use the real test database — never a mocked `db`; never fixtures from the root `test data/` folder.
-- Related tests after a change; the full run **once**, before every commit; the security check (not a second full run) before
-  every push — never get around the guard.
+- Related tests after a change; the related checks over all uncommitted changes before every commit; the security check
+  before every push; the full run **once**, on the committed code, only before a push to **production** (user, 2026-12-22:
+  "before pushing to production, only do full test; when push to test environment, only do important test") — never get
+  around the guard.
 - There are no "flaky" tests: a test that fails in the full run is a real bug, even if it passes alone (CI runs everything
   together and stays red). Find the cause and fix it — usually a test depending on data another file left behind.
 
@@ -16,14 +18,15 @@
 
 | When | Command (from the KinderCore Project folder) | What it does |
 |---|---|---|
-| After implementing a feature / fix | `node .claude/scripts/run-related-tests.cjs` (`--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
-| Before committing (mandatory, once) | `node .claude/scripts/run-all-tests.cjs` | Type-check both, catalog check, ALL backend + frontend tests; records a fingerprint of the code that passed (tracked files + new files under `src/`, `docs/`, `public/`) |
-| Before pushing (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked. No second full run |
+| After implementing a feature / fix | `node .claude/scripts/run-related-tests.cjs --only <its source + test files>` (only the function just built; `--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
+| Before committing (mandatory) | `node .claude/scripts/commit-small-change.cjs "<what changed>"` | The related checks (`run-related-tests.cjs`) over ALL current uncommitted changes in both repos — nothing already committed; if green, records a fingerprint of the code that passed (`.claude/.last-green-run.json`, tracked files + new files under `src/`, `docs/`, `public/`) |
+| Before every push, to test or production (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked. A push to test needs only this — never a full run |
+| Before a push to **production** only (mandatory, once) | `node .claude/scripts/run-all-tests.cjs` | On the committed code, nothing uncommitted in either repo: type-check both, catalog check, ALL backend + frontend tests; records the commits that passed (`.claude/.last-full-run.json`). Then the security check, and `check-migrations.cjs` when migrations changed |
 | Any time | `node .claude/scripts/check-test-catalog.cjs` | Every test in both projects listed in the catalog, nothing stale |
 
 A hook (`.claude/settings.json` → `.claude/scripts/guard-git.cjs`) **blocks a commit** unless the code on disk is exactly
-what passed the full run, and **blocks a push** unless the commits being pushed passed the security check (the full-run
-marker is checked only for commits).
+what passed the related checks, **blocks a push** unless the commits being pushed passed the security check, and **blocks
+`git push origin dev:production`** unless those commits are exactly what passed the full run.
 Never get around it. Known package issues accepted as debt live in `.claude/security-baseline.json` (only the user decides
 to add to it) and are listed in `KNOWN-DEBT.md`.
 
@@ -794,6 +797,13 @@ order's days key with no preference at all, and the fallback to the week planned
 with room left after the lesson it would have cost) each have a test that breaking that line turns red. AC-PLAN-109 (no preferred days to staff) holds by construction —
 the staff timetable selects only a subject's id, name and colour — and has no test of its own. The marker's "never in the Task view" guard
 can't be broken from a test: the Task view draws no lessons.
+
+Listening at once on start-up (Hostinger wants listen() within 3 s; SECURITY.md): `startup.listenFirst` runs the real `src/server.ts`.
+Start-up is held up on purpose — a `LOCK TABLES \`User\` WRITE` from the test, which a migration waits on (CREATE TABLE IF NOT EXISTS
+doesn't; a later step does), or a stand-in database on a local port that takes the connection, never answers and hangs up when told.
+It proves "Listening…" comes first, a request sent meanwhile waits and then gets /api/health's 200 after "Server running", and a failed
+start-up answers the waiting request 503 and exits with 1. Not tested: the 500 for a request the app itself throws on (the app's own
+error handler answers first, so that `.catch` is reached only by a throw outside Express).
 
 The Student page's Save and the package (the 3Y/4Y fix, its 2028 case): frontend `studentPackageYear` — with no package held (the
 year left on one with none), Save sends none of `packageId`, `enrolmentYear`, `enrolmentMonth`, `monthlyFee`, `feeOverridden` (red on

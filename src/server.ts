@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import http from 'node:http';
 import { createApp } from './app.js';
 import { warnIfReaderKeyMissing } from './middlewares/reader.middleware.js';
 import { purgeOldAccessLog } from './services/accessLog.service.js';
@@ -3509,7 +3510,8 @@ function warnIfUploadsInsideApp() {
   }
 }
 
-runMigrations()
+// Everything start-up does before a request may be served: the tables brought up to date, then the one-off tidy-ups.
+const ready = runMigrations()
   // Mirror pre-engine appraisals into the template engine (idempotent; see
   // appraisalLegacy.service). A failure here must not stop the server.
   .then(() => syncLegacyAppraisals()
@@ -3540,25 +3542,33 @@ runMigrations()
   // Access log entries are kept for a year (accessLog.service).
   .then(() => purgeOldAccessLog()
     .then(n => { if (n) console.log(`[access-log] Removed ${n} entries older than a year`); })
-    .catch(e => console.warn('[access-log] Clean-up skipped:', e?.message ?? e)))
+    .catch(e => console.warn('[access-log] Clean-up skipped:', e?.message ?? e)));
+
+// Hostinger logs an error when an app hasn't called listen() within 3 seconds of starting, and the start-up above takes longer:
+// listen at once, and hold each request until it has finished (a failed start-up exits below, so none waits for ever).
+http.createServer((req, res) => {
+  ready.then(() => app(req, res), () => { res.statusCode = 503; res.end(); })
+    // One request failing never stops the server (startup.ts exits on an unhandled rejection).
+    .catch(() => { if (!res.headersSent) res.statusCode = 500; res.end(); });
+}).listen(Number(PORT), '0.0.0.0', () => console.log(`[backend] Listening on port ${PORT}; requests wait until start-up has finished`));
+
+ready
   .then(() => {
-    app.listen(Number(PORT), '0.0.0.0', () => {
-      console.log(`[backend] Server running on http://localhost:${PORT}`);
-      const dbUrl = process.env.DATABASE_URL ?? '(not set)';
-      const masked = dbUrl.replace(/:([^:@]+)@/, ':****@');
-      console.log(`[backend] DATABASE_URL: ${masked}`);
-      warnIfReaderKeyMissing();
-      warnIfUploadsInsideApp();
-      // Badges still on disk from before they lived in the database: copy them in (once).
-      copyBadgeFilesIntoDb(BADGES_DIR)
-        .then(n => { if (n) console.log(`[migrate] Copied ${n} position badge(s) into the database`); })
-        .catch(e => console.warn('[migrate] Badge copy skipped:', e.message));
-      startAppraisalScheduler();
-      startTimetablePublisher();
-      startEventReminders();
-      startPersonalTaskCleanup();
-      startPointsRequestsCleanup();
-    });
+    console.log(`[backend] Server running on http://localhost:${PORT}`);
+    const dbUrl = process.env.DATABASE_URL ?? '(not set)';
+    const masked = dbUrl.replace(/:([^:@]+)@/, ':****@');
+    console.log(`[backend] DATABASE_URL: ${masked}`);
+    warnIfReaderKeyMissing();
+    warnIfUploadsInsideApp();
+    // Badges still on disk from before they lived in the database: copy them in (once).
+    copyBadgeFilesIntoDb(BADGES_DIR)
+      .then(n => { if (n) console.log(`[migrate] Copied ${n} position badge(s) into the database`); })
+      .catch(e => console.warn('[migrate] Badge copy skipped:', e.message));
+    startAppraisalScheduler();
+    startTimetablePublisher();
+    startEventReminders();
+    startPersonalTaskCleanup();
+    startPointsRequestsCleanup();
   })
   .catch(err => {
     console.error('[migrate] Failed to run migrations:', err.message);

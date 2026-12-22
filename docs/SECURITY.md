@@ -126,6 +126,12 @@
   KEY ScheduleBlock_teacherId_fkey` succeeded on 2026-12-17. **A start-up migration finds a constraint or key from `SHOW CREATE
   TABLE`** (as `teacherForeignKeysIn` in `db/migrationSql.logic.ts` does), never from those views; an empty answer there proves
   nothing. `COLUMNS` and `TABLES` lookups do work on production.
+- **The app must call `listen()` within 3 seconds of starting**, or Hostinger logs "App did not call listen() within 3
+  seconds" as an error. Never guard `listen()` with `require.main === module`, which Hostinger doesn't support. Start-up work
+  (migrations, tidy-ups) takes longer, so `server.ts` listens at once and holds each request until that work is done (`ready`).
+  A failed start-up answers 503 and the process exits. New start-up work goes inside `ready`, never before `listen()`. The
+  test app also sleeps after 5 idle minutes ("lsnode: no request in 300 seconds, exit": Hostinger's own message). The next
+  request starts it again, cold.
 - **Not yet checked: the isolation level on the test site and production.** Every `retryOnDeadlock` lock (ADR 0021), and the
   points-request limit (0049), depend on REPEATABLE READ. It is the MariaDB default, but nobody has confirmed it there. Check
   with `SELECT @@transaction_isolation, @@innodb_snapshot_isolation;` (older MariaDB: `@@tx_isolation`), then make this line say
