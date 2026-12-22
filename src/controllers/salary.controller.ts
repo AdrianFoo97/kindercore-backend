@@ -10,7 +10,7 @@ import { computeMonthlyPayroll, computeTeacherWeightsByMonth, isTeacherActiveInM
 import { reportingProblem, type DepartmentHeads } from '../services/orgStructure.logic.js';
 import { payRangeProblem } from '../services/payRange.logic.js';
 import { accessRoleProblem } from '../services/accessRoles.service.js';
-import { withoutOnboardingLists } from './staffRecordAccess.js';
+import { withoutOnboardingLists, withoutTeachingSetUp } from './staffRecordAccess.js';
 
 /** Every position's place in the organisation (for the reporting-line rules). */
 const orgPositions = () => db.select({ positionId: positions.positionId, reportsToPositionId: positions.reportsToPositionId, departmentId: positions.departmentId, titleWeight: positions.titleWeight }).from(positions);
@@ -463,9 +463,8 @@ async function teachersWithSalary(onlyTeacherId?: string) {
       }
 
       // Not the teaching set-up: that's planners' only (ADR 0051), and pay doesn't use it.
-      const { allowedSubjectIds: _s, allowedClassroomIds: _c, lunchBreakMinutes: _l, ...payRow } = withoutOnboardingLists(t);
       return {
-        ...payRow,
+        ...withoutTeachingSetUp(withoutOnboardingLists(t)),
         level: effectiveLevel,
         positionId: effectivePositionId,
         position: effectivePositionId ? posMap.get(effectivePositionId) ?? null : null,

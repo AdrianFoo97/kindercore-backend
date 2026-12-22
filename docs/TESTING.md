@@ -833,6 +833,12 @@ anyone, the lists never loaded, a save sends none of the three). Not tested: Aut
 no lessons of them at the new branch (AC-PLAN-119's last clause — it follows from the allowed list Auto-plan already honours,
 `autoPlan` tests); the 44 px rows on a phone (jsdom has no layout). The pop-up's "Time to plan each day" is in `plannerDetailsModal`.
 
+Adding a staff member sets pay only with "See pay & salaries" (the createTeacher pay gap, fixed 2026-12-22): `planner.teachingSetUp`
+— HR without pay refused a salary, an hourly rate, a contribution switched off or a profit-share weight, naming the fields, nothing
+added; every pay field sent at a new record's default is added; position and level allowed, with their career record; HR with pay's
+values saved, the profit-share weight included. Not a `security.httpMatrix` row: the matrix covers reads (GET); the refusal is in the
+HTTP suite above.
+
 The Student page's Save and the package (the 3Y/4Y fix, its 2028 case): frontend `studentPackageYear` — with no package held (the
 year left on one with none), Save sends none of `packageId`, `enrolmentYear`, `enrolmentMonth`, `monthlyFee`, `feeOverridden` (red on
 the page before the fix); with one held, all five together — and backend `students.updateKeepsPackage` (a save without them leaves the

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { classrooms, subjects, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { careerRecords, classrooms, positions, subjects, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
 import { BRANCHES_SETTING } from '../../services/branches.logic.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -77,7 +77,7 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
-  await resetTables(classrooms, subjects, teachers);
+  await resetTables(careerRecords, classrooms, subjects, teachers);
   await db.insert(teachers).values(STAFF as never);
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await db.insert(systemSettings).values({
@@ -89,7 +89,8 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await resetTables(classrooms, subjects, teachers, userAuthRoles, users);
+  await resetTables(careerRecords, classrooms, subjects, teachers, userAuthRoles, users);
+  await db.delete(positions).where(inArray(positions.positionId, ['P-TCH', 'P-SNR']));
   await db.delete(systemSettings).where(eq(systemSettings.key, BRANCHES_SETTING));
   await server?.close();
   await pool.end();
@@ -222,5 +223,59 @@ describe('The teaching set-up — a new staff member (AC-PLAN-118, BR-PLAN-93)',
     const admin = await as.admin.call('POST', '/api/planner/teachers', { ...SENT, name: 'Nina Three' });
     expect(admin.status).toBe(201);
     expect(admin.body).toMatchObject({ allowedSubjectIds: null, allowedClassroomIds: null, lunchBreakMinutes: null });
+  });
+});
+
+// Adding someone sets their pay only with "See pay & salaries", as editing does (KNOWN-DEBT, fixed 2026-12-22): HR without
+// pay may still pick a position and level, which set pay through the position (user, 2026-12-22); a pay field sent at what
+// a new record gets anyway isn't pay set by hand.
+describe('Adding a staff member — pay needs “See pay & salaries”', () => {
+  const NEW = { name: 'Nina New', color: '#22c55e', reportsToTeacherId: 't-sam', workStartMinute: 480, workEndMinute: 1020 };
+  const count = async () => (await db.select({ id: teachers.id }).from(teachers)).length;
+
+  it('refuses HR without pay adding someone with a salary, a contribution switched off or a profit-share weight, naming the fields — and adds nobody', async () => {
+    const before = await count();
+    for (const [pay, fields] of [
+      [{ fixedSalaryAmount: 2800 }, 'fixedSalaryAmount'], [{ hasEpf: false }, 'hasEpf'],
+      [{ isFixedSalary: true, salaryType: 'fixed', fixedSalaryAmount: 2800 }, 'isFixedSalary, fixedSalaryAmount, salaryType'],
+      [{ hourlyRate: 12 }, 'hourlyRate'], [{ overrideProfitShareWeight: true, customProfitShareWeight: 1.5 }, 'overrideProfitShareWeight, customProfitShareWeight'],
+    ] as const) {
+      const r = await as.hrm.call('POST', '/api/planner/teachers', { ...NEW, ...pay });
+      expect([r.status, r.body.message], JSON.stringify(pay)).toEqual([403, `Pay isn’t part of your access: ${fields}`]);
+    }
+    expect(await count()).toBe(before);
+  });
+
+  it('adds someone for HR without pay when the pay fields are sent as a new record has them anyway', async () => {
+    const defaults = {
+      isFixedSalary: false, fixedSalaryAmount: null, salaryType: 'formula', hourlyRate: null, excludeFromProfitShare: false,
+      excludeFromStaffCost: false, overrideProfitShareWeight: false, customProfitShareWeight: null, hasEpf: true, hasSocso: true, hasEis: true,
+    };
+    const r = await as.hrm.call('POST', '/api/planner/teachers', { ...NEW, ...defaults });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await row(r.body.id)).toMatchObject(defaults);
+  });
+
+  it('lets HR without pay pick a new staff member’s position and level, and starts their career record there', async () => {
+    // Nina will report to Sam, a Senior Teacher above her in the same department (the reporting-line rule).
+    await db.delete(positions).where(inArray(positions.positionId, ['P-TCH', 'P-SNR']));
+    await db.insert(positions).values([
+      { positionId: 'P-TCH', name: 'Teacher', departmentId: 'D-ACAD', titleWeight: 1, createdAt: NOW, updatedAt: NOW },
+      { positionId: 'P-SNR', name: 'Senior Teacher', departmentId: 'D-ACAD', titleWeight: 5, createdAt: NOW, updatedAt: NOW },
+    ] as never);
+    await db.update(teachers).set({ positionId: 'P-SNR' }).where(eq(teachers.id, 't-sam'));
+    const r = await as.hrm.call('POST', '/api/planner/teachers', { ...NEW, positionId: 'P-TCH', level: 2 });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(await row(r.body.id)).toMatchObject({ positionId: 'P-TCH', level: 2, fixedSalaryAmount: null, salaryType: 'formula' });
+    const career = await db.select().from(careerRecords).where(eq(careerRecords.teacherId, r.body.id));
+    expect(career.map(c => [c.positionId, c.level])).toEqual([['P-TCH', 2]]);
+  });
+
+  it('saves the pay HR with pay sends when adding someone — a profit-share weight of their own included', async () => {
+    const pay = { isFixedSalary: true, fixedSalaryAmount: 2800, salaryType: 'fixed', hasEpf: false, excludeFromStaffCost: true, overrideProfitShareWeight: true, customProfitShareWeight: 1.5 };
+    const r = await as.dir.call('POST', '/api/planner/teachers', { ...NEW, ...pay });
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body).toMatchObject(pay);
+    expect(await row(r.body.id)).toMatchObject(pay);
   });
 });

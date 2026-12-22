@@ -85,7 +85,7 @@ export function asSeenBy<T extends Record<string, any>>(view: StaffView, row: T,
   return { id: row.id, name: row.name, color: row.color, isActive: row.isActive };
 }
 
-function withoutTeachingSetUp<T extends Record<string, unknown>>(row: T): T {
+export function withoutTeachingSetUp<T extends Record<string, unknown>>(row: T): T {
   const copy: Record<string, unknown> = { ...row };
   for (const f of PLANNER_EDIT_FIELDS) delete copy[f];
   return copy as T;

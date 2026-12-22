@@ -29,7 +29,7 @@ import { savedFingerprint, weekFingerprint } from '../services/planner/workingCo
 // ══════════════════════════════════════════════════════════════════════════════
 
 import {
-  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, PLANNER_EDIT_FIELDS, WORK_HOURS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
+  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, PAY_TEACHER_FIELDS, PLANNER_EDIT_FIELDS, WORK_HOURS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
 } from './staffRecordAccess.js';
 // Kept here too for older importers (tests, httpMatrix).
 export { HR_ONLY_TEACHER_FIELDS, PAY_TEACHER_FIELDS, WORK_HOURS_FIELDS } from './staffRecordAccess.js';
@@ -73,6 +73,8 @@ const createTeacherSchema = z.object({
   hourlyRate: z.number().min(0).nullable().optional(),
   excludeFromProfitShare: z.boolean().optional(),
   excludeFromStaffCost: z.boolean().optional(),
+  overrideProfitShareWeight: z.boolean().optional(),
+  customProfitShareWeight: z.number().nullable().optional(),
   hasEpf: z.boolean().optional(),
   hasSocso: z.boolean().optional(),
   hasEis: z.boolean().optional(),
@@ -88,10 +90,25 @@ const createTeacherSchema = z.object({
   onLeaderboard: z.boolean().optional(),
 });
 
+/** What a new record gets when a pay field isn't sent — the insert below uses it, and sending one of these isn't setting pay. */
+const PAY_DEFAULTS: Record<(typeof PAY_TEACHER_FIELDS)[number], unknown> = {
+  isFixedSalary: false, fixedSalaryAmount: null, salaryType: 'formula', hourlyRate: null,
+  excludeFromProfitShare: false, excludeFromStaffCost: false, overrideProfitShareWeight: false, customProfitShareWeight: null,
+  hasEpf: true, hasSocso: true, hasEis: true,
+};
+
 export async function createTeacher(req: Request, res: Response): Promise<void> {
   const parsed = createTeacherSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
+    return;
+  }
+  // Pay set by hand needs "See pay & salaries", as on a save (updateTeacher). Position and level are allowed: HR picks
+  // them to onboard someone (user, 2026-12-22). A field sent at its default isn't pay set by hand.
+  const view = await staffViewOf(req);
+  const payGiven = PAY_TEACHER_FIELDS.filter(f => f in parsed.data && (parsed.data as Record<string, unknown>)[f] !== PAY_DEFAULTS[f]);
+  if (payGiven.length && !view.pay) {
+    res.status(403).json({ message: `Pay isn’t part of your access: ${payGiven.join(', ')}` });
     return;
   }
   const now = new Date();
@@ -119,15 +136,8 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     lunchBreakMinutes: null,
     positionId: parsed.data.positionId ?? null,
     level: parsed.data.level ?? 0,
-    isFixedSalary: parsed.data.isFixedSalary ?? false,
-    fixedSalaryAmount: parsed.data.fixedSalaryAmount ?? null,
-    salaryType: parsed.data.salaryType ?? 'formula',
-    hourlyRate: parsed.data.hourlyRate ?? null,
-    excludeFromProfitShare: parsed.data.excludeFromProfitShare ?? false,
-    excludeFromStaffCost: parsed.data.excludeFromStaffCost ?? false,
-    hasEpf: parsed.data.hasEpf ?? true,
-    hasSocso: parsed.data.hasSocso ?? true,
-    hasEis: parsed.data.hasEis ?? true,
+    // Pay: what was sent, else the defaults (PAY_DEFAULTS — the one copy the pay check above reads too).
+    ...(Object.fromEntries(PAY_TEACHER_FIELDS.map(f => [f, parsed.data[f] ?? PAY_DEFAULTS[f]])) as Pick<typeof teachers.$inferInsert, (typeof PAY_TEACHER_FIELDS)[number]>),
     onLeaderboard: parsed.data.onLeaderboard,
     onboardingProgress: checklists.hr,
     selfOnboardingProgress: checklists.self,
@@ -150,7 +160,7 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
   }
   const [created] = await db.select().from(teachers).where(eq(teachers.id, id));
   // Back as they may see it — never pay they can't see, nor the teaching set-up unless they plan (ADR 0051).
-  res.status(201).json(asSeenBy(await staffViewOf(req), normalizeTeacher(created), req.user?.teacherId));
+  res.status(201).json(asSeenBy(view, normalizeTeacher(created), req.user?.teacherId));
 }
 
 const updateTeacherSchema = z.object({
