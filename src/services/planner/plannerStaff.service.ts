@@ -15,6 +15,7 @@ const PLANNER_COLUMNS = {
   id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt, excludeFromPlanner: teachers.excludeFromPlanner,
   branchIds: teachers.branchIds, allowedSubjectIds: teachers.allowedSubjectIds, allowedClassroomIds: teachers.allowedClassroomIds,
   workStartMinute: teachers.workStartMinute, workEndMinute: teachers.workEndMinute, workDays: teachers.workDays, lunchBreakMinutes: teachers.lunchBreakMinutes,
+  lunchParts: teachers.lunchParts,
 };
 const readStaffRows = () => db.select(PLANNER_COLUMNS).from(teachers);
 export type PlannerStaffRow = Awaited<ReturnType<typeof readStaffRows>>[number];
@@ -67,6 +68,8 @@ export interface StaffToPlanPerson {
   positionName: string | null;
   /** Branch names, A–Z; unknown ids dropped. */
   branches: string[];
+  /** The same branches' ids (unknown ones dropped), so the pop-up keeps the editor's branch by id, not name (FB-127). */
+  branchIds: string[];
   planned: boolean;
   /** Their Last Working Day while it's still ahead, else null. */
   lastDay: string | null;
@@ -87,13 +90,17 @@ export async function staffToPlanView(now = new Date()): Promise<StaffToPlanView
   const branchName = new Map(branches.map(b => [b.id, b.name]));
   const people = rows
     .filter(t => isCurrentStaff(t, now))
-    .map(t => ({
+    .map(t => {
+      const known = parseList(t.branchIds).filter(id => branchName.has(id));
+      return {
       id: t.id, name: t.name,
       positionName: (t.positionId && positionName.get(t.positionId)) || null,
-      branches: parseList(t.branchIds).map(id => branchName.get(id)).filter((n): n is string => !!n).sort((a, b) => a.localeCompare(b)),
+      branches: known.map(id => branchName.get(id)!).sort((a, b) => a.localeCompare(b)),
+      branchIds: known,
       planned: !t.excludeFromPlanner,
       lastDay: upcomingLastDay(t.resignedAt, now),
-    }))
+      };
+    })
     .sort((a, b) => a.name.localeCompare(b.name));
   return { people };
 }

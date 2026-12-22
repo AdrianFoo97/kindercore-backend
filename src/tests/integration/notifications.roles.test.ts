@@ -81,7 +81,7 @@ const MESSAGES = [
   costsRecordedMessage({ year: 2026, month: 10 }),
   newApplicationMessage({ id: 'c1', fullName: 'Siti' }),
   newStaffJoinMessage({ fullName: 'Lim' }),
-  onboardingSelfDoneMessage({ name: 'Lim' }),
+  onboardingSelfDoneMessage({ id: 't-lim', name: 'Lim' }),
   rewardRedeemedMessage({ redemptionId: 'rd1', name: 'Tina', label: 'Coffee treat', points: 80, lastWorkingDay: null, hasLeft: false }),
   appraisalSignOffMessage({ id: 'a1', teacherName: 'Tina', formName: 'Monthly', scoredByName: 'Sam' }),
   incidentMessage({ id: 'i1', location: 'Playground', reportedByName: 'Tina' }),

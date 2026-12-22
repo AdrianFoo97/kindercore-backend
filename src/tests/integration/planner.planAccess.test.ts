@@ -14,8 +14,9 @@ import { CATEGORY, taskCategoryRows } from '../fixtures/taskCategories.js';
 
 // Who may plan the timetable (operations-planner.md BR-PLAN-47 to 58, AC-PLAN-54 to 69 and 73; ADR 0034), over real HTTP:
 // planning is the Operation function "Plan the timetable" — held by the built-in Supervisor, Operations Manager and Principal,
-// or a school-made role — and never the Tools module. A planner sees colleagues' planning row only and changes only a
-// teacher's lunch break and allowed subjects and classes; HR keeps its own team's records.
+// or a school-made role — and never the Tools module. A planner sees colleagues' planning row only and changes only how a
+// teacher's lunch is split and their allowed subjects and classes; HR keeps its own team's records, the lunch length included
+// (FB-126; ADR 0053).
 //
 // People (each signs in with one kind of access):
 //   sam  — Supervisor (built-in), works at branch A only; Bea reports to him      bea — plain teacher at branch B
@@ -31,7 +32,12 @@ const WEEK = '2000-01-03';
 const A = 'branch-a';
 const B = 'branch-b';
 const LUNCH_KEY = 'planner_lunch_minutes';
-const PLANNING_ROW = ['allowedClassroomIds', 'allowedSubjectIds', 'branchIds', 'color', 'id', 'isActive', 'lunchBreakMinutes', 'name', 'workDays', 'workEndMinute', 'workStartMinute'];
+/** A planning row as saved and answered by a change. */
+const PLANNING_ROW = ['allowedClassroomIds', 'allowedSubjectIds', 'branchIds', 'color', 'id', 'isActive', 'lunchBreakMinutes', 'lunchParts', 'name', 'workDays', 'workEndMinute', 'workStartMinute'];
+/** The same in the staff list, with how the lunch is planned and that the planner may not change the record (FB-124, FB-126). */
+const PLANNING_LIST_ROW = [...PLANNING_ROW, 'canEditRecord', 'lunchPlan'].sort();
+/** A colleague by name only, with "may not change the record". */
+const NAME_ONLY = ['canEditRecord', 'color', 'id', 'isActive', 'name'];
 
 const person = (id: string, name: string, branchIds: string[], reportsToTeacherId: string | null = null) => ({
   id, name, color: '#7c3aed', branchIds: branchIds as never, reportsToTeacherId, isActive: true,
@@ -201,13 +207,15 @@ describe('Planning the timetable — who may plan and publish', () => {
 });
 
 describe('Planning the timetable — the planning pages in Settings', () => {
-  it('lets a Supervisor add a class and change the school’s default lunch break; a Teacher, an HR Manager and the Tools module alone can’t (AC-PLAN-67)', async () => {
+  it('lets a Supervisor add a class but not change the school’s default lunch break — whole-school HR sets that; a Teacher, a Team Lead and the Tools module alone can’t (AC-PLAN-67, 126)', async () => {
     expect((await as.sam.call('POST', '/api/planner/classrooms', { name: 'K1', branchId: B })).status).toBe(201);
-    for (const who of ['sam', 'oli', 'pam'] as const) {
+    for (const who of ['hrm', 'dir'] as const) {
       expect((await as[who].call('PATCH', `/api/settings/${LUNCH_KEY}`, { value: 45 })).status, who).toBe(200);
     }
-    for (const who of ['tina', 'hrm', 'toby', 'opal'] as const) {
+    for (const who of ['sam', 'oli', 'pam', 'tina', 'lee', 'toby', 'opal'] as const) {
       expect((await as[who].call('PATCH', `/api/settings/${LUNCH_KEY}`, { value: 30 })).status, who).toBe(403);
+    }
+    for (const who of ['tina', 'hrm', 'toby', 'opal'] as const) {
       expect((await as[who].call('POST', '/api/planner/classrooms', { name: 'K2', branchId: B })).status, who).toBe(403);
     }
     const [setting] = await db.select().from(systemSettings).where(eq(systemSettings.key, LUNCH_KEY));
@@ -219,16 +227,17 @@ describe('Planning the timetable — what a planner sees of colleagues', () => {
   it('gives a Supervisor each colleague’s planning row only — no phone, date of birth or pay — and their own record in full (AC-PLAN-62)', async () => {
     const rows = (await as.sam.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const byId = Object.fromEntries(rows.map(r => [r.id, r]));
-    expect(Object.keys(byId['t-olive']).sort()).toEqual(PLANNING_ROW);
+    expect(Object.keys(byId['t-olive']).sort()).toEqual(PLANNING_LIST_ROW);
+    expect(byId['t-olive']).toMatchObject({ canEditRecord: false, lunchParts: 1 });
     expect(byId['t-olive']).toMatchObject({ name: 'Olive', color: '#7c3aed', branchIds: [A], workStartMinute: 480, workEndMinute: 1020, isActive: true });
-    for (const r of rows.filter(r => r.id !== 't-sam')) expect(Object.keys(r).sort(), String(r.id)).toEqual(PLANNING_ROW);
+    for (const r of rows.filter(r => r.id !== 't-sam')) expect(Object.keys(r).sort(), String(r.id)).toEqual(PLANNING_LIST_ROW);
     expect(byId['t-sam']).toMatchObject({ phone: '0123456789', fixedSalaryAmount: 3200 });
   });
 
   it('gives the Tools module alone colleagues’ name and colour only — and their own record in full (AC-PLAN-69)', async () => {
     const rows = (await as.toby.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const byId = Object.fromEntries(rows.map(r => [r.id, r]));
-    for (const r of rows.filter(r => r.id !== 't-toby')) expect(Object.keys(r).sort(), String(r.id)).toEqual(['color', 'id', 'isActive', 'name']);
+    for (const r of rows.filter(r => r.id !== 't-toby')) expect(Object.keys(r).sort(), String(r.id)).toEqual(NAME_ONLY);
     expect(byId['t-toby']).toMatchObject({ phone: '0123456789', fixedSalaryAmount: 3200, workStartMinute: 480 });
   });
 
@@ -243,8 +252,8 @@ describe('Planning the timetable — what a planner sees of colleagues', () => {
 });
 
 describe('Planning the timetable — what a planner may change on a staff record', () => {
-  it('saves a Supervisor’s change to a teacher’s lunch break and allowed subjects and classes, and answers with the planning row only (AC-PLAN-63)', async () => {
-    const planning = { lunchBreakMinutes: 45, allowedSubjectIds: ['b-math'], allowedClassroomIds: ['b-n1'] };
+  it('saves a Supervisor’s change to how a teacher’s lunch is split and their allowed subjects and classes, and answers with the planning row only (AC-PLAN-63)', async () => {
+    const planning = { lunchParts: 3, allowedSubjectIds: ['b-math'], allowedClassroomIds: ['b-n1'] };
     const r = await as.sam.call('PUT', '/api/planner/teachers/t-olive', planning);
     expect(r.status).toBe(200);
     expect(Object.keys(r.body).sort()).toEqual(PLANNING_ROW);
@@ -256,11 +265,12 @@ describe('Planning the timetable — what a planner may change on a staff record
     const before = await olive();
     const refused: [Record<string, unknown>, string][] = [
       [{ name: 'Olivia' }, 'Only HR can change: name'], [{ color: '#000000' }, 'Only HR can change: color'],
-      [{ branchIds: [A, B] }, 'Only HR can change: branchIds'], [{ workDays: [0, 1] }, 'Only HR can change working days and hours.'],
-      [{ workStartMinute: 540 }, 'Only HR can change working days and hours.'], [{ workEndMinute: 900 }, 'Only HR can change working days and hours.'],
+      [{ branchIds: [A, B] }, 'Only HR can change: branchIds'], [{ workDays: [0, 1] }, 'Only HR can change working days, hours and the lunch break.'],
+      [{ workStartMinute: 540 }, 'Only HR can change working days, hours and the lunch break.'], [{ workEndMinute: 900 }, 'Only HR can change working days, hours and the lunch break.'],
+      [{ lunchBreakMinutes: 45 }, 'Only HR can change working days, hours and the lunch break.'],
       [{ phone: '0199999999' }, 'Only HR can change: phone'], [{ dob: '1991-01-01' }, 'Only HR can change: dob'],
       [{ fixedSalaryAmount: 9999 }, 'Only HR can change: fixedSalaryAmount'], [{ hourlyRate: 99 }, 'Only HR can change: hourlyRate'],
-      [{ isActive: false }, 'Only HR can change: isActive'], [{ name: 'Olivia', lunchBreakMinutes: 30 }, 'Only HR can change: name'],
+      [{ isActive: false }, 'Only HR can change: isActive'], [{ name: 'Olivia', allowedSubjectIds: ['b-math'] }, 'Only HR can change: name'],
     ];
     for (const [body, message] of refused) {
       const r = await as.sam.call('PUT', '/api/planner/teachers/t-olive', body);
@@ -275,29 +285,31 @@ describe('Planning the timetable — what a planner may change on a staff record
     expect(await olive()).toBeTruthy();
   });
 
-  it('refuses an HR Team Lead without the function any change to the lunch break or allowed subjects or classes — for his own team too — and anything of someone outside his team, as outside the team (AC-PLAN-73, 115)', async () => {
+  it('refuses an HR Team Lead without the function any change to the lunch split or allowed subjects or classes — for his own team too — and anything of someone outside his team; his own team’s lunch length he sets (AC-PLAN-73, 115, 125)', async () => {
     const mia = async () => (await db.select().from(teachers).where(eq(teachers.id, 't-mia')))[0];
     const before = { olive: await olive(), mia: await mia() };
     for (const id of ['t-olive', 't-mia']) {
-      for (const body of [{ lunchBreakMinutes: 30 }, { allowedSubjectIds: ['b-math'] }, { allowedClassroomIds: ['b-n1'] }]) {
+      for (const body of [{ lunchParts: 3 }, { allowedSubjectIds: ['b-math'] }, { allowedClassroomIds: ['b-n1'] }]) {
         const r = await as.lee.call('PUT', `/api/planner/teachers/${id}`, body);
-        expect([r.status, r.body.message], `${id} ${JSON.stringify(body)}`).toEqual([403, 'Only someone who plans the timetable can change what a teacher may teach or their lunch break.']);
+        expect([r.status, r.body.message], `${id} ${JSON.stringify(body)}`).toEqual([403, 'Only someone who plans the timetable can change what a teacher may teach or how their lunch is split.']);
       }
     }
-    const outside = await as.lee.call('PUT', '/api/planner/teachers/t-olive', { phone: '0199999999' });
-    expect([outside.status, outside.body.message]).toEqual([403, OUTSIDE_TEAM]);
+    for (const body of [{ phone: '0199999999' }, { lunchBreakMinutes: 30 }]) {
+      const outside = await as.lee.call('PUT', '/api/planner/teachers/t-olive', body);
+      expect([outside.status, outside.body.message], JSON.stringify(body)).toEqual([403, OUTSIDE_TEAM]);
+    }
     expect({ olive: await olive(), mia: await mia() }).toEqual(before);
-    // His own team's HR fields he still changes.
-    expect((await as.lee.call('PUT', '/api/planner/teachers/t-mia', { phone: '0199999999' })).status).toBe(200);
-    expect((await mia()).phone).toBe('0199999999');
+    // His own team's HR fields he still changes — the lunch length among them.
+    expect((await as.lee.call('PUT', '/api/planner/teachers/t-mia', { phone: '0199999999', lunchBreakMinutes: 30 })).status).toBe(200);
+    expect(await mia()).toMatchObject({ phone: '0199999999', lunchBreakMinutes: 30 });
   });
 
   it('lets an HR Team Lead who also plans change the planning fields of someone outside their team — and nothing else of theirs (AC-PLAN-73)', async () => {
-    const planning = { lunchBreakMinutes: 40, allowedSubjectIds: ['b-math'], allowedClassroomIds: ['b-n1'] };
+    const planning = { lunchParts: 3, allowedSubjectIds: ['b-math'], allowedClassroomIds: ['b-n1'] };
     expect((await as.leo.call('PUT', '/api/planner/teachers/t-olive', planning)).status).toBe(200);
     expect(await olive()).toMatchObject(planning);
     const before = await olive();
-    for (const body of [{ name: 'Olivia' }, { color: '#000000' }, { branchIds: [A, B] }, { workStartMinute: 540 }, { phone: '0199999999' }]) {
+    for (const body of [{ name: 'Olivia' }, { color: '#000000' }, { branchIds: [A, B] }, { workStartMinute: 540 }, { lunchBreakMinutes: 40 }, { phone: '0199999999' }]) {
       expect((await as.leo.call('PUT', '/api/planner/teachers/t-olive', body)).status, JSON.stringify(body)).toBe(403);
     }
     expect(await olive()).toEqual(before);

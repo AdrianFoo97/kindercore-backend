@@ -17,6 +17,7 @@ export const taskColumns = {
   defaultDuration: plannerTasks.defaultDuration, timesPerWeek: plannerTasks.timesPerWeek, daysOfWeek: plannerTasks.daysOfWeek,
   requiredForAll: plannerTasks.requiredForAll, usesWorkTime: plannerTasks.usesWorkTime, autoPlanned: plannerTasks.autoPlanned,
   timesPerDay: plannerTasks.timesPerDay, icon: plannerTasks.icon, timeWindows: plannerTasks.timeWindows, maxAtOnce: plannerTasks.maxAtOnce,
+  isLunch: plannerTasks.isLunch,
   createdAt: plannerTasks.createdAt,
 };
 

@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { pointsEarningRules, pointsTransactions } from '../db/schema.js';
 import { linkedCoreValues, valuesOrNone, type CoreValue } from './coreValues.logic.js';
 import { readCoreValues } from './coreValues.service.js';
-import { kindForAdjustment } from './points.logic.js';
-import { computeBalance, lockTeacherLedger, refuse, todayISO, type Refusal, type Tx } from './pointsLedger.service.js';
+import { isAdjustment, kindForAdjustment } from './points.logic.js';
+import { computeBalance, lockTeacherLedger, refuse, requestIdUsed, sentBefore, todayISO, type Refusal, type SentBefore, type Tx } from './pointsLedger.service.js';
 
 // Writing a grant or a deduction (ADR 0044). The one place that does, so a grant made any other way follows the same rules.
 
@@ -16,10 +16,12 @@ export interface NewGrant {
   ruleId: string | null;
   label: string;
   note: string | null;
+  /** The screen's id for the row (ADR 0047): a second send with it writes nothing. Left out: the server makes one. */
+  requestId?: string;
 }
 /** Who writes it. `name` is what HR's history shows: a name or nothing, never their email. */
 export interface Granter { id: string; email: string; name: string | null }
-export interface Granted { id: string; amount: number; label: string; coreValues: CoreValue[] }
+export interface Granted { id: string; amount: number; label: string; coreValues: CoreValue[]; /** An earlier send with this id wrote it. */ repeated?: true }
 /**
  * A grant from a colleague's request (ADR 0045): it names who suggested it, and the rule must still be on — a request can
  * wait for weeks, so approving it is a new decision, not one made moments ago in an open pop-up.
@@ -35,9 +37,12 @@ export interface FromRequest { suggestedBy: { userId: string; name: string } }
  * the ledger lock, or the balance and the rule could be out of date.
  */
 export async function writeGrant(
-  tx: Tx, { teacherId, amount, ruleId, label, note }: NewGrant, by: Granter, now = new Date(), request?: FromRequest,
+  tx: Tx, { teacherId, amount, ruleId, label, note, requestId }: NewGrant, by: Granter, now = new Date(), request?: FromRequest,
 ): Promise<Refusal | Granted> {
   await lockTeacherLedger(tx, teacherId);
+  // Before any refusal: a second send of one that went through gets that one back, whatever changed since (ADR 0047).
+  const before = requestId ? await sentBefore(tx, requestId, teacherId) : null;
+  if (before) return grantSentBefore(before, { teacherId, amount, ruleId, label }, by);
   const rule = ruleId === null ? null : await ruleNow(tx, ruleId);
   // A request: switched off and deleted are one answer — it can't be approved any more (ADR 0045).
   if (request && !rule?.active) return refuse(409, 'This earning rule is switched off or was deleted.', { code: 'RULE_OFF' });
@@ -47,7 +52,7 @@ export async function writeGrant(
   }
   const { current } = await computeBalance(teacherId, tx);
   if (current + amount < 0) return refuse(400, 'Adjustment would make the balance negative');
-  const granted: Granted = { id: randomUUID(), amount, label: rule?.label ?? label, coreValues: rule?.coreValues ?? [] };
+  const granted: Granted = { id: requestId ?? randomUUID(), amount, label: rule?.label ?? label, coreValues: rule?.coreValues ?? [] };
   await tx.insert(pointsTransactions).values({
     id: granted.id, teacherId, kind: kindForAdjustment(amount), label: granted.label, delta: amount, balanceAfter: current + amount,
     date: todayISO(), ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
@@ -55,6 +60,23 @@ export async function writeGrant(
     suggestedByUserId: request?.suggestedBy.userId ?? null, suggestedByName: request?.suggestedBy.name ?? null, createdAt: now,
   });
   return granted;
+}
+
+/**
+ * The answer to a grant sent again (ADR 0047). The same one — same person, granter, points and reason (the rule if there is
+ * one, else the typed reason) — comes back as it is now. Other points or reason, or removed since: ALREADY_SENT, nothing
+ * added. Anyone else's row, or a redeem: REQUEST_ID_USED, no details.
+ */
+function grantSentBefore(before: NonNullable<SentBefore>, sent: { teacherId: string; amount: number; ruleId: string | null; label: string }, by: Granter): Refusal | Granted {
+  if ('removed' in before) return refuse(409, 'This was already given, then removed. Nothing more was added.', { code: 'ALREADY_SENT', removed: true });
+  const { row } = before;
+  if (row.teacherId !== sent.teacherId || row.createdByUserId !== by.id || !isAdjustment(row.kind) || row.redemptionId) return requestIdUsed();
+  const sameReason = sent.ruleId ? row.ruleId === sent.ruleId : row.ruleId === null && row.label === sent.label;
+  if (row.delta !== sent.amount || !sameReason) {
+    return refuse(409, `Already sent: ${row.delta.toLocaleString('en-MY')} pts for “${row.label}”. Nothing more was added.`,
+      { code: 'ALREADY_SENT', amount: row.delta, label: row.label });
+  }
+  return { id: row.id, amount: row.delta, label: row.label, coreValues: [], repeated: true };
 }
 
 /** The rule as it is now, with its core values; undefined when it was deleted. */

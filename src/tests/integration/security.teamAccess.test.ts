@@ -51,7 +51,9 @@ describe('HRMS — a Team Lead sees only their team, and no pay', () => {
       expect(byId[id], id).toMatchObject({ phone: '0123456789', reportsToTeacherId: expect.any(String) });
       expect(byId[id], id).not.toHaveProperty(PAY_FIELD);
     }
-    expect(Object.keys(byId['t-out']).sort()).toEqual(['color', 'id', 'isActive', 'name', 'outsideTeam']);
+    expect(Object.keys(byId['t-out']).sort()).toEqual(['canEditRecord', 'color', 'id', 'isActive', 'name', 'outsideTeam']);
+    expect(byId['t-out'].canEditRecord).toBe(false);
+    for (const id of ['t-member', 't-junior']) expect(byId[id].canEditRecord, id).toBe(true);
     expect(byId['t-lead']).toHaveProperty(PAY_FIELD, 3200); // their own record is theirs to see
   });
 

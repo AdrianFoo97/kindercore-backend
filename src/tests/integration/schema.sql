@@ -792,6 +792,7 @@ CREATE TABLE `PlaceholderTeacher` (
   `workDays` json DEFAULT NULL,
   `lunchBreakMinutes` int DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
+  `lunchParts` tinyint NOT NULL DEFAULT '1',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -814,6 +815,7 @@ CREATE TABLE `PlannerTask` (
   `icon` varchar(32) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `timeWindows` json DEFAULT NULL,
   `maxAtOnce` int DEFAULT NULL,
+  `isLunch` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   KEY `PlannerTask_categoryId_idx` (`categoryId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -1642,6 +1644,9 @@ CREATE TABLE `Teacher` (
   `confirmedAt` datetime(3) DEFAULT NULL,
   `excludeFromPlanner` tinyint(1) NOT NULL DEFAULT '0',
   `onLeaderboard` tinyint(1) NOT NULL DEFAULT '1',
+  `onboardingTasksCreatedOn` date DEFAULT NULL,
+  `onboardingRemindedOn` date DEFAULT NULL,
+  `lunchParts` tinyint NOT NULL DEFAULT '1',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

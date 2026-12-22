@@ -9,6 +9,8 @@
   the same day: 35 (a), the lunch break is set by Operation only, in the Planner; 36 (a), by everyone with "Plan the timetable".
   **Supersedes 0034 in part:** `GET /classrooms` and `GET /subjects` leave `plannerOrHr()`, and HR no longer receives or
   changes `allowedSubjectIds`, `allowedClassroomIds` or `lunchBreakMinutes`. Follows 0002 (by function, never by job title).
+  **Superseded in part by 0053** (Accepted 2026-12-22, FB-126): the lunch break's length goes back to HR, and planners keep how
+  it is split (`lunchParts`). Subjects and classes stay as decided here.
 - **Recorded:** 2026-12-22
 
 ## Context

@@ -1,4 +1,4 @@
-import { blockProblems, branchTimeProblems, teacherProblems, teachersOn, overlaps, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
+import { placementProblems, branchTimeProblems, teacherProblems, teachersOn, overlaps, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
 
 // Operations Planner → "Auto-plan": plan a branch's week — exactly the
 // lessons each class has per week (Settings → Subjects), never more, spread
@@ -34,6 +34,8 @@ export interface ClassLoad {
 }
 
 export type UnplacedCode = 'NO_TEACHER_ALLOWED' | 'NO_FREE_TIME';
+/** A teacher's day where not every lunch part could be placed (ADR 0053): placed of parts, and the first rule in the way. */
+export interface LunchUnplaced { teacherId: string; teacherName: string; day: number; placed: number; parts: number; partMinutes: number; reason: string }
 export interface Unplaced { classId: string; className: string; subjectId: string; subjectName: string; missing: number; code: UnplacedCode; reason: string }
 
 /** Why a preferred day wasn't used, checked in this order (ADR 0048). */
@@ -153,7 +155,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     const free = open.filter(m => !week.some(o => o.branchId === branchId && o.classroomId === cls.id && overlaps(o, at(m))));
     if (!free.length) return 'TIME_TAKEN';
     if (!free.some(m => teachers.some(t => !teacherProblems(t, { ...at(m), teacherId: t.id }).length))) return 'NO_TEACHER_WORKS';
-    if (roomCode && free.some(m => teachers.some(t => !blockProblems({ ...at(m), teacherId: t.id }, week, ctx).length))) return roomCode;
+    if (roomCode && free.some(m => teachers.some(t => !placementProblems({ ...at(m), teacherId: t.id }, week, ctx).length))) return roomCode;
     return 'NO_TEACHER_FREE';
   };
 
@@ -179,7 +181,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
       for (let m = start; m + duration <= end; m += SLOT_MINUTES) {
         for (const t of byLoad) {
           const block: PlanBlock = { branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id };
-          if (blockProblems(block, all(), ctx).length) continue;
+          if (placementProblems(block, all(), ctx).length) continue;
           // Off the preferred days: why each one not used to the full couldn't take it, as the week is now (ADR 0048).
           if (preferred.length && !preferred.includes(day)) {
             const why = whyMissed(cls, subject);
@@ -215,7 +217,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
       for (const teacherId of teacherOptions) {
         // Same start, but always the subject's own length — and only if that still fits every rule.
         const next: PlanBlock = { ...b, subjectId: s.id, teacherId, durationMinutes: durationOf(s) };
-        if (!blockProblems(next, others, ctx).length) { done = next; break; }
+        if (!placementProblems(next, others, ctx).length) { done = next; break; }
       }
       if (done) break;
     }
@@ -236,8 +238,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
    * `part`/`parts`: the k-th of several a day (spread over the day). `slot`/`slots`: this teacher's place among
    * everyone who needs it — so teachers are STAGGERED (not all at lunch at once), in a shuffled order each run.
    */
-  const placeTask = (task: PlanTask, t: PlanTeacher, onlyDay?: number, part = 0, parts = 1, slot = 0, slots = 1): PlanBlock | null => {
-    const duration = task.defaultDuration;
+  const placeTask = (task: PlanTask, t: PlanTeacher, onlyDay?: number, part = 0, parts = 1, slot = 0, slots = 1, duration = task.defaultDuration): PlanBlock | null => {
     const days = onlyDay != null ? [onlyDay] : taskDays(task, t);
     const onDay = (d: number) => all().filter(b => b.taskId === task.id && teachersOn(b).includes(t.id) && b.dayOfWeek === d).length;
     const dayOrder = [...days].sort((a, b) => onDay(a) - onDay(b) || byRank(`k:${task.id}:${t.id}:${a}`, `k:${task.id}:${t.id}:${b}`) || a - b);
@@ -254,16 +255,55 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     for (let m = t.workStartMinute!; m + duration <= t.workEndMinute!; m += SLOT_MINUTES) starts.push(m);
     starts.sort((a, b) => Math.abs(a + duration / 2 - mid) - Math.abs(b + duration / 2 - mid) || a - b);
     for (const day of dayOrder) {
-      for (const m of starts) {
+      // A teacher's parts of one task that day go apart when they can (two lunch parts back to back are one break).
+      const mine = all().filter(b => b.taskId === task.id && b.dayOfWeek === day && teachersOn(b).includes(t.id));
+      const touches = (m: number) => mine.some(b => m <= b.startMinute + b.durationMinutes && b.startMinute <= m + duration);
+      for (const m of [...starts.filter(x => !touches(x)), ...starts.filter(touches)]) {
         const block: PlanBlock = { branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: null, taskId: task.id, classroomId: null };
-        if (!blockProblems(block, all(), ctx).length) return block;
+        if (!placementProblems(block, all(), ctx).length) return block;
       }
     }
     return null;
   };
   const onDayCount = (task: PlanTask, day: number, teacherId?: string) =>
     all().filter(b => b.taskId === task.id && b.dayOfWeek === day && (teacherId ? teachersOn(b).includes(teacherId) : b.branchId === branchId)).length;
-  for (const task of [...(ctx.tasks?.values() ?? [])].filter(k => (k.timesPerWeek || k.timesPerDay) && k.autoPlanned).sort((a, b) => a.name.localeCompare(b.name))) {
+  // ── 2a. Each teacher's lunch, in their own parts (ADR 0053): `parts` blocks of `partMinutes` on each of their working
+  //        days (and the lunch task's days), inside its times and its "at most N at once", staggered as before. Parts
+  //        already placed at another branch that day count. The task's own length and counts are ignored. First of the
+  //        tasks, so lunch gets its window; the lessons after can't take the last room for it (lunchFitProblems). ──
+  const lunchUnplaced: LunchUnplaced[] = [];
+  const lunchTask = ctx.lunchTaskId ? ctx.tasks?.get(ctx.lunchTaskId) : undefined;
+  if (lunchTask?.autoPlanned) {
+    const staggerOrder = [...branchTeachers].sort((a, b) => byRank(`st:${lunchTask.id}:${a.id}`, `st:${lunchTask.id}:${b.id}`) || a.name.localeCompare(b.name));
+    for (const t of staggerOrder) {
+      const parts = t.lunchParts ?? (t.lunchMinutes > 0 ? 1 : 0);
+      const partMinutes = t.lunchPartMinutes ?? t.lunchMinutes;
+      if (parts <= 0 || partMinutes <= 0) continue;
+      for (const day of taskDays(lunchTask, t)) {
+        const have = () => onDayCount(lunchTask, day, t.id);
+        while (have() < parts) {
+          const done = placeTask(lunchTask, t, day, have(), parts, staggerOrder.indexOf(t), staggerOrder.length, partMinutes);
+          if (!done) break;
+          placed.push(withId(done));
+        }
+        if (have() < parts) {
+          const probe: PlanBlock = { branchId, dayOfWeek: day, startMinute: t.workStartMinute!, durationMinutes: partMinutes, teacherId: t.id, assignedTeacherIds: [], subjectId: null, taskId: lunchTask.id, classroomId: null };
+          // Try every 15 minutes in the lunch times: one reason everywhere is worth saying; mixed reasons mean no free time.
+          const windows = lunchTask.windows?.length ? lunchTask.windows : [{ start: t.workStartMinute!, end: t.workEndMinute! }];
+          const reasons = new Set<string>();
+          for (const w of windows) {
+            for (let m = Math.max(w.start, t.workStartMinute!); m + partMinutes <= Math.min(w.end, t.workEndMinute!); m += 15) {
+              const r = placementProblems({ ...probe, startMinute: m }, all(), ctx)[0];
+              if (r) reasons.add(r);
+            }
+          }
+          lunchUnplaced.push({ teacherId: t.id, teacherName: t.name, day, placed: have(), parts, partMinutes,
+            reason: reasons.size === 1 ? [...reasons][0] : 'No free time for it inside the lunch times.' });
+        }
+      }
+    }
+  }
+  for (const task of [...(ctx.tasks?.values() ?? [])].filter(k => k.id !== lunchTask?.id && (k.timesPerWeek || k.timesPerDay) && k.autoPlanned).sort((a, b) => a.name.localeCompare(b.name))) {
     // Times a day (blank = once) on that many days a week (blank = every allowed day).
     const perDay = task.timesPerDay ?? 1;
     const groups = task.requiredForAll ? branchTeachers.map(t => [t]) : [branchTeachers];
@@ -370,5 +410,5 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     }
     return out;
   };
-  return { placed, unplaced, load, completed, missedOf };
+  return { placed, unplaced, load, completed, missedOf, lunchUnplaced };
 }

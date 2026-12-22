@@ -3105,6 +3105,26 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/teachers/:teacherId/strengths/moments",
+          "middleware": [
+            "authMiddleware",
+            "strengthsReader()"
+          ],
+          "handler": "getMoments",
+          "controller": "strengths.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/strengths",
+          "middleware": [
+            "authMiddleware",
+            "strengthsReader()"
+          ],
+          "handler": "getStrengths",
+          "controller": "strengths.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/points/board-photos/:teacherId/:photoId/:exp/:sig",
           "middleware": [
             "authMiddleware",
@@ -4581,13 +4601,53 @@ export const ARCHITECTURE: Architecture = {
           "controller": "staff-onboarding.controller"
         },
         {
-          "method": "PATCH",
-          "path": "/api/teachers/:teacherId/onboarding",
+          "method": "GET",
+          "path": "/api/staff-onboarding/:teacherId",
           "middleware": [
             "authMiddleware",
             "wholeSchoolHr()"
           ],
-          "handler": "saveStaffOnboarding",
+          "handler": "getStaffOnboardingPage",
+          "controller": "staff-onboarding.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/teachers/:teacherId/onboarding/tick",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "tickHrTask",
+          "controller": "staff-onboarding.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/teachers/:teacherId/my-onboarding/tick",
+          "middleware": [
+            "authMiddleware",
+            "selfOrTeam()"
+          ],
+          "handler": "tickOwnTask",
+          "controller": "staff-onboarding.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/onboarding/mark-all",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "markAllDone",
+          "controller": "staff-onboarding.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/onboarding/update-steps",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "updateToLatestSteps",
           "controller": "staff-onboarding.controller"
         },
         {
@@ -4598,16 +4658,6 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "completeStaffOnboarding",
-          "controller": "staff-onboarding.controller"
-        },
-        {
-          "method": "PUT",
-          "path": "/api/teachers/:teacherId/onboarding/own-steps",
-          "middleware": [
-            "authMiddleware",
-            "wholeSchoolHr()"
-          ],
-          "handler": "saveOwnOnboardingSteps",
           "controller": "staff-onboarding.controller"
         },
         {
@@ -4627,17 +4677,7 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware",
             "selfOrTeam()"
           ],
-          "handler": "getMyOnboarding",
-          "controller": "staff-onboarding.controller"
-        },
-        {
-          "method": "PUT",
-          "path": "/api/teachers/:teacherId/my-onboarding",
-          "middleware": [
-            "authMiddleware",
-            "selfOrTeam()"
-          ],
-          "handler": "tickMyOnboarding",
+          "handler": "getMyOnboardingPage",
           "controller": "staff-onboarding.controller"
         }
       ]
@@ -5609,6 +5649,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "placeholders.controller",
       "services": [
+        "lunchParts.logic",
         "planner.service",
         "rules.logic"
       ],
@@ -5649,6 +5690,7 @@ export const ARCHITECTURE: Architecture = {
       "id": "planner.controller",
       "services": [
         "branches.service",
+        "lunchParts.logic",
         "orgStructure.logic",
         "performanceScope.service",
         "plannedWhere.logic",
@@ -5705,6 +5747,7 @@ export const ARCHITECTURE: Architecture = {
         "pointsStaff.service",
         "pointsStandings.service",
         "staffAccess.service",
+        "strengths.service",
         "userNames.service"
       ],
       "controllers": [],
@@ -6014,6 +6057,9 @@ export const ARCHITECTURE: Architecture = {
         "checklist.logic",
         "notifications.logic",
         "notifications.service",
+        "onboardingDates.logic",
+        "onboardingSteps.logic",
+        "staffAccess.service",
         "staffOnboarding.service"
       ],
       "controllers": [],
@@ -6078,6 +6124,14 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "Teacher"
       ]
+    },
+    {
+      "id": "strengths.controller",
+      "services": [
+        "strengths.service"
+      ],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "students.controller",
@@ -6383,6 +6437,18 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "onboardingDates.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "onboardingSteps.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "operatingCost.service",
       "services": [],
       "controllers": [],
@@ -6560,6 +6626,7 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "PointsTransaction",
+        "PointsTransactionChange",
         "Teacher"
       ]
     },
@@ -6981,6 +7048,22 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "Position",
         "StoredImage"
+      ]
+    },
+    {
+      "id": "strengths.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "strengths.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsTransaction",
+        "Teacher",
+        "User"
       ]
     },
     {

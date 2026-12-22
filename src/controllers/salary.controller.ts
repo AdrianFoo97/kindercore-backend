@@ -462,9 +462,10 @@ async function teachersWithSalary(onlyTeacherId?: string) {
         breakdown = { basic, levelIncentive: levelInc, allowances, totalAllowances };
       }
 
-      // Not the teaching set-up: that's planners' only (ADR 0051), and pay doesn't use it.
+      // Not the teaching set-up: that's planners' only (ADR 0051), and pay doesn't use it — nor the lunch break (ADR 0053).
+      const { lunchBreakMinutes: _lunch, ...payRow } = withoutTeachingSetUp(withoutOnboardingLists(t));
       return {
-        ...withoutTeachingSetUp(withoutOnboardingLists(t)),
+        ...payRow,
         level: effectiveLevel,
         positionId: effectivePositionId,
         position: effectivePositionId ? posMap.get(effectivePositionId) ?? null : null,

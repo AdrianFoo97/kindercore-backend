@@ -11,10 +11,11 @@ import {
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
-  boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, wholeSchoolHr,
+  boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, strengthsReader, wholeSchoolHr,
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
+import { getMoments, getStrengths } from '../controllers/strengths.controller.js';
 import {
   approveRequest, declineRequest, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
 } from '../controllers/pointsRequests.controller.js';
@@ -46,6 +47,9 @@ pointsRouter.get('/points/staff', authMiddleware, pointsReader(), asyncHandler(l
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
 pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
+// My strengths (FB-116; ADR 0052): the person, those above them in the line, whole-school HR, admins.
+pointsRouter.get('/teachers/:teacherId/strengths/moments', authMiddleware, strengthsReader(), asyncHandler(getMoments));
+pointsRouter.get('/teachers/:teacherId/strengths', authMiddleware, strengthsReader(), asyncHandler(getStrengths));
 // A photo on the Leaderboard: signed in, and only by the link the board gave this same account (BR-PTS-58; ADR 0038).
 pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, boardPhotoLink(), asyncHandler(getBoardPhoto));
 pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, selfOrTeam(), asyncHandler(listTransactions));

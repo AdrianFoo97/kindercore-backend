@@ -377,12 +377,13 @@ export function appraisalSignOffMessage(a: { id: string; teacherName: string; fo
   };
 }
 
-export function onboardingSelfDoneMessage(s: { name: string }): NotificationMessage {
+export function onboardingSelfDoneMessage(s: { id: string; name: string }): NotificationMessage {
   return {
     kind: 'ONBOARDING_SELF_DONE',
     title: clip(`${s.name} finished their onboarding checklist`, 191),
     body: 'Ready for HR to complete their onboarding',
-    link: '/hr/onboarding',
+    // Opens that joiner's page (BR-ONB-46).
+    link: `/hr/onboarding/${encodeURIComponent(s.id)}`,
   };
 }
 

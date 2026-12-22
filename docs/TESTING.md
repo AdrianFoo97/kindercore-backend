@@ -66,7 +66,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`, `startup.pointsRequests.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`, `startup.pointsRequests.test.ts`, `startup.lunchBreak.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
 - **Two saves at the same moment** are ordered by the database, never by a pause: `waitingOrDone(request)` (`lockWaits.ts`) returns once a
@@ -817,8 +817,9 @@ are saved). `mariadbLocks` reads the source: `retryOnDeadlock(` is called only i
 source rule tells it from a by-id lock that is safe under READ COMMITTED); MariaDB itself (its `@@tx_isolation`, ER_CHECKREAD under
 REPEATABLE READ with snapshot isolation on) — no test database is MariaDB.
 
-A teacher's teaching set-up is planners' only (FB-123; ADR 0051; AC-PLAN-60, 114 to 120): backend `planner.teachingSetUp` (HTTP:
-no allowed subjects, classes or lunch break on any row HR, a Team Lead or Finance receive, their own included, nor on payroll's rows;
+A teacher's teaching set-up is planners' only (FB-123; ADR 0051; AC-PLAN-60, 114 to 120 — since FB-126 / ADR 0053 the lunch *split* is in
+the set-up and the lunch *length* is HR's, with working hours): backend `planner.teachingSetUp` (HTTP:
+no allowed subjects, classes or lunch split on any row HR, a Team Lead or Finance receive, their own included, nor on payroll's rows;
 HR's change to any of the three refused in the server's words before any other check, an unchanged re-send passing; an HR branch
 change re-matching subjects by name — both, one, none matching (kept, never "any"), "any" left alone; new staff on any / any / the
 default lunch, the reply without pay for HR without pay), `planner.planAccess` (the class and subject lists refused to every HR
@@ -848,3 +849,30 @@ Staff Timetable → By class opens on the class taught now or next (operations-p
 (`classNowOrNext`, with a fixed `now`), `timetableByClass` (the page: which class, that it's held through the clock, a republish and a
 failed load, and that a picked class wins) and backend `staffTimetable` (each block's `classId`). `timetableByClass` fakes `Date` and
 `setInterval` only, so `vi.advanceTimersByTime` moves the clock and the page's own ticks while `waitFor` still runs.
+
+The batch of 2026-12-22 (one test round; ADR 0047, FB-116, FB-124, FB-127, FB-109, FB-126):
+- **Sent twice counts once (ADR 0047; AC-PTS-249):** backend `hr.pointsSentTwice` (a grant, a deduction and a redeem sent twice, also at the
+  same moment, count once; other points / reason / reward / someone else's id refused without saying what it was; removed / cancelled
+  earlier sends); `hr.pointsRedeemPrice` (HR's price change while a redeem waits at the lock is now refused with the new price, nothing
+  spent — the check moved after the lock). Frontend `requestIds`, `grantPointsModal`, `deductPointsModal`, `rewardsRedeem`, `redeemRefused`.
+- **My strengths (FB-116; ADR 0052):** backend unit `strengths.logic` (levels, ordering, removed values last, ties), `hr.strengths` (who may
+  read, leavers without a badge, `knownFor` on the board); frontend `strengthsScreens` (the page, the Home row, the staff record section),
+  `leaderboardPage` ("Known for …").
+- **Working hours HR's only (FB-124), Staff to plan by branch id (FB-127):** `planner.lunchBreak` (`canEditRecord` per person, false on
+  name-only rows), `security.teamAccess` / `security.httpMatrix` (`canEditRecord` keys), `planner.staffToPlan` (`branchIds`, a gone branch
+  dropped); frontend `plannerControls`, `plannerStaffToPlanEntry`, `staffToPlan`, `staffToPlanModal`.
+- **Onboarding by week / month (FB-109; ADR 0043):** backend unit `onboardingDates.logic`, `onboardingSteps.logic`, `checklist.logic` (When);
+  integration `hr.staffOnboarding` (the stale-key 409 — proved able to fail — ticks at the same moment, COMPLETED / LEFT refusals, mark-all,
+  update-steps, complete, start), `security.onboardingLists`, `notifications.events` (the "finished" bell once). Frontend `onboardingPeriods`,
+  `onboardingPeriodList`, `onboardingMine`, `onboardingPersonPage` (counts follow without a re-sort, `list` invalidated `exact: true`),
+  `onboardingChecklistEditor`, `batchRoutes`.
+- **Lunch break (FB-126; ADR 0053; AC-PLAN-125 to 141):** backend unit `lunchParts.logic` (incl. the browser-copy parity), `plannerLunchRules`;
+  integration `planner.lunchBreak` (undo / redo with `restore` vs a bulk apply — proved able to fail both ways), `startup.lunchBreak`,
+  `planner.teachingSetUp`, `planner.planAccess`, `security.ownership`. Frontend `plannerLunch`, `plannerLunchScreens`,
+  `plannerPlaceholderLunch`, `plannerDetails`, `plannerDetailsModal`, `taskEditor`, `editTeacherTeachingSetUp`, `workingDaySettingsPage`, `settingsNav`.
+- **Order-dependency fixed:** `planner.teachingSetUp` signed in before clearing staff rows; a resigned `t-lee` left by the points files gave a
+  403 STAFF_LEFT at sign-in in the full run. Its `beforeAll` now clears users and staff first.
+- **Not tested:** HR's onboarding list page (`StaffOnboardingPage`: the summary columns on screen — the server's summary is tested); the
+  person page's 500 "Couldn't load" + Retry (the page retries 3 times with back-off, ~7 s in jsdom); the person page's WhatsApp menu item;
+  the Home card inside `TeacherHomePage` (tested on its own); My strengths' infinite "load more" moments; the EditTeacherPage strengths tab
+  wiring (the section is tested on its own); `FormModal`'s notice beside a destructive button; a 44 px tap target's real size (jsdom has no layout).

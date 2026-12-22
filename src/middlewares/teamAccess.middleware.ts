@@ -79,6 +79,19 @@ export async function isWholeSchoolHr(req: Request): Promise<boolean> {
   return modules.has(MODULES.HR) && views.has(SEE_ALL_STAFF_VIEW);
 }
 
+/**
+ * Someone's strengths (FB-116; BR-PTS-195; ADR 0052): the person; and, view-only, those who may see their points — anyone
+ * above them in the reporting line, whole-school HR and admins. Not planners, not colleagues.
+ */
+export function strengthsReader(param = 'teacherId') {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isOwnTeacher(req, param) || (await isWholeSchoolHr(req))) { next(); return; }
+    const me = req.user?.teacherId;
+    if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
+    res.status(403).json({ message: OUTSIDE_TEAM });
+  };
+}
+
 /** The school-wide HR desks (recruitment, new staff, onboarding, the reward workbench): HR with Whole-school HR. */
 export function wholeSchoolHr() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {

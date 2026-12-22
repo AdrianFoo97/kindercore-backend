@@ -1,6 +1,6 @@
 # 0047. One confirm counts once: the screen picks the id of the points row, for redeems and grants alike
 
-- **Status:** Accepted (user, 2026-12-21: "adr-ok", relayed by the main session; design by the architect). **Not built.** No business rule covers it yet: BR-PTS-13 only says that tapping
+- **Status:** Accepted (user, 2026-12-21: "adr-ok", relayed by the main session; design by the architect). **Built 2026-12-22, not released** (server and screens both built and reviewed; the release-after piece 3 is still to come). No business rule covers it yet: BR-PTS-13 only says that tapping
   Redeem twice charges once. Needs 0044's pieces 4 and 4b. Follows 0004, 0006, 0037 and 0044. Changes nothing in 0045.
 - **Recorded:** 2026-12-21
 
@@ -54,8 +54,14 @@ The lookup is one function beside the ledger lock. `redeemReward` and `writeGran
 
 ### The screen keeps an id until it is used
 - One small helper makes and keeps the ids, in `sessionStorage` (in memory if that is blocked). The key holds the signed-in
-  account and what the send is for: the reward, or the person receiving the points. So the id survives leaving the page to
-  check, and a reload.
+  account and what the send is for, as one of three purposes: `redeem:<teacherId>:<rewardId>`, `grant:<teacherId>` and
+  `deduct:<teacherId>`. **Grant and Deduct keep separate ids for the same person**, never one id for both pop-ups. So the id
+  survives leaving the page to check, and a reload.
+  - *Wording fixed 2026-12-22* (the main session, after the code review). The mechanism is unchanged; this only makes the key
+    exact. An earlier reading, one id per person for both pop-ups, would have needed Grant to say "Your earlier deduction from
+    X…" and Deduct "Your earlier grant to X…". With separate ids neither can happen, so those words are gone. A repeated grant
+    is always a grant and a repeated deduction always a deduction, and neither pop-up can give or take twice.
+  - **Still to change to match:** `kindercore-frontend/docs/UI-CONVENTIONS.md` §5 "Sent twice" (the designer's).
 - **An id is thrown away only when the server says it was used:** 200, 201, `ALREADY_SENT` or `REQUEST_ID_USED`. After no answer,
   a 5xx or any other refusal, the next confirm sends the same one. A send delayed on the network is then caught too.
 - On `repeated: true` or `ALREADY_SENT` the screen says the earlier one went through and nothing more was spent or given. If the

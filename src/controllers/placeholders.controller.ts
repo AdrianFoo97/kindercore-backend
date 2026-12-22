@@ -6,6 +6,8 @@ import { db } from '../db/client.js';
 import { placeholderTeachers, scheduleBlocks } from '../db/schema.js';
 import { applyBlockChanges, type BlockData } from '../services/planner/planner.service.js';
 import { MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
+import { MAX_LUNCH_PARTS, lunchPartsProblem } from '../services/planner/lunchParts.logic.js';
+import { defaultLunchMinutes } from '../services/planner/planner.service.js';
 
 // Operations Planner → placeholder teachers: stand-ins for planning ahead
 // (a teacher not hired yet, "Teacher A"). They have what the planner needs —
@@ -33,6 +35,8 @@ const fields = {
   workEndMinute: z.number().int().min(0).max(1440),
   workDays: z.array(z.number().int().min(0).max(4)).min(1),
   lunchBreakMinutes: z.number().int().min(0).max(MAX_LUNCH_MINUTES).nullable().optional(),
+  // How many equal parts its lunch is planned in (ADR 0053); null / left out = one break.
+  lunchParts: z.number().int().min(1).max(MAX_LUNCH_PARTS).nullable().optional(),
 };
 const schema = z.object(fields).refine(d => d.workEndMinute > d.workStartMinute, { message: 'Working hours must end after they start.' });
 
@@ -45,15 +49,22 @@ export async function getPlaceholders(_req: Request, res: Response): Promise<voi
   res.json(rows.map(shape));
 }
 
+/** Why this placeholder's lunch split can't be saved with its length (its own, else the default) — or null. */
+async function lunchSplitProblem(d: { lunchBreakMinutes?: number | null; lunchParts?: number | null }): Promise<string | null> {
+  return lunchPartsProblem(d.lunchBreakMinutes ?? await defaultLunchMinutes(), d.lunchParts ?? 1);
+}
+
 export async function createPlaceholder(req: Request, res: Response): Promise<void> {
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const id = randomUUID();
   const d = parsed.data;
+  const lunchProblem = await lunchSplitProblem(d);
+  if (lunchProblem) { res.status(400).json({ message: lunchProblem }); return; }
   await db.insert(placeholderTeachers).values({
     id, name: d.name, color: d.color, branchIds: d.branchIds, allowedSubjectIds: d.allowedSubjectIds?.length ? d.allowedSubjectIds : null,
     allowedClassroomIds: d.allowedClassroomIds?.length ? d.allowedClassroomIds : null, workStartMinute: d.workStartMinute, workEndMinute: d.workEndMinute,
-    workDays: d.workDays, lunchBreakMinutes: d.lunchBreakMinutes ?? null, createdAt: new Date(),
+    workDays: d.workDays, lunchBreakMinutes: d.lunchBreakMinutes ?? null, lunchParts: d.lunchParts ?? 1, createdAt: new Date(),
   });
   const [row] = await db.select().from(placeholderTeachers).where(eq(placeholderTeachers.id, id));
   res.status(201).json(shape(row));
@@ -63,10 +74,21 @@ export async function updatePlaceholder(req: Request, res: Response): Promise<vo
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error' }); return; }
   const d = parsed.data;
+  // Checked only when the length or split changes, so HR changing the school default never blocks an unrelated save
+  // (the saved split is then planned as one break — ADR 0053).
+  const [saved] = await db.select({ lunchBreakMinutes: placeholderTeachers.lunchBreakMinutes, lunchParts: placeholderTeachers.lunchParts })
+    .from(placeholderTeachers).where(eq(placeholderTeachers.id, req.params.id));
+  if (!saved) { res.status(404).json({ message: 'That placeholder isn’t there any more.' }); return; }
+  const nextParts = d.lunchParts !== undefined ? d.lunchParts ?? 1 : saved.lunchParts ?? 1;
+  const lunchChanged = (d.lunchBreakMinutes ?? null) !== (saved.lunchBreakMinutes ?? null) || nextParts !== (saved.lunchParts ?? 1);
+  const lunchProblem = lunchChanged ? await lunchSplitProblem({ lunchBreakMinutes: d.lunchBreakMinutes, lunchParts: nextParts }) : null;
+  if (lunchProblem) { res.status(400).json({ message: lunchProblem }); return; }
   const r = await db.update(placeholderTeachers).set({
     name: d.name, color: d.color, branchIds: d.branchIds, allowedSubjectIds: d.allowedSubjectIds?.length ? d.allowedSubjectIds : null,
     allowedClassroomIds: d.allowedClassroomIds?.length ? d.allowedClassroomIds : null, workStartMinute: d.workStartMinute, workEndMinute: d.workEndMinute,
     workDays: d.workDays, lunchBreakMinutes: d.lunchBreakMinutes ?? null,
+    // Left out = keep the saved split (an older form doesn't send it).
+    ...(d.lunchParts !== undefined ? { lunchParts: d.lunchParts ?? 1 } : {}),
   }).where(eq(placeholderTeachers.id, req.params.id));
   if (!(r as unknown as [{ affectedRows: number }])[0]?.affectedRows) { res.status(404).json({ message: 'That placeholder isn’t there any more.' }); return; }
   const [row] = await db.select().from(placeholderTeachers).where(eq(placeholderTeachers.id, req.params.id));

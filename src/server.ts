@@ -23,6 +23,8 @@ import { ensureBranchIds } from './services/branches.service.js';
 import { ensureCoreValueIds } from './services/coreValues.service.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, onLeaderboardByCareerStep, isUnknownColumn, postponedAsCancelled, savedTimetableRepair, teacherForeignKeysIn, withoutPosition } from './db/migrationSql.logic.js';
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
+import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING } from './services/planner/rules.logic.js';
+import { lunchSplitsFor } from './services/planner/lunchParts.logic.js';
 import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
 import { malaysiaDate } from './services/staffAccess.service.js';
@@ -1701,6 +1703,14 @@ async function runMigrations() {
     // How often each rule and reward is used, for HR's Settings (ADR 0046): counted from the index alone.
     `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)`,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)`,
+    // Staff onboarding due times (ADR 0043): day 1 for someone given tasks after they started, and the reminder day.
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`onboardingTasksCreatedOn\` DATE NULL`,
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`onboardingRemindedOn\` DATE NULL`,
+    // The lunch break (ADR 0053): the one lunch task, and each teacher's split. lunchParts starts NULL so the split can be
+    // carried over once (below); that step then makes it NOT NULL DEFAULT 1, which marks it done.
+    `ALTER TABLE \`PlannerTask\` ADD COLUMN \`isLunch\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`Teacher\` ADD COLUMN \`lunchParts\` TINYINT NULL`,
+    `ALTER TABLE \`PlaceholderTeacher\` ADD COLUMN \`lunchParts\` TINYINT NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -1873,6 +1883,66 @@ async function runMigrations() {
           console.log(`[migrate] Leaderboard moved to a per-person setting: ${on.length} on, ${off} off`);
         } catch (e) {
           console.warn('[migrate] The Leaderboard couldn’t be moved to a per-person setting — trying again on the next start:', e);
+        }
+      }
+    }
+
+    // The lunch break (ADR 0053), once — while Teacher.lunchParts still allows NULL:
+    //  1. mark the lunch task, only when none is marked and exactly one task looks like one (doesn't use working time,
+    //     every teacher needs it); otherwise a planner marks it in the task editor;
+    //  2. carry each teacher's and placeholder's split over (BR-PLAN-106, "plan as before"): the marked task's own split
+    //     when its times a day × its length is their lunch length and that split is offered, else one break.
+    // Only NULL rows are written, then both columns become NOT NULL DEFAULT 1 — that marks it done, so a restart never
+    // redoes it and a planner's later choice is never overwritten. A failure is logged and the next start tries again.
+    {
+      const [[col]] = await conn.execute<any[]>(
+        "SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Teacher' AND COLUMN_NAME = 'lunchParts'",
+      );
+      if (col?.nullable === 'YES') {
+        try {
+          await conn.beginTransaction();
+          let marked: { name: string; timesPerDay: number | null; defaultDuration: number } | null = null;
+          let candidates: string[] = [];
+          const split = { teachers: 0, placeholders: 0 };
+          try {
+            const [tasks] = await conn.execute<any[]>('SELECT `id`, `name`, `isLunch`, `usesWorkTime`, `requiredForAll`, `timesPerDay`, `defaultDuration` FROM `PlannerTask` FOR UPDATE');
+            const already = tasks.filter((t: any) => !!t.isLunch);
+            const looksLike = tasks.filter((t: any) => !t.usesWorkTime && !!t.requiredForAll);
+            candidates = looksLike.map((t: any) => String(t.name));
+            if (already.length) marked = already[0];
+            else if (looksLike.length === 1) {
+              marked = looksLike[0];
+              await conn.execute('UPDATE `PlannerTask` SET `isLunch` = 1 WHERE `id` = ?', [looksLike[0].id]);
+            }
+            const [[def]] = await conn.execute<any[]>('SELECT `value` FROM `SystemSetting` WHERE `key` = ?', [LUNCH_SETTING]);
+            const n = Number(def?.value);
+            const defaultMinutes = def && Number.isFinite(n) && n >= 0 ? n : DEFAULT_LUNCH_MINUTES;
+            const carried = (own: number | null): number => {
+              const minutes = own ?? defaultMinutes;
+              const parts = marked?.timesPerDay ?? 0;
+              return parts > 1 && parts * Number(marked!.defaultDuration) === minutes && lunchSplitsFor(minutes).includes(parts) ? parts : 1;
+            };
+            for (const [table, key] of [['Teacher', 'teachers'], ['PlaceholderTeacher', 'placeholders']] as const) {
+              const [rows] = await conn.execute<any[]>(`SELECT \`id\`, \`lunchBreakMinutes\` FROM \`${table}\` WHERE \`lunchParts\` IS NULL FOR UPDATE`);
+              const byParts = new Map<number, string[]>();
+              for (const r of rows) { const p = carried(r.lunchBreakMinutes); byParts.set(p, [...(byParts.get(p) ?? []), r.id]); }
+              for (const [p, ids] of byParts) {
+                await conn.execute(`UPDATE \`${table}\` SET \`lunchParts\` = ? WHERE \`id\` IN (${ids.map(() => '?').join(', ')})`, [p, ...ids]);
+                if (p > 1) split[key] += ids.length;
+              }
+            }
+            await conn.commit();
+          } catch (e) {
+            await conn.rollback();
+            throw e;
+          }
+          // Placeholders first: Teacher's column is the "done" marker, so it changes last.
+          await conn.execute('ALTER TABLE `PlaceholderTeacher` MODIFY `lunchParts` TINYINT NOT NULL DEFAULT 1');
+          await conn.execute('ALTER TABLE `Teacher` MODIFY `lunchParts` TINYINT NOT NULL DEFAULT 1');
+          console.log(marked ? `[migrate] Lunch task marked: ${marked.name}` : `[migrate] Lunch task: none marked (${candidates.length} candidates${candidates.length ? `: ${candidates.join(', ')}` : ''}) — mark one in Planner → Tasks`);
+          console.log(`[migrate] Lunch split carried over: ${split.teachers} staff and ${split.placeholders} placeholders in parts, the rest one break`);
+        } catch (e) {
+          console.warn('[migrate] The lunch break split couldn’t be carried over — trying again on the next start:', e);
         }
       }
     }

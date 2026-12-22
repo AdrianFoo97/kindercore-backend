@@ -10,6 +10,7 @@
 //     every branch — and a class can't have two things at once.
 
 import { notPlannedMessage, type NotPlannedReason } from './plannerStaff.logic.js';
+import { lunchShape } from './lunchParts.logic.js';
 
 export interface PlanTeacher {
   id: string;
@@ -27,6 +28,9 @@ export interface PlanTeacher {
   workDays: number[];
   /** Their lunch break (theirs, or the default) — not bookable time. */
   lunchMinutes: number;
+  /** How their lunch is planned (ADR 0053): this many parts a working day, each this long (lunchParts.logic's lunchPlanOf). */
+  lunchParts?: number;
+  lunchPartMinutes?: number;
   /** A stand-in for planning ahead — Auto-plan uses real teachers first. */
   placeholder?: boolean;
 }
@@ -71,6 +75,8 @@ export interface PlanTask {
   windows?: { start: number; end: number }[];
   /** At most this many doing it at once (at this branch); null / absent = no limit. */
   maxAtOnce?: number | null;
+  /** The lunch break (ADR 0053): each teacher's lunch parts are its blocks. At most one task. */
+  isLunch?: boolean;
 }
 
 export interface PlanContext {
@@ -83,6 +89,8 @@ export interface PlanContext {
   branches?: Map<string, PlanBranch>;
   /** Staff with a record the Planner doesn't plan, with why (BR-PLAN-62) — absent = only the generic refusal. */
   notPlanned?: Map<string, { name: string; reason: NotPlannedReason }>;
+  /** The task marked as the lunch break (ADR 0053); null / absent = none marked, so lunch is only a budget. */
+  lunchTaskId?: string | null;
 }
 
 export interface PlanBranch { name: string; openDays: number[]; openMinute: number | null; closeMinute: number | null }
@@ -249,6 +257,8 @@ export function taskProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext
     if (atOnce >= task.maxAtOnce) return [`Only ${task.maxAtOnce} can have ${task.name} at the same time.`];
   }
   // How often: `timesPerDay` (blank = once) on `timesPerWeek` days a week (blank = every allowed day). Neither set = any number.
+  // The lunch task's own counts are ignored: each teacher's parts are its blocks (ADR 0053; lunchPartProblems).
+  if (task.id === ctx.lunchTaskId) return [];
   if (!task.timesPerDay && !task.timesPerWeek) return [];
   const perDay = task.timesPerDay ?? 1;
   const daysAllowed = task.timesPerWeek ?? (task.days.length || 5);
@@ -303,4 +313,90 @@ export function lunchProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContex
     if (booked + b.durationMinutes > teachableMinutes(t)) out.push(`${t.name} would have no time for lunch on ${DAY[b.dayOfWeek] ?? 'that day'}.`);
   }
   return out;
+}
+
+// ── Lunch in parts (FB-126; ADR 0053) — placement rules only ─────────────────────────────────────────────────────────
+// Hard where a block is placed or moved (placementProblems), never on blocks already in the week: a saved lunch block
+// that no longer fits the split is only flagged (lunchMismatches), and Publish still works (user, 2026-12-22).
+
+const lunchTaskOf = (ctx: PlanContext) => (ctx.lunchTaskId ? ctx.tasks?.get(ctx.lunchTaskId) : undefined);
+const lunchOf = (t: PlanTeacher) => ({ parts: t.lunchParts ?? (t.lunchMinutes > 0 ? 1 : 0), partMinutes: t.lunchPartMinutes ?? t.lunchMinutes });
+
+/** A block of the lunch task: one teacher, their part's length, and no more than their parts that day (every branch). */
+export function lunchPartProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] {
+  const task = lunchTaskOf(ctx);
+  if (!task || b.taskId !== task.id) return [];
+  const ids = teachersOn(b);
+  if (ids.length !== 1) return [`Each ${task.name} is one teacher’s.`];
+  const t = ctx.teachers.get(ids[0]);
+  if (!t) return [];
+  const { parts, partMinutes } = lunchOf(t);
+  if (parts <= 0) return [`${t.name} has no lunch break.`];
+  if (b.durationMinutes !== partMinutes) return [`${t.name}’s lunch is planned as ${lunchShape(parts, partMinutes)}.`];
+  const sameDay = others.filter(o => !sameBlock(o, b) && o.taskId === task.id && o.dayOfWeek === b.dayOfWeek && teachersOn(o).includes(t.id)).length;
+  if (sameDay >= parts) return [parts === 1 ? `${t.name} already has lunch on ${DAY[b.dayOfWeek] ?? 'that day'}.` : `${t.name} already has all ${parts} lunch parts on ${DAY[b.dayOfWeek] ?? 'that day'}.`];
+  return [];
+}
+
+/** How many parts of `partMinutes` still fit in this teacher's free time inside the lunch windows that day. */
+function lunchRoom(t: PlanTeacher, day: number, blocks: PlanBlock[], task: PlanTask, partMinutes: number): number {
+  if (t.workStartMinute == null || t.workEndMinute == null || partMinutes <= 0) return 0;
+  const windows = task.windows?.length ? task.windows : [{ start: t.workStartMinute, end: t.workEndMinute }];
+  const busy = blocks.filter(o => o.dayOfWeek === day && teachersOn(o).includes(t.id))
+    .map(o => ({ from: o.startMinute, to: o.startMinute + o.durationMinutes })).sort((a, b) => a.from - b.from);
+  let room = 0;
+  for (const w of windows) {
+    let from = Math.max(w.start, t.workStartMinute);
+    const to = Math.min(w.end, t.workEndMinute);
+    for (const x of busy) {
+      if (x.to <= from || x.from >= to) continue;
+      room += Math.floor(Math.max(0, x.from - from) / partMinutes);
+      from = Math.max(from, x.to);
+    }
+    room += Math.floor(Math.max(0, to - from) / partMinutes);
+  }
+  return room;
+}
+
+/**
+ * A working block may not take the last room for a teacher's unplaced lunch parts that day: after it, each part still to
+ * place must fit a free stretch of their hours inside the lunch task's times (every branch counts; BR-PLAN-105). Only a
+ * block that TAKES that room is refused — a day that already had no room isn't made unplannable by it.
+ */
+export function lunchFitProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] {
+  const task = lunchTaskOf(ctx);
+  if (!task || isBreak(b, ctx)) return [];
+  if (task.days.length && !task.days.includes(b.dayOfWeek)) return [];
+  const rest = others.filter(o => !sameBlock(o, b));
+  const out: string[] = [];
+  for (const id of teachersOn(b)) {
+    const t = ctx.teachers.get(id);
+    if (!t || t.workStartMinute == null || t.workEndMinute == null) continue;
+    if (t.workDays.length && !t.workDays.includes(b.dayOfWeek)) continue;
+    const { parts, partMinutes } = lunchOf(t);
+    if (parts <= 0) continue;
+    const placedParts = rest.filter(o => o.taskId === task.id && o.dayOfWeek === b.dayOfWeek && teachersOn(o).includes(id)).length;
+    const need = parts - placedParts;
+    if (need <= 0) continue;
+    const before = lunchRoom(t, b.dayOfWeek, rest, task, partMinutes);
+    const after = lunchRoom(t, b.dayOfWeek, [...rest, b], task, partMinutes);
+    if (before >= need && after < need) {
+      const where = task.windows?.length ? `between ${task.windows.map(w => `${time(w.start)}–${time(w.end)}`).join(' or ')}` : 'in their hours';
+      out.push(`That leaves ${t.name} no room for lunch on ${DAY[b.dayOfWeek] ?? 'that day'} (${need === parts ? lunchShape(parts, partMinutes) : `${need} more ${need === 1 ? 'part' : 'parts'} of ${partMinutes} min`} ${where}).`);
+    }
+  }
+  return out;
+}
+
+/** The lunch rules for a block being placed or moved (ADR 0053). */
+export const lunchPlacementProblems = (b: PlanBlock, others: PlanBlock[], ctx: PlanContext): string[] =>
+  [...lunchPartProblems(b, others, ctx), ...lunchFitProblems(b, others, ctx)];
+
+/**
+ * Everything wrong with PLACING or MOVING this block: every rule of `blockProblems`, plus the lunch placement rules.
+ * Use it wherever a block is written (one block, a swap, undo / redo's touched blocks, Auto-plan); never for blocks
+ * already in the week (loading, whole-week replace, copy-week, publish), which keep `blockProblems` (ADR 0053).
+ */
+export function placementProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] {
+  return [...blockProblems(b, others, ctx, opts), ...lunchPlacementProblems(b, others, ctx)];
 }

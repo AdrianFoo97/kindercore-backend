@@ -23,7 +23,7 @@ describe('Notifications — what each one says and where it opens', () => {
   it('opens the right place for appraisals, onboarding, facilities, the shopping list, guide reviews and bugs', () => {
     expect(appraisalSignOffMessage({ id: 'a1', teacherName: 'Tina', formName: 'Monthly EI', scoredByName: 'Sam' }))
       .toMatchObject({ title: 'Appraisal ready for sign-off: Tina', body: 'Monthly EI · scored by Sam', link: '/appraisals/a1' });
-    expect(onboardingSelfDoneMessage({ name: 'Tina' }).link).toBe('/hr/onboarding');
+    expect(onboardingSelfDoneMessage({ id: 't 1', name: 'Tina' }).link).toBe('/hr/onboarding/t%201');
     expect(facilityMessage({ title: 'Door won’t lock', location: 'Toilet', reportedByName: 'Tina' }).link).toBe('/operations/facilities');
     expect(itemRequestedMessage({ item: 'Glue sticks', quantity: 10, requestedByName: 'Tina' }).title).toBe('Item requested: Glue sticks × 10');
     expect(guideSuggestedMessage({ id: 'r1', title: 'Pick-up', byName: 'Tina', isNewGuide: false }).title).toBe('Guide change suggested: Pick-up');

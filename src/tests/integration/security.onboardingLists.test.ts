@@ -36,6 +36,7 @@ let finance: Caller;
 let lead: Caller;
 let hrManager: Caller;
 let admin: Caller;
+let colleague: Caller;
 
 beforeAll(async () => {
   await resetTables(staffJoinRequests, teacherAllowances, careerRecords, userAuthRoles, users, teachers, candidates, positions, departments, systemSettings);
@@ -49,6 +50,7 @@ beforeAll(async () => {
   ]);
   await db.insert(teachers).values([
     { id: 't-boss', name: 'Bea Boss', color: '#7c3aed', createdAt: NOW, updatedAt: NOW },
+    { id: 't-col', name: 'Cole Colleague', color: '#0ea5e9', createdAt: NOW, updatedAt: NOW },
     {
       id: JOINER, name: 'Joy Joiner', color: '#22c55e', reportsToTeacherId: 't-boss', onboardingCompleted: false,
       onboardingProgress: HR_LIST, selfOnboardingProgress: OWN_LIST, createdAt: NOW, updatedAt: NOW,
@@ -65,9 +67,10 @@ beforeAll(async () => {
     await activeUser({ id: 'u-mgr', email: 'mgr@kindertech.test', role: 'USER', authRoleId: 'builtin:HR_MANAGER' }),
     await activeUser({ id: 'u-fin', email: 'fin@kindertech.test', role: 'USER', authRoleId: 'builtin:FINANCE_MANAGER' }),
     await activeUser({ id: 'u-ada', email: 'ada@kindertech.test' }),
+    await activeUser({ id: 'u-col', email: 'col@kindertech.test', role: 'USER', teacherId: 't-col', authRoleId: 'builtin:TEACHER' }),
   ]);
   server = await startLiveServer();
-  [joiner, hr, finance, admin, lead, hrManager] = await Promise.all(['joy', 'hr', 'fin', 'ada', 'lead', 'mgr'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
+  [joiner, hr, finance, admin, lead, hrManager, colleague] = await Promise.all(['joy', 'hr', 'fin', 'ada', 'lead', 'mgr', 'col'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
 }, 120_000);
 afterAll(async () => { await server?.close(); await pool.end(); });
 
@@ -173,18 +176,64 @@ describe('Onboarding lists — HR’s checklist in Settings', () => {
 });
 
 describe('Onboarding lists — the requests that are for them', () => {
-  it('still gives HR both lists on HR → Onboarding, which the joiner can’t open', async () => {
+  const tasksOf = (page: { groups: { tasks: { task: string; done: boolean; list: string }[] }[] }) =>
+    page.groups.flatMap(g => g.tasks.map(t => ({ task: t.task, done: t.done, list: t.list })));
+
+  it('gives HR both lists on the joiner’s page, never on HR → Onboarding’s list, and the joiner can open neither', async () => {
     const rows = await get(hr, '/api/staff-onboarding') as Row[];
-    expect(rows.find(r => r.id === JOINER)).toMatchObject({ name: 'Joy Joiner', onboardingProgress: HR_LIST, selfOnboardingProgress: OWN_LIST });
+    expect(rows.find(r => r.id === JOINER)).toMatchObject({ name: 'Joy Joiner' });
+    expectNoLists(rows, 'HR’s onboarding list');
+    const page = await get(hr, `/api/staff-onboarding/${JOINER}`);
+    expect(tasksOf(page).sort((a, b) => a.task.localeCompare(b.task))).toEqual([
+      ...HR_LIST.map(t => ({ ...t, list: 'hr' })), ...OWN_LIST.map(t => ({ ...t, list: 'own' })),
+    ].sort((a, b) => a.task.localeCompare(b.task)));
     expect((await joiner.call('GET', '/api/staff-onboarding')).status).toBe(403);
+    expect((await joiner.call('GET', `/api/staff-onboarding/${JOINER}`)).status).toBe(403);
   });
 
-  it('still gives the joiner their own list on My onboarding, and only that, also after a tick or when HR opens it', async () => {
+  it('gives the joiner their own list on My onboarding, and only that, also after a tick or when HR opens it (AC-ONB-14)', async () => {
     const path = `/api/teachers/${JOINER}/my-onboarding`;
-    expect(await get(joiner, path)).toEqual({ tasks: OWN_LIST });
-    expect(await get(hr, path)).toEqual({ tasks: OWN_LIST });
-    const ticked = OWN_LIST.map(t => ({ ...t, done: true }));
-    expect(await joiner.call('PUT', path, { done: [true, true] })).toEqual({ status: 200, body: { tasks: ticked } });
-    expect(await get(joiner, path)).toEqual({ tasks: ticked });
+    const mine = await get(joiner, path);
+    expect(tasksOf(mine)).toEqual(expect.arrayContaining(OWN_LIST.map(t => ({ ...t, list: 'own' }))));
+    expect(tasksOf(mine)).toHaveLength(OWN_LIST.length);
+    expectNoLists({ ...mine, groups: [] }, 'My onboarding apart from its tasks');
+    expect(JSON.stringify(mine)).not.toContain(HR_LIST[0].task);
+    expect(tasksOf(await get(hr, path))).toEqual(tasksOf(mine));
+    const index = OWN_LIST.findIndex(t => !t.done);
+    const ticked = await joiner.call('PUT', `${path}/tick`, { index, done: true, stepsKey: mine.stepsKey });
+    expect(ticked).toEqual({ status: 200, body: { ok: true } });
+    const after = await get(joiner, path);
+    expect(tasksOf(after).every(t => t.done)).toBe(true);
+    expect(JSON.stringify(after)).not.toContain(HR_LIST[0].task);
+  });
+});
+
+describe('Onboarding lists — who may do what (staff-onboarding.md BR-ONB-21, 22, 25)', () => {
+  it('refuses the joiner and a Team Lead (HR for their team only) HR’s page and every HR action, and changes nothing (AC-ONB-13, 17)', async () => {
+    const [before] = await db.select().from(teachers).where(eq(teachers.id, JOINER));
+    const hrOnly: [string, string, unknown?][] = [
+      ['GET', `/api/staff-onboarding/${JOINER}`],
+      ['PUT', `/api/teachers/${JOINER}/onboarding/tick`, { index: 0, done: true, stepsKey: 'x' }],
+      ['POST', `/api/teachers/${JOINER}/onboarding/mark-all`, { list: 'own' }],
+      ['POST', `/api/teachers/${JOINER}/onboarding/update-steps`, { lists: ['own'] }],
+      ['POST', `/api/teachers/${JOINER}/onboarding/complete?force=true`],
+      ['POST', `/api/teachers/${JOINER}/onboarding/start`],
+    ];
+    for (const [who, caller] of Object.entries({ joiner, 'Team Lead': lead })) {
+      for (const [method, path, body] of hrOnly) {
+        const r = await caller.call(method, path, body);
+        expect(r.status, `${who}: ${method} ${path}`).toBe(403);
+        expect(JSON.stringify(r.body), `${who}: ${path}`).not.toContain(HR_LIST[0].task);
+      }
+    }
+    const [after] = await db.select().from(teachers).where(eq(teachers.id, JOINER));
+    expect([after.onboardingProgress, after.selfOnboardingProgress, after.onboardingCompleted]).toEqual([before.onboardingProgress, before.selfOnboardingProgress, before.onboardingCompleted]);
+  });
+
+  it('refuses a colleague the joiner’s own list and its ticks, while the joiner and whole-school HR may open it', async () => {
+    const path = `/api/teachers/${JOINER}/my-onboarding`;
+    expect((await colleague.call('GET', path)).status).toBe(403);
+    expect((await colleague.call('PUT', `${path}/tick`, { index: 0, done: true, stepsKey: 'x' })).status).toBe(403);
+    for (const caller of [joiner, hrManager]) expect((await caller.call('GET', path)).status).toBe(200);
   });
 });

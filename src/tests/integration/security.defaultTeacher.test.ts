@@ -144,8 +144,13 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/points/requests/any/approve', { amount: 10 }],
     ['POST', '/api/points/requests/any/decline', { reason: 'No' }],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
-    // Rewriting a new joiner's own onboarding steps — even their own.
-    ['PUT', `/api/teachers/${ME.teacherId}/onboarding/own-steps`, { progress: [{ task: 'x', done: true }] }],
+    // A new joiner's onboarding — HR's page, ticking HR's tasks, "Mark all done", "Update to latest steps" and completing it
+    // are whole-school HR's, even on their own record (staff-onboarding.md BR-ONB-21, 25; AC-ONB-17).
+    ['GET', `/api/staff-onboarding/${ME.teacherId}`],
+    ['PUT', `/api/teachers/${ME.teacherId}/onboarding/tick`, { index: 0, done: true, stepsKey: 'x' }],
+    ['POST', `/api/teachers/${ME.teacherId}/onboarding/mark-all`, { list: 'own' }],
+    ['POST', `/api/teachers/${ME.teacherId}/onboarding/update-steps`, { lists: ['own'] }],
+    ['POST', `/api/teachers/${ME.teacherId}/onboarding/complete`],
     // Appraising with a form: running the schedule, and signing off someone else's.
     ['GET', '/api/appraisal-schedules'],
     ['GET', '/api/appraisal-schedules/created'],

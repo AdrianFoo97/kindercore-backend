@@ -9,6 +9,7 @@ import {
 } from '../db/schema.js';
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { boardPhoto, withBoardPhotos } from '../services/boardPhotos.service.js';
+import { knownForOf } from '../services/strengths.service.js';
 import {
   createEarningRule, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
   type MissingRmValue, type RuleSave,
@@ -25,7 +26,7 @@ import {
   COST_MAX, GRANT_MAX, RULE_MAX, RULE_MIN, firstVersions, isAdjustment, isRmValue, kindForAdjustment, pointsChangeRefusal,
   pointsRefusalOf, replayBalances,
 } from '../services/points.logic.js';
-import { computeBalance, lockTeacherLedger, type Refusal } from '../services/pointsLedger.service.js';
+import { REQUEST_ID, computeBalance, lockTeacherLedger, type Refusal } from '../services/pointsLedger.service.js';
 import { writeGrant } from '../services/pointsGrant.service.js';
 import { ensureTeacher, reasonField } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -203,7 +204,12 @@ export async function getStandings(req: Request, res: Response): Promise<void> {
   if (!(await ensureTeacher(teacherId, res))) return;
   const period = req.query.period === 'all' ? 'all' : 'current';
   const board = await standingsFor(teacherId, period, req.user!.teacherId === teacherId);
-  res.json(await withBoardPhotos(board, req.user!.id));
+  const withPhotos = await withBoardPhotos(board, req.user!.id);
+  // "Known for ⟨value⟩" on the podium, the rows and Your place — never on climbers (BR-PTS-196). Only the people the
+  // board shows; knownForOf leaves out anyone who has left (BR-PTS-197, 198). The ranking never reads it.
+  const knownFor = await knownForOf([...new Set([...withPhotos.rows, ...(withPhotos.me ? [withPhotos.me] : [])].map(p => p.teacherId))]);
+  const tag = <T extends { teacherId: string }>(p: T) => ({ ...p, knownFor: knownFor.get(p.teacherId) ?? null });
+  res.json({ ...withPhotos, rows: withPhotos.rows.map(tag), me: withPhotos.me && tag(withPhotos.me) });
 }
 
 /** One person's photo, by the link the board gave this viewer (boardPhotoLink checks it; ADR 0038). */
@@ -318,6 +324,8 @@ const grantSchema = z.object({
   label: z.string().min(1).max(191),
   ruleId: z.string().min(1).max(36).nullable().optional(),
   note: z.string().max(2000).nullable().optional(),
+  /** The screen's id for this grant (ADR 0047): sent again, it gives this one back instead of a second. */
+  requestId: z.string().regex(REQUEST_ID, 'Not a valid request id.').optional(),
 });
 
 export async function grantPoints(req: Request, res: Response): Promise<void> {
@@ -328,12 +336,14 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const { amount, label, ruleId = null, note = null } = parsed.data;
+  const { amount, label, ruleId = null, note = null, requestId } = parsed.data;
   // A name or nothing — never their email: HR's history shows it.
   const granter = { id: req.user!.id, email: req.user!.email, name: (await nameOf(req.user!.id, '')) || null };
-  const result = await db.transaction(tx => writeGrant(tx, { teacherId, amount, ruleId, label, note }, granter));
+  const result = await db.transaction(tx => writeGrant(tx, { teacherId, amount, ruleId, label, note, requestId }, granter));
   if ('status' in result) { res.status(result.status).json({ message: result.message, ...result.extra }); return; }
   const [created] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, result.id));
+  // Sent again: the row as it is now, and no second bell (ADR 0047).
+  if (result.repeated) { res.json({ ...created, repeated: true }); return; }
   await notifyOwner(tid => (amount > 0
     ? myPointsMessage({ teacherId: tid, amount, label: result.label, coreValues: result.coreValues.map(v => v.name) })
     : myPointsDeductedMessage({ teacherId: tid, amount: -amount, label: result.label })), { teacherId }, { actorUserId: req.user!.id });

@@ -89,7 +89,7 @@ describe('Redeeming at the price on the screen (BR-PTS-204)', () => {
     await expectNothingSpent();
   });
 
-  it('takes the price they agreed to when HR changes it in the very moment it’s being redeemed', async () => {
+  it('refuses with the new price, spending nothing, when HR changes it in the very moment it’s being redeemed — the price is checked after the wait (ADR 0047)', async () => {
     let redeeming!: Promise<Reply>;
     let answered = false;
     await db.transaction(async tx => {
@@ -101,7 +101,7 @@ describe('Redeeming at the price on the screen (BR-PTS-204)', () => {
       expect(answered, 'answered without waiting').toBe(false);
       await hr({ cost: 300 });
     });
-    const r = await redeeming;
-    expect([r.status, r.body.pointsSpent, await points()]).toEqual([201, 100, 100]);
+    expect(await redeeming).toEqual(PRICE('300'));
+    await expectNothingSpent();
   });
 });

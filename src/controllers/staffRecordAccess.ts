@@ -16,17 +16,21 @@ import { ALL_STAFF, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../service
 //  • planning rows → whoever may plan the timetable (BR-PLAN-53): the fields
 //    planning needs (PLANNING_FIELDS) — never phone, date of birth or pay.
 //  • everyone else gets colleagues' name + colour only.
-//  • teaching set-up (PLANNER_EDIT_FIELDS) → only planners and admins, on any row, their own included (ADR 0051).
+//  • teaching set-up (PLANNER_EDIT_FIELDS: subjects, classes, how lunch is split) → only planners and admins, on any row,
+//    their own included (ADR 0051, 0053). The lunch break's length is HR's, with working days and hours (ADR 0053).
 //  • pay fields  → only Admin, Finance, Analysis or "See pay & salaries".
 //  • personal edits → HR for their team; pay edits also need "See pay & salaries".
 export const FULL_ROW_MODULES = ['FINANCE', 'ANALYSIS'];
 /** What a planner sees of a colleague they can't see in full (BR-PLAN-53). */
 export const PLANNING_FIELDS = [
   'id', 'name', 'color', 'isActive', 'branchIds', 'allowedSubjectIds', 'allowedClassroomIds',
-  'workStartMinute', 'workEndMinute', 'workDays', 'lunchBreakMinutes',
+  'workStartMinute', 'workEndMinute', 'workDays', 'lunchBreakMinutes', 'lunchParts',
 ] as const;
-/** A teacher's teaching set-up: only a planner (or admin) sees or changes it, whoever else may read the record (BR-PLAN-90; ADR 0051). */
-export const PLANNER_EDIT_FIELDS: readonly string[] = ['lunchBreakMinutes', 'allowedSubjectIds', 'allowedClassroomIds'];
+/**
+ * A teacher's teaching set-up: only a planner (or admin) sees or changes it, whoever else may read the record (BR-PLAN-90;
+ * ADR 0051). How their lunch is split is here; its length is HR's (ADR 0053).
+ */
+export const PLANNER_EDIT_FIELDS: readonly string[] = ['lunchParts', 'allowedSubjectIds', 'allowedClassroomIds'];
 export const PAY_MODULES = ['FINANCE', 'ANALYSIS'];
 /** Pay on the staff record — hidden from anyone who can't see pay. */
 export const PAY_TEACHER_FIELDS = [
@@ -38,6 +42,8 @@ export const PAY_TEACHER_FIELDS = [
 export const PAY_EDIT_FIELDS: readonly string[] = [...PAY_TEACHER_FIELDS, 'positionId', 'level'];
 /** A teacher's working days and hours. */
 export const WORK_HOURS_FIELDS = ['workStartMinute', 'workEndMinute', 'workDays'] as const;
+/** Their work terms: working days, hours and the lunch break's length — HR's, never the Planner's (BR-PLAN-31, 100; ADR 0053). */
+export const WORK_TERMS_FIELDS = [...WORK_HOURS_FIELDS, 'lunchBreakMinutes'] as const;
 
 export const HR_ONLY_TEACHER_FIELDS = [
   'positionId', 'level', 'isFixedSalary', 'fixedSalaryAmount', 'salaryType', 'hourlyRate',
@@ -49,11 +55,19 @@ export const HR_ONLY_TEACHER_FIELDS = [
   'reportsToTeacherId',
   // Full- / part-time is their contract — and part-time weights profit share (payroll.service), so it changes pay.
   'employmentType',
-  // Working days and hours are their contract and set hourly pay (payroll.service) — HR only, never the Planner (BR-PLAN-31).
-  ...WORK_HOURS_FIELDS,
+  // Working days and hours are their contract and set hourly pay (payroll.service) — HR only, never the Planner (BR-PLAN-31);
+  // so is the lunch break's length (ADR 0053).
+  ...WORK_TERMS_FIELDS,
   // On the Leaderboard (ADR 0042) — and then only whole-school HR (planner.controller's updateTeacher).
   'onLeaderboard',
 ] as const;
+
+/**
+ * May this reader change this person's staff record — working days and hours included? HR with them in scope, or an
+ * admin (BR-PLAN-31, 97). The one rule: updateTeacher's refusal and the Planner's "Set working hours" both ask it.
+ */
+export const hrFor = (view: { hr: boolean; scope: Parameters<typeof inStaffScope>[0] }, teacherId: string) =>
+  view.hr && inStaffScope(view.scope, teacherId);
 
 /** What this person may see across staff records. */
 export async function staffViewOf(req: Request) {
@@ -119,8 +133,11 @@ export function comparable(v: unknown): unknown {
  * A staff row without its two onboarding checklists. HR's list is never sent to the new joiner it's about, so no staff
  * row carries either: Staff Onboarding and "My onboarding" have their own requests (ADR 0043). `onboardingCompleted` stays.
  */
-export function withoutOnboardingLists<T extends { onboardingProgress?: unknown; selfOnboardingProgress?: unknown }>(row: T) {
-  const { onboardingProgress: _hr, selfOnboardingProgress: _own, ...rest } = row;
+export function withoutOnboardingLists<T extends {
+  onboardingProgress?: unknown; selfOnboardingProgress?: unknown; onboardingTasksCreatedOn?: unknown; onboardingRemindedOn?: unknown;
+}>(row: T) {
+  // The lists, and the two onboarding dates that only the onboarding pages and reminders use.
+  const { onboardingProgress: _hr, selfOnboardingProgress: _own, onboardingTasksCreatedOn: _made, onboardingRemindedOn: _told, ...rest } = row;
   return rest;
 }
 

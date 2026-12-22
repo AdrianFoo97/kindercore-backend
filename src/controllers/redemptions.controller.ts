@@ -10,7 +10,7 @@ import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.servic
 import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import { nameOf } from '../services/userNames.service.js';
 import { ensureTeacher, reasonField } from './pointsShared.js';
-import { computeBalance, lockTeacherLedger, refuse, todayISO, type Refusal } from '../services/pointsLedger.service.js';
+import { REQUEST_ID, computeBalance, lockTeacherLedger, refuse, requestIdUsed, sentBefore, todayISO, type Refusal } from '../services/pointsLedger.service.js';
 
 // Rewards redeemed: the person's own list and one redemption, redeeming (the owner only), and HR moving one forward or
 // cancelling it (BR-PTS-14, 25, 39, 40; ADR 0037). Split from points.controller.ts at B9.
@@ -135,7 +135,12 @@ const redeemSchema = z.object({
   rewardId: z.string().min(1).max(36),
   /** The cost in the question they confirmed. Optional only so a page opened before this gets its own message. */
   cost: z.number().int().optional(),
+  /** The screen's id for this redeem's ledger row (ADR 0047): sent again, it gives this redemption back instead of a second. */
+  requestId: z.string().regex(REQUEST_ID, 'Not a valid request id.').optional(),
 });
+
+type Redeemed = { repeated: true; redemption: RedemptionRow }
+  | { repeated: false; redemption: RedemptionRow; who: { name: string | null; resignedAt: Date | null; isActive: boolean } };
 
 export async function redeemReward(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
@@ -145,24 +150,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [item] = await db.select().from(pointsRewardItems)
-    .where(eq(pointsRewardItems.id, parsed.data.rewardId));
-  if (!item || !item.active) { res.status(404).json({ message: 'It was taken off the list. Nothing was spent.' }); return; }
-  if (item.stock === 'out') { res.status(409).json({ message: 'It has just sold out. Nothing was spent.' }); return; }
-  // Nobody pays a price they didn't see (BR-PTS-204), and it isn't reported as too few points.
-  const { cost } = parsed.data;
-  if (cost === undefined) {
-    res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
-    return;
-  }
-  if (cost !== item.cost) {
-    res.status(409).json({
-      code: 'PRICE_CHANGED',
-      message: `The price changed to ${item.cost.toLocaleString('en-MY')} pts. Nothing was spent.`,
-    });
-    return;
-  }
-
+  const { rewardId, cost, requestId } = parsed.data;
   const now = new Date();
   const today = todayISO();
   const redemptionId = randomUUID();
@@ -171,34 +159,43 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   // The person themselves wrote this row (only the owner redeems): a name or nothing, never their email.
   const createdByName = (await nameOf(req.user!.id, '')) || null;
 
-  const who = await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx): Promise<Refusal | Redeemed> => {
     await lockTeacherLedger(tx, teacherId);
+    // Before every refusal below: a second send of a redeem that went through gets it back, as it is now (ADR 0047).
+    const before = requestId ? await sentBefore(tx, requestId, teacherId) : null;
+    if (before) {
+      const row = 'row' in before ? before.row : null;
+      if (!row || row.teacherId !== teacherId || row.kind !== 'redeemed' || !row.redemptionId) return requestIdUsed();
+      const [earlier] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, row.redemptionId));
+      return earlier && earlier.rewardId === rewardId ? { repeated: true, redemption: earlier } : requestIdUsed();
+    }
+    // The reward's checks are under the lock too, so a send that waited here sees what the one before it did.
+    const [item] = await tx.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, rewardId));
+    if (!item || !item.active) return refuse(404, 'It was taken off the list. Nothing was spent.');
+    if (item.stock === 'out') return refuse(409, 'It has just sold out. Nothing was spent.');
+    // Nobody pays a price they didn't see (BR-PTS-204), and it isn't reported as too few points.
+    if (cost === undefined) return refuse(409, 'This page is out of date. Reload it and try again.');
+    if (cost !== item.cost) {
+      return refuse(409, `The price changed to ${item.cost.toLocaleString('en-MY')} pts. Nothing was spent.`, { code: 'PRICE_CHANGED' });
+    }
     const { current } = await computeBalance(teacherId, tx);
-    if (current < item.cost) return null;
+    if (current < item.cost) return refuse(409, 'Your balance has changed. Nothing was spent.');
     // Read here, under the lock, so nothing after the commit can fail a redemption that was saved.
     const [person] = await tx.select({ name: teachers.name, resignedAt: teachers.resignedAt, isActive: teachers.isActive })
       .from(teachers).where(eq(teachers.id, teacherId));
 
-    await tx.insert(rewardRedemptions).values({
-      id: redemptionId,
-      teacherId,
-      rewardId: item.id,
-      label: item.label,
-      icon: item.icon,
-      pointsSpent: item.cost,
+    const redemption: RedemptionRow = {
+      id: redemptionId, teacherId, rewardId: item.id, label: item.label, icon: item.icon, pointsSpent: item.cost,
       // Its value today, or none if HR hasn't set one yet (BR-PTS-15, 26).
       rmValue: item.rmValue,
-      status: 'redeemed',
-      voucherCode: null,
-      redemptionCode,
-      instructions: null,
-      redeemedDate: today,
-      createdAt: now,
-      updatedAt: now,
-    });
+      status: 'redeemed', voucherCode: null, redemptionCode, instructions: null, redeemedDate: today, createdAt: now, updatedAt: now,
+      cancelReason: null, cancelledAt: null, cancelledByName: null, cancelledByUserId: null,
+      deliveredAt: null, deliveredByName: null, deliveredByUserId: null,
+    };
+    await tx.insert(rewardRedemptions).values(redemption);
 
     await tx.insert(pointsTransactions).values({
-      id: randomUUID(),
+      id: requestId ?? randomUUID(),
       teacherId,
       kind: 'redeemed',
       label: item.label,
@@ -212,23 +209,20 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       createdByName,
       createdAt: now,
     });
-    return person ?? { name: null, resignedAt: null, isActive: true };
+    return { repeated: false, redemption, who: person ?? { name: null, resignedAt: null, isActive: true } };
   });
-  if (!who) { res.status(409).json({ message: 'Your balance has changed. Nothing was spent.' }); return; }
+  if ('status' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
+  // Sent again: the redemption as it is now (cancelled stays cancelled), and HR isn't told twice (ADR 0047).
+  if (!('who' in outcome)) { res.json({ ...staffRedemptionView(req, outcome.redemption), repeated: true }); return; }
 
+  const { redemption, who } = outcome;
   // Whole-school HR is told, to deliver it — never the person who redeemed it (BR-PTS-24). notify never throws.
   await notify(rewardRedeemedMessage({
-    redemptionId, name: who.name ?? 'A staff member', label: item.label, points: item.cost,
+    redemptionId, name: who.name ?? 'A staff member', label: redemption.label, points: redemption.pointsSpent,
     lastWorkingDay: lastWorkingDayOf(who.resignedAt), hasLeft: !isCurrentStaff(who),
   }), { actorUserId: req.user!.id });
   // The reply is built from what was written, not read back, so a failed re-read can't turn a saved redemption into a 500.
-  const created: RedemptionRow = {
-    id: redemptionId, teacherId, rewardId: item.id, label: item.label, icon: item.icon, pointsSpent: item.cost, rmValue: item.rmValue,
-    status: 'redeemed', voucherCode: null, redemptionCode, instructions: null, redeemedDate: today, createdAt: now, updatedAt: now,
-    cancelReason: null, cancelledAt: null, cancelledByName: null, cancelledByUserId: null,
-    deliveredAt: null, deliveredByName: null, deliveredByUserId: null,
-  };
-  res.status(201).json(staffRedemptionView(req, created));
+  res.status(201).json(staffRedemptionView(req, redemption));
 }
 
 // HR fulfilment — move a redemption forward and attach the real voucher code / instructions (BR-PTS-14, 40).

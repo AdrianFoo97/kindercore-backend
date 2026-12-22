@@ -83,6 +83,12 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'The class list', path: '/api/planner/classrooms', allowed: ['admin'] },
   // The correction log — every grant corrected or removed, why and by whom (BR-PTS-36): not even the person themselves.
   { what: 'One person’s points correction log', path: `/api/teachers/${OWNER}/points/changes`, allowed: ['hr', 'admin'] },
+  // My strengths (ADR 0052; BR-PTS-195): the person, those above them in the line (none here), whole-school HR and admins.
+  { what: 'One person’s strengths — the values they were recognised for', path: `/api/teachers/${OWNER}/strengths`, allowed: ['owner', 'hr', 'admin'] },
+  { what: 'One person’s strength moments — each grant that carried a value', path: `/api/teachers/${OWNER}/strengths/moments`, allowed: ['owner', 'hr', 'admin'] },
+  // Staff onboarding (ADR 0043): HR's page about a joiner is whole-school HR's; their own list is theirs, and HR's.
+  { what: 'A new joiner’s onboarding page — HR’s tasks about them and their own', path: `/api/staff-onboarding/${OWNER}`, allowed: ['hr', 'admin'] },
+  { what: 'A new joiner’s own onboarding list', path: `/api/teachers/${OWNER}/my-onboarding`, allowed: ['owner', 'hr', 'admin'] },
   // HR's staff points list (B10): HR with "Grant points" or whole-school HR (the HR persona), and admins — both lists.
   { what: 'Every staff member’s points balance and last grant', path: '/api/points/staff', allowed: ['hr', 'admin'] },
   { what: 'The points of staff who have left', path: '/api/points/staff?left=1', allowed: ['hr', 'admin'] },
@@ -203,7 +209,8 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
   it('shows a teacher their colleagues by name only — never pay, phone or date of birth', async () => {
     const asTeacher = (await callers.teacher.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const olive = asTeacher.find(t => t.id === OWNER)!;
-    expect(Object.keys(olive).sort()).toEqual(['color', 'id', 'isActive', 'name']);
+    expect(Object.keys(olive).sort()).toEqual(['canEditRecord', 'color', 'id', 'isActive', 'name']);
+    expect(olive.canEditRecord).toBe(false);
     // HR-only-to-CHANGE fields; "isActive" (still working here) is shown to colleagues on purpose, for scheduling.
     for (const f of HR_ONLY_TEACHER_FIELDS.filter(f => f !== 'isActive')) expect(olive, f).not.toHaveProperty(f);
     // HR does see them — so the redaction is deliberate, not missing data.

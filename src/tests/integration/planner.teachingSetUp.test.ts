@@ -7,8 +7,9 @@ import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
-// A teacher's teaching set-up — what they may teach (allowed subjects and classes) and their lunch break — is Operation's
-// (FB-123; ADR 0051; operations-planner.md BR-PLAN-90 to 94, AC-PLAN-114 to 118), over real HTTP and the real login.
+// A teacher's teaching set-up — what they may teach (allowed subjects and classes) and how their lunch is split — is
+// Operation's (FB-123; ADR 0051, 0053; operations-planner.md BR-PLAN-90 to 94, AC-PLAN-114 to 118, 125), over real HTTP and
+// the real login. The lunch break's length is HR's, with working days and hours (FB-126; ADR 0053).
 // Only someone with "Plan the timetable" (or an admin) receives it or changes it; HR keeps its own fields. HR changing a
 // teacher's branches still moves their subjects to the same-name subjects at the new branches, on the server.
 //
@@ -17,15 +18,15 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 //   dir — HR Director (whole-school HR with pay)        lee — Team Lead (HR for his team: Mia)
 //   fin — Finance Manager (full rows, no HR, no planning)
 //   sam — Supervisor (plans), works at branch A          pia — Principal (HR and planning)      admin — an admin
-// Olive (t-olive) works at branch A, may teach Chinese and Math there, in class N1 only, with a 45-minute lunch break.
+// Olive (t-olive) works at branch A, may teach Chinese and Math there, in class N1 only, with a 60-minute lunch break planned in two parts.
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const A = 'branch-a';
 const B = 'branch-b';
 const C = 'branch-c';
-const SET_UP = ['allowedClassroomIds', 'allowedSubjectIds', 'lunchBreakMinutes'];
-const ONLY_PLANNERS = 'Only someone who plans the timetable can change what a teacher may teach or their lunch break.';
-const OLIVE_SET_UP = { allowedSubjectIds: ['a-chinese', 'a-math'], allowedClassroomIds: ['a-n1'], lunchBreakMinutes: 45 };
+const SET_UP = ['allowedClassroomIds', 'allowedSubjectIds', 'lunchParts'];
+const ONLY_PLANNERS = 'Only someone who plans the timetable can change what a teacher may teach or how their lunch is split.';
+const OLIVE_SET_UP = { allowedSubjectIds: ['a-chinese', 'a-math'], allowedClassroomIds: ['a-n1'], lunchParts: 2 };
 
 const person = (id: string, name: string, branchIds: string[], more: Record<string, unknown> = {}) => ({
   id, name, color: '#7c3aed', branchIds: branchIds as never, isActive: true, reportsToTeacherId: null,
@@ -36,7 +37,7 @@ const person = (id: string, name: string, branchIds: string[], more: Record<stri
 const STAFF = [
   person('t-hrm', 'Hana HR', [A]), person('t-sam', 'Sam Supervisor', [A]), person('t-lee', 'Lee', [A]),
   person('t-mia', 'Mia', [A], { reportsToTeacherId: 't-lee' }),
-  person('t-olive', 'Olive', [A], { ...OLIVE_SET_UP, fixedSalaryAmount: 4321 }),
+  person('t-olive', 'Olive', [A], { ...OLIVE_SET_UP, lunchBreakMinutes: 60, fixedSalaryAmount: 4321 }),
   person('t-any', 'Andy Any', [A], { allowedSubjectIds: null, allowedClassroomIds: null, lunchBreakMinutes: null }),
 ];
 const SUBJECTS = [
@@ -53,7 +54,7 @@ const row = async (id: string) => (await db.select().from(teachers).where(eq(tea
 const list = (v: unknown) => (v == null ? null : [...(typeof v === 'string' ? JSON.parse(v) : v) as string[]].sort());
 const setUpOf = async (id: string) => {
   const r = await row(id);
-  return { allowedSubjectIds: list(r.allowedSubjectIds), allowedClassroomIds: list(r.allowedClassroomIds), lunchBreakMinutes: r.lunchBreakMinutes };
+  return { allowedSubjectIds: list(r.allowedSubjectIds), allowedClassroomIds: list(r.allowedClassroomIds), lunchParts: r.lunchParts };
 };
 const staffList = async (who: Who) => {
   const r = await as[who].call('GET', '/api/planner/teachers');
@@ -63,7 +64,8 @@ const staffList = async (who: Who) => {
 const setUpKeys = (r: Record<string, unknown>) => SET_UP.filter(k => k in r);
 
 beforeAll(async () => {
-  await resetTables(userAuthRoles, users);
+  // Staff rows another file left behind (a t-lee who has left) would refuse the sign-ins below: start from none.
+  await resetTables(userAuthRoles, users, careerRecords, teachers);
   const user = (who: Who, over: Partial<typeof users.$inferInsert>) =>
     activeUser({ id: `u-${who}`, email: `${who}@kindertech.test`, name: who, role: 'USER', ...over });
   await db.insert(users).values(await Promise.all([
@@ -97,14 +99,15 @@ afterAll(async () => {
 });
 
 describe('The teaching set-up — what HR receives (AC-PLAN-114)', () => {
-  it('sends HR, a Team Lead and Finance no allowed subjects, allowed classes or lunch break on any staff row — HR’s own row and full rows with pay included', async () => {
+  it('sends HR, a Team Lead and Finance no allowed subjects, allowed classes or lunch split on any staff row — HR’s own row and full rows with pay included — while HR sees the lunch length, with working hours', async () => {
     const lists = Object.fromEntries(await Promise.all((['hrm', 'dir', 'lee', 'fin'] as const).map(async who => [who, await staffList(who)] as const)));
     for (const [who, rows] of Object.entries(lists)) {
       for (const r of Object.values(rows)) expect(setUpKeys(r as Record<string, unknown>), `${who}: ${(r as { id: string }).id}`).toEqual([]);
     }
     // They are full rows still: HR's own record, whole-school HR's view of Olive (with pay for the HR Director), a Team Lead's team.
     expect(lists.hrm['t-hrm']).toMatchObject({ phone: '0123456789', workStartMinute: 480 });
-    expect(lists.hrm['t-olive']).toMatchObject({ phone: '0123456789', workStartMinute: 480, branchIds: [A] });
+    expect(lists.hrm['t-olive']).toMatchObject({ phone: '0123456789', workStartMinute: 480, lunchBreakMinutes: 60, branchIds: [A] });
+    expect(lists.lee['t-mia']).toMatchObject({ lunchBreakMinutes: 30 });
     expect(lists.dir['t-olive']).toMatchObject({ fixedSalaryAmount: 4321 });
     expect(lists.lee['t-mia']).toMatchObject({ phone: '0123456789' });
     expect(lists.fin['t-olive']).toMatchObject({ fixedSalaryAmount: 4321 });
@@ -112,65 +115,79 @@ describe('The teaching set-up — what HR receives (AC-PLAN-114)', () => {
 
   it('sends the teaching set-up to a planner, the Principal and an admin — on colleagues’ rows and a planner’s own', async () => {
     for (const who of ['sam', 'pia', 'admin'] as const) expect((await staffList(who))['t-olive'], who).toMatchObject(OLIVE_SET_UP);
-    expect((await staffList('sam'))['t-sam']).toMatchObject({ allowedSubjectIds: ['a-math'], allowedClassroomIds: ['a-n1'], lunchBreakMinutes: 30, phone: '0123456789' });
+    expect((await staffList('sam'))['t-sam']).toMatchObject({ allowedSubjectIds: ['a-math'], allowedClassroomIds: ['a-n1'], lunchParts: 1, lunchBreakMinutes: 30, phone: '0123456789' });
   });
 
-  it('leaves the teaching set-up out of payroll’s staff rows and a person’s own pay record', async () => {
+  it('leaves the teaching set-up and the lunch length out of payroll’s staff rows and a person’s own pay record', async () => {
     for (const who of ['dir', 'fin', 'admin'] as const) {
       const r = await as[who].call('GET', '/api/salary/teachers');
       expect(r.status, who).toBe(200);
       const rows = r.body as Record<string, unknown>[];
       expect(rows.length, who).toBe(STAFF.length);
-      for (const t of rows) expect(setUpKeys(t), `${who}: ${t.id}`).toEqual([]);
+      for (const t of rows) expect([...setUpKeys(t), ...('lunchBreakMinutes' in t ? ['lunchBreakMinutes'] : [])], `${who}: ${t.id}`).toEqual([]);
       expect(rows.find(t => t.id === 't-olive'), who).toMatchObject({ fixedSalaryAmount: 4321 });
     }
     const own = await as.sam.call('GET', '/api/salary/teachers/t-sam');
     expect(own.status).toBe(200);
     expect(setUpKeys(own.body)).toEqual([]);
+    expect('lunchBreakMinutes' in own.body).toBe(false);
     expect(own.body).toMatchObject({ id: 't-sam', fixedSalaryAmount: 3200 });
   });
 });
 
 describe('The teaching set-up — what HR may change (AC-PLAN-115)', () => {
-  it('refuses whole-school HR, HR with pay, and a Team Lead for his own team any change to allowed subjects, allowed classes or the lunch break, in words — and nothing changes', async () => {
+  it('refuses whole-school HR, HR with pay, and a Team Lead for his own team any change to allowed subjects, allowed classes or the lunch split, in words — and nothing changes', async () => {
     const before = { olive: await row('t-olive'), mia: await row('t-mia') };
     for (const [who, id] of [['hrm', 't-olive'], ['dir', 't-olive'], ['lee', 't-mia']] as const) {
-      for (const body of [{ allowedSubjectIds: ['a-art'] }, { allowedSubjectIds: null }, { allowedClassroomIds: ['b-n1'] }, { allowedClassroomIds: [] }, { lunchBreakMinutes: 60 }, { lunchBreakMinutes: null }]) {
+      for (const body of [{ allowedSubjectIds: ['a-art'] }, { allowedSubjectIds: null }, { allowedClassroomIds: ['b-n1'] }, { allowedClassroomIds: [] }, { lunchParts: 3 }]) {
         const r = await as[who].call('PUT', `/api/planner/teachers/${id}`, body);
         expect([r.status, r.body.message], `${who} ${id} ${JSON.stringify(body)}`).toEqual([403, ONLY_PLANNERS]);
       }
     }
+    // Olive's two parts sent back as one break (null) is a change too.
+    const asOne = await as.hrm.call('PUT', '/api/planner/teachers/t-olive', { lunchParts: null });
+    expect([asOne.status, asOne.body.message]).toEqual([403, ONLY_PLANNERS]);
     expect({ olive: await row('t-olive'), mia: await row('t-mia') }).toEqual(before);
+  });
+
+  it('lets whole-school HR and a Team Lead for his own team change the lunch break’s length — a planner who isn’t their HR can’t (AC-PLAN-125)', async () => {
+    expect((await as.hrm.call('PUT', '/api/planner/teachers/t-olive', { lunchBreakMinutes: 90 })).status).toBe(200);
+    expect((await as.lee.call('PUT', '/api/planner/teachers/t-mia', { lunchBreakMinutes: null })).status).toBe(200);
+    expect(await row('t-olive')).toMatchObject({ lunchBreakMinutes: 90, lunchParts: 2 }); // the split stays as the planner set it
+    expect(await row('t-mia')).toMatchObject({ lunchBreakMinutes: null });
+    const sam = await as.sam.call('PUT', '/api/planner/teachers/t-olive', { lunchBreakMinutes: 30 });
+    expect([sam.status, sam.body.message]).toEqual([403, 'Only HR can change working days, hours and the lunch break.']);
+    expect((await row('t-olive')).lunchBreakMinutes).toBe(90);
   });
 
   it('refuses the teaching set-up before anything else: sent with working hours, nothing is saved; a Team Lead outside his team is told the same', async () => {
     const before = await row('t-olive');
-    const both = await as.hrm.call('PUT', '/api/planner/teachers/t-olive', { workStartMinute: 540, phone: '0199999999', lunchBreakMinutes: 60 });
+    const both = await as.hrm.call('PUT', '/api/planner/teachers/t-olive', { workStartMinute: 540, phone: '0199999999', lunchBreakMinutes: 90, lunchParts: 3 });
     expect([both.status, both.body.message]).toEqual([403, ONLY_PLANNERS]);
     const outside = await as.lee.call('PUT', '/api/planner/teachers/t-olive', { allowedSubjectIds: ['a-art'] });
     expect([outside.status, outside.body.message]).toEqual([403, ONLY_PLANNERS]);
     expect(await row('t-olive')).toEqual(before);
   });
 
-  it('lets HR send the teaching set-up back unchanged, in another order, with working hours, HR-only fields and pay — and saves those', async () => {
+  it('lets HR send the teaching set-up back unchanged, in another order, with working hours, the lunch length, HR-only fields and pay — and saves those', async () => {
     const r = await as.dir.call('PUT', '/api/planner/teachers/t-olive', {
-      allowedSubjectIds: ['a-math', 'a-chinese'], allowedClassroomIds: ['a-n1'], lunchBreakMinutes: 45,
+      allowedSubjectIds: ['a-math', 'a-chinese'], allowedClassroomIds: ['a-n1'], lunchParts: 2, lunchBreakMinutes: 90,
       workStartMinute: 540, workDays: [0, 1, 2], phone: '0199999999', fixedSalaryAmount: 5000,
     });
     expect(r.status).toBe(200);
     expect(setUpKeys(r.body)).toEqual([]); // the reply is as HR sees it
-    expect(await row('t-olive')).toMatchObject({ workStartMinute: 540, phone: '0199999999', fixedSalaryAmount: 5000 });
+    expect(await row('t-olive')).toMatchObject({ workStartMinute: 540, lunchBreakMinutes: 90, phone: '0199999999', fixedSalaryAmount: 5000 });
     expect(await setUpOf('t-olive')).toEqual(OLIVE_SET_UP);
-    // Nothing set (any subject, any class, the default lunch) re-sent as an empty list and nulls is unchanged too.
-    expect((await as.hrm.call('PUT', '/api/planner/teachers/t-any', { allowedSubjectIds: [], allowedClassroomIds: null, lunchBreakMinutes: null, workEndMinute: 1000 })).status).toBe(200);
-    expect(await row('t-any')).toMatchObject({ workEndMinute: 1000, lunchBreakMinutes: null });
+    // Nothing set (any subject, any class, one break) re-sent as an empty list and nulls is unchanged too.
+    expect((await as.hrm.call('PUT', '/api/planner/teachers/t-any', { allowedSubjectIds: [], allowedClassroomIds: null, lunchParts: null, workEndMinute: 1000 })).status).toBe(200);
+    expect(await row('t-any')).toMatchObject({ workEndMinute: 1000, lunchParts: 1 });
   });
 
-  it('lets the Principal, who has HR and planning, change the teaching set-up and HR fields in one save', async () => {
-    const r = await as.pia.call('PUT', '/api/planner/teachers/t-olive', { lunchBreakMinutes: 60, allowedClassroomIds: ['a-n1', 'b-n1'], phone: '0188888888' });
+  it('lets the Principal, who has HR and planning, change the teaching set-up and HR fields in one save — the split checked against the new length', async () => {
+    const r = await as.pia.call('PUT', '/api/planner/teachers/t-olive', { lunchBreakMinutes: 90, lunchParts: 3, allowedClassroomIds: ['a-n1', 'b-n1'], phone: '0188888888' });
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ lunchBreakMinutes: 60, phone: '0188888888' });
-    expect(await setUpOf('t-olive')).toEqual({ ...OLIVE_SET_UP, lunchBreakMinutes: 60, allowedClassroomIds: ['a-n1', 'b-n1'] });
+    expect(r.body).toMatchObject({ lunchBreakMinutes: 90, lunchParts: 3, phone: '0188888888' });
+    expect(await setUpOf('t-olive')).toEqual({ ...OLIVE_SET_UP, lunchParts: 3, allowedClassroomIds: ['a-n1', 'b-n1'] });
   });
 });
 
@@ -189,7 +206,7 @@ describe('The teaching set-up — HR changing a teacher’s branches (ADR 0051)'
     expect(await setUpOf('t-olive')).toEqual(OLIVE_SET_UP);
     expect(list((await row('t-olive')).branchIds)).toEqual([C]);
     expect((await as.hrm.call('PUT', '/api/planner/teachers/t-any', { branchIds: [B] })).status).toBe(200);
-    expect(await setUpOf('t-any')).toEqual({ allowedSubjectIds: null, allowedClassroomIds: null, lunchBreakMinutes: null });
+    expect(await setUpOf('t-any')).toEqual({ allowedSubjectIds: null, allowedClassroomIds: null, lunchParts: 1 });
   });
 
   it('changes nothing of the subjects when the branches are sent back unchanged', async () => {
@@ -200,14 +217,14 @@ describe('The teaching set-up — HR changing a teacher’s branches (ADR 0051)'
 });
 
 describe('The teaching set-up — a new staff member (AC-PLAN-118, BR-PLAN-93)', () => {
-  const SENT = { name: 'Nina New', color: '#22c55e', reportsToTeacherId: 't-sam', workStartMinute: 480, workEndMinute: 1020, ...OLIVE_SET_UP };
+  const SENT = { name: 'Nina New', color: '#22c55e', reportsToTeacherId: 't-sam', workStartMinute: 480, workEndMinute: 1020, lunchBreakMinutes: 60, ...OLIVE_SET_UP };
 
-  it('starts a new staff member with any subject, any class and the school’s default lunch break, whatever HR sends', async () => {
+  it('starts a new staff member with any subject, any class and lunch as one break, whatever HR sends — with the lunch length HR gives', async () => {
     for (const who of ['hrm', 'dir'] as const) {
       const r = await as[who].call('POST', '/api/planner/teachers', { ...SENT, name: `Nina by ${who}` });
       expect(r.status, `${who}: ${JSON.stringify(r.body)}`).toBe(201);
-      expect(await setUpOf(r.body.id), who).toEqual({ allowedSubjectIds: null, allowedClassroomIds: null, lunchBreakMinutes: null });
-      expect(await row(r.body.id), who).toMatchObject({ name: `Nina by ${who}`, workStartMinute: 480, workEndMinute: 1020 });
+      expect(await setUpOf(r.body.id), who).toEqual({ allowedSubjectIds: null, allowedClassroomIds: null, lunchParts: 1 });
+      expect(await row(r.body.id), who).toMatchObject({ name: `Nina by ${who}`, workStartMinute: 480, workEndMinute: 1020, lunchBreakMinutes: 60 });
     }
   });
 
@@ -222,7 +239,7 @@ describe('The teaching set-up — a new staff member (AC-PLAN-118, BR-PLAN-93)',
     expect(setUpKeys(dir.body)).toEqual([]);
     const admin = await as.admin.call('POST', '/api/planner/teachers', { ...SENT, name: 'Nina Three' });
     expect(admin.status).toBe(201);
-    expect(admin.body).toMatchObject({ allowedSubjectIds: null, allowedClassroomIds: null, lunchBreakMinutes: null });
+    expect(admin.body).toMatchObject({ allowedSubjectIds: null, allowedClassroomIds: null, lunchParts: 1 });
   });
 });
 

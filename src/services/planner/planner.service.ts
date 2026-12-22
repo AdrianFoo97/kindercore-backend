@@ -3,7 +3,8 @@ import { randomUUID } from 'crypto';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { classrooms, placeholderTeachers, plannerTasks, scheduleBlocks, subjects, systemSettings } from '../../db/schema.js';
-import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
+import { lunchPlanOf } from './lunchParts.logic.js';
+import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, placementProblems, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
 import { autoPlan } from './autoPlan.logic.js';
 import { readBranches } from '../branches.service.js';
 import { NotPlannedError, plannerStaff } from './plannerStaff.service.js';
@@ -52,20 +53,27 @@ export async function planContext(): Promise<PlanContext> {
     db.select().from(plannerTasks),
   ]);
   const [stand, branchList] = await Promise.all([db.select().from(placeholderTeachers), readBranches()]);
+  // Each teacher's lunch: the length (theirs, else the default) and how it's split (ADR 0053).
+  const lunchOf = (r: { lunchBreakMinutes: number | null; lunchParts: number | null }) => {
+    const lunchMinutes = r.lunchBreakMinutes ?? lunch;
+    const plan = lunchPlanOf({ lunchMinutes, lunchParts: r.lunchParts });
+    return { lunchMinutes, lunchParts: plan.parts, lunchPartMinutes: plan.partMinutes };
+  };
   return {
+    lunchTaskId: k.find(r => r.isLunch)?.id ?? null,
     notPlanned: staff.notPlanned,
     branches: new Map(branchList.filter(b => b.id).map(b => [b.id!, { name: b.name, openDays: Array.isArray(b.openDays) ? b.openDays : [], openMinute: b.openMinute ?? null, closeMinute: b.closeMinute ?? null }])),
     teachers: new Map([...stand.map(r => [r.id, {
       id: r.id, name: r.name, branchIds: idList(r.branchIds), allowedSubjectIds: idList(r.allowedSubjectIds), allowedClassroomIds: idList(r.allowedClassroomIds),
-      workStartMinute: r.workStartMinute, workEndMinute: r.workEndMinute, workDays: nums(r.workDays), lunchMinutes: r.lunchBreakMinutes ?? lunch, placeholder: true,
+      workStartMinute: r.workStartMinute, workEndMinute: r.workEndMinute, workDays: nums(r.workDays), ...lunchOf(r), placeholder: true,
     }] as const), ...staff.planned.map(r => [r.id, {
       id: r.id, name: r.name, branchIds: idList(r.branchIds), allowedSubjectIds: idList(r.allowedSubjectIds), allowedClassroomIds: idList(r.allowedClassroomIds),
       workStartMinute: r.workStartMinute, workEndMinute: r.workEndMinute, workDays: nums(r.workDays),
-      lunchMinutes: r.lunchBreakMinutes ?? lunch,
+      ...lunchOf(r),
     }] as const)]),
     classes: new Map(c.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, startMinute: r.startMinute, endMinute: r.endMinute, daysOfWeek: nums(r.daysOfWeek) }])),
     subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay, classPreferredDays: readPreferredDays(r.classPreferredDays) }])),
-    tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce }])),
+    tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce, isLunch: !!r.isLunch }])),
   };
 }
 
@@ -81,9 +89,20 @@ export async function weekBlocks(weekDate: Date): Promise<PlanBlock[]> {
 }
 
 /** What's wrong with putting this block in the week ([] = fine). `sameBranchToo: false` lets a drag-swap pass through a brief clash in this branch. */
-export async function checkBlock(block: PlanBlock, weekDate: Date, opts: { sameBranchToo?: boolean } = {}): Promise<string[]> {
+/**
+ * The rules for a block as it would be. `placing` (the default): it's being placed or moved, so the lunch placement
+ * rules apply too; false for an edit that keeps its day, time, length, people and task (ADR 0053).
+ */
+export async function checkBlock(block: PlanBlock, weekDate: Date, opts: { sameBranchToo?: boolean; placing?: boolean } = {}): Promise<string[]> {
   const [ctx, others] = await Promise.all([planContext(), weekBlocks(weekDate)]);
-  return blockProblems(block, others, ctx, opts);
+  return (opts.placing === false ? blockProblems : placementProblems)(block, others, ctx, opts);
+}
+
+/** Whether an edit places the block anew — a change to when it is, how long, who, or which task (ADR 0053). */
+export function movesBlock(before: PlanBlock, after: PlanBlock): boolean {
+  const people = (b: PlanBlock) => [...(b.assignedTeacherIds ?? [])].sort().join(',');
+  return before.dayOfWeek !== after.dayOfWeek || before.startMinute !== after.startMinute || before.durationMinutes !== after.durationMinutes
+    || (before.teacherId ?? null) !== (after.teacherId ?? null) || people(before) !== people(after) || (before.taskId ?? null) !== (after.taskId ?? null);
 }
 
 export interface BlockData {
@@ -144,7 +163,7 @@ export async function swapBlocks(aId: string, bId: string): Promise<string | nul
   const nextB: PlanBlock = { ...b, dayOfWeek: a.dayOfWeek, startMinute: a.startMinute, classroomId: a.classroomId };
   const [ctx, every] = await Promise.all([planContext(), weekBlocks(rowA.weekDate)]);
   const others = every.filter(o => o.id !== aId && o.id !== bId);
-  const problem = blockProblems(nextA, [...others, nextB], ctx)[0] ?? blockProblems(nextB, [...others, nextA], ctx)[0];
+  const problem = placementProblems(nextA, [...others, nextB], ctx)[0] ?? placementProblems(nextB, [...others, nextA], ctx)[0];
   if (problem) return problem;
   const now = new Date();
   await db.transaction(async tx => {
@@ -161,8 +180,10 @@ export interface BlockChanges { deletes: string[]; updates: { id: string; data: 
  * single change needs (only the blocks that change are touched). The END result
  * is checked against every rule, so e.g. undoing a swap never trips over its own
  * half-way state. Returns the new blocks' ids (in order), or the reason it can't.
+ * `restore` (undo / redo): it puts back a week that existed, so its blocks count as saved — the lunch placement rules
+ * don't apply (ADR 0053). Otherwise (a bulk action) a block placed or moved obeys them; one whose place stays doesn't.
  */
-export async function applyBlockChanges(weekDate: Date, branchId: string, c: BlockChanges): Promise<{ createdIds: string[] } | { problem: string }> {
+export async function applyBlockChanges(weekDate: Date, branchId: string, c: BlockChanges, opts: { restore?: boolean } = {}): Promise<{ createdIds: string[] } | { problem: string }> {
   const [ctx, every] = await Promise.all([planContext(), weekBlocks(weekDate)]);
   const mine = new Set(every.filter(b => b.branchId === branchId).map(b => b.id));
   if ([...c.deletes, ...c.updates.map(u => u.id)].some(id => !mine.has(id))) return { problem: 'That block isn’t there any more.' };
@@ -171,8 +192,11 @@ export async function applyBlockChanges(weekDate: Date, branchId: string, c: Blo
   const createdIds = c.creates.map(() => randomUUID());
   const touched = [...c.updates.map(u => asPlan(u.data, u.id)), ...c.creates.map((d, i) => asPlan(d, createdIds[i]))];
   const end = [...every.filter(b => !gone.has(b.id!)), ...touched];
+  const before = new Map(every.map(b => [b.id, b]));
   for (const b of touched) {
-    const problem = blockProblems(b, end.filter(o => o.id !== b.id), ctx)[0];
+    const was = before.get(b.id);
+    const placing = !opts.restore && (!was || movesBlock(was, b));
+    const problem = (placing ? placementProblems : blockProblems)(b, end.filter(o => o.id !== b.id), ctx)[0];
     if (problem) return { problem };
   }
   const now = new Date();
@@ -199,7 +223,7 @@ export async function runAutoPlan(weekDate: Date, branchId: string) {
   const kept = rows.filter(r => !replanned.has(r.id)).map(toPlanBlock);
   // A fresh seed each run — pressing Auto-plan again gives a different (equally valid) week.
   // Each new block gets its id now, so the preferred-days report can point at it (ADR 0048).
-  const { placed, unplaced, load, completed, missedPreferences } = autoPlan(branchId, kept, ctx, { seed: Math.floor(Math.random() * 2 ** 32), newId: randomUUID });
+  const { placed, unplaced, load, completed, missedPreferences, lunchUnplaced } = autoPlan(branchId, kept, ctx, { seed: Math.floor(Math.random() * 2 ** 32), newId: randomUUID });
   const now = new Date();
   await db.transaction(async tx => {
     if (replanned.size) await tx.delete(scheduleBlocks).where(inArray(scheduleBlocks.id, [...replanned]));
@@ -215,5 +239,5 @@ export async function runAutoPlan(weekDate: Date, branchId: string) {
   });
   // `added` counts lessons and tasks together, for older pages; `lessons` / `tasks` say which (ADR 0048).
   const tasks = placed.filter(b => b.taskId).length;
-  return { added: placed.length, lessons: placed.length - tasks, tasks, completed: completed.length, unplaced, load, missedPreferences };
+  return { added: placed.length, lessons: placed.length - tasks, tasks, completed: completed.length, unplaced, load, missedPreferences, lunchUnplaced };
 }

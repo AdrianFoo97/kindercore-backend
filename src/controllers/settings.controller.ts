@@ -9,7 +9,7 @@ import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { stripHiddenTemplates, visibleTemplateGroups } from '../services/messageTemplates.logic.js';
 import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, type Branch } from '../services/branches.logic.js';
 import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
-import { CHECKLIST_SETTING_KEYS, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
+import { CHECKLIST_SETTING_KEYS, checklistKindOf, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
 import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
 import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolNews.logic.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
@@ -122,9 +122,11 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   }
   // Onboarding checklists: every item needs text; a button needs a label and a safe link.
   if (CHECKLIST_SETTING_KEYS.includes(key)) {
-    const problem = checklistTemplateProblem(val);
+    // Staff lists keep each task's When; only HR's offers Before start (BR-ONB-1, 3, 11).
+    const kind = checklistKindOf(key);
+    const problem = checklistTemplateProblem(val, kind);
     if (problem) { res.status(400).json({ message: problem }); return; }
-    val = parseChecklistTemplate(val);
+    val = parseChecklistTemplate(val, kind);
   }
 
   // INSERT ... ON DUPLICATE KEY UPDATE (key has a UNIQUE constraint in DB)

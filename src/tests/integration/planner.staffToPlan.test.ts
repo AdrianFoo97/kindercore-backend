@@ -45,7 +45,7 @@ const staffRows = () => [
 let server: LiveServer;
 const as = {} as Record<'admin' | 'sam' | 'tina' | 'hrm' | 'nobody', Caller>;
 
-type Person = { id: string; name: string; positionName: string | null; branches: string[]; planned: boolean; lastDay: string | null };
+type Person = { id: string; name: string; positionName: string | null; branches: string[]; branchIds: string[]; planned: boolean; lastDay: string | null };
 type View = { people: Person[] };
 type Skipped = { id: string; name: string; reason: 'left' | 'removed' };
 const view = async (who: Caller = as.admin) => {
@@ -131,15 +131,18 @@ describe('Staff to plan — the list', () => {
     });
   });
 
-  it('sends each person’s position name only — no position id, grade, pay, phone or date of birth (AC-PLAN-90, 95)', async () => {
+  it('sends each person’s position name only — no position id, grade, pay, phone or date of birth — and the ids of only the branches that still exist (AC-PLAN-90, 95; FB-127)', async () => {
     const v = await view(as.sam);
     expect(Object.keys(v)).toEqual(['people']);
-    for (const p of v.people) expect(Object.keys(p).sort(), p.id).toEqual(['branches', 'id', 'lastDay', 'name', 'planned', 'positionName']);
+    for (const p of v.people) expect(Object.keys(p).sort(), p.id).toEqual(['branchIds', 'branches', 'id', 'lastDay', 'name', 'planned', 'positionName']);
     const text = JSON.stringify(v);
     for (const secret of ['P-AEI', 'P-COOK', 'positionId', 'basicSalary', 'payRange', 'titleWeight', '2750', '3900', '1.25',
-      '0123456789', '1990', '4321', 'phone', 'dob', 'Salary', 'resignedAt', 'branch-x', 'Dina', 'Rex', 'Teacher A']) {
+      '0123456789', '1990', '4321', 'phone', 'dob', 'Salary', 'resignedAt', 'branch-gone', 'Dina', 'Rex', 'Teacher A']) {
       expect(text, secret).not.toContain(secret);
     }
+    // The branch ids, so the pop-up keeps the editor's branch by id (FB-127): a branch that's gone is dropped.
+    const ids = Object.fromEntries(v.people.map(p => [p.id, p.branchIds]));
+    expect(ids).toMatchObject({ aina: [X, Y], gus: [X], farah: [] });
   });
 });
 

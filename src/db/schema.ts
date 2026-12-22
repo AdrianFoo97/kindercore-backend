@@ -592,8 +592,10 @@ export const teachers = mysqlTable('Teacher', {
   workStartMinute: int('workStartMinute'),
   workEndMinute: int('workEndMinute'),
   workDays: jsonColumn('workDays'),
-  /** Lunch break in minutes; null = the default (Settings → Operations → Working day). Taken off their time to teach each day. */
+  /** Lunch break in minutes; null = the school's default. HR's (ADR 0053). Taken off their time to teach each day. */
   lunchBreakMinutes: int('lunchBreakMinutes'),
+  /** How many equal parts their lunch is planned in, 1 to 3 — the planners' (ADR 0053); one break when it no longer fits. */
+  lunchParts: int('lunchParts').notNull().default(1),
   positionId: varchar('positionId', { length: 10 }),
   level: int('level').default(0),
   isFixedSalary: boolean('isFixedSalary').notNull().default(false),
@@ -642,6 +644,11 @@ export const teachers = mysqlTable('Teacher', {
   // "My onboarding" card — copied from staff_self_onboarding_tasks. Both this
   // and HR's list above must be done before onboarding can be completed.
   selfOnboardingProgress: jsonColumn('selfOnboardingProgress'),
+  // The day "Create Onboarding Tasks" set them up (Malaysian date) — day 1 when later than their start date (BR-ONB-14;
+  // ADR 0043). Empty for a normal joiner.
+  onboardingTasksCreatedOn: date('onboardingTasksCreatedOn', { mode: 'string' }),
+  // The last day an onboarding reminder about them went out — at most one a day (BR-ONB-43; ADR 0043).
+  onboardingRemindedOn: date('onboardingRemindedOn', { mode: 'string' }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
@@ -1784,6 +1791,8 @@ export const plannerTasks = mysqlTable('PlannerTask', {
   timeWindows: jsonColumn('timeWindows'),
   /** At most this many can be doing it at the same time (e.g. 2 on lunch at once); null = no limit. */
   maxAtOnce: int('maxAtOnce'),
+  /** The lunch break (ADR 0053): at most one task. Each teacher's lunch parts are its blocks, in its time windows. */
+  isLunch: boolean('isLunch').notNull().default(false),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 
@@ -1798,8 +1807,10 @@ export const placeholderTeachers = mysqlTable('PlaceholderTeacher', {
   workStartMinute: int('workStartMinute').notNull(),
   workEndMinute: int('workEndMinute').notNull(),
   workDays: jsonColumn('workDays'),
-  /** null = the default lunch break. */
+  /** null = the default lunch break. The planner's for a placeholder (BR-PLAN-99). */
   lunchBreakMinutes: int('lunchBreakMinutes'),
+  /** How many equal parts its lunch is planned in, 1 to 3 (ADR 0053). */
+  lunchParts: int('lunchParts').notNull().default(1),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 });
 

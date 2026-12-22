@@ -27,9 +27,10 @@ it; `selfOrLineManager()` also lets in "Plan the timetable"; `selfOrLineAbove()`
   - `strengthsOf(rows, companyValues)`: per value id, the count, at most one per **recogniser**, value and day (BR-PTS-185).
     The recogniser is `suggestedByUserId`, else `createdByUserId`, else `createdBy` (dummy rows), else the row's id. The day
     is the row's `date`. A value in the company list shows its name **now** (a rename keeps the count, BR-PTS-190); one no
-    longer in the list shows the name from its latest moment and is marked `removed`.
-  - `topValueOf(values)`: among values **not** removed with a count of 3 or more, the most moments, then the latest moment
-    (`date`, then `createdAt`), then the company order (BR-PTS-188, 190).
+    longer in the list shows the name from its latest moment and is marked `removed`. **Order:** values still in the company
+    list first, removed ones last; then the most moments; ties by the latest moment (`date`, then `createdAt`), then the
+    company order.
+  - `topValueOf(values)`: the first value in that order that isn't removed and has a count of 3 or more (BR-PTS-188, 190).
   - `momentsOf(rows, companyValues)`: one row per grant, newest first (BR-PTS-184; the designer's "one grant = one row"). A
     same-day repeat from the same recogniser is listed, but counted once.
 - **Service:** `services/strengths.service.ts` reads only the columns the rules need (never `ledgerColumns`, never `select()`
@@ -37,8 +38,9 @@ it; `selfOrLineManager()` also lets in "Plan the timetable"; `selfOrLineAbove()`
   `suggestedByName`, by `teacherId` (index `idx_pt_teacher`).
 
 ### What leaves the server
-- `GET /api/teachers/:teacherId/strengths`: `{ coreValuesSetUp, top, values }`. `top` is a value id or null; each value is
-  `{ id, name, count, level, next, removed }`, most first, then the latest. Used by Home's row and the page's two cards.
+- `GET /api/teachers/:teacherId/strengths`: `{ coreValuesSetUp, top, values }`. Each value is
+  `{ id, name, count, level, next, removed }`, in the order above. `top` is the whole value object, or null, so the screen
+  uses it as it is. Used by Home's row and the page's two cards.
 - `GET /api/teachers/:teacherId/strengths/moments`: `[{ id, date, rule, values, suggestedByName }]`, the whole list (the page
   shows 20 at a time, as Point history does). `rule` is the row's `label`; `values` are names.
 - **Never sent:** the points, who granted or approved it, the note, any account id or email (BR-PTS-193), a value with no
@@ -48,8 +50,9 @@ it; `selfOrLineManager()` also lets in "Plan the timetable"; `selfOrLineAbove()`
 ### Who may read: `strengthsReader()`
 A new gate in `middlewares/teamAccess.middleware.ts`, on both reads: the person themselves; an admin; whole-school HR
 (`isWholeSchoolHr`); or anyone above them in the line (`lineBelow(me).has(teacherId)`). Nobody else, the planner function
-included. Listed in `src/tests/securityPolicy.ts` with the reason "Points (My strengths): self, the line above, whole-school HR".
-It covers HR with team scope too, because that scope is the same line.
+included. It covers HR with team scope too, because that scope is the same line. Being a "who" gate, it isn't in
+`src/tests/securityPolicy.ts` (that lists public and any-signed-in routes only); it goes on the `GATES` list of
+`src/tests/unit/security.accessRules.test.ts`.
 
 ### The Leaderboard badge (step 2)
 - `getStandings` adds `knownFor: string | null` (the top value's **name** only, no count or level, BR-PTS-196) to each person

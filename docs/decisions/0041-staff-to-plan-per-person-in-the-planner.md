@@ -3,7 +3,8 @@
 - **Status:** Accepted. The user decided on 2026-12-18:
   - "staff to plan should be in the planner, not in the settings";
   - "they choose the staff to plan, not the position";
-  - one tick per person, at every branch (Q28);
+  - one tick per person, at every branch (Q28). *Amended 2026-12-22 (FB-127): the pop-up lists only the branch being
+    planned; the tick is still one per person (see `GET /api/planner/staff-to-plan`).*
   - show each person's position (Q31);
   - no "who changed it" stamp.
 
@@ -84,6 +85,12 @@ pop-up's own answer. It is fetched only when the pop-up opens.
   - `branches`: branch names from `readBranches()`, with unknown ids dropped;
   - `planned`;
   - `lastDay`: their Last Working Day as a Malaysian date while it's today or later (`upcomingLastDay`), else `null`.
+- **Amended 2026-12-22 (FB-127, BR-PLAN-107 to 110; user: "we are planning for bukit indah, should only show bukit indah
+  staff"; built on dev 2026-12-22, not committed):** the pop-up **lists** only the staff who work at the branch whose editor
+  opened it, **filtered by branch id in the browser**. `staffToPlanView` still sends every current staff member and now also
+  sends each person's `branchIds`. The screen keeps the people whose `branchIds` include the editor's branch, and counts those with none for the "⟨n⟩ staff have no branch" line. The **tick is still one
+  per person for every branch**. The `PUT` and `excludeFromPlanner` are unchanged, and nothing here is per branch on the
+  server. Planners already get every colleague's branches on their planning row, so the extra ids show them nothing new.
 - **No leavers.** As built, the answer is `{ people }` only. Whether leavers show while a search matches them, and with
   what, is Q32, open with the user. If it's added, a leaver would get `id` and `name` and nothing more, unless the user
   decides otherwise.

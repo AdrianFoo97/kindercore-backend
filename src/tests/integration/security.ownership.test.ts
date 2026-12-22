@@ -96,7 +96,8 @@ describe('Security — staff list and pay fields', () => {
     const r = res();
     await getTeachers(reqWith({ user: TEACHER }), r);
     const other = r.body.find((t: { id: string }) => t.id === 't-2');
-    expect(Object.keys(other).sort()).toEqual(['color', 'id', 'isActive', 'name']);
+    expect(Object.keys(other).sort()).toEqual(['canEditRecord', 'color', 'id', 'isActive', 'name']);
+    expect(other.canEditRecord).toBe(false);
   });
 
   it('still gives a teacher their own full record', async () => {
@@ -111,12 +112,12 @@ describe('Security — staff list and pay fields', () => {
     expect(r.body.every((t: { fixedSalaryAmount?: number }) => t.fixedSalaryAmount === 3200)).toBe(true);
   });
 
-  it('stops a timetable planner changing a teacher\'s working days or hours — they set hourly pay; HR can', async () => {
-    for (const body of [{ workDays: [0, 1, 2] }, { workStartMinute: 480 }, { workEndMinute: 1020 }, { workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1] }]) {
+  it('stops a timetable planner changing a teacher\'s working days, hours or lunch length — they set hourly pay; HR can', async () => {
+    for (const body of [{ workDays: [0, 1, 2] }, { workStartMinute: 480 }, { workEndMinute: 1020 }, { workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1] }, { lunchBreakMinutes: 45 }]) {
       const r = res();
       await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body }), r);
       expect(r.statusCode, JSON.stringify(body)).toBe(403);
-      expect(r.body.message).toBe('Only HR can change working days and hours.');
+      expect(r.body.message).toBe('Only HR can change working days, hours and the lunch break.');
     }
     // …mixed with another HR-only field, the refusal names them all
     const mixed = res();
@@ -132,19 +133,19 @@ describe('Security — staff list and pay fields', () => {
     expect(after).toMatchObject({ workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2] });
   });
 
-  it('lets a timetable planner re-send a teacher\'s working days and hours unchanged — in any order — with a lunch change', async () => {
+  it('lets a timetable planner re-send a teacher\'s working days and hours unchanged — in any order — with a lunch split change', async () => {
     await db.update(teachers).set({ workStartMinute: 480, workEndMinute: 1020, workDays: [0, 1, 2, 3] as never }).where(eq(teachers.id, 't-1'));
     for (const workDays of [[0, 1, 2, 3], [3, 2, 1, 0]]) {
       const r = res();
-      await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { workStartMinute: 480, workEndMinute: 1020, workDays, lunchBreakMinutes: 45 } }), r);
+      await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { workStartMinute: 480, workEndMinute: 1020, workDays, lunchParts: 3 } }), r);
       expect(r.statusCode, JSON.stringify(workDays)).toBe(200);
     }
     const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
-    expect(row).toMatchObject({ lunchBreakMinutes: 45, workStartMinute: 480, workEndMinute: 1020 });
+    expect(row).toMatchObject({ lunchParts: 3, workStartMinute: 480, workEndMinute: 1020 });
     // No days set, and an empty list sent: the same thing — not a change
     await db.update(teachers).set({ workDays: null }).where(eq(teachers.id, 't-2'));
     const empty = res();
-    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-2' }, body: { workDays: [], lunchBreakMinutes: 30 } }), empty);
+    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-2' }, body: { workDays: [], lunchParts: 3 } }), empty);
     expect(empty.statusCode).toBe(200);
   });
 
@@ -152,7 +153,7 @@ describe('Security — staff list and pay fields', () => {
     // The days stored in one order, re-sent in another: not a change
     await db.update(teachers).set({ workDays: [2, 0, 1] as never }).where(eq(teachers.id, 't-1'));
     const planner = res();
-    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { workDays: [0, 1, 2], lunchBreakMinutes: 30 } }), planner);
+    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { workDays: [0, 1, 2], lunchParts: 2 } }), planner);
     expect(planner.statusCode).toBe(200);
     // …but a different list still is
     const changed = res();
@@ -179,13 +180,13 @@ describe('Security — staff list and pay fields', () => {
 
   it('does not block a form that re-sends unchanged pay values', async () => {
     const r = res();
-    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { fixedSalaryAmount: 3200, lunchBreakMinutes: 45 } }), r);
+    await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { fixedSalaryAmount: 3200, lunchParts: 2 } }), r);
     expect(r.statusCode).toBe(200);
   });
 
-  it('lets a timetable planner change the planning details — lunch, subjects and classes', async () => {
+  it('lets a timetable planner change the planning details — the lunch split, subjects and classes', async () => {
     const r = res();
-    const planning = { lunchBreakMinutes: 45, allowedSubjectIds: ['math-a'], allowedClassroomIds: ['n1'] };
+    const planning = { lunchParts: 3, allowedSubjectIds: ['math-a'], allowedClassroomIds: ['n1'] };
     await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: planning }), r);
     expect(r.statusCode).toBe(200);
     const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));

@@ -9,7 +9,7 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { OUTSIDE_TEAM, inStaffScope } from '../services/performanceScope.service.js';
+import { OUTSIDE_TEAM } from '../services/performanceScope.service.js';
 import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
@@ -17,10 +17,12 @@ import { blocksOf, deletedTasksIn } from '../services/planner/plannedWhere.logic
 import { NotPlannedError, notPlannedBody, notPlannedOn } from '../services/planner/plannerStaff.service.js';
 import { freshStaffChecklists } from '../services/staffOnboarding.service.js';
 import { copyBranch, readBranches } from '../services/branches.service.js';
-import { WeekClashError, idList, applyBlockChanges, checkBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
+import { WeekClashError, idList, applyBlockChanges, checkBlock, movesBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
 import { activateDueTimetables, lastActionOf, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow, type ActionBy } from '../services/planner/publishing.service.js';
 import { nameOf } from '../services/userNames.service.js';
 import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
+import { MAX_LUNCH_PARTS, lunchPartsProblem, lunchPlanOf } from '../services/planner/lunchParts.logic.js';
+import { defaultLunchMinutes } from '../services/planner/planner.service.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
 import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
 
@@ -29,7 +31,7 @@ import { savedFingerprint, weekFingerprint } from '../services/planner/workingCo
 // ══════════════════════════════════════════════════════════════════════════════
 
 import {
-  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, PAY_TEACHER_FIELDS, PLANNER_EDIT_FIELDS, WORK_HOURS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
+  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, hrFor, PAY_TEACHER_FIELDS, PLANNER_EDIT_FIELDS, WORK_TERMS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
 } from './staffRecordAccess.js';
 // Kept here too for older importers (tests, httpMatrix).
 export { HR_ONLY_TEACHER_FIELDS, PAY_TEACHER_FIELDS, WORK_HOURS_FIELDS } from './staffRecordAccess.js';
@@ -41,12 +43,18 @@ export async function getTeachers(req: Request, res: Response): Promise<void> {
   // Colleagues someone can't see in full: name/colour only — never their
   // salary, rate, phone or date of birth. `outsideTeam` lets HRMS list just
   // the team (the teacher app ignores it).
-  const [line, wholeSchool] = await Promise.all([view.hr ? lineInputs(db) : null, isWholeSchoolHr(req)]);
+  const [line, wholeSchool, lunch] = await Promise.all([view.hr ? lineInputs(db) : null, isWholeSchoolHr(req), defaultLunchMinutes()]);
   const lineById = line ? new Map(line.staff.map(p => [p.id, p])) : null;
+  // How their lunch is planned — for planners only, who choose the split (ADR 0053; BR-PLAN-103): the length used (their
+  // own, else the school's default), the parts, and whether a saved split no longer fits HR's length.
+  const lunchOf = (r: (typeof rows)[number]) => view.planner
+    ? { lunchPlan: { minutes: r.lunchBreakMinutes ?? lunch, usesDefault: r.lunchBreakMinutes == null, ...lunchPlanOf({ lunchMinutes: r.lunchBreakMinutes ?? lunch, lunchParts: r.lunchParts }) } }
+    : {};
   res.json(rows.map(r => {
-    if (!view.fullRow(r.id)) return { ...asSeenBy(view, r, own), ...(view.hr ? { outsideTeam: true } : {}) };
+    // canEditRecord: may change this person's record, working hours included — the Planner's "Set working hours" (BR-PLAN-98).
+    if (!view.fullRow(r.id)) return { ...asSeenBy(view, r, own), ...lunchOf(r), canEditRecord: false, ...(view.hr ? { outsideTeam: true } : {}) };
     // Why this reader may not change the Leaderboard tick, or null — the record's switch only words it (ADR 0042).
-    const row = { ...asSeenBy(view, r, own), onLeaderboardRefusal: tickRefusalOf(r.id, own, wholeSchool) };
+    const row = { ...asSeenBy(view, r, own), ...lunchOf(r), canEditRecord: hrFor(view, r.id), onLeaderboardRefusal: tickRefusalOf(r.id, own, wholeSchool) };
     // "Needs a manager" — worked out on read, for HR only (never stored).
     const person = lineById?.get(r.id);
     const issue = line && person ? managerIssue(person, lineById!, line.positions, line.management) : null;
@@ -60,11 +68,13 @@ const createTeacherSchema = z.object({
   phone: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   employmentType: z.string().nullable().optional(),
-  // No teaching set-up here: a new teacher starts with any subject and class and the school's lunch break (BR-PLAN-93).
+  // No teaching set-up here: a new teacher starts with any subject and class, and lunch as one break (BR-PLAN-93).
   branchIds: z.array(z.string()).optional(),
   workStartMinute: z.number().int().min(0).max(1440).optional(),
   workEndMinute: z.number().int().min(0).max(1440).optional(),
   workDays: z.array(z.number().int().min(0).max(4)).optional(),
+  // Their lunch break's length — HR's, with their hours (ADR 0053); null / left out = the school's default.
+  lunchBreakMinutes: z.number().int().min(0).max(MAX_LUNCH_MINUTES).nullable().optional(),
   positionId: z.string().max(10).nullable().optional(),
   level: z.number().int().min(0).max(10).nullable().optional(),
   isFixedSalary: z.boolean().optional(),
@@ -133,7 +143,7 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     workStartMinute: parsed.data.workStartMinute ?? null,
     workEndMinute: parsed.data.workEndMinute ?? null,
     workDays: parsed.data.workDays || null,
-    lunchBreakMinutes: null,
+    lunchBreakMinutes: parsed.data.lunchBreakMinutes ?? null,
     positionId: parsed.data.positionId ?? null,
     level: parsed.data.level ?? 0,
     // Pay: what was sent, else the defaults (PAY_DEFAULTS — the one copy the pay check above reads too).
@@ -176,6 +186,8 @@ const updateTeacherSchema = z.object({
   workEndMinute: z.number().int().min(0).max(1440).nullable().optional(),
   workDays: z.array(z.number().int().min(0).max(4)).nullable().optional(),
   lunchBreakMinutes: z.number().int().min(0).max(MAX_LUNCH_MINUTES).nullable().optional(),
+  // How many equal parts their lunch is planned in — the planners' (ADR 0053); null = one break.
+  lunchParts: z.number().int().min(1).max(MAX_LUNCH_PARTS).nullable().optional(),
   positionId: z.string().max(10).nullable().optional(),
   level: z.number().int().min(0).max(10).nullable().optional(),
   isFixedSalary: z.boolean().optional(),
@@ -220,21 +232,23 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   // also "See pay & salaries". A planner who isn't their HR changes only the planning fields (BR-PLAN-48).
   // Unchanged values re-sent by a form are fine.
   const view = await staffViewOf(req);
+  // A split sent as null is one break (the column's 1), so re-sending null for 1 isn't a change.
+  if (parsed.data.lunchParts === null) parsed.data.lunchParts = 1;
   const changed = (fields: readonly string[]) => fields.filter(f =>
     f in parsed.data && comparable((parsed.data as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
   // The teaching set-up is Operation's: only a planner changes it, whatever their HR scope (BR-PLAN-91; ADR 0051).
   if (changed(PLANNER_EDIT_FIELDS).length && !view.planner) {
-    res.status(403).json({ message: 'Only someone who plans the timetable can change what a teacher may teach or their lunch break.' });
+    res.status(403).json({ message: 'Only someone who plans the timetable can change what a teacher may teach or how their lunch is split.' });
     return;
   }
   const personal = changed(HR_ONLY_TEACHER_FIELDS);
-  if (personal.length && !(view.hr && inStaffScope(view.scope, id))) {
-    const hoursOnly = personal.every(f => (WORK_HOURS_FIELDS as readonly string[]).includes(f));
+  if (personal.length && !hrFor(view, id)) {
+    const termsOnly = personal.every(f => (WORK_TERMS_FIELDS as readonly string[]).includes(f));
     // HR for another team who also plans is a planner here, so the planner's message (BR-PLAN-55(3), AC-PLAN-73).
-    res.status(403).json({ message: view.hr && !view.planner ? OUTSIDE_TEAM : hoursOnly ? 'Only HR can change working days and hours.' : `Only HR can change: ${personal.join(', ')}` });
+    res.status(403).json({ message: view.hr && !view.planner ? OUTSIDE_TEAM : termsOnly ? 'Only HR can change working days, hours and the lunch break.' : `Only HR can change: ${personal.join(', ')}` });
     return;
   }
-  if (!(view.hr && inStaffScope(view.scope, id))) {
+  if (!hrFor(view, id)) {
     // Not their HR: only a planner, and only the planning fields (BR-PLAN-48). HR for another team changes nothing here.
     const anything = changed(Object.keys(parsed.data));
     const notPlanning = anything.filter(f => !PLANNER_EDIT_FIELDS.includes(f));
@@ -249,6 +263,14 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   if (pay.length && !view.pay) {
     res.status(403).json({ message: `Pay isn’t part of your access: ${pay.join(', ')}` });
     return;
+  }
+
+  // The lunch split must fit the length as it will be — HR may have changed it while the pop-up was open (ADR 0053).
+  // Checked only when the split changes, so another save never fails on a split that HR's new length no longer fits.
+  if (changed(['lunchParts']).length) {
+    const minutes = ('lunchBreakMinutes' in parsed.data ? parsed.data.lunchBreakMinutes : existing.lunchBreakMinutes) ?? await defaultLunchMinutes();
+    const problem = lunchPartsProblem(minutes, parsed.data.lunchParts ?? 1);
+    if (problem) { res.status(400).json({ message: problem }); return; }
   }
 
   // Reports to (staff-records.md Part B; ADR 0027) — the one rule, whenever it's sent, against their position as it will be.
@@ -657,7 +679,8 @@ export async function updateBlock(req: Request, res: Response): Promise<void> {
     if (d[k] !== undefined) (merged as Record<string, unknown>)[k] = d[k];
   }
   if (d.assignedTeacherIds !== undefined) merged.assignedTeacherIds = d.assignedTeacherIds ?? [];
-  const problems = await checkBlock(merged, existing.weekDate, { sameBranchToo: !d.skipConflictCheck });
+  // Only notes or the lock changing: it isn't placed anew, so the lunch placement rules don't apply (ADR 0053).
+  const problems = await checkBlock(merged, existing.weekDate, { sameBranchToo: !d.skipConflictCheck, placing: movesBlock(toPlanBlock(existing), merged) });
   if (problems.length) { refuse(res, problems); return; }
 
   const { skipConflictCheck, ...updateData } = parsed.data;
@@ -828,6 +851,8 @@ export async function postSwapBlocks(req: Request, res: Response): Promise<void>
 
 const applySchema = z.object({
   weekDate: z.string().min(1), branchId: z.string().min(1),
+  /** Undo / redo: puts back a week that existed (ADR 0053). */
+  restore: z.boolean().optional(),
   deletes: z.array(z.string().min(1)).max(MAX_WEEK_BLOCKS),
   updates: z.array(z.object({ id: z.string().min(1), data: blockDataSchema })).max(MAX_WEEK_BLOCKS),
   creates: z.array(blockDataSchema).max(MAX_WEEK_BLOCKS),
@@ -842,8 +867,8 @@ const fullData = (b: z.infer<typeof blockDataSchema>) => ({
 export async function postApplyBlockChanges(req: Request, res: Response): Promise<void> {
   const parsed = applySchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
-  const { weekDate, branchId, deletes, updates, creates } = parsed.data;
-  const r = await applyBlockChanges(new Date(weekDate), branchId, { deletes, updates: updates.map(u => ({ id: u.id, data: fullData(u.data) })), creates: creates.map(fullData) });
+  const { weekDate, branchId, deletes, updates, creates, restore } = parsed.data;
+  const r = await applyBlockChanges(new Date(weekDate), branchId, { deletes, updates: updates.map(u => ({ id: u.id, data: fullData(u.data) })), creates: creates.map(fullData) }, { restore });
   if ('problem' in r) { res.status(409).json({ message: r.problem }); return; }
   res.json(r);
 }

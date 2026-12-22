@@ -4,7 +4,7 @@
 
 import { randomUUID } from 'crypto';
 import { Request, Response } from 'express';
-import { eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { plannerTaskCategories, plannerTasks } from '../db/schema.js';
@@ -19,7 +19,7 @@ const GONE = 'That task isn’t there any more.';
 /** A task as sent: its colour is its category's (BR-TCAT-5). */
 const taskOut = (r: Awaited<ReturnType<typeof selectTasks>>[number]) => ({
   ...r, color: r.color ?? FALLBACK_TASK_COLOR, daysOfWeek: parseJson(r.daysOfWeek) ?? null, timeWindows: parseJson(r.timeWindows) ?? null,
-  requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned,
+  requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, isLunch: !!r.isLunch,
 });
 
 export async function getTasks(_req: Request, res: Response): Promise<void> {
@@ -49,7 +49,18 @@ const taskPlanFields = {
   icon: z.string().max(32).nullable().optional(),
   maxAtOnce: z.number().int().min(1).max(MAX_AT_ONCE).nullable().optional(),
   timeWindows: z.array(z.object({ start: z.number().int().min(0).max(1440), end: z.number().int().min(0).max(1440) }).refine(w => w.end > w.start, { message: 'A time window must end after it starts.' })).max(MAX_TIME_WINDOWS).nullable().optional(),
+  // The lunch break (ADR 0053): at most one task — marking this one unmarks any other, in the same save.
+  isLunch: z.boolean().optional(),
 };
+
+/**
+ * Marking a task as the lunch break: no other task stays marked, and it never counts as working time (ADR 0053). Run
+ * inside the save's transaction, after locking every task row, so two planners marking two tasks can't leave both marked.
+ */
+async function markOnlyLunch(tx: Pick<typeof db, 'select' | 'update'>, id: string): Promise<void> {
+  await tx.select({ id: plannerTasks.id }).from(plannerTasks).for('update');
+  await tx.update(plannerTasks).set({ isLunch: false }).where(and(eq(plannerTasks.isLunch, true), ne(plannerTasks.id, id)));
+}
 
 /** The column is VARCHAR(191) — a longer name is refused with a reason, not a server error. */
 const MAX_TASK_NAME = 191;
@@ -72,12 +83,14 @@ export async function createTask(req: Request, res: Response): Promise<void> {
   const ok = await db.transaction(async tx => {
     const category = await categoryFor(tx, d.categoryId);
     if (!category) return false;
+    if (d.isLunch) await markOnlyLunch(tx, id);
     await tx.insert(plannerTasks).values({
       id, name: d.name, categoryId: d.categoryId, defaultDuration: d.defaultDuration,
       timesPerWeek: d.timesPerWeek ?? null, daysOfWeek: d.daysOfWeek?.length ? d.daysOfWeek : null, requiredForAll: d.requiredForAll ?? false,
       // Not said → the category's starting value (e.g. a new Break doesn't count as working time — BR-TCAT-10).
-      usesWorkTime: d.usesWorkTime ?? !!category.newTasksUseWorkTime,
+      usesWorkTime: d.isLunch ? false : d.usesWorkTime ?? !!category.newTasksUseWorkTime,
       autoPlanned: d.autoPlanned ?? true,
+      isLunch: d.isLunch ?? false,
       timesPerDay: d.timesPerDay ?? null, icon: d.icon ?? null, timeWindows: d.timeWindows?.length ? d.timeWindows : null, maxAtOnce: d.maxAtOnce ?? null,
       createdAt: new Date(),
     });
@@ -108,8 +121,13 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
   const ok = await db.transaction(async tx => {
     // Moving it to another category changes only its colour — its own "counts as working time" stays (BR-TCAT-10).
     if (rest.categoryId && !(await categoryFor(tx, rest.categoryId))) return false;
+    if (rest.isLunch) await markOnlyLunch(tx, id);
+    // A lunch break never counts as working time (ADR 0053) — whether this save marks it or it already is the lunch task.
+    const [now] = await tx.select({ isLunch: plannerTasks.isLunch }).from(plannerTasks).where(eq(plannerTasks.id, id)).for('update');
+    const staysLunch = rest.isLunch ?? !!now?.isLunch;
     await tx.update(plannerTasks).set({
       ...rest,
+      ...(staysLunch ? { usesWorkTime: false } : {}),
       ...(daysOfWeek !== undefined ? { daysOfWeek: daysOfWeek?.length ? daysOfWeek : null } : {}),
       ...(timeWindows !== undefined ? { timeWindows: timeWindows?.length ? timeWindows : null } : {}),
     }).where(eq(plannerTasks.id, id));

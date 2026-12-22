@@ -4,7 +4,8 @@ import { db, pool } from '../../db/client.js';
 import { bugReports, notificationMutes, notifications, sopTemplateRevisions, teachers, users } from '../../db/schema.js';
 import { createBugReport } from '../../controllers/bug-reports.controller.js';
 import { createRevision } from '../../controllers/sop-revisions.controller.js';
-import { tickMyOnboarding } from '../../controllers/staff-onboarding.controller.js';
+import { tickOwnTask } from '../../controllers/staff-onboarding.controller.js';
+import { stepsKeyOf } from '../../services/onboardingSteps.logic.js';
 import { resetTables } from './testDb.js';
 import { reqWith, res } from './http.js';
 import { activeUser } from '../fixtures/users.js';
@@ -43,16 +44,21 @@ describe('Notifications — the events', () => {
     expect(await adminInbox()).toEqual([{ kind: 'GUIDE_SUGGESTED', title: 'New guide suggested: Rainy-day pick-up', link: `/hr/sop-revisions/${r.body.id}` }]);
   });
 
-  it('a new joiner finishing their own checklist tells admins once — not on every tick', async () => {
+  it('a new joiner finishing their own checklist tells admins once, opening that joiner’s page — not on every tick', async () => {
+    const own = [{ task: 'Read the handbook', done: false }, { task: 'Meet your buddy', done: false }];
     await db.insert(teachers).values({
-      id: TINA.teacherId, name: 'Tina Teacher', color: '#7c3aed', createdAt: NOW, updatedAt: NOW,
-      selfOnboardingProgress: [{ task: 'Read the handbook', done: false }, { task: 'Meet your buddy', done: false }],
+      id: TINA.teacherId, name: 'Tina Teacher', color: '#7c3aed', createdAt: NOW, updatedAt: NOW, onboardingCompleted: false, selfOnboardingProgress: own,
     } as never);
-    const tick = async (done: boolean[]) => tickMyOnboarding(reqWith({ params: { teacherId: TINA.teacherId }, user: TINA, body: { done } }), res());
-    await tick([true, false]);
+    const tick = async (index: number, done = true) => {
+      const r = res();
+      await tickOwnTask(reqWith({ params: { teacherId: TINA.teacherId }, user: TINA, body: { index, done, stepsKey: stepsKeyOf(own) } }), r);
+      expect(r.statusCode).toBe(200);
+    };
+    await tick(0);
     expect(await adminInbox()).toEqual([]);
-    await tick([true, true]);
-    await tick([true, true]);
-    expect(await adminInbox()).toEqual([{ kind: 'ONBOARDING_SELF_DONE', title: 'Tina Teacher finished their onboarding checklist', link: '/hr/onboarding' }]);
+    await tick(1);
+    await tick(1);
+    await tick(0);
+    expect(await adminInbox()).toEqual([{ kind: 'ONBOARDING_SELF_DONE', title: 'Tina Teacher finished their onboarding checklist', link: '/hr/onboarding/t-tina' }]);
   });
 });
