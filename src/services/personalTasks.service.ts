@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { personalTasks, teachers } from '../db/schema.js';
 import { managerChainOf } from './appraisalScoring.service.js';
 import * as L from './personalTasks.logic.js';
@@ -55,7 +55,7 @@ async function saveTask(teacherId: string, taskId: string | null, fields: L.Task
   const problem = L.fieldsProblem(fields, await workHoursOf(teacherId));
   if (problem) return { status: 400, message: problem };
   const row = { ...fields, title: fields.title.trim() };
-  return retryOnDeadlock(() => db.transaction(async (tx): Promise<WriteResult> => {
+  return lockedTransaction(async (tx): Promise<WriteResult> => {
     const mine = await tx.select({ id: personalTasks.id, dayOfWeek: personalTasks.dayOfWeek }).from(personalTasks)
       .where(eq(personalTasks.teacherId, teacherId)).for('update');
     if (taskId && !mine.some(t => t.id === taskId)) return NOT_FOUND;
@@ -66,7 +66,7 @@ async function saveTask(teacherId: string, taskId: string | null, fields: L.Task
       await tx.insert(personalTasks).values({ ...row, id: randomUUID(), teacherId, createdAt: now, updatedAt: now });
     }
     return { status: 'ok' };
-  }));
+  });
 }
 
 /** A new task (UC-PTASK-1). */

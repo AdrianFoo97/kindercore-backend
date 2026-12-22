@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
 import { and, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
-import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import {
   pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardRedemptions, teachers,
 } from '../db/schema.js';
@@ -37,7 +36,7 @@ const groupByPerson = <T extends { teacherId: string }>(rows: T[]): Map<string, 
  */
 export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsResult | 'no-staff'> {
   const today = malaysiaDate(now);
-  return retryOnDeadlock(() => db.transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     // First, every ledger's lock — the Teacher rows in id order, as each real points write takes its person's — so two
     // runs, or a run and a real grant or redemption, take turns; and this transaction's snapshot is read after it.
     const staff = await tx.select({ id: teachers.id, isActive: teachers.isActive, resignedAt: teachers.resignedAt })
@@ -154,5 +153,5 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       openings: openings.length,
       rewardsInCatalog: rewards.length,
     };
-  }));
+  });
 }

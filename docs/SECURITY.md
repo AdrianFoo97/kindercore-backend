@@ -132,10 +132,10 @@
   A failed start-up answers 503 and the process exits. New start-up work goes inside `ready`, never before `listen()`. The
   test app also sleeps after 5 idle minutes ("lsnode: no request in 300 seconds, exit": Hostinger's own message). The next
   request starts it again, cold.
-- **Not yet checked: the isolation level on the test site and production.** Every `retryOnDeadlock` lock (ADR 0021), and the
-  points-request limit (0049), depend on REPEATABLE READ. It is the MariaDB default, but nobody has confirmed it there. Check
-  with `SELECT @@transaction_isolation, @@innodb_snapshot_isolation;` (older MariaDB: `@@tx_isolation`), then make this line say
-  what was found.
+- **Hostinger's MariaDB defaults to READ COMMITTED, not REPEATABLE READ.** The test site, checked 2026-12-22, has
+  `@@transaction_isolation = READ-COMMITTED` and `@@innodb_snapshot_isolation = 1`; production is probably the same. Dev's
+  MySQL 8 is REPEATABLE READ, so tests there can't show the difference. **Never rely on the server default:** a "lock, check,
+  then insert" transaction runs in `lockedTransaction`, which sets REPEATABLE READ for itself (ADR 0050).
 
 ## Special cases
 - **Attendance scanner (`POST /api/attendance/scan`)** — `readerOrStaffMiddleware`: the RFID reader's `X-Reader-Key` or a

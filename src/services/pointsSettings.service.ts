@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { pointsEarningRules, pointsRewardItems, pointsTransactions, rewardRedemptions } from '../db/schema.js';
 import { idsOrNone, linkedCoreValues, type CoreValue } from './coreValues.logic.js';
 import { lockCoreValues, readCoreValues, type Tx } from './coreValues.service.js';
@@ -117,12 +117,12 @@ export async function updateEarningRule(
 }
 
 async function saveRule(id: string, coreValueIds: string[] | undefined, write: (tx: Tx) => Promise<unknown>): Promise<RuleSave> {
-  const gone = await retryOnDeadlock(() => db.transaction(async tx => {
+  const gone = await lockedTransaction(async tx => {
     // Locked before the rule (the core values' own save takes the same order), so none is removed while it's being linked.
     const missing = coreValueIds?.length ? missingFrom(await lockCoreValues(tx), coreValueIds) : [];
     if (!missing.length) await write(tx);
     return missing;
-  }));
+  });
   if (gone.length) return { goneCoreValueIds: gone };
   const [rule] = await managedRules(id);
   return rule ? { rule } : null;
@@ -143,7 +143,7 @@ export interface MissingRmValuesSave { set: string[]; kept: { id: string; label:
  * meanwhile is left alone and reported. Past redemptions keep what was recorded (BR-PTS-213, 214).
  */
 export async function setMissingRmValues(values: MissingRmValue[], now = new Date()): Promise<MissingRmValuesSave> {
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     const rewards = await tx.select({ id: pointsRewardItems.id, label: pointsRewardItems.label, rmValue: pointsRewardItems.rmValue })
       .from(pointsRewardItems).where(inArray(pointsRewardItems.id, values.map(v => v.id)))
       .orderBy(asc(pointsRewardItems.id)).for('update');
@@ -157,5 +157,5 @@ export async function setMissingRmValues(values: MissingRmValue[], now = new Dat
       result.set.push(id);
     }
     return result;
-  }));
+  });
 }

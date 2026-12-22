@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { eq, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { pointsEarningRules, systemSettings } from '../db/schema.js';
 import {
   CORE_VALUES_SETTING, coreValuesOf, isUnreadable, nextCoreValues, removalFromRules, withCoreValueIds,
@@ -32,13 +32,13 @@ export const lockCoreValues = async (tx: Tx): Promise<CoreValue[]> => coreValues
 
 /** Start-up: give every core value saved as a plain name a lasting id. Safe to run again. Returns how many got one. */
 export async function ensureCoreValueIds(now = new Date()): Promise<number> {
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     const raw = await lockedSetting(tx);
     const values = withCoreValueIds(raw, randomUUID);
     if (!values) return 0;
     await store(tx, values, now);
     return values.length - coreValuesOf(raw).length;
-  }));
+  });
 }
 
 /** Saved; or nothing saved, because the list had changed or rules still use a removed value the admin hasn't confirmed. */
@@ -53,7 +53,7 @@ export async function saveCoreValues(
   { values, before, takeOffRules = [] }: { values: { id?: string; name: string }[]; before: CoreValue[]; takeOffRules?: string[] },
   now = new Date(),
 ): Promise<CoreValuesSave> {
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     // The row must be there to lock (a school that has never saved any).
     await tx.insert(systemSettings).values({ id: randomUUID(), key: CORE_VALUES_SETTING, value: [], updatedAt: now })
       .onDuplicateKeyUpdate({ set: { key: sql`${systemSettings.key}` } });
@@ -69,7 +69,7 @@ export async function saveCoreValues(
     if (inUse.length) return { inUse };
     await store(tx, next, now);
     return { saved: next };
-  }));
+  });
 }
 
 /** Take removed values off the rules linked to them; writes nothing and returns those in use when any isn't confirmed. */

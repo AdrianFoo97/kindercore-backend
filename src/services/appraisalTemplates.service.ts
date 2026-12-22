@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, asc, eq, inArray, isNotNull, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import {
   appraisalAssignments, appraisalCriteria, appraisalCriterionPoints, appraisalSections, appraisalStagePositions, appraisalStages, appraisalTemplates, positions,
 } from '../db/schema.js';
@@ -260,14 +260,14 @@ export async function createTemplate(input: TemplateInput, positionIds: string[]
   const id = randomUUID();
   const now = new Date();
   // Retried on a deadlock (its link insert can wait behind a Make live's locks) — nothing is kept from a rolled-back try.
-  await retryOnDeadlock(() => db.transaction(async tx => {
+  await lockedTransaction(async tx => {
     await tx.insert(appraisalTemplates).values({
       id, familyId: id, name: input.name, description: input.description, frequency: input.frequency,
       missingPolicy: input.missingPolicy, status: 'DRAFT', version: 1, isLegacy: false, createdAt: now, updatedAt: now,
     });
     await writeContents(tx, id, input);
     await insertFamilyPositions(tx, id, positionIds); // a new family has no links to replace
-  }));
+  });
   return id;
 }
 
@@ -336,7 +336,7 @@ export async function startNewVersion(id: string): Promise<string | null> {
 export async function activateTemplate(id: string): Promise<WriteResult | { problems: string[] }> {
   const familyId = await familyOf(id);
   if (!familyId) return 'not-found';
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     // Only locked reads until the template is locked — so this checks the latest positions, and the content read after
     // the lock is the latest too (a plain read would fix the transaction's snapshot early). Lock order: this form's
     // links, the positions' links, the live holders, then the template — as everywhere that changes positions.
@@ -353,7 +353,7 @@ export async function activateTemplate(id: string): Promise<WriteResult | { prob
       .where(and(eq(appraisalTemplates.familyId, t.familyId), eq(appraisalTemplates.status, 'ACTIVE')));
     await tx.update(appraisalTemplates).set({ status: 'ACTIVE', updatedAt: now }).where(eq(appraisalTemplates.id, id));
     return 'ok' as const;
-  }));
+  });
 }
 
 /** Stop using a live form for new appraisals (finished ones keep it). */
@@ -371,7 +371,7 @@ export async function retireTemplate(id: string): Promise<WriteResult> {
 export async function deleteDraft(id: string): Promise<WriteResult> {
   const familyId = await familyOf(id);
   if (!familyId) return 'not-found';
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     await familyPositionIds(tx, familyId, true); // the same lock order as Make live: links, then the template
     const t = await lockTemplate(tx, id);
     if (!t) return 'not-found';
@@ -381,7 +381,7 @@ export async function deleteDraft(id: string): Promise<WriteResult> {
     const [other] = await tx.select({ id: appraisalTemplates.id }).from(appraisalTemplates).where(eq(appraisalTemplates.familyId, t.familyId));
     if (!other) await tx.delete(appraisalAssignments).where(eq(appraisalAssignments.templateFamilyId, t.familyId));
     return 'ok' as const;
-  }));
+  });
 }
 
 /**
@@ -390,7 +390,7 @@ export async function deleteDraft(id: string): Promise<WriteResult> {
  * (BR-AF-2, 5). Only this form's own links change: a retired form keeps its list as a record (ADR 0040).
  */
 export async function setFamilyPositions(familyId: string, positionIds: string[]): Promise<'not-found' | 'retired' | { taken: LiveHolder[]; message: string } | 'ok'> {
-  return retryOnDeadlock(() => db.transaction(async tx => {
+  return lockedTransaction(async tx => {
     // Every input read locked, in the one lock order (this form's links, the positions' links, the live holders, then
     // this form's versions) — so a form going live meanwhile can't let a clash through.
     await familyPositionIds(tx, familyId, true);
@@ -405,7 +405,7 @@ export async function setFamilyPositions(familyId: string, positionIds: string[]
     }
     await writeFamilyPositions(tx, familyId, positionIds);
     return 'ok' as const;
-  }));
+  });
 }
 
 /**

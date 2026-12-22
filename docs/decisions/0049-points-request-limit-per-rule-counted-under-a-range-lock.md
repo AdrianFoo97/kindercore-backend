@@ -53,8 +53,8 @@ in `retryOnDeadlock(() => db.transaction(...))`, the same pattern as 0021's "loc
   `FOR UPDATE`, never `FOR SHARE`.
   - MariaDB 11.6.2 and later, with `innodb_snapshot_isolation` on, may instead refuse the locking read with `ER_CHECKREAD`
     (1020). `retryOnDeadlock` runs that again too, so the second send gets the 409 and never a 500.
-  - The lock depends on REPEATABLE READ, which is the default but not yet checked on the test site or production (see
-    `SECURITY.md`, production hosting).
+  - The lock depends on REPEATABLE READ. The test site's MariaDB defaults to READ COMMITTED (found 2026-12-22), so the send
+    runs in `lockedTransaction`, which sets REPEATABLE READ for itself (ADR 0050).
 - The lock covers only one requester, colleague, rule and month (and the gap next to it). Approving locks the receiver's ledger,
   then the request by id, and never waits on this range. No new lock order.
 - **The checks before the transaction stay as they are:** yourself, current staff, a rule that can be asked for, a colleague who

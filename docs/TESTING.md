@@ -805,6 +805,18 @@ It proves "Listening…" comes first, a request sent meanwhile waits and then ge
 start-up answers the waiting request 503 and exits with 1. Not tested: the 500 for a request the app itself throws on (the app's own
 error handler answers first, so that `.catch` is reached only by a throw outside Express).
 
+Locked transactions at REPEATABLE READ whatever the default (ADR 0050; the hosting's MariaDB runs READ COMMITTED):
+`lockedTransaction` (integration) first sets every connection the app's pool can hold to READ COMMITTED — taking all of them at once
+reaches each — and back to REPEATABLE READ after the file. Inside a transaction MySQL 8's `@@transaction_isolation` shows the
+session's default, not the running transaction's level, and `INNODB_TRX` lags by up to 0.1 s, so the level is read from
+`performance_schema.events_transactions_current` and the gap lock from `data_locks`. It proves the transaction runs at REPEATABLE
+READ with the empty range locked, the connection is back at READ COMMITTED afterwards, and two "count, then insert" sends under a
+limit of 1 — both reading before either inserts, held at a meeting point — give one saved and one refused (without the level, both
+are saved). `mariadbLocks` reads the source: `retryOnDeadlock(` is called only in `src/db/lockedTransaction.ts` (and defined in
+`deadlockRetry.ts`). Not tested: a locked transaction written as a plain `db.transaction` with `FOR UPDATE` and neither helper (no
+source rule tells it from a by-id lock that is safe under READ COMMITTED); MariaDB itself (its `@@tx_isolation`, ER_CHECKREAD under
+REPEATABLE READ with snapshot isolation on) — no test database is MariaDB.
+
 The Student page's Save and the package (the 3Y/4Y fix, its 2028 case): frontend `studentPackageYear` — with no package held (the
 year left on one with none), Save sends none of `packageId`, `enrolmentYear`, `enrolmentMonth`, `monthlyFee`, `feeOverridden` (red on
 the page before the fix); with one held, all five together — and backend `students.updateKeepsPackage` (a save without them leaves the

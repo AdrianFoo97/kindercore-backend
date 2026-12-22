@@ -10,7 +10,7 @@ import { Request, Response } from 'express';
 import { count, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { staffNoticeCategories, staffNotices } from '../db/schema.js';
 import { nextSortOrder, reorderIssue } from '../services/listOrder.logic.js';
 import { categoryList } from '../services/staffNoticeCategories.service.js';
@@ -65,7 +65,7 @@ export async function createNoticeCategory(req: Request, res: Response): Promise
   if (iconProblem) { res.status(400).json({ message: iconProblem }); return; }
   const id = randomUUID();
   // Two people adding at once can deadlock (lock the list, then insert) — run again, it sees the other's row.
-  const result = await retryOnDeadlock(() => db.transaction(async tx => {
+  const result = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     const problem = noticeCategoryNameProblem(d.name, list);
     if (problem) return { status: nameProblemStatus(d.name), message: problem };
@@ -76,7 +76,7 @@ export async function createNoticeCategory(req: Request, res: Response): Promise
       sortOrder: nextSortOrder(list), createdAt: now, updatedAt: now,
     });
     return null;
-  }));
+  });
   if (result) { res.status(result.status).json({ message: result.message }); return; }
   res.status(201).json({ id });
 }

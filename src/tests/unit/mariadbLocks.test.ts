@@ -24,4 +24,18 @@ describe('Database locks — only what MariaDB (test and production) understands
       .filter((x): x is string => x !== null));
     expect(found).toEqual([]);
   });
+
+  // ADR 0050: the hosting's MariaDB defaults to READ COMMITTED, where "lock, check, then insert" takes no gap locks. Only
+  // `lockedTransaction` asks for REPEATABLE READ — a transaction that calls the deadlock retry by hand would pass every test
+  // here (MySQL 8 defaults to REPEATABLE READ) and let two at once through on the test site.
+  it('runs every "lock, check, then insert" transaction through lockedTransaction — the deadlock retry is called nowhere else', () => {
+    const files = sourceFiles(SRC);
+    expect(files.length).toBeGreaterThan(50); // it really read the app
+    const allowed = new Set(['db/lockedTransaction.ts', 'db/deadlockRetry.ts']);
+    const callers = files.flatMap(f => readFileSync(f, 'utf8').split('\n')
+      .map((line, i) => (/\bretryOnDeadlock\s*(<[^>]*>)?\s*\(/.test(line) ? path.relative(SRC, f).split(path.sep).join('/') + `:${i + 1}` : null))
+      .filter((x): x is string => x !== null));
+    expect(callers.some(c => c.startsWith('db/lockedTransaction.ts:'))).toBe(true); // the helper itself is found
+    expect(callers.filter(c => !allowed.has(c.slice(0, c.lastIndexOf(':'))))).toEqual([]);
+  });
 });

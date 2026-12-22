@@ -8,7 +8,7 @@ import { Request, Response } from 'express';
 import { asc, count, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { plannerTaskCategories, plannerTasks } from '../db/schema.js';
 import { patchOf } from '../validators/patchOf.js';
 import { MAX_CATEGORY_NAME, categoryNameIssue, deleteRefusal } from '../services/planner/taskCategories.logic.js';
@@ -44,14 +44,14 @@ export async function createTaskCategory(req: Request, res: Response): Promise<v
   const d = parsed.data;
   const id = randomUUID();
   // Two people adding at once can deadlock (lock the list, then insert) — run again, it sees the other's row.
-  const issue = await retryOnDeadlock(() => db.transaction(async tx => {
+  const issue = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     const problem = categoryNameIssue(d.name, list);
     if (problem) return problem;
     const now = new Date();
     await tx.insert(plannerTaskCategories).values({ id, name: d.name.trim(), color: d.color.toLowerCase(), newTasksUseWorkTime: d.newTasksUseWorkTime, sortOrder: nextSortOrder(list), createdAt: now, updatedAt: now });
     return null;
-  }));
+  });
   if (issue) { res.status(409).json({ message: issue }); return; }
   res.status(201).json({ id });
 }

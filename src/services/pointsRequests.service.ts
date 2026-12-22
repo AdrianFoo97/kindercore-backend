@@ -11,7 +11,7 @@ import { pointsActorOf } from './pointsAccess.service.js';
 import { decidersOf } from './pointsDeciders.service.js';
 import { refuse, type Refusal } from './pointsLedger.service.js';
 import { colleagueLabels, countsTowardsLimit, limitReachedMessage, sentMonthOf, underLimit, type Colleague, type PickBlock } from './pointsRequests.logic.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { isCurrentStaff } from './staffAccess.service.js';
 import { nameOf } from './userNames.service.js';
 import { notifyPeople } from './notifications.service.js';
@@ -132,7 +132,7 @@ export async function sendRequest(asker: Asker, input: { teacherId: string; rule
   // No limit: nothing to count, so no lock (ADR 0049).
   if (rule.requestLimit == null) await db.insert(pointsRequests).values(row);
   else {
-    const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
+    const refusal = await lockedTransaction(async tx => {
       const mine = await tx.select({ status: pointsRequests.status }).from(pointsRequests).where(and(
         eq(pointsRequests.requesterTeacherId, me), eq(pointsRequests.teacherId, colleague.teacherId),
         eq(pointsRequests.ruleId, rule.id), eq(pointsRequests.sentMonth, month),
@@ -146,7 +146,7 @@ export async function sendRequest(asker: Asker, input: { teacherId: string; rule
       }
       await tx.insert(pointsRequests).values(row);
       return null;
-    }));
+    });
     if (refusal) return refusal;
   }
   // Told after the request is saved, outside the lock (ADR 0045, piece 4).

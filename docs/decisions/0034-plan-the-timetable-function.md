@@ -5,6 +5,8 @@
   the timetable"). The one-time grant is **not built**: it waits on the user's check of test and production (Choice 2).
   **Extends 0002** (a new function, a module losing a meaning), follows **0026** (one function per gate, no "either-or"
   gates) and **0012** (working days and hours stay HR's).
+  **Superseded in part by 0051** (FB-123): the class and subject lists leave `plannerOrHr()`, and only planners see
+  or change a teacher's lunch break and allowed subjects and classes.
 - **Recorded:** 2026-12-14
 
 ## Context

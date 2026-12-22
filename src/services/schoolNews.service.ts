@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, eq, gte } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { packages, schoolNews, students, systemSettings } from '../db/schema.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { currentStaff } from './staffAudience.service.js';
@@ -44,7 +44,7 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
     const newsId = randomUUID();
     let body: string;
     try {
-      body = await retryOnDeadlock(() => db.transaction(async tx => {
+      body = await lockedTransaction(async tx => {
         // The month's posts, locked, so two enrolments at once never get the same number (BR-NB-86): the second waits for
         // the first to commit and then counts it. Hidden before this post = not counted (BR-NB-84). Malaysia month (BR-NB-85).
         const month = await tx.select({ hiddenAt: schoolNews.hiddenAt }).from(schoolNews)
@@ -53,7 +53,7 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
         const withTotal = `${news.body} ${monthTotalSentence(total, malaysiaMonthIndex(now))}`;
         await tx.insert(schoolNews).values({ id: newsId, kind: 'ENROLMENT', sourceId: studentId, title: news.title, body: withTotal, postedAt: now });
         return withTotal;
-      }));
+      });
     } catch (e: any) {
       if (e?.code === DUPLICATE_KEY || e?.cause?.code === DUPLICATE_KEY) return; // already posted for this child
       throw e;

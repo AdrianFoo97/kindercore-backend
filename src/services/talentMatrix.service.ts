@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { and, between, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { appraisalSchedules, appraisalScores, appraisalSections, appraisalTemplates, appraisals, positions, systemSettings, teachers } from '../db/schema.js';
 import { currentMalaysiaMonth, type YearMonth } from './appraisal.service.js';
 import { scoreRun } from './appraisalRun.logic.js';
@@ -132,13 +132,13 @@ export class MatrixSettingError extends Error {
  */
 async function changeSetting(change: (s: TalentMatrixSetting) => TalentMatrixSetting, now: Date) {
   const forms = await matrixForms();
-  await retryOnDeadlock(() => db.transaction(async tx => {
+  await lockedTransaction(async tx => {
     await tx.insert(systemSettings).values({ id: randomUUID(), key: TALENT_MATRIX_SETTING, value: {}, updatedAt: now })
       .onDuplicateKeyUpdate({ set: { key: sql`${systemSettings.key}` } });
     const [row] = await tx.select().from(systemSettings).where(eq(systemSettings.key, TALENT_MATRIX_SETTING)).for('update');
     const value = prunedTo(change(matrixSettingOf(parseJson(row?.value))), forms);
     await tx.update(systemSettings).set({ value, updatedAt: now }).where(eq(systemSettings.key, TALENT_MATRIX_SETTING));
-  }));
+  });
   return matrixSettingView();
 }
 

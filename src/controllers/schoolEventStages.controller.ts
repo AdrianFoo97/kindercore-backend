@@ -9,7 +9,7 @@ import { Request, Response } from 'express';
 import { and, count, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { retryOnDeadlock } from '../db/deadlockRetry.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
 import { schoolEventHistory, schoolEventStages, schoolEvents } from '../db/schema.js';
 import { nextSortOrder, reorderIssue } from '../services/listOrder.logic.js';
 import { STAGE_NAME_MAX, stageDeleteRefusal, stageNameRefusal } from '../services/schoolEventStages.logic.js';
@@ -49,14 +49,14 @@ export async function createEventStage(req: Request, res: Response): Promise<voi
   if (!parsed.success) { badRequest(res, parsed.error); return; }
   const id = randomUUID();
   // Two people adding at once can deadlock (lock the list, then insert) — run again, it sees the other's row.
-  const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
+  const refusal = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     const problem = stageNameRefusal(parsed.data.name, list, null);
     if (problem) return problem;
     const now = new Date();
     await tx.insert(schoolEventStages).values({ id, name: parsed.data.name.trim(), sortOrder: nextSortOrder(list), createdAt: now, updatedAt: now });
     return null;
-  }));
+  });
   if (refusal) { res.status(refusal.status).json({ message: refusal.message }); return; }
   res.status(201).json({ id });
 }
@@ -66,14 +66,14 @@ export async function renameEventStage(req: Request, res: Response): Promise<voi
   const parsed = stageSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
   const id = String(req.params.id);
-  const refusal = await retryOnDeadlock(() => db.transaction(async tx => {
+  const refusal = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     if (!list.some(s => s.id === id)) return { status: 404 as const, message: 'That stage no longer exists.' };
     const problem = stageNameRefusal(parsed.data.name, list, id);
     if (problem) return problem;
     await tx.update(schoolEventStages).set({ name: parsed.data.name.trim(), updatedAt: new Date() }).where(eq(schoolEventStages.id, id));
     return null;
-  }));
+  });
   if (refusal) { res.status(refusal.status).json({ message: refusal.message }); return; }
   res.json({ ok: true });
 }
@@ -82,13 +82,13 @@ export async function renameEventStage(req: Request, res: Response): Promise<voi
 export async function reorderEventStages(req: Request, res: Response): Promise<void> {
   const parsed = reorderSchema.safeParse(req.body);
   if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const issue = await retryOnDeadlock(() => db.transaction(async tx => {
+  const issue = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     const problem = reorderIssue(parsed.data.orderedIds, list);
     if (problem) return problem;
     for (const [i, id] of parsed.data.orderedIds.entries()) await tx.update(schoolEventStages).set({ sortOrder: i }).where(eq(schoolEventStages.id, id));
     return null;
-  }));
+  });
   if (issue) { res.status(409).json({ message: issue }); return; }
   res.json({ ok: true });
 }
@@ -102,7 +102,7 @@ export async function deleteEventStage(req: Request, res: Response): Promise<voi
   const moveTo = typeof req.query.moveTo === 'string' && req.query.moveTo ? req.query.moveTo : undefined;
   const today = malaysiaDate(new Date());
   const by = { userId: req.user!.id, name: await nameOf(req.user!.id, req.user!.email) };
-  const result = await retryOnDeadlock(() => db.transaction(async tx => {
+  const result = await lockedTransaction(async tx => {
     const list = await lockedList(tx);
     const live = await tx.select({ id: schoolEvents.id }).from(schoolEvents).where(and(eq(schoolEvents.stageId, id), onAStageSql(today))).for('update');
     const refusal = stageDeleteRefusal(id, moveTo, list, live.length);
@@ -119,7 +119,7 @@ export async function deleteEventStage(req: Request, res: Response): Promise<voi
     await tx.update(schoolEvents).set({ stageId: null }).where(eq(schoolEvents.stageId, id));
     await tx.delete(schoolEventStages).where(eq(schoolEventStages.id, id));
     return { moved: live.length };
-  }));
+  });
   if ('status' in result) { res.status(result.status).json({ message: result.message }); return; }
   res.json(result);
 }
