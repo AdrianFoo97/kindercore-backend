@@ -222,6 +222,17 @@ frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings 
 
 Raise it with the code-reviewer / security check.
 
+### Adding a staff member saves pay fields from HR without pay access (security)
+`POST /api/planner/teachers` (`wholeSchoolHr()`, `createTeacher` in `planner.controller.ts`) saves the pay fields it is sent:
+`isFixedSalary`, `fixedSalaryAmount`, `salaryType`, `hourlyRate`, the profit-share fields and the EPF / SOCSO / EIS flags. It
+saves them even from whole-school HR without "See pay & salaries". `updateTeacher` refuses the same change ("Pay isn't part
+of your access"). Found by the tester on 2026-12-22, during FB-123; it was there before it. Since FB-123 the reply goes
+through `asSeenBy`, so such a caller no longer gets pay back.
+**Fix direction:** in `createTeacher`, refuse any `PAY_TEACHER_FIELDS` value other than the default unless `staffViewOf(req).pay`,
+with the same message as `updateTeacher`, and add the row to the security tests. Position and level are pay fields when
+editing (`PAY_EDIT_FIELDS`) but are set when a person is added. Ask the user whether HR without pay access may still set them
+there.
+
 ### Upload folder paths live in a route file, so services import a route
 `services/privateUploads.service.ts` and `services/speechClips.service.ts` import `PRIVATE_UPLOAD_ROOT` / `UPLOAD_ROOT` from
 `routes/upload.routes.ts`, which imports the gates. So a gate that imports anything loading `privateUploads.service.ts` makes

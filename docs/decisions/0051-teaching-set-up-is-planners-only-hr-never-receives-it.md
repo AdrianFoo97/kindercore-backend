@@ -1,6 +1,8 @@
 # 0051. A teacher's planning set-up (what they may teach, their lunch break) is the planners': only "Plan the timetable" or an admin sees or sets it
 
-- **Status:** Accepted (user, 2026-12-22: "Approve", relayed by the main session; design by the architect). **Not built.** FB-123, `requirements/operations-planner.md` BR-PLAN-90 to 94,
+- **Status:** Accepted (user, 2026-12-22: "Approve", relayed by the main session; design by the architect). **Built:** backend `179edce`, frontend `620950c` (1.264.0), committed, not yet on the test site.
+  Built with BR-PLAN-95 (user, question 37): when none of the subjects is taught at the new branches, the list is kept and the
+  Planner flags it. FB-123, `requirements/operations-planner.md` BR-PLAN-90 to 94,
   AC-PLAN-114 to 118; it changes BR-PLAN-55 and 87. User (2026-12-22): "planners only can see prefereed day. hr should not be
   able see subject list, that is under operation"; "Operation manager is the one who can tick which subjects each teacher may
   teach, hr only responsible for HR related stuff". Questions answered by the user

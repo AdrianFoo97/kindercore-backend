@@ -34,7 +34,8 @@
   - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
     reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
     views of a team member, e.g. their timetable — self, anyone above in the line, "Plan the timetable", whole-school HR,
-    admins), `plannerOrHr()` (what planning and HR share: "Plan the timetable" or the HR module; ADR 0034), `selfOrModule(…)`,
+    admins), `plannerOrHr()` (only `PUT /api/planner/teachers/:id`: "Plan the timetable" or the HR module, the fields each may change
+    decided in the controller; ADR 0034, 0051), `selfOrModule(…)`,
     and for what's private to a person (personal tasks, ADR 0033) `ownTeacher()` (writes: the person only — no admin) and
     `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut);
     changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
@@ -63,7 +64,11 @@
 - **Staff records** (`GET` / `PUT /api/planner/teachers…`): the field rules live in `controllers/staffRecordAccess.ts`, and
   `asSeenBy` is the one place a staff row is shaped for the caller — both answers go through it. Full row: admins, Finance /
   Analysis, HR for their team, your own (pay only with pay access). "Plan the timetable" alone: a planning row
-  (`PLANNING_FIELDS` — never phone, date of birth or pay). Everyone else: name / colour. HR-only fields
+  (`PLANNING_FIELDS` — never phone, date of birth or pay). Everyone else: name / colour. **The teaching set-up**
+  (`PLANNER_EDIT_FIELDS`: lunch, allowed subjects and classes) goes only to planners and admins: `asSeenBy` drops it from
+  every other full row, the caller's own included, and payroll rows leave it out. Only they change it: a change from anyone
+  else is refused (403) before any other check. Adding staff ignores it and replies through `asSeenBy`. The class and
+  subject lists (`GET /api/planner/classrooms`, `/subjects`, preferred days included) need the function (ADR 0051). HR-only fields
   (`HR_ONLY_TEACHER_FIELDS`, **including working days and hours**, decision 0012) change only by HR for that person; pay
   (`PAY_EDIT_FIELDS`) also needs pay access. A caller who isn't HR for that person changes **only** `PLANNER_EDIT_FIELDS`
   (lunch, allowed subjects and classes), and only with the function (ADR 0034) — an allow-list, so a new teacher field is

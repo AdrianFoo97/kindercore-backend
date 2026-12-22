@@ -136,7 +136,8 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | A row's ⋯ menu (icon + label items, separators, a red destructive last item, disabled items with their reason; an action sheet on phones) | frontend `components/common/RowMenu.tsx` (older pages still draw their own) | HRMS → Staff Points, a person's points page, Rewards to Deliver, Settings → Earning rules and Rewards |
 | An RM figure in the browser ("RM 1,116.56", always two decimals) | frontend `utils/money.ts` `formatMoney` (older copies: `KNOWN-DEBT.md`) | P&L import, Operating costs' import notices, Settings → AI's P&L reading compare, Settings → Rewards, `rmValueProblem` |
 | Who is in someone's team | `teamOf()`; loaded once per request by `lineBelow()` (`services/performanceScope.service.ts`), the one "everyone below me" loader | HRMS scope (`staffScopeFor`), `selfOrLineAbove` / `selfOrLineManager`, who may change points (`pointsActorOf`), appraisal stages, staff timetable |
-| What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy`, the field lists (ADR 0034) | `GET` / `PUT /api/planner/teachers…` |
+| What a caller sees and may change on a staff record (full / planning row / name and colour; HR-only, pay and planner fields; the teaching set-up `PLANNER_EDIT_FIELDS` — lunch, allowed subjects and classes — planners and admins only, on every row) | `controllers/staffRecordAccess.ts` — `staffViewOf`, `asSeenBy` (`withoutTeachingSetUp`), the field lists (ADR 0034, 0051) | `GET` / `POST` / `PUT /api/planner/teachers…`; payroll rows (`teachersWithSalary` in `salary.controller.ts`) also leave the teaching set-up out |
+| A teacher's allowed subjects after their branches change: the same names at the new branches; none taught there → the list is kept, never widened to "any" (BR-PLAN-95) | `services/planner/teacherPlanning.logic.ts` `rematchSubjects` — the Planner's browser copy is `allowedToSave` in the frontend's `pages/planner/teacherPlanning.ts` (parity test `teacherPlanning.parity.test.ts`; when nothing matches, the Planner keeps what was ticked) | `updateTeacher` when `branchIds` changes; Planner → Details → Teachers (ADR 0051) |
 | A school-kept list's order (next place, "the list changed" on reorder) | `services/listOrder.logic.ts` (`nextSortOrder`, `reorderIssue`); browser parts in the frontend's `pages/settings/orderedList/` (`useListReorder`, `ReorderControls`, `openRow`) | Settings → Task categories, Notice categories |
 | A function that includes another (Plan school events → Track) | `FUNCTION_INCLUDES` / `withIncluded` (`constants/accessRoles.ts`), applied once in `rolesHeldBy` (`services/accessRoles.service.ts`) — ADR 0026 | `resolveGrants` / `requireView`, settings key access, notifications, `GET /me/permissions` |
 | Which school events a caller may see (planners all; trackers never a Planning one) | `eventsAccessOf` (`services/schoolEvents.service.ts`) + pure `visibleTo` (`services/schoolEvents.logic.ts`) — ADR 0026 | Managers' list, event view, history, notes, stage move, stage list counts |
@@ -201,7 +202,7 @@ Shared across pages so a change on one screen refreshes the same data everywhere
 | `['teacher-career', teacherId]` | Career readiness |
 | `['settings']` | System settings (thresholds, finance %, branches incl. opening hours…) |
 | `['planner-teachers']` | Staff list (`GET /api/planner/teachers`) — Planner, Edit Teacher, org chart, positions, access… |
-| `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Edit Teacher |
+| `['planner-subjects']`, `['planner-classrooms']`, `['planner-tasks']` | Planner subjects / classes / tasks (every branch) — Planner, Settings → Timetable, Task categories |
 | `['planner-staff']` | Who is planned (`GET /api/planner/staff`; FB-106, ADR 0039): planned ids, future last days of planned staff, reasons for blocks on the working copy. Planner editor only (`pages/planner/usePlannerData.ts`). `ON_RETURN` tier (refetch on mount and on coming back to the tab), so a leaver drops out after midnight. Invalidated explicitly by opening a saved timetable (Planner home), a load in the editor, a Staff to plan save (which waits for the refetch before closing) and a `NOT_PLANNED` publish refusal. **Not** invalidated with `['planner-teachers']`: a staff save, delete or new staff shows here on the next mount or return |
 | `['planner-staff-to-plan']` | The Planner's Staff to plan pop-up (`GET /api/planner/staff-to-plan`; ADR 0041; `pages/planner/StaffToPlanModal.tsx`, `ON_RETURN` tier): every current staff member A–Z with position name, branch names, planned and upcoming last day. Its save puts the PUT's list in with `setQueryData`, then invalidates `['planner-staff']` |
 | `['planner-task-categories']` | Task categories — Settings → Task categories, the task editor. A change to a category or task refreshes everything that shows a task with `invalidateTaskData` (`api/taskCategories.ts`) |
@@ -329,9 +330,10 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   a published one (it makes a "(draft)" copy). Going live (now or on its date) notifies that branch's staff (`TIMETABLE_PUBLISHED`).
 - **Details menu** (Teachers / Subjects / Classes, `pages/planner/PlanningDetailsModal.tsx` + pure `planningDetails.ts`) edits only
   the fields planning uses, through the same `PUT /api/planner/teachers|subjects|classrooms/:id` as Edit Teacher and Settings →
-  Timetable — no planner-only endpoint. For a teacher that means lunch, subjects and classes. Working days and hours are
-  HR-only (decision 0012). The teacher route admits HR or a planner (`plannerOrHr()`); someone who isn't HR for that person
-  changes only `PLANNER_EDIT_FIELDS` (`controllers/staffRecordAccess.ts`; ADR 0034). For blocks that a detail change breaks, see decision 0011 (not built yet — `KNOWN-DEBT.md`).
+  Timetable — no planner-only endpoint. For a teacher that means lunch, subjects and classes, which are set only here: the
+  staff record no longer has them (ADR 0051). Working days and hours are HR-only (decision 0012). The teacher route admits HR
+  or a planner (`plannerOrHr()`); only a planner or admin changes `PLANNER_EDIT_FIELDS`, and someone who isn't HR for that
+  person changes only those (`controllers/staffRecordAccess.ts`; ADR 0034, 0051). For blocks that a detail change breaks, see decision 0011 (not built yet — `KNOWN-DEBT.md`).
 - Staff read the **published** snapshot at `/teachers/:id/timetable` (Mine / By class / My team) — only their own blocks are
   sent; placeholder teachers are never named. `services/planner/staffTimetable.service.ts` (+ pure `staffTimetable.logic.ts`)
   also sends each branch's opening hours (`openMinute` / `closeMinute`, from the `company_branches` setting) and `workHours`
@@ -350,8 +352,8 @@ Home page (published / scheduled / working copy / drafts) + editor at `/edit?t=<
   Details → Tasks… / New task… is the only task editor. The legacy `PlannerTask.category` / `color` columns go next release.
 - **Who may plan (built 2026-12-14) — decision 0034; BR-PLAN-47 to 59.** The Operation function
   `OPERATION_TIMETABLE_PLAN` ("Plan the timetable"; built-in Supervisor, Operations Manager, Principal; admins), never the
-  Tools module: `requireView` on every planner route, `plannerOrHr()` on the three HR shares (`GET /classrooms`,
-  `GET /subjects`, `PUT /teachers/:id`), and the same function in `selfOrLineManager` and for `planner_lunch_minutes`. A
+  Tools module: `requireView` on every planner route, `plannerOrHr()` only on `PUT /teachers/:id` (the class and
+  subject lists became the function's only with ADR 0051), and the same function in `selfOrLineManager` and for `planner_lunch_minutes`. A
   planner gets a planning row of colleagues (`asSeenBy` in `controllers/staffRecordAccess.ts`). `SavedTimetable` keeps who
   last published / scheduled / unpublished it (`lastAction*`, name snapshot; written only by `publishing.service.ts`), sent
   only on the list as `lastAction`. Not built: the one-time grant to school-built Tools roles (waits on the user's check).
