@@ -2593,7 +2593,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/classrooms",
           "middleware": [
             "authMiddleware",
-            "plannerOrHr()"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getClassrooms",
           "controller": "planner.controller"
@@ -2633,7 +2633,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/subjects",
           "middleware": [
             "authMiddleware",
-            "plannerOrHr()"
+            "requireView('OPERATION_TIMETABLE_PLAN')"
           ],
           "handler": "getSubjects",
           "controller": "planner.controller"
@@ -5662,6 +5662,7 @@ export const ARCHITECTURE: Architecture = {
         "staffDates.logic",
         "staffOnboarding.service",
         "taskCategories.service",
+        "teacherPlanning.logic",
         "userNames.service",
         "workingCopyMatch.logic"
       ],

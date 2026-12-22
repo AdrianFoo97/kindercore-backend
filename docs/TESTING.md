@@ -817,6 +817,22 @@ are saved). `mariadbLocks` reads the source: `retryOnDeadlock(` is called only i
 source rule tells it from a by-id lock that is safe under READ COMMITTED); MariaDB itself (its `@@tx_isolation`, ER_CHECKREAD under
 REPEATABLE READ with snapshot isolation on) — no test database is MariaDB.
 
+A teacher's teaching set-up is planners' only (FB-123; ADR 0051; AC-PLAN-60, 114 to 120): backend `planner.teachingSetUp` (HTTP:
+no allowed subjects, classes or lunch break on any row HR, a Team Lead or Finance receive, their own included, nor on payroll's rows;
+HR's change to any of the three refused in the server's words before any other check, an unchanged re-send passing; an HR branch
+change re-matching subjects by name — both, one, none matching (kept, never "any"), "any" left alone; new staff on any / any / the
+default lunch, the reply without pay for HR without pay), `planner.planAccess` (the class and subject lists refused to every HR
+kind; a Team Lead refused the three for his own team), `security.httpMatrix` (both lists: admin only among its personas) and
+`security.accessRules` (the two GETs behind "Plan the timetable", `plannerOrHr()` on `PUT /teachers/:id` only); unit
+`teacherPlanning.logic` (rematchSubjects) and `teacherPlanning.parity` (the Planner's `allowedToSave` picks the same, the agreed
+difference being "nothing matches"). Frontend `plannerDetails` (teacherPatch: ticked at their branches → matched ids; only leftovers
+ticked → saved as ticked; Any / none → null; a leftover ticked with one at their branches is dropped — agreed), `plannerDetailsModal`
+(leftover subjects and classes listed last, ticked, "(not at their branches)" / "(no longer used)", unticked and saved; gone ids
+don't count towards "at least one") and `editTeacherTeachingSetUp` (no Subjects, Classes or lunch break on the staff record for
+anyone, the lists never loaded, a save sends none of the three). Not tested: Auto-plan giving a teacher with only leftover subjects
+no lessons of them at the new branch (AC-PLAN-119's last clause — it follows from the allowed list Auto-plan already honours,
+`autoPlan` tests); the 44 px rows on a phone (jsdom has no layout). The pop-up's "Time to plan each day" is in `plannerDetailsModal`.
+
 The Student page's Save and the package (the 3Y/4Y fix, its 2028 case): frontend `studentPackageYear` — with no package held (the
 year left on one with none), Save sends none of `packageId`, `enrolmentYear`, `enrolmentMonth`, `monthlyFee`, `feeOverridden` (red on
 the page before the fix); with one held, all five together — and backend `students.updateKeepsPackage` (a save without them leaves the

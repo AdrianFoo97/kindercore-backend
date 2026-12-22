@@ -78,6 +78,9 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // Every earning rule and reward, live or not (Settings): whole-school HR and admins. Staff read only the live ones.
   { what: 'Every earning rule, retired ones included', path: '/api/points/manage/rules', allowed: ['hr', 'admin'] },
   { what: 'Every reward, retired ones included', path: '/api/points/manage/rewards', allowed: ['hr', 'admin'] },
+  // The teaching set-up's lists (ADR 0051): those who plan and admins only — HR no longer (no persona here plans but the admin).
+  { what: 'The subject list, with each class’s preferred days', path: '/api/planner/subjects', allowed: ['admin'] },
+  { what: 'The class list', path: '/api/planner/classrooms', allowed: ['admin'] },
   // The correction log — every grant corrected or removed, why and by whom (BR-PTS-36): not even the person themselves.
   { what: 'One person’s points correction log', path: `/api/teachers/${OWNER}/points/changes`, allowed: ['hr', 'admin'] },
   // HR's staff points list (B10): HR with "Grant points" or whole-school HR (the HR persona), and admins — both lists.

@@ -158,11 +158,13 @@ describe('Security — staff list and pay fields', () => {
     const changed = res();
     await updateTeacher(reqWith({ user: PLANNER, params: { id: 't-1' }, body: { workDays: [0, 1] } }), changed);
     expect(changed.statusCode).toBe(403);
-    // Another list field: HR re-sending a teacher\'s subjects in another order saves fine, as the same subjects
+    // Another list field: HR re-sending a teacher\'s subjects in another order, with a change of its own, saves fine — the
+    // same subjects, so no change to the teaching set-up, which only planners make (ADR 0051)
     await db.update(teachers).set({ allowedSubjectIds: ['math-a', 'art-a'] as never }).where(eq(teachers.id, 't-1'));
     const hr = res();
-    await updateTeacher(reqWith({ user: OFFICE, params: { id: 't-1' }, body: { allowedSubjectIds: ['art-a', 'math-a'], lunchBreakMinutes: 45 } }), hr);
+    await updateTeacher(reqWith({ user: OFFICE, params: { id: 't-1' }, body: { allowedSubjectIds: ['art-a', 'math-a'], phone: '0199999999' } }), hr);
     expect(hr.statusCode).toBe(200);
+    expect((await db.select().from(teachers).where(eq(teachers.id, 't-1')))[0].phone).toBe('0199999999');
     const [row] = await db.select().from(teachers).where(eq(teachers.id, 't-1'));
     expect([...(row.allowedSubjectIds as string[])].sort()).toEqual(['art-a', 'math-a']);
   });

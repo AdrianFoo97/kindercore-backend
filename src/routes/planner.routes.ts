@@ -37,13 +37,13 @@ plannerRouter.put('/teachers/:id', authMiddleware, plannerOrHr(), asyncHandler(u
 plannerRouter.delete('/teachers/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteTeacher));
 
 // Classrooms
-plannerRouter.get('/classrooms', authMiddleware, plannerOrHr(), asyncHandler(getClassrooms));
+plannerRouter.get('/classrooms', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getClassrooms));
 plannerRouter.post('/classrooms', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(createClassroom));
 plannerRouter.put('/classrooms/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(updateClassroom));
 plannerRouter.delete('/classrooms/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(deleteClassroom));
 
 // Subjects
-plannerRouter.get('/subjects', authMiddleware, plannerOrHr(), asyncHandler(getSubjects));
+plannerRouter.get('/subjects', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getSubjects));
 plannerRouter.post('/subjects', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(createSubject));
 plannerRouter.put('/subjects/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(updateSubject));
 plannerRouter.delete('/subjects/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(deleteSubject));

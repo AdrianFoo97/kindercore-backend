@@ -114,8 +114,9 @@ export function selfOrLineManager(param = 'teacherId') {
 }
 
 /**
- * What planning and HR share (the staff list's planning fields, classes and subjects): whoever may plan the timetable
- * (BR-PLAN-48), anyone with the HR module, admins. Which fields each may change is the controller's (updateTeacher).
+ * Saving a staff record (PUT /teachers/:id), which planning and HR share: whoever may plan the timetable (BR-PLAN-48),
+ * anyone with the HR module, admins. Which fields each may change is the controller's (updateTeacher) — the teaching
+ * set-up is planners' only (ADR 0051); classes and subjects are read by planners only.
  */
 export function plannerOrHr() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {

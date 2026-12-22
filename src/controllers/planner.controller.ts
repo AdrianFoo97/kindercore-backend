@@ -1,4 +1,5 @@
 import { cleanPreferredDays } from '../services/planner/preferredDays.logic.js';
+import { rematchSubjects } from '../services/planner/teacherPlanning.logic.js';
 import { checkReportsTo, lineInputs } from '../services/reportsTo.service.js';
 import { managerIssue } from '../services/orgStructure.logic.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
@@ -59,13 +60,11 @@ const createTeacherSchema = z.object({
   phone: z.string().nullable().optional(),
   dob: z.string().nullable().optional(),
   employmentType: z.string().nullable().optional(),
-  allowedSubjectIds: z.array(z.string()).optional(),
-  allowedClassroomIds: z.array(z.string()).optional(),
+  // No teaching set-up here: a new teacher starts with any subject and class and the school's lunch break (BR-PLAN-93).
   branchIds: z.array(z.string()).optional(),
   workStartMinute: z.number().int().min(0).max(1440).optional(),
   workEndMinute: z.number().int().min(0).max(1440).optional(),
   workDays: z.array(z.number().int().min(0).max(4)).optional(),
-  lunchBreakMinutes: z.number().int().min(0).max(MAX_LUNCH_MINUTES).nullable().optional(),
   positionId: z.string().max(10).nullable().optional(),
   level: z.number().int().min(0).max(10).nullable().optional(),
   isFixedSalary: z.boolean().optional(),
@@ -111,13 +110,13 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     confirmedAt: parsed.data.confirmedAt ? new Date(parsed.data.confirmedAt.slice(0, 10)) : null,
     reportsToTeacherId: parsed.data.reportsToTeacherId ?? null,
     employmentType: parsed.data.employmentType ?? 'full-time',
-    allowedSubjectIds: parsed.data.allowedSubjectIds || null,
-    allowedClassroomIds: parsed.data.allowedClassroomIds || null,
+    allowedSubjectIds: null,
+    allowedClassroomIds: null,
     branchIds: (parsed.data.branchIds ?? (await readBranches()).slice(0, 1).map(b => b.id)) as never,
     workStartMinute: parsed.data.workStartMinute ?? null,
     workEndMinute: parsed.data.workEndMinute ?? null,
     workDays: parsed.data.workDays || null,
-    lunchBreakMinutes: parsed.data.lunchBreakMinutes ?? null,
+    lunchBreakMinutes: null,
     positionId: parsed.data.positionId ?? null,
     level: parsed.data.level ?? 0,
     isFixedSalary: parsed.data.isFixedSalary ?? false,
@@ -150,7 +149,8 @@ export async function createTeacher(req: Request, res: Response): Promise<void> 
     });
   }
   const [created] = await db.select().from(teachers).where(eq(teachers.id, id));
-  res.status(201).json(normalizeTeacher(created));
+  // Back as they may see it — never pay they can't see, nor the teaching set-up unless they plan (ADR 0051).
+  res.status(201).json(asSeenBy(await staffViewOf(req), normalizeTeacher(created), req.user?.teacherId));
 }
 
 const updateTeacherSchema = z.object({
@@ -212,6 +212,11 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   const view = await staffViewOf(req);
   const changed = (fields: readonly string[]) => fields.filter(f =>
     f in parsed.data && comparable((parsed.data as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
+  // The teaching set-up is Operation's: only a planner changes it, whatever their HR scope (BR-PLAN-91; ADR 0051).
+  if (changed(PLANNER_EDIT_FIELDS).length && !view.planner) {
+    res.status(403).json({ message: 'Only someone who plans the timetable can change what a teacher may teach or their lunch break.' });
+    return;
+  }
   const personal = changed(HR_ONLY_TEACHER_FIELDS);
   if (personal.length && !(view.hr && inStaffScope(view.scope, id))) {
     const hoursOnly = personal.every(f => (WORK_HOURS_FIELDS as readonly string[]).includes(f));
@@ -252,6 +257,14 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
 
   const { resignedAt, createdAt, dob, confirmedAt, ...rest } = parsed.data;
   const setData: any = { ...rest, updatedAt: new Date() };
+  // New branches: their subjects follow them by name to the same subject at each branch (ADR 0051) — HR no longer sees them.
+  if (changed(['branchIds']).length) {
+    const allowed = (('allowedSubjectIds' in parsed.data ? parsed.data.allowedSubjectIds : parseJson(existing.allowedSubjectIds)) ?? []) as string[];
+    if (allowed.length) {
+      const all = await db.select({ id: subjects.id, name: subjects.name, branchId: subjects.branchId }).from(subjects);
+      setData.allowedSubjectIds = rematchSubjects(allowed, all, parsed.data.branchIds ?? []);
+    }
+  }
   if (confirmedAt !== undefined) setData.confirmedAt = confirmedAt ? new Date(confirmedAt.slice(0, 10)) : null;
   if (resignedAt !== undefined) setData.resignedAt = resignedAt ? new Date(resignedAt) : null;
   if (createdAt !== undefined && createdAt) setData.createdAt = new Date(createdAt);

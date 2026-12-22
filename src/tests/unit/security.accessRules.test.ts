@@ -178,9 +178,9 @@ describe('Security — every sensitive area is limited to the right role', () =>
     ]);
   });
 
-  it('every Planner request needs “Plan the timetable” — never the Tools module; only the staff list’s planning edit and the class and subject lists are shared with HR (BR-PLAN-47, 55; ADR 0034)', () => {
+  it('every Planner request needs “Plan the timetable” — never the Tools module; only saving a staff record is shared with HR, the class and subject lists are planners’ (BR-PLAN-47, 55, 91; ADR 0034, 0051)', () => {
     const planner = endpoints.filter(e => e.path.startsWith('/api/planner/'));
-    const shared = ['GET /api/planner/classrooms', 'GET /api/planner/subjects', 'PUT /api/planner/teachers/:id'];
+    const shared = ['PUT /api/planner/teachers/:id'];
     // Staff records are HR's to add and remove; the list is for everyone signed in (the handler shapes each row).
     const hrOrEveryone = ['DELETE /api/planner/teachers/:id', 'GET /api/planner/teachers', 'POST /api/planner/teachers'];
     for (const k of shared) {
@@ -191,7 +191,9 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('DELETE', '/api/planner/teachers/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/planner/teachers')).toEqual([]);
     const rest = planner.filter(e => !shared.includes(key(e)) && !hrOrEveryone.includes(key(e)));
-    expect(rest.length).toBe(42);
+    expect(rest.length).toBe(44);
+    // The class and subject lists: planners and admins only (ADR 0051).
+    for (const p of ['/api/planner/classrooms', '/api/planner/subjects']) expect(gateOf('GET', p), p).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
     for (const e of rest) expect(gateOf(e.method, e.path), key(e)).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
     // e.g. publishing, Auto-plan and the task categories
     expect(gateOf('POST', '/api/planner/timetables/:id/publish')).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
@@ -199,7 +201,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(planner.filter(e => e.middleware.some(m => /TOOLS/.test(m))).map(key)).toEqual([]);
     // Anyone's published timetable: the person, the line above them, planners and whole-school HR (the rule itself: HTTP tests).
     expect(gateOf('GET', '/api/teachers/:teacherId/timetable')).toEqual(['selfOrLineManager()']);
-    // Only these three use the shared gate: a new user is a new decision.
+    // Only this one uses the shared gate: a new user is a new decision.
     expect(endpoints.filter(e => e.middleware.some(m => /^plannerOrHr\(/.test(m))).map(key).sort()).toEqual(shared);
   });
 

@@ -16,6 +16,7 @@ import { ALL_STAFF, SEE_PAY_VIEW, inStaffScope, staffScopeFor } from '../service
 //  • planning rows → whoever may plan the timetable (BR-PLAN-53): the fields
 //    planning needs (PLANNING_FIELDS) — never phone, date of birth or pay.
 //  • everyone else gets colleagues' name + colour only.
+//  • teaching set-up (PLANNER_EDIT_FIELDS) → only planners and admins, on any row, their own included (ADR 0051).
 //  • pay fields  → only Admin, Finance, Analysis or "See pay & salaries".
 //  • personal edits → HR for their team; pay edits also need "See pay & salaries".
 export const FULL_ROW_MODULES = ['FINANCE', 'ANALYSIS'];
@@ -24,7 +25,7 @@ export const PLANNING_FIELDS = [
   'id', 'name', 'color', 'isActive', 'branchIds', 'allowedSubjectIds', 'allowedClassroomIds',
   'workStartMinute', 'workEndMinute', 'workDays', 'lunchBreakMinutes',
 ] as const;
-/** What a planner may change on a staff record they can't edit as HR (BR-PLAN-48; the Planner's teacherPatch). */
+/** A teacher's teaching set-up: only a planner (or admin) sees or changes it, whoever else may read the record (BR-PLAN-90; ADR 0051). */
 export const PLANNER_EDIT_FIELDS: readonly string[] = ['lunchBreakMinutes', 'allowedSubjectIds', 'allowedClassroomIds'];
 export const PAY_MODULES = ['FINANCE', 'ANALYSIS'];
 /** Pay on the staff record — hidden from anyone who can't see pay. */
@@ -76,9 +77,18 @@ export type StaffView = Awaited<ReturnType<typeof staffViewOf>>;
 
 /** One staff record as this person may see it: in full (pay only if they may), a planning row, or name + colour. */
 export function asSeenBy<T extends Record<string, any>>(view: StaffView, row: T, own: string | null | undefined): Record<string, unknown> {
-  if (view.fullRow(row.id)) return view.pay || row.id === own ? row : withoutPay(row);
+  if (view.fullRow(row.id)) {
+    const full = view.pay || row.id === own ? row : withoutPay(row);
+    return view.planner ? full : withoutTeachingSetUp(full);
+  }
   if (view.planner) return Object.fromEntries(PLANNING_FIELDS.map(f => [f, row[f] ?? null]));
   return { id: row.id, name: row.name, color: row.color, isActive: row.isActive };
+}
+
+function withoutTeachingSetUp<T extends Record<string, unknown>>(row: T): T {
+  const copy: Record<string, unknown> = { ...row };
+  for (const f of PLANNER_EDIT_FIELDS) delete copy[f];
+  return copy as T;
 }
 
 export function withoutPay<T extends Record<string, unknown>>(row: T): T {

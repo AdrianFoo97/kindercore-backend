@@ -161,10 +161,17 @@ describe('Planning the timetable — who may plan and publish', () => {
     expect((await db.select().from(savedTimetables).where(eq(savedTimetables.id, 'tt-b')))[0].status).toBe('draft');
   });
 
-  it('lets HR read the class and subject lists without planning — never a Teacher, the Tools module alone or Operation without the function (AC-PLAN-60, 61)', async () => {
+  it('keeps the class and subject lists to planners and admins — a Team Lead, an HR Manager, an HR Director, a Teacher, the Tools module alone and Operation without the function are refused and sent none (AC-PLAN-60, 61, 114)', async () => {
     for (const path of ['/api/planner/classrooms', '/api/planner/subjects']) {
-      for (const who of ['lee', 'hrm', 'dir', 'sam', 'pam'] as const) expect((await as[who].call('GET', path)).status, `${who} ${path}`).toBe(200);
-      for (const who of ['tina', 'toby', 'opal'] as const) expect((await as[who].call('GET', path)).status, `${who} ${path}`).toBe(403);
+      for (const who of ['sam', 'oli', 'pia', 'admin', 'pam'] as const) {
+        const r = await as[who].call('GET', path);
+        expect([r.status, Array.isArray(r.body) && r.body.length > 0], `${who} ${path}`).toEqual([200, true]);
+      }
+      for (const who of ['lee', 'hrm', 'dir', 'tina', 'toby', 'opal'] as const) {
+        const r = await as[who].call('GET', path);
+        expect(r.status, `${who} ${path}`).toBe(403);
+        expect(JSON.stringify(r.body), `${who} ${path}`).not.toMatch(/b-n1|b-math|Math/);
+      }
     }
   });
 
@@ -268,15 +275,21 @@ describe('Planning the timetable — what a planner may change on a staff record
     expect(await olive()).toBeTruthy();
   });
 
-  it('refuses an HR Team Lead without the function any change for someone outside their team, as outside the team, and saves it for their team (AC-PLAN-73)', async () => {
-    const before = await olive();
-    for (const body of [{ lunchBreakMinutes: 30 }, { allowedSubjectIds: ['b-math'] }, { allowedClassroomIds: ['b-n1'] }]) {
-      const r = await as.lee.call('PUT', '/api/planner/teachers/t-olive', body);
-      expect([r.status, r.body.message], JSON.stringify(body)).toEqual([403, OUTSIDE_TEAM]);
+  it('refuses an HR Team Lead without the function any change to the lunch break or allowed subjects or classes — for his own team too — and anything of someone outside his team, as outside the team (AC-PLAN-73, 115)', async () => {
+    const mia = async () => (await db.select().from(teachers).where(eq(teachers.id, 't-mia')))[0];
+    const before = { olive: await olive(), mia: await mia() };
+    for (const id of ['t-olive', 't-mia']) {
+      for (const body of [{ lunchBreakMinutes: 30 }, { allowedSubjectIds: ['b-math'] }, { allowedClassroomIds: ['b-n1'] }]) {
+        const r = await as.lee.call('PUT', `/api/planner/teachers/${id}`, body);
+        expect([r.status, r.body.message], `${id} ${JSON.stringify(body)}`).toEqual([403, 'Only someone who plans the timetable can change what a teacher may teach or their lunch break.']);
+      }
     }
-    expect(await olive()).toEqual(before);
-    expect((await as.lee.call('PUT', '/api/planner/teachers/t-mia', { lunchBreakMinutes: 30 })).status).toBe(200);
-    expect((await db.select().from(teachers).where(eq(teachers.id, 't-mia')))[0].lunchBreakMinutes).toBe(30);
+    const outside = await as.lee.call('PUT', '/api/planner/teachers/t-olive', { phone: '0199999999' });
+    expect([outside.status, outside.body.message]).toEqual([403, OUTSIDE_TEAM]);
+    expect({ olive: await olive(), mia: await mia() }).toEqual(before);
+    // His own team's HR fields he still changes.
+    expect((await as.lee.call('PUT', '/api/planner/teachers/t-mia', { phone: '0199999999' })).status).toBe(200);
+    expect((await mia()).phone).toBe('0199999999');
   });
 
   it('lets an HR Team Lead who also plans change the planning fields of someone outside their team — and nothing else of theirs (AC-PLAN-73)', async () => {
