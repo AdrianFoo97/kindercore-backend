@@ -16,7 +16,7 @@ import { malaysiaDate } from './staffAccess.service.js';
 const ruleColumns = {
   id: pointsEarningRules.id, icon: pointsEarningRules.icon, label: pointsEarningRules.label,
   description: pointsEarningRules.description, amount: pointsEarningRules.amount, active: pointsEarningRules.active,
-  staffCanRequest: pointsEarningRules.staffCanRequest,
+  staffCanRequest: pointsEarningRules.staffCanRequest, staffCanRequestSelf: pointsEarningRules.staffCanRequestSelf,
   createdAt: pointsEarningRules.createdAt, updatedAt: pointsEarningRules.updatedAt,
 };
 // The same for a reward: no RM value.
@@ -26,8 +26,8 @@ const staffRewardColumns = {
   active: pointsRewardItems.active, createdAt: pointsRewardItems.createdAt, updatedAt: pointsRewardItems.updatedAt,
 };
 const withLinks = { ...ruleColumns, coreValueIds: pointsEarningRules.coreValueIds };
-// HR's Settings also gets the request limit; staff's How to earn doesn't (ADR 0049).
-const managedColumns = { ...withLinks, requestLimit: pointsEarningRules.requestLimit };
+// HR's Settings also gets the request limits; staff's How to earn doesn't (ADR 0049, 0055).
+const managedColumns = { ...withLinks, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit };
 
 /** The live rules as staff get them, newest first, with the names of their core values. */
 export async function staffRules() {
@@ -95,6 +95,9 @@ export interface RuleFields {
   staffCanRequest?: boolean;
   /** Null = no limit (ADR 0049). */
   requestLimit?: number | null;
+  /** For themselves, with its own limit; null = no limit (ADR 0055). */
+  staffCanRequestSelf?: boolean;
+  selfRequestLimit?: number | null;
 }
 
 /** The rule as saved; or the ids of chosen core values removed meanwhile — nothing is saved then. Null: no such rule. */

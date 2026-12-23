@@ -160,6 +160,9 @@
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
   production; new wipe / seed endpoints must use `testEnvOnly` and be added to the pinned list in
   `src/tests/unit/security.testTools.test.ts` (see `TESTING.md`).
+- **Tests never touch the site's uploads.** `vitest.config.ts` points `UPLOAD_ROOT` and `PRIVATE_UPLOAD_ROOT` at a temp
+  folder, and the in-app runner starts Vitest without either (`withoutUploadRoots`, `testRunner.service.ts`). Anything that
+  deletes files takes its folder as an argument (e.g. `endRequestFiles(now, dir)`, ADR 0054), so a test can't empty a real one.
 
 ## Proof (tests that must keep passing)
 - `security.httpSweep.test.ts` calls EVERY route on the real app as nobody (must 401) and as a no-module teacher aimed at a

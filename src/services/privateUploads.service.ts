@@ -42,6 +42,27 @@ export function attachmentKind(mime: string): AttachmentKind | null {
  */
 export const fileStem = (name: string) => name.replace(/\.[a-z0-9]+$/i, '');
 
+/** A form sent as multipart (a `data` JSON field plus files) or plain JSON: the JSON either way; null when `data` isn't JSON. */
+export function formData(req: Request): unknown {
+  if (typeof req.body?.data !== 'string') return req.body;
+  try { return JSON.parse(req.body.data); } catch { return null; }
+}
+
+/** The files multer saved for this request (none for plain JSON). */
+export const filesOf = (req: Request): Express.Multer.File[] => (req.files as Express.Multer.File[] | undefined) ?? [];
+
+/**
+ * Runs a save; the uploaded files are thrown away unless it saved — refused (`status` other than 'ok') or failed with an
+ * error. So nothing is ever kept with part of its files (ADR 0054: all or nothing).
+ */
+export async function keepFilesOnlyIfSaved<T extends { status: string }>(files: { path: string }[], save: () => Promise<T>): Promise<T> {
+  try {
+    const r = await save();
+    if (r.status !== 'ok') discardUploads(files);
+    return r;
+  } catch (e) { discardUploads(files); throw e; }
+}
+
 /** Deletes uploaded files that won't be kept (the request was refused). */
 export function discardUploads(files: { path: string }[]): void {
   for (const f of files) fs.rm(f.path, { force: true }, () => { /* best effort */ });
@@ -123,6 +144,8 @@ export function privateUpload(o: UploadOptions) {
         message: code === 'LIMIT_FILE_SIZE' ? o.tooBigMessage
           : code === 'LIMIT_FILE_COUNT' || code === 'LIMIT_UNEXPECTED_FILE' ? o.tooManyMessage
           : err instanceof Error ? err.message : 'Upload failed',
+        // One code for every file refusal, so a form can show it beside its files rather than as a general error.
+        code: 'FILE_PROBLEM',
       });
     });
   };

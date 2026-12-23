@@ -3,7 +3,9 @@ import { db } from '../db/client.js';
 import { pointsTransactions, teachers, users } from '../db/schema.js';
 import { isCurrentStaff } from './staffAccess.service.js';
 import { readCoreValues } from './coreValues.service.js';
-import { momentsOf, strengthsOf, topValueOf, type CountRow, type GrantRow, type Moment, type Strength } from './strengths.logic.js';
+import { sentFile, type SentFile } from './pointsRequestFiles.logic.js';
+import { grantOwnedFiles } from './pointsRequestFiles.service.js';
+import { momentsOf, STRENGTH_LEVELS, strengthsOf, topValueOf, type CountRow, type GrantRow, type Moment, type Strength } from './strengths.logic.js';
 
 // My strengths (FB-116; ADR 0052): counted on read from the person's grants. Only the columns the count needs are read —
 // never the points, the note, or who granted it by name.
@@ -13,13 +15,14 @@ const momentColumns = {
   id: pointsTransactions.id, date: pointsTransactions.date, createdAt: pointsTransactions.createdAt, label: pointsTransactions.label,
   coreValues: pointsTransactions.coreValues, createdByUserId: pointsTransactions.createdByUserId, createdBy: pointsTransactions.createdBy,
   suggestedByUserId: pointsTransactions.suggestedByUserId, suggestedByName: pointsTransactions.suggestedByName,
+  selfRequested: pointsTransactions.selfRequested,
 };
 
 /** What counting needs — no rule name or suggester's name (the Leaderboard badge reads only this). */
 const countColumns = {
   teacherId: pointsTransactions.teacherId, id: pointsTransactions.id, date: pointsTransactions.date, createdAt: pointsTransactions.createdAt,
   coreValues: pointsTransactions.coreValues, createdByUserId: pointsTransactions.createdByUserId, createdBy: pointsTransactions.createdBy,
-  suggestedByUserId: pointsTransactions.suggestedByUserId,
+  suggestedByUserId: pointsTransactions.suggestedByUserId, selfRequested: pointsTransactions.selfRequested,
 };
 
 /** Grants that carried a core value — deductions, "Other reason" and grants before core values never do (BR-PTS-183). */
@@ -41,6 +44,8 @@ export interface StrengthsView {
   coreValuesSetUp: boolean;
   top: Strength | null;
   values: Strength[];
+  /** The levels and where each starts, for the page's key line (ADR 0052, B) — STRENGTH_LEVELS stays the one copy. */
+  levels: { name: string; from: number }[];
 }
 
 export async function strengthsFor(teacherId: string): Promise<StrengthsView> {
@@ -52,19 +57,31 @@ export async function strengthsFor(teacherId: string): Promise<StrengthsView> {
   const values = strengthsOf(rows, company);
   // More than one sign-in can point at them: the display name from whichever has one.
   const displayName = whoRows.find(r => r.displayName)?.displayName;
-  return { name: displayName || whoRows[0]?.name || null, coreValuesSetUp: company.length > 0, top: topValueOf(values), values };
+  return { name: displayName || whoRows[0]?.name || null, coreValuesSetUp: company.length > 0, top: topValueOf(values), values,
+    levels: STRENGTH_LEVELS.map(l => ({ name: l.name, from: l.from })) };
 }
 
-export async function momentsFor(teacherId: string): Promise<Moment[]> {
+/** A moment with the photos and videos that came with its request, if any (BR-PTS-241); Remove for whole-school HR (ADR 0054 C). */
+export type MomentWithFiles = Moment & { files?: SentFile[]; canRemoveFiles?: boolean };
+
+export async function momentsFor(teacherId: string, canRemoveFiles: boolean): Promise<MomentWithFiles[]> {
   const [rows, company] = await Promise.all([grantRows([teacherId]), readCoreValues()]);
-  return momentsOf(rows, company);
+  const moments = momentsOf(rows, company);
+  const files = await grantOwnedFiles(moments.map(m => m.id));
+  return moments.map(m => {
+    const own = files.get(m.id);
+    return own?.length ? { ...m, files: own.map(file => sentFile(file, true)), canRemoveFiles } : m;
+  });
 }
+
+/** The Leaderboard's "Known for": the top value's name and icon only — no count or level (BR-PTS-196). */
+export type KnownFor = Pick<Strength, 'name' | 'icon'>;
 
 /**
- * Each person's top value's name, for the Leaderboard badge (BR-PTS-196); absent when they have none — and for anyone who
- * has left, though this month's board still lists them (BR-PTS-198).
+ * Each person's top value's name and icon, for the Leaderboard badge (BR-PTS-196; ADR 0056); absent when they have none —
+ * and for anyone who has left, though this month's board still lists them (BR-PTS-198).
  */
-export async function knownForOf(teacherIds: string[], now = new Date()): Promise<Map<string, string>> {
+export async function knownForOf(teacherIds: string[], now = new Date()): Promise<Map<string, KnownFor>> {
   if (!teacherIds.length) return new Map();
   const people = await db.select({ id: teachers.id, isActive: teachers.isActive, resignedAt: teachers.resignedAt })
     .from(teachers).where(inArray(teachers.id, teacherIds));
@@ -75,10 +92,10 @@ export async function knownForOf(teacherIds: string[], now = new Date()): Promis
     const mine = byPerson.get(r.teacherId);
     if (mine) mine.push(r); else byPerson.set(r.teacherId, [r]);
   }
-  const out = new Map<string, string>();
+  const out = new Map<string, KnownFor>();
   for (const [id, mine] of byPerson) {
     const top = topValueOf(strengthsOf(mine, company));
-    if (top) out.set(id, top.name);
+    if (top) out.set(id, { name: top.name, icon: top.icon });
   }
   return out;
 }

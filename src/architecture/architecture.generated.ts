@@ -3115,6 +3115,16 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/teachers/:teacherId/strengths/moments/:momentId/files/:fileId",
+          "middleware": [
+            "authMiddleware",
+            "strengthsReader()"
+          ],
+          "handler": "getMomentFile",
+          "controller": "strengths.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/strengths",
           "middleware": [
             "authMiddleware",
@@ -3218,7 +3228,8 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/requests",
           "middleware": [
             "authMiddleware",
-            "ownTeacher()"
+            "ownTeacher()",
+            "pointsRequestFilesUpload"
           ],
           "handler": "sendRequest",
           "controller": "pointsRequests.controller"
@@ -3261,6 +3272,25 @@ export const ARCHITECTURE: Architecture = {
             "pointsCorrector()"
           ],
           "handler": "declineRequest",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/points/requests/:id/files/:fileId",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getRequestFile",
+          "controller": "pointsRequests.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/points/request-files/:fileId/remove",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "removeRequestFile",
           "controller": "pointsRequests.controller"
         },
         {
@@ -5736,6 +5766,8 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "boardPhotos.service",
         "branches.service",
+        "coreValues.logic",
+        "coreValues.service",
         "notifications.logic",
         "notifications.service",
         "points.logic",
@@ -5776,8 +5808,10 @@ export const ARCHITECTURE: Architecture = {
         "points.logic",
         "pointsDecide.service",
         "pointsLedger.service",
+        "pointsRequestFiles.service",
         "pointsRequests.logic",
-        "pointsRequests.service"
+        "pointsRequests.service",
+        "privateUploads.service"
       ],
       "controllers": [],
       "tables": []
@@ -6104,8 +6138,8 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "staffNoticesManage.controller",
       "services": [
+        "privateUploads.service",
         "staffAudience.service",
-        "staffNoticeAttachments.service",
         "staffNotices.service",
         "staffNoticesWrite.service",
         "userNames.service"
@@ -6128,6 +6162,8 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "strengths.controller",
       "services": [
+        "pointsRequestFiles.service",
+        "privateUploads.service",
         "strengths.service"
       ],
       "controllers": [],
@@ -6572,6 +6608,8 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "PointsEarningRule",
         "PointsRequest",
+        "PointsRequestFile",
+        "PointsTransaction",
         "Position",
         "Teacher",
         "User"
@@ -6631,6 +6669,33 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsRequestFiles.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsRequestFiles.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsRequest",
+        "PointsRequestFile",
+        "PointsTransaction"
+      ]
+    },
+    {
+      "id": "pointsRequestFilesJob.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsRequest",
+        "PointsRequestFile",
+        "PointsTransaction",
+        "Teacher"
+      ]
+    },
+    {
       "id": "pointsRequests.logic",
       "services": [],
       "controllers": [],
@@ -6643,6 +6708,7 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "PointsEarningRule",
         "PointsRequest",
+        "PointsRequestFile",
         "Position",
         "Teacher",
         "User"
@@ -7155,6 +7221,7 @@ export const ARCHITECTURE: Architecture = {
     "PlannerTaskCategory",
     "PointsEarningRule",
     "PointsRequest",
+    "PointsRequestFile",
     "PointsRewardItem",
     "PointsTransaction",
     "PointsTransactionChange",

@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { staffMemberFor } from '../services/staffAudience.service.js';
-import { discardUploads } from '../services/staffNoticeAttachments.service.js';
+import { discardUploads, filesOf, formData, keepFilesOnlyIfSaved } from '../services/privateUploads.service.js';
 import {
   audienceCount, draftList, historyFor, loadNotice, manageList, noticeFor, readListFor,
 } from '../services/staffNotices.service.js';
@@ -45,23 +45,6 @@ const editSchema = z.object({
 });
 const versionSchema = z.object({ version: z.number().int().min(1) });
 const pinSchema = z.object({ pinned: z.boolean() });
-
-/** The form arrives as multipart (a `data` JSON field plus files) or plain JSON. */
-function formData(req: Request): unknown {
-  if (typeof req.body?.data !== 'string') return req.body;
-  try { return JSON.parse(req.body.data); } catch { return null; }
-}
-
-/** Runs a save; the uploaded files are thrown away unless it saved — refused, or failed with an error. */
-async function keepFilesOnlyIfSaved<T extends WriteResult>(files: Express.Multer.File[], save: () => Promise<T>): Promise<T> {
-  try {
-    const r = await save();
-    if (r.status !== 'ok') discardUploads(files);
-    return r;
-  } catch (e) { discardUploads(files); throw e; }
-}
-
-const filesOf = (req: Request) => (req.files as Express.Multer.File[] | undefined) ?? [];
 
 async function actorOf(req: Request): Promise<Actor> {
   const [name, staff] = await Promise.all([nameOf(req.user!.id, req.user!.email), staffMemberFor(req.user!.id)]);

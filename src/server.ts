@@ -33,6 +33,7 @@ import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 import { purgePersonalTasks } from './services/personalTasks.service.js';
 import { closeLeaversRequests, purgeEndedRequests } from './services/pointsRequestsJob.service.js';
+import { endRequestFiles } from './services/pointsRequestFilesJob.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -754,6 +755,8 @@ async function runMigrations() {
       \`amount\` INT NOT NULL,
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
       \`coreValueIds\` JSON NULL,
+      \`staffCanRequestSelf\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`selfRequestLimit\` INT NULL DEFAULT 1,
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
@@ -788,6 +791,7 @@ async function runMigrations() {
       \`createdByName\` VARCHAR(191) NULL,
       \`createdByUserId\` VARCHAR(36) NULL,
       \`coreValues\` JSON NULL,
+      \`selfRequested\` TINYINT(1) NOT NULL DEFAULT 0,
       \`createdAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_pt_teacher\` (\`teacherId\`),
@@ -1386,6 +1390,29 @@ async function runMigrations() {
       INDEX \`PointsRequest_requester_idx\` (\`requesterTeacherId\`, \`createdAt\`),
       INDEX \`PointsRequest_status_idx\` (\`status\`, \`createdAt\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // A points request's photos and videos (ADR 0054): the request owns them, then the grant (transactionId) once approved.
+    `CREATE TABLE IF NOT EXISTS \`PointsRequestFile\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`fileName\` VARCHAR(64) NOT NULL,
+      \`requestId\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`transactionId\` VARCHAR(36) NULL,
+      \`kind\` ENUM('image','video','pdf') NOT NULL,
+      \`mime\` VARCHAR(100) NOT NULL,
+      \`size\` INT NOT NULL,
+      \`name\` VARCHAR(120) NOT NULL,
+      \`position\` INT NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`goneAt\` DATETIME(3) NULL,
+      \`leaverSeenAt\` DATETIME(3) NULL,
+      \`removedByUserId\` VARCHAR(36) NULL,
+      \`removedByName\` VARCHAR(191) NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`PointsRequestFile_request_idx\` (\`requestId\`),
+      INDEX \`PointsRequestFile_transaction_idx\` (\`transactionId\`),
+      INDEX \`PointsRequestFile_teacher_idx\` (\`teacherId\`, \`transactionId\`),
+      INDEX \`PointsRequestFile_gone_idx\` (\`goneAt\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Personal tasks (personal-tasks.md, ADR 0033): a staff member's own plans on their timetable — a weekday and a time,
     // every week, inside their working hours. Never read by the planner.
     `CREATE TABLE IF NOT EXISTS \`PersonalTask\` (
@@ -1694,12 +1721,17 @@ async function runMigrations() {
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`staffCanRequest\` TINYINT(1) NOT NULL DEFAULT 0`,
     // How often one person may ask for the same colleague under it each month; null = no limit (ADR 0049). 1 at first.
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`requestLimit\` INT NULL DEFAULT 1`,
+    // Staff may ask for a rule for themselves, with its own limit (ADR 0055): off, and 1, for every rule at first.
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`staffCanRequestSelf\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`selfRequestLimit\` INT NULL DEFAULT 1`,
     // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,
     // Who suggested a grant made from a colleague's request (ADR 0045).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`suggestedByUserId\` VARCHAR(36) NULL AFTER \`coreValues\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`suggestedByName\` VARCHAR(191) NULL AFTER \`suggestedByUserId\``,
+    // A grant approved from the person's own request (ADR 0055): none of the existing ones was.
+    `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`selfRequested\` TINYINT(1) NOT NULL DEFAULT 0 AFTER \`suggestedByName\``,
     // How often each rule and reward is used, for HR's Settings (ADR 0046): counted from the index alone.
     `ALTER TABLE \`PointsTransaction\` ADD INDEX \`PointsTransaction_rule_idx\` (\`ruleId\`, \`kind\`, \`date\`)`,
     `ALTER TABLE \`RewardRedemption\` ADD INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)`,
@@ -3532,8 +3564,14 @@ function startEventReminders() {
 function startPointsRequestsCleanup() {
   const tick = () => closeLeaversRequests()
     .then(async closed => {
+      // Files end by state after the closing and before the purge (ADR 0054); a failure there mustn't stop the purge.
+      const files = await endRequestFiles().catch(e => { console.warn('[points-request-files] Clean-up failed:', e?.message ?? e); return null; });
       const purged = await purgeEndedRequests();
       if (closed || purged) console.log(`[points-requests] Closed ${closed}, deleted ${purged}`);
+      if (files) {
+        if (files.ended || files.dropped || files.orphans) console.log(`[points-request-files] Ended ${files.ended}, deleted ${files.dropped}, swept ${files.orphans}`);
+        console.log(`[points-request-files] Kept ${(files.keptBytes / 1024 / 1024).toFixed(1)} MB`);
+      }
     })
     .catch(e => console.warn('[points-requests] Cleanup failed:', e?.message ?? e));
   void tick();

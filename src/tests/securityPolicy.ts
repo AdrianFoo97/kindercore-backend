@@ -52,6 +52,7 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/mission-categories': 'Mission categories for the teacher career badges.',
   'GET /api/points/rules': 'Earning rules shown on the teacher "Earn points" page, live ones only, with their core values — never how often they are given (hr.pointsUsage pins the exact fields).',
   'GET /api/points/rewards': 'Reward catalog teachers redeem from, live ones only — never the RM value, how often they are redeemed or what is waiting (hr.pointsUsage pins the exact fields).',
+  'GET /api/points/requests/:id/files/:fileId': 'A nomination\'s file — the handler serves it only by the request-owned file rule (ADR 0054/0055), 404 otherwise.',
   'GET /api/redemptions/:id': 'One redemption — its owner, an admin, or HR for someone in their team; 404 for anyone else, so a code can\'t be probed.',
   'GET /api/timetable/classes': 'Classes that have a published timetable — names only, for the staff app\'s "By class" picker.',
   'GET /api/timetable/classes/:classId': 'A class\'s published timetable (subjects, times, who teaches) — shared with every staff member; placeholder teachers are never named.',

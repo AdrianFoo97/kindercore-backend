@@ -4,7 +4,7 @@ import {
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
   myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
-  rewardRedeemedMessage,
+  rewardRedeemedMessage, pointsRequestedMessage, myPointsRequestMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -83,6 +83,29 @@ describe('Notifications — what each one says and where it opens', () => {
       .toEqual({ kind: 'MY_POINTS', title: 'You received 1 point', body: 'Helped out', link: '/teachers/t1/rewards/history' });
     expect(myRewardMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher' }))
       .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', body: null, link: '/teachers/t1/rewards/my/rd-1' });
+  });
+
+  it('says who nominated them when points come from a nomination — a colleague by name, or that it was their own — never with an icon (BR-PTS-171, 253, 277)', () => {
+    const base = { teacherId: 't1', amount: 5, label: 'Tidied the playroom', coreValues: ['Kindness'] };
+    expect(myPointsMessage({ ...base, suggestedBy: 'Siti' }).body).toBe('Tidied the playroom · Kindness. Nominated by Siti.');
+    expect(myPointsMessage({ ...base, selfRequested: true }).body).toBe('Tidied the playroom · Kindness. Your nomination.');
+    expect(myPointsMessage({ ...base, selfRequested: true, suggestedBy: 'Siti' }).body).toBe('Tidied the playroom · Kindness. Your nomination.');
+  });
+
+  it('tells a decider of a nomination who it is for, the rule and who nominated them — or that they nominated themselves — opening that nomination', () => {
+    expect(pointsRequestedMessage({ requestId: 'rq 1', requesterName: 'Siti', colleagueName: 'Ali', ruleLabel: 'Helped a parent' }))
+      .toEqual({ kind: 'POINTS_REQUESTED', title: 'Nomination: Ali', body: 'Helped a parent · nominated by Siti', link: '/hr/points/requests?r=rq%201' });
+    expect(pointsRequestedMessage({ requestId: 'rq-2', requesterName: 'Ali', colleagueName: 'Ali', ruleLabel: 'Helped a parent', self: true }).body)
+      .toBe('Helped a parent · self-nominated');
+  });
+
+  it('tells the sender what became of their nomination, naming “yourself” for their own, and never who decided', () => {
+    const sent = { teacherId: 't1', colleague: 'Ali', ruleLabel: 'Helped a parent' };
+    expect(myPointsRequestMessage({ ...sent, outcome: 'approved', amount: 1 }))
+      .toEqual({ kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Ali', body: 'Helped a parent · 1 point', link: '/teachers/t1/rewards/requests' });
+    expect(myPointsRequestMessage({ ...sent, outcome: 'declined', reason: 'Not this month' })).toMatchObject({ title: 'Nomination declined: Ali', body: 'Why: Not this month' });
+    expect(myPointsRequestMessage({ ...sent, outcome: 'declined', reason: 'Not this month', self: true }).title).toBe('Nomination declined: yourself');
+    expect(myPointsRequestMessage({ ...sent, outcome: 'closed' }).body).toBe('Ali has left.');
   });
 
   it('says what points were for, then the core values they came with, as far as it fits; with none, only what for', () => {

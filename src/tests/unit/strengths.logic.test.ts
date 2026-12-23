@@ -1,17 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { levelOf, momentsOf, nextOf, strengthsOf, topValueOf, type GrantRow } from '../../services/strengths.logic.js';
+import { isMoment, levelOf, momentsOf, nextOf, strengthsOf, topValueOf, type GrantRow } from '../../services/strengths.logic.js';
 
 // My strengths (FB-116; ADR 0052; points-rewards.md BR-PTS-183 to 199): the core values someone has been recognised for,
 // counted on read from their grants. One moment per value on a grant; one person counts once a day for the same value.
 
-const CARE = { id: 'v-care', name: 'Care' };
-const GROW = { id: 'v-grow', name: 'Growth' };
-const TEAM = { id: 'v-team', name: 'Teamwork' };
+const CARE = { id: 'v-care', name: 'Care', icon: 'hand-heart' };
+const GROW = { id: 'v-grow', name: 'Growth', icon: 'seedling' };
+const TEAM = { id: 'v-team', name: 'Teamwork', icon: 'people' };
 const COMPANY = [CARE, GROW, TEAM];
 let n = 0;
 const grant = (date: string, values: { id: string; name: string }[], over: Partial<GrantRow> = {}): GrantRow => ({
   id: `g${n++}`, date, createdAt: `${date}T02:00:00.000Z`, label: 'Helped a parent', coreValues: values,
-  createdByUserId: `u-hr-${n}`, createdBy: null, suggestedByUserId: null, suggestedByName: null, ...over,
+  createdByUserId: `u-hr-${n}`, createdBy: null, suggestedByUserId: null, suggestedByName: null, selfRequested: false, ...over,
 });
 
 describe('My strengths — levels', () => {
@@ -49,7 +49,7 @@ describe('My strengths — counting', () => {
   });
 
   it('puts a value no longer in the company list last, with the name of its latest moment, whatever its count — and never as the top value', () => {
-    const OLD = { id: 'v-old', name: 'Kindness' };
+    const OLD = { id: 'v-old', name: 'Kindness', icon: 'gem' };
     const rows = [
       ...[1, 2, 3, 4, 5].map(d => grant(`2026-11-0${d}`, [{ ...OLD, name: d === 5 ? 'Kindness first' : 'Kindness' }])),
       grant('2026-12-01', [GROW]), grant('2026-12-02', [GROW]), grant('2026-12-03', [GROW]),
@@ -57,6 +57,7 @@ describe('My strengths — counting', () => {
     const values = strengthsOf(rows, COMPANY);
     expect(values.map(s => [s.id, s.count, s.removed])).toEqual([['v-grow', 3, false], ['v-old', 5, true]]);
     expect(values[1].name).toBe('Kindness first');
+    expect(values.map(s => s.icon)).toEqual(['seedling', 'heart']);
     expect(topValueOf(values)?.id).toBe('v-grow');
     expect(topValueOf(strengthsOf(rows.slice(0, 5), COMPANY))).toBeNull();
   });
@@ -84,9 +85,53 @@ describe('My strengths — moments', () => {
     ];
     const moments = momentsOf(rows, COMPANY);
     expect(moments.map(m => [m.date, m.rule, m.values, m.suggestedByName])).toEqual([
-      ['2026-12-05', 'Ran a workshop', ['Growth', 'Teamwork'], 'Ali'],
-      ['2026-12-01', 'Calmed a child', ['Care'], null],
+      ['2026-12-05', 'Ran a workshop', [{ name: 'Growth', icon: 'seedling' }, { name: 'Teamwork', icon: 'people' }], 'Ali'],
+      ['2026-12-01', 'Calmed a child', [{ name: 'Care', icon: 'hand-heart' }], null],
     ]);
-    expect(Object.keys(moments[0]).sort()).toEqual(['date', 'id', 'rule', 'suggestedByName', 'values']);
+    expect(Object.keys(moments[0]).sort()).toEqual(['at', 'date', 'id', 'rule', 'selfRequested', 'suggestedByName', 'values']);
+  });
+
+  it('gives each moment the moment it was given, in UTC, and says whether they nominated themselves for it (ADR 0052 C, 0055)', () => {
+    const rows = [
+      grant('2026-12-05', [CARE], { createdAt: new Date('2026-12-04T16:30:00.000Z') }),
+      grant('2026-12-06', [CARE], { createdAt: '2026-12-06T01:15:00.000Z', selfRequested: true }),
+    ];
+    expect(momentsOf(rows, COMPANY).map(m => [m.at, m.selfRequested])).toEqual([
+      ['2026-12-06T01:15:00.000Z', true],
+      ['2026-12-04T16:30:00.000Z', false],
+    ]);
+  });
+
+  it('names a removed value as it was on the grant, with the heart (AC-PTS-308)', () => {
+    const rows = [grant('2026-12-01', [{ id: 'v-gone', name: 'Kindness' }])];
+    expect(momentsOf(rows, COMPANY)[0].values).toEqual([{ name: 'Kindness', icon: 'heart' }]);
+  });
+
+  it('counts only an earned grant that carried a core value as a moment', () => {
+    expect(isMoment({ kind: 'earned', coreValues: [CARE] })).toBe(true);
+    expect(isMoment({ kind: 'earned', coreValues: '[{"id":"v-care","name":"Care"}]' })).toBe(true);
+    for (const row of [{ kind: 'earned', coreValues: null }, { kind: 'earned', coreValues: [] }, { kind: 'redeemed', coreValues: [CARE] }, { kind: 'adjusted', coreValues: [CARE] }]) {
+      expect(isMoment(row), JSON.stringify(row)).toBe(false);
+    }
+  });
+});
+
+describe('My strengths — nominating themselves (ADR 0055; Q43 b)', () => {
+  it('counts their own nominations as moments, once a day per value, as they recognised themselves', () => {
+    const rows = [
+      grant('2026-12-01', [CARE], { selfRequested: true, createdByUserId: 'u-approver', suggestedByUserId: 'u-me' }),
+      grant('2026-12-01', [CARE], { selfRequested: true, createdByUserId: 'u-other-approver', suggestedByUserId: 'u-me' }),
+      grant('2026-12-02', [CARE], { selfRequested: true, createdByUserId: 'u-approver', suggestedByUserId: 'u-me' }),
+    ];
+    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 2]]);
+  });
+
+  it('never counts the approver of their own nomination as the one who recognised them, so the approver’s own grant that day still counts', () => {
+    const rows = [
+      grant('2026-12-01', [CARE], { selfRequested: true, createdByUserId: 'u-approver', suggestedByUserId: 'u-me' }),
+      grant('2026-12-01', [CARE], { createdByUserId: 'u-approver' }),
+      grant('2026-12-01', [CARE], { createdByUserId: 'u-hr', suggestedByUserId: 'u-colleague' }),
+    ];
+    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 3]]);
   });
 });

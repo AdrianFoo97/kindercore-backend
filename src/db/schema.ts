@@ -444,6 +444,9 @@ export const pointsEarningRules = mysqlTable('PointsEarningRule', {
   staffCanRequest: boolean('staffCanRequest').notNull().default(false),
   // How often one person may ask for the same colleague under it in a Malaysian month; null = no limit (ADR 0049).
   requestLimit: int('requestLimit').default(1),
+  // Staff may ask for it for themselves (ADR 0055), with its own limit, counted apart from the colleague one. Off at first.
+  staffCanRequestSelf: boolean('staffCanRequestSelf').notNull().default(false),
+  selfRequestLimit: int('selfRequestLimit').default(1),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -475,6 +478,34 @@ export const pointsRequests = mysqlTable('PointsRequest', {
   byCount: index('PointsRequest_count_idx').on(t.requesterTeacherId, t.teacherId, t.ruleId, t.sentMonth),
   byRequester: index('PointsRequest_requester_idx').on(t.requesterTeacherId, t.createdAt),
   byStatus: index('PointsRequest_status_idx').on(t.status, t.createdAt),
+}));
+
+// A points request's photo or video (ADR 0054): owned by the request until it's approved, then by the grant
+// (transactionId). The row outlives the file (goneAt) so screens can say it's no longer available; fileName and who took
+// it down never leave the server.
+export const pointsRequestFiles = mysqlTable('PointsRequestFile', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  fileName: varchar('fileName', { length: 64 }).notNull(),
+  requestId: varchar('requestId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  transactionId: varchar('transactionId', { length: 36 }),
+  kind: mysqlEnum('kind', ['image', 'video', 'pdf']).notNull(),
+  mime: varchar('mime', { length: 100 }).notNull(),
+  size: int('size').notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  position: int('position').notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  goneAt: datetime('goneAt', { mode: 'date', fsp: 3 }),
+  // When the clean-up first found its person switched off with no Last Working Day saved: it ends 30 days later
+  // (BR-PTS-239). Cleared if they're current again.
+  leaverSeenAt: datetime('leaverSeenAt', { mode: 'date', fsp: 3 }),
+  removedByUserId: varchar('removedByUserId', { length: 36 }),
+  removedByName: varchar('removedByName', { length: 191 }),
+}, t => ({
+  byRequest: index('PointsRequestFile_request_idx').on(t.requestId),
+  byTransaction: index('PointsRequestFile_transaction_idx').on(t.transactionId),
+  byTeacher: index('PointsRequestFile_teacher_idx').on(t.teacherId, t.transactionId),
+  byGone: index('PointsRequestFile_gone_idx').on(t.goneAt),
 }));
 
 // Admin-managed global redeemable catalog.
@@ -520,6 +551,8 @@ export const pointsTransactions = mysqlTable('PointsTransaction', {
   // which everyone reading the person's points sees, the person included (BR-PTS-171).
   suggestedByUserId: varchar('suggestedByUserId', { length: 36 }),
   suggestedByName: varchar('suggestedByName', { length: 191 }),
+  // Approved from the person's own nomination (ADR 0055): "Self-nominated", never "Nominated by"; a moment like any other, recognised by themselves.
+  selfRequested: boolean('selfRequested').notNull().default(false),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, (t) => [
   index('PointsTransaction_rule_idx').on(t.ruleId, t.kind, t.date),

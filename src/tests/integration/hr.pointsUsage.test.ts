@@ -243,7 +243,8 @@ describe('Earning rules and Rewards — deleting one that was used', () => {
 });
 
 describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS-217; AC-PTS-240)', () => {
-  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'updatedAt'];
+  // Which kinds of nomination it allows, never their limits (ADR 0055).
+  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'staffCanRequestSelf', 'updatedAt'];
   const STAFF_REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'stock', 'sub', 'updatedAt'];
   beforeEach(async () => {
     await grants('rule-1', ['2026-12-01'], { note: 'Private note', createdByName: 'Hope HR' });
@@ -256,7 +257,7 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2']);
       for (const r of rules) {
         expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual(STAFF_RULE);
-        expect(r.coreValues, `${name} ${r.id}`).toEqual([INTEGRITY]);
+        expect(r.coreValues, `${name} ${r.id}`).toEqual([{ ...INTEGRITY, icon: 'heart' }]); // with its icon (ADR 0056)
       }
       const rewards = (await who[name].call('GET', '/api/points/rewards')).body as Row[];
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch']);
@@ -268,7 +269,7 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     for (const name of ['hope', 'ada'] as const) {
       const rules = await manage('rules', who[name]);
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2', 'rule-off']);
-      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'requestLimit', 'usage'].sort());
+      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'requestLimit', 'selfRequestLimit', 'usage'].sort());
       // Every rule starts at 1 (ADR 0049).
       expect(rules.map(r => r.requestLimit), name).toEqual([1, 1, 1]);
       const rewards = await manage('rewards', who[name]);

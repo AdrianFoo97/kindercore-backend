@@ -1,7 +1,10 @@
 # 0052. My strengths are counted on read from the grants, by one pure rule; their own read gate; the board gets the name only
 
 - **Status:** Proposed (architect 2026-12-22; FB-116, `requirements/points-rewards.md` §6.15, BR-PTS-183 to 199; the rules are
-  agreed, this is the technical design). Not built. Follows 0004, 0037, 0042, 0044 and 0045.
+  agreed, this is the technical design). **Built** in `fcdbc76` (both steps), on the test site and in production (v1.265.1,
+  per the requirement); acceptance of the technical design isn't recorded. **Amended 2026-12-23** (B, below: the levels are
+  sent; C: a moment's time `at`, and the icons of 0056). **Superseded in part by 0054** (a moment carries its grant's files). **Amended in part by 0055** (user 2026-12-23, Q43 b): a grant
+  from the person's own request is a moment like any other, with the person as its recogniser (`selfRequested`). Follows 0004, 0037, 0042, 0044 and 0045.
 - **Recorded:** 2026-12-22
 
 ## Context
@@ -61,6 +64,32 @@ included. It covers HR with team scope too, because that scope is the same line.
   `strengths.service.ts` `knownForOf`. Null for someone who has left (BR-PTS-198). The ranking is never read from it.
 - Off the board means not shown, so no badge (BR-PTS-197). Strengths are never used by pay, appraisal, pools or the talent matrix
   (BR-PTS-199): nothing outside `strengths.service.ts` and `getStandings` imports it.
+
+### Amended 2026-12-23: the levels are sent (B)
+Decided by the user on 2026-12-23 (option B, on the designer's question about the legend line on My strengths), relayed by the
+main session.
+- `GET /api/teachers/:teacherId/strengths` also sends `levels: [{ name, from }]`, straight from `STRENGTH_LEVELS` (today
+  Starter 3, Role Model 8, Champion 15), in that order. The page's legend line is built from it.
+- `STRENGTH_LEVELS` stays the only copy of the numbers. The browser still never holds them in code: it shows what it is sent,
+  and each value's `level` and `next` are still worked out on the server.
+- It is the same for every viewer, like the rest of the reply: it is the school's scale, nothing about the person.
+- The reply is now `{ name, coreValuesSetUp, top, values, levels }`. `name` (whose strengths, for the view-only band) was
+  already sent by the code and was missing from "What leaves the server" above.
+- The exact-keys test of the strengths reply gains `levels`.
+
+### Amended 2026-12-23: a moment's time, and each value's icon (C)
+The user asked for the moments list as a timeline ("make it like a timestamp"; the designer's question answered "Timeline"),
+and for an icon on each core value (0056).
+- Each moment gains **`at`**: the grant's `PointsTransaction.createdAt` as an ISO string, for the time of day on the
+  timeline. `date` stays the day. A grant's `date` is the Malaysian day it was written (`todayISO()` in `pointsGrant.service.ts`),
+  so the screen must show `at` in Malaysian time (`Asia/Kuala_Lumpur`), never the device's zone, or the time could fall on
+  another day than `date`. A correction keeps `createdAt`, so the time is when it was given, not when it was corrected. For
+  an approved request it is the approval, not the asking. The order is unchanged (`date`, then `createdAt`).
+- A moment's `values` become `[{ name, icon }]` (the name still as now); `top` and each strength gain `icon`; the
+  Leaderboard's `knownFor` becomes `{ name, icon } | null`, still with no count or level. The icon comes from 0056's one
+  look-up.
+- The moments reply is now `[{ id, date, at, rule, values, suggestedByName, selfRequested }]`, plus `files` and
+  `canRemoveFiles` on a moment with files (0054). Its exact-keys test follows.
 
 ## Consequences
 - Every number follows the ledger at once: a removal lowers a level, a rename keeps it, with nothing to keep in step.

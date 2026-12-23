@@ -10,6 +10,8 @@ import {
 import { standingsFor } from '../services/pointsStandings.service.js';
 import { boardPhoto, withBoardPhotos } from '../services/boardPhotos.service.js';
 import { knownForOf } from '../services/strengths.service.js';
+import { readCoreValues } from '../services/coreValues.service.js';
+import { grantValuesWithIcons } from '../services/coreValues.logic.js';
 import {
   createEarningRule, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
   type MissingRmValue, type RuleSave,
@@ -50,6 +52,9 @@ export async function listAllRules(_req: Request, res: Response): Promise<void> 
   res.json(await managedRules());
 }
 
+// A request limit: 1 to 31 a month, or null for no limit (ADR 0049).
+const requestLimitField = z.number().int().min(REQUEST_LIMIT_MIN).max(REQUEST_LIMIT_MAX).nullable().optional();
+
 const ruleSchema = z.object({
   icon: z.string().min(1).max(40),
   label: z.string().min(1).max(191),
@@ -57,8 +62,10 @@ const ruleSchema = z.object({
   amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
   coreValueIds: z.array(z.string().min(1).max(36)).max(100).optional(),
   staffCanRequest: z.boolean().optional(),
-  // Null = no limit (ADR 0049).
-  requestLimit: z.number().int().min(REQUEST_LIMIT_MIN).max(REQUEST_LIMIT_MAX).nullable().optional(),
+  requestLimit: requestLimitField,
+  // For themselves, with its own limit (ADR 0055).
+  staffCanRequestSelf: z.boolean().optional(),
+  selfRequestLimit: requestLimitField,
   active: z.boolean().optional(),
 });
 
@@ -292,12 +299,19 @@ export async function markPointsSeen(req: Request, res: Response): Promise<void>
 // A history row as it's sent: who wrote it by name only — the email and the account id are never sent.
 const { createdBy: _writerEmail, createdByUserId: _writerId, suggestedByUserId: _suggesterId, ...ledgerColumns } = getTableColumns(pointsTransactions);
 
+/** History rows as sent: each value a grant names keeps its name as given, with its icon now (ADR 0056). */
+async function withValueIcons<T extends { coreValues: unknown }>(rows: T[]): Promise<T[]> {
+  if (!rows.some(r => r.coreValues !== null)) return rows;
+  const company = await readCoreValues();
+  return rows.map(r => ({ ...r, coreValues: grantValuesWithIcons(r.coreValues, company) }));
+}
+
 export async function listTransactions(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;
-  const rows = await db.select(ledgerColumns).from(pointsTransactions)
+  const rows = await withValueIcons(await db.select(ledgerColumns).from(pointsTransactions)
     .where(eq(pointsTransactions.teacherId, teacherId))
-    .orderBy(desc(pointsTransactions.date), desc(pointsTransactions.createdAt));
+    .orderBy(desc(pointsTransactions.date), desc(pointsTransactions.createdAt)));
   // The person sees the reason, not who wrote it, HR's internal note or what a corrected row said before (ADR 0037,
   // BR-PTS-73).
   if (isOwnTeacher(req)) { res.json(rows.map(r => ({ ...r, note: null, createdByName: null, was: null }))); return; }
@@ -341,7 +355,7 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
   const granter = { id: req.user!.id, email: req.user!.email, name: (await nameOf(req.user!.id, '')) || null };
   const result = await db.transaction(tx => writeGrant(tx, { teacherId, amount, ruleId, label, note, requestId }, granter));
   if ('status' in result) { res.status(result.status).json({ message: result.message, ...result.extra }); return; }
-  const [created] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, result.id));
+  const [created] = await withValueIcons(await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, result.id)));
   // Sent again: the row as it is now, and no second bell (ADR 0047).
   if (result.repeated) { res.json({ ...created, repeated: true }); return; }
   await notifyOwner(tid => (amount > 0
@@ -456,7 +470,7 @@ export async function updateTransaction(req: Request, res: Response): Promise<vo
   const result = await changeAdjustment(req, req.params.id, edit, reason);
   if ('status' in result) { res.status(result.status).json({ message: result.message }); return; }
   if (result.changed) await notifyCorrection(req, result, reason);
-  const [updated] = await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, req.params.id));
+  const [updated] = await withValueIcons(await db.select(ledgerColumns).from(pointsTransactions).where(eq(pointsTransactions.id, req.params.id)));
   res.json(updated);
 }
 

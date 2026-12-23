@@ -5,7 +5,7 @@ import { lockedTransaction } from '../db/lockedTransaction.js';
 import { pointsEarningRules, systemSettings } from '../db/schema.js';
 import {
   CORE_VALUES_SETTING, coreValuesOf, isUnreadable, nextCoreValues, removalFromRules, withCoreValueIds,
-  type CoreValue, type CoreValueInUse,
+  type BeforeValue, type CoreValue, type CoreValueInUse, type SentValue,
 } from './coreValues.logic.js';
 
 // The company's core values in the database (ADR 0044): one SystemSetting row, always read and written under its lock, so
@@ -18,7 +18,7 @@ async function lockedSetting(tx: Tx): Promise<unknown> {
   return row?.value;
 }
 
-const store = (tx: Tx, values: CoreValue[], now: Date) =>
+const store = (tx: Tx, values: unknown[], now: Date) =>
   tx.update(systemSettings).set({ value: values, updatedAt: now }).where(eq(systemSettings.key, CORE_VALUES_SETTING));
 
 /** The core values as they are now. */
@@ -45,12 +45,12 @@ export async function ensureCoreValueIds(now = new Date()): Promise<number> {
 export type CoreValuesSave = { saved: CoreValue[] } | { changed: true } | { inUse: CoreValueInUse[] };
 
 /**
- * Save the whole list, unless it isn't the list the screen loaded. Names are already checked. A removed value that rules
+ * Save the whole list, unless it isn't the list the screen loaded. Names and icons are already checked. A removed value that rules
  * use comes off them only when it's in `takeOffRules` — otherwise the save is refused with how many use it. Plain names an
  * older server stored meanwhile get their ids here, so the screen's refresh can show them.
  */
 export async function saveCoreValues(
-  { values, before, takeOffRules = [] }: { values: { id?: string; name: string }[]; before: CoreValue[]; takeOffRules?: string[] },
+  { values, before, takeOffRules = [] }: { values: SentValue[]; before: BeforeValue[]; takeOffRules?: string[] },
   now = new Date(),
 ): Promise<CoreValuesSave> {
   return lockedTransaction(async tx => {

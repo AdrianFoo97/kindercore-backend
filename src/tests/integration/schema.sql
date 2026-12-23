@@ -848,6 +848,8 @@ CREATE TABLE `PointsEarningRule` (
   `coreValueIds` json DEFAULT NULL,
   `staffCanRequest` tinyint(1) NOT NULL DEFAULT '0',
   `requestLimit` int DEFAULT '1',
+  `staffCanRequestSelf` tinyint(1) NOT NULL DEFAULT '0',
+  `selfRequestLimit` int DEFAULT '1',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -876,6 +878,31 @@ CREATE TABLE `PointsRequest` (
   KEY `PointsRequest_count_idx` (`requesterTeacherId`,`teacherId`,`ruleId`,`sentMonth`),
   KEY `PointsRequest_requester_idx` (`requesterTeacherId`,`createdAt`),
   KEY `PointsRequest_status_idx` (`status`,`createdAt`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `PointsRequestFile` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fileName` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requestId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `kind` enum('image','video','pdf') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mime` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `size` int NOT NULL,
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `position` int NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `goneAt` datetime(3) DEFAULT NULL,
+  `leaverSeenAt` datetime(3) DEFAULT NULL,
+  `removedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `removedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `PointsRequestFile_request_idx` (`requestId`),
+  KEY `PointsRequestFile_transaction_idx` (`transactionId`),
+  KEY `PointsRequestFile_teacher_idx` (`teacherId`,`transactionId`),
+  KEY `PointsRequestFile_gone_idx` (`goneAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -914,6 +941,7 @@ CREATE TABLE `PointsTransaction` (
   `coreValues` json DEFAULT NULL,
   `suggestedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `suggestedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `selfRequested` tinyint(1) NOT NULL DEFAULT '0',
   `createdAt` datetime(3) NOT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_pt_teacher` (`teacherId`),

@@ -64,8 +64,10 @@ describe('My strengths — what the person sees', () => {
   it('lists her moments newest first, with the values as named now — never the points, the note or who granted it', async () => {
     const r = await moments('t-member');
     expect(r.status).toBe(200);
-    expect(r.body.map((m: { date: string; rule: string; values: string[] }) => [m.date, m.rule, m.values])).toEqual([
-      ['2026-12-03', 'Calmed a child', ['Care']], ['2026-12-02', 'Helped a parent', ['Care', 'Growth']], ['2026-12-01', 'Helped a parent', ['Care']],
+    // Each value with its icon (ADR 0056): the heart, as these were saved before icons.
+    const names = (vs: { name: string; icon: string }[]) => vs.map(v => `${v.name}/${v.icon}`);
+    expect(r.body.map((m: { date: string; rule: string; values: { name: string; icon: string }[] }) => [m.date, m.rule, names(m.values)])).toEqual([
+      ['2026-12-03', 'Calmed a child', ['Care/heart']], ['2026-12-02', 'Helped a parent', ['Care/heart', 'Growth/heart']], ['2026-12-01', 'Helped a parent', ['Care/heart']],
     ]);
     const text = JSON.stringify([r.body, (await strengths('t-member')).body]);
     for (const leak of ['Lee Lead', 'u-lead', 'Stayed late', 'delta', 'balanceAfter']) expect(text.includes(leak), leak).toBe(false);
@@ -100,11 +102,12 @@ describe('The Leaderboard’s “Known for” badge (BR-PTS-196 to 198)', () => 
   it('names each person’s top value on their row and Your place — none below Starter, none for a leaver still on this month’s board', async () => {
     const r = await who.mia.call('GET', '/api/teachers/t-member/points/standings');
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    const byId = Object.fromEntries((r.body.rows as { teacherId: string; knownFor: string | null }[]).map(p => [p.teacherId, p.knownFor]));
-    expect(byId['t-member']).toBe('Care');
+    const byId = Object.fromEntries((r.body.rows as { teacherId: string; knownFor: { name: string; icon: string } | null }[]).map(p => [p.teacherId, p.knownFor]));
+    // The value's name and its icon (ADR 0056).
+    expect(byId['t-member']).toEqual({ name: 'Care', icon: 'heart' });
     expect(byId['t-lead']).toBeNull();
     expect('t-hana' in byId).toBe(true);
     expect(byId['t-hana']).toBeNull();
-    if (r.body.me) expect(r.body.me.knownFor).toBe('Care');
+    if (r.body.me) expect(r.body.me.knownFor).toEqual({ name: 'Care', icon: 'heart' });
   });
 });

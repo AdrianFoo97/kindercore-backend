@@ -143,6 +143,8 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/points/requests'],
     ['POST', '/api/points/requests/any/approve', { amount: 10 }],
     ['POST', '/api/points/requests/any/decline', { reason: 'No' }],
+    // Taking a nomination's photo or video down — whole-school HR's (ADR 0054 C).
+    ['POST', '/api/points/request-files/any/remove'],
     ['POST', `/api/teachers/${ME.teacherId}/appraisals`, { score: 100 }],
     // A new joiner's onboarding — HR's page, ticking HR's tasks, "Mark all done", "Update to latest steps" and completing it
     // are whole-school HR's, even on their own record (staff-onboarding.md BR-ONB-21, 25; AC-ONB-17).

@@ -1,6 +1,8 @@
 # 0054. A points request's photos and videos are private files in their own table, owned first by the request and then by the grant, ended by state
 
-- **Status:** Proposed (architect 2026-12-23; not built). The user asked for it on 2026-12-23: "allow attach picture or video to request
+- **Status:** Accepted (user 2026-12-23: "yes"; design by the architect, 2026-12-23; being built on `dev`, not committed or released; amended 2026-12-23 by the screen
+  design's answers A, C, D, E and the main session's F, see "Amended" below; amended in part by 0055 for requests for yourself: who opens one's files while it waits or once declined or closed;
+  an approved one's move to the grant as here; amended 2026-12-23 by the user: a PDF may be attached (G) and saved (D)). The user asked for it on 2026-12-23: "allow attach picture or video to request
   points". The user decided the same day: "for the moments, allow user to view the picture or video if there's". The requirement is
   `requirements/points-rewards.md` §6.17 (FB-130, BR-PTS-228 to 242). The user answered on 2026-12-23. **Q41:** files may show
   children where the school's parent consent covers internal staff use; the form says so in one line. **Q42:** an approved
@@ -56,7 +58,8 @@ Two things are new:
 - **No transcoding and no resizing.** Each file is stored and sent back as it came, with its stored type. Helmet's `nosniff` is
   already on, and SVG and HTML are never accepted.
   - An iPhone MOV (HEVC) may not play in every desktop browser. The shared viewer (`PrivateFileViewer`) gets a "This video can't
-    play here" message with a Download button. That fixes facility videos too.
+    play here" message with a Download button. That fixes facility videos too. *(Amended, D below: points files get the
+    message without the Download button.)*
 
 ### Data
 - **New table `PointsRequestFile`**, made with `CREATE TABLE IF NOT EXISTS` in `server.ts`. Nothing is altered, so it works from
@@ -73,6 +76,7 @@ Two things are new:
 | `position`, `createdAt` | The order they were picked; when sent |
 | `goneAt` | When the file was taken off the disk, for any reason. The row stays so screens can say "no longer available" |
 | `removedByUserId`, `removedByName` | Set only by a take-down (BR-PTS-237). Never sent to anyone |
+| `leaverSeenAt` | `DATETIME(3) NULL`. Set by the hourly clean-up the first time it finds the receiver switched off with no Last Working Day, cleared if they are current staff again; state 3 counts 30 days from its Malaysian day. Never sent |
 
 - Indexes: (`requestId`), (`transactionId`), (`teacherId`, `transactionId`), (`goneAt`).
 - **A row is deleted only with its owner:** the request deleted by `purgeEndedRequests` (12 months, BR-PTS-206), or the grant
@@ -116,6 +120,7 @@ copy for both routes. A file with `goneAt` set is 404 for everyone.
 4. **Whole-school HR** may open it, view only.
 5. Anyone else gets 404.
 6. **Rule A:** a withdrawn request's files are 404 for everyone, the requester included, from the moment it is withdrawn.
+   *(Amended, F below: a declined or closed request too. Rules 2 to 4 hold only while the request waits.)*
 
 **Owned by the grant** (BR-PTS-241):
 1. The grant must still exist and be this person's. Otherwise 404.
@@ -131,7 +136,8 @@ signed-in viewer, so a copied URL opens nothing for anyone the rule refuses.
 `mime`, the path, or who removed it.
 - On My requests, for the requester, while the request owns the file.
 - On To approve rows.
-- On each moment (`momentsOf` gains the grant's files).
+- On each moment: the moments reply stays an array, and a moment whose grant has files gains `files` and `canRemoveFiles`
+  (`MomentWithFiles` in `strengths.service.ts`). A moment without files is sent as before.
 - **No points history reply, the person's own or a manager's, gets files** (BR-PTS-234). The person's own reply stays as it is
   (exact keys tested).
 
@@ -143,7 +149,7 @@ Every file route streams through `sendPrivateFile`, signed in and extension-less
 |---|---|---|
 | `POST /teachers/:teacherId/points/requests` | `authMiddleware`, `ownTeacher()`, upload | As today: `{ id }`, or the refusals |
 | `GET /points/requests/:id/files/:fileId` | `authMiddleware`; the request-owned rule in the handler (listed in `APPROVED_ANY_SIGNED_IN` with that reason, as the facility and notice files are) | The file; 404 for everything refused, so nobody learns a request exists |
-| `GET /teachers/:teacherId/strengths/moments/:momentId/files/:fileId` | `authMiddleware`, `strengthsReader()`; the grant-owned rule in the handler | The file. `momentId` is the grant id the moments reply already sends |
+| `GET /teachers/:teacherId/strengths/moments/:momentId/files/:fileId` | `authMiddleware`, `strengthsReader()`; the grant-owned rule in the handler | The file. `momentId` is the grant id the moments reply already sends. The grant must pass `isMoment` (`strengths.logic.ts`), the one test for a moment, also used by the moments list, so a grant whose rule had no core value opens nothing (BR-PTS-241) |
 | `POST /points/request-files/:fileId/remove` | `authMiddleware`, `wholeSchoolHr()` (admins pass); in the handler, 404 to the receiver of a file the request still owns | Take-down (BR-PTS-237): sets `goneAt` and who removed it, `WHERE goneAt IS NULL`, then deletes the file from disk. Done already: `{ ok: true }`. Goes in `MANAGER_ACTIONS` |
 
 - **No other delete route.** Files can't be changed once sent (BR-PTS-236). To change them, the requester withdraws.
@@ -159,14 +165,14 @@ the disk. Ends that fall due later (30 days) happen at the first run after they'
 so the moment, exists. They end earlier only when the receiver leaves (state 3), when HR takes one down, or when the grant is
 removed.
 
-The hourly `startPointsRequestsCleanup` (0045 piece 4) runs `endRequestFiles(now)` after `closeLeaversRequests` and before
+The hourly `startPointsRequestsCleanup` (0045 piece 4) runs `endRequestFiles(now, dir)` after `closeLeaversRequests` and before
 `purgeEndedRequests`. Each file that should be gone gets `goneAt`, then comes off disk:
 
 | # | State | When (BR-PTS-238, 239, 241) |
 |---|---|---|
 | 1 | Request-owned, request `WITHDRAWN` | At once (the next run; and the file route refuses a withdrawn request's files at once, rule A below) |
-| 2 | Request-owned, request `DECLINED` or `CLOSED` | 30 days after `endedAt` (Malaysian day) |
-| 3 | Grant-owned, receiver has left | 30 days after their Last Working Day (BR-PTS-239; the BA to confirm it still holds under "Forever") |
+| 2 | Request-owned, request `DECLINED` or `CLOSED` | On the 30th day after the Malaysian day it ended: declined 1 Dec, the file ends on 31 Dec. One window, `endedFilesCutoff` (`pointsRequestFiles.logic.ts`), for both the pure check and the job's SQL |
+| 3 | Grant-owned, receiver has left | On the 30th day after their Last Working Day, counted the same way (`leaverFileDue`). A record switched off with no Last Working Day: on the 30th day after the Malaysian day the job first found them switched off, which it stamps in `leaverSeenAt` (BR-PTS-239, BA 2026-12-23). A staff record that's gone: at once |
 | 4 | Grant-owned, grant removed | Row deleted, file off disk, at the next run (the moment is gone already) |
 | 5 | Request-owned, request row gone (the 12-month purge) | Row deleted |
 | 6 | File on disk with no row, or whose row is `goneAt`, more than 24 hours old | Deleted: a crashed send, a failed discard, or a failed `rm` |
@@ -178,7 +184,12 @@ The hourly `startPointsRequestsCleanup` (0045 piece 4) runs `endRequestFiles(now
   `AND NOT EXISTS (the grant)`.
   - So an approval that commits between the read and the write keeps its files.
   - The file comes off disk only when that row changed (`affectedRows = 1`). A failed `rm` is logged, and 6 retries it.
-- 3 reads `resignedAt` with the one rule `isCurrentStaff` / `malaysiaDate`, never its own date maths.
+- 3 reads `resignedAt` with the one rule `isCurrentStaff` / `lastWorkingDayOf` / `malaysiaDate`, never its own date maths.
+  Staff records don't store the day someone was switched off, so for a person who isn't current staff and has no Last Working
+  Day, the job's first run that finds them so sets `leaverSeenAt` (`WHERE leaverSeenAt IS NULL`) and ends nothing that run. If
+  they are current staff again, it clears `leaverSeenAt`, so a later switch-off starts the 30 days over.
+- `endRequestFiles(now, dir)` takes the folder (default `POINTS_REQUEST_FILES_DIR`), so tests run it against their own upload
+  root, never the site's (SECURITY.md).
 - Each run also logs the bytes still kept (`SUM(size)` where `goneAt` is null), so growth shows in the server log.
 - A removed grant also stops being a moment at once (BR-PTS-187), so its files can't be reached from any screen before the run
   (BR-PTS-241 "deleted at once").
@@ -188,13 +199,66 @@ The hourly `startPointsRequestsCleanup` (0045 piece 4) runs `endRequestFiles(now
   - an `AttachmentPicker` under "What you saw", taking the camera or the phone's files;
   - the one line about children and who can see the files, shown only once a file is added (BR-PTS-232);
   - Send shows "Uploading 42%…" (`sendingLabel`), and nothing else can be sent while it uploads;
-  - files aren't kept in the saved draft, and the unload warning also covers picked files.
+  - ~~files aren't kept in the saved draft~~ *(amended, A below: they are kept in the in-memory draft)*, and the unload warning
+    also covers picked files.
 - **My requests** and **To approve** (`ReviewRequestModal`): `PrivateAttachments` with cache key `['points-request-file', requestId]`.
   Whole-school HR gets Remove in the viewer, with a `ConfirmDialog`.
 - **My strengths' moments**, and the staff record's Strengths section, which reads the same moments: `PrivateAttachments` with
   `['strength-moment-file', teacherId, momentId]`. Remove is for whole-school HR. A gone file shows "no longer available".
 - After a take-down: invalidate the moments, My requests and `['points-hr', 'requests']`.
 - A video loads only when opened, as today. Every place keeps the phone width.
+
+### Amended 2026-12-23: the screen design's answers
+A, C, D and E were decided on 2026-12-23 on the designer's questions while specifying the screens, relayed by the main session.
+F is the main session's own decision of the same day. They settle details
+this record left open or got wrong. The decision above stands otherwise.
+- **A. Picked files stay in the form's draft.** The request form's draft is an in-memory `Map` (`requestForm.ts`
+  `saveDraft` / `loadDraft`), not sessionStorage, so it can hold the `File` objects. A reload clears them, and so does signing
+  out, because `signOut` and the 401 auto-sign-out both reload the page. This replaces "files aren't kept in the saved draft".
+  When the draft is loaded against new options (`loadDraft`), the files stay with it. Sending, or `clearDraft`, drops them.
+- **C. Who sees Remove.** The To approve rows and the moments reply each carry `canRemoveFiles: boolean`: true for whole-school
+  HR and admins (the take-down's own gate, `wholeSchoolHr()`), worked out on the server. The browser never decides it. The
+  take-down route still checks for itself. (The receiver of a waiting request never gets its To approve row at all.)
+- **D. No Download for points files.** The shared `PrivateFileViewer` gets `allowDownload`: off for points-request and moment
+  files, on for facility files (as today). A points file is never offered for copying anywhere else (BR-PTS-234). A video that
+  can't play in this browser (an iPhone MOV on a desktop) then shows the "can't play here" message without a Download button.
+  The words are the designer's, for example "Open it on your phone". Turning Download off in the viewer doesn't stop a
+  determined person saving what's on screen. It removes the easy way.
+  - *Amended 2026-12-23 by the user ("Allow saving PDFs"), on the code reviewer's finding.* A request may also carry a PDF
+    (BR-PTS-229, kind `pdf`). The viewer shows it in the browser's own PDF reader (inline on a desktop; a new tab on a phone,
+    `PrivateFileViewer`), and that reader always offers Download / Save / Print, which the app can't turn off. **That is
+    accepted: a PDF on a points request or moment may be saved.** No in-app PDF viewer is built to prevent it. **Photos and
+    videos still have no Download in the app** (`allowDownload` off), as above. Who may open any file is unchanged.
+- **E. Withdrawn and approved requests carry no files on My requests** (as built, BR-PTS-242; `requesterFiles` in
+  `pointsRequestFiles.logic.ts`). A withdrawn or approved request's My requests row has no `files` at all, not even
+  `{ gone: true }` entries: a withdrawn one's files are gone, and an approved one's now belong to the grant, which the requester
+  never opens (grant-owned rule 4). A declined or closed request carries its files as `{ id, kind, gone: true }` ("no longer
+  available", F), and a moment shows a gone file the same way. Rule A (the file route's 404 from the moment of withdrawing) is
+  unchanged.
+- **F. A colleague's request that ended unapproved opens for nobody.** Decided by the main session on 2026-12-23, on the
+  architect's question, as the privacy-safe side. The user may still overturn it. This replaces the request-owned rules above,
+  which didn't say whether they held after a decision:
+  - **Waiting:** the requester, anyone who may decide it, whole-school HR (view only) and admins. The receiver never, as rule 1.
+  - **Declined, withdrawn or closed:** nobody, the requester included. Rule A now covers all three. Only the hourly clean-up
+    touches the files, on the timings in the state table (declined or closed: 30 days after `endedAt`, BR-PTS-238), so a
+    take-down still works from the database.
+  - **Approved:** the grant-owned rules, unchanged.
+  - **Replies:** a declined or closed request's My requests row sends its files as `{ id, kind, gone: true }`, so it reads
+    "no longer available". A withdrawn or approved one sends none (E).
+  - `fileAccess` takes the request's status and answers 404 for anything not `WAITING` while the request owns the file.
+  - A request for yourself (0055) is the one exception: once declined or closed, its person still opens its files from My
+    requests until they end (BR-PTS-258). An approved one's files move to the grant like any other.
+  - The requirement's BR-PTS-233 and 238 should say the same. That is the business analyst's to do.
+- **G. A PDF may be attached too.** The user, 2026-12-23: "allow attach document as well" (BR-PTS-228, 229, AC-PTS-265).
+  Everything above that says "photos and videos" covers it: one table, who opens it, all or nothing, the clean-up states,
+  take-down, kept with the moment on approval.
+  - A third kind, `pdf` (`RequestFileKind`, `PointsRequestFile.kind`), **`application/pdf` only**
+    (`REQUEST_DOCUMENT_TYPES` in `pointsRequestFiles.logic.ts`). Word, Excel and the rest are refused: they don't open in a
+    browser and can carry macros.
+  - **Up to 10 MB** (`MAX_REQUEST_DOCUMENT_BYTES`), sent as it is, never shrunk. It counts **within the 3 files**, at most 1 of
+    them a video; PDFs and photos in any mix. The browser mirrors the limits in `requestForm.ts` (`documentTypes`,
+    `documentBytes`). The parity test this record asks for must cover them too (none was found on `dev` on 2026-12-23).
+  - It opens in the browser's own PDF reader, which may save it (D, amended).
 
 ## Build order
 Each piece is reviewed, tested and committed alone, and all are released together. Pieces 1 to 5 show nobody anything new.
@@ -211,7 +275,7 @@ Each piece is reviewed, tested and committed alone, and all are released togethe
 
 ## Tests
 - **Unit**
-  - `fileAccess`: every row above, the receiver first, withdrawn, gone.
+  - `fileAccess`: every row above, the receiver first, then withdrawn, declined and closed (nobody, F), and gone.
   - `requestFileProblem`: count, one video, size per kind, type.
   - The state table's dates: 30 days after a decline or close, 30 days after the Last Working Day, all in Malaysian days.
   - Parity of the browser limits.
@@ -229,8 +293,8 @@ Each piece is reviewed, tested and committed alone, and all are released togethe
   - Paths: the file id is matched only against the table, so `..` or another request's id gives 404. The URL without an extension
     works.
 - **Security matrix** rows for the file routes and the take-down:
-  - requester: 200 while the request owns the file (not withdrawn); 404 after approval;
-  - decider and whole-school HR: 200 while the request owns it;
+  - requester: 200 while the request waits; 404 once it is approved, declined, withdrawn or closed (F);
+  - decider and whole-school HR: 200 while the request waits; 404 once it is declined or closed (F);
   - receiver who is an admin: 404 before approval, 200 on the moment after;
   - a manager above the receiver: 200 on the moment;
   - unrelated teacher: 404 (request route) and 403 (moment route and take-down, the gates);

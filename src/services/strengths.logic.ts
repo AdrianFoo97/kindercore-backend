@@ -1,4 +1,4 @@
-import type { CoreValue } from './coreValues.logic.js';
+import { grantValuesOf, iconOf, withIcons, type CoreValue, type CoreValueIcon } from './coreValues.logic.js';
 
 // My strengths (FB-116; BR-PTS-183 to 199; ADR 0052): the core values a person has been recognised for, counted on read from
 // their grants — nothing stored. Pure rules, unit-tested. Never used for pay, bonus, profit share, promotion or appraisal
@@ -41,6 +41,8 @@ export interface GrantRow {
   createdBy: string | null;
   suggestedByUserId: string | null;
   suggestedByName: string | null;
+  /** Approved from their own nomination (ADR 0055): a moment like any other, which they recognised themselves. */
+  selfRequested: boolean;
 }
 
 /** What counting needs: a grant without its rule name or suggester's name. */
@@ -50,6 +52,8 @@ export interface Strength {
   id: string;
   /** Its name in the company list now; a removed value keeps the name of its latest moment (BR-PTS-190). */
   name: string;
+  /** Its icon in the company list now; a removed value shows the heart (ADR 0056). */
+  icon: CoreValueIcon;
   count: number;
   level: StrengthLevel | null;
   next: { level: StrengthLevel; more: number } | null;
@@ -58,16 +62,24 @@ export interface Strength {
 }
 
 /** The values on a grant as stored: a list of {id, name}, or its text on MariaDB. */
-function valuesOn(row: CountRow): CoreValue[] {
-  let x: unknown = row.coreValues;
-  if (typeof x === 'string') { try { x = JSON.parse(x); } catch { return []; } }
-  if (!Array.isArray(x)) return [];
-  return x.filter((v): v is CoreValue => !!v && typeof (v as CoreValue).id === 'string' && typeof (v as CoreValue).name === 'string')
-    .map(({ id, name }) => ({ id, name }));
+const valuesOn = (row: { coreValues: unknown }) => grantValuesOf(row.coreValues);
+
+/**
+ * A grant is a moment: earned, carrying at least one core value (BR-PTS-183). The one test, for the moments list and for
+ * opening a moment's files by id — a grant whose rule had no value makes no moment, so nobody sees its files (BR-PTS-241).
+ */
+export function isMoment(row: { kind: string; coreValues: unknown }): boolean {
+  return row.kind === 'earned' && valuesOn(row).length > 0;
 }
 
-/** Who recognised them: whoever suggested it, else whoever granted it directly (BR-PTS-185). */
-const recogniserOf = (row: CountRow) => row.suggestedByUserId ?? row.createdByUserId ?? row.createdBy ?? row.id;
+/** Rows are one person's, so this stands for them as the recogniser of their own nominations — never an id. */
+const THEMSELVES = '\u0000self';
+/**
+ * Who recognised them: they did, for their own nomination (Q43 b — once a day per value, as anyone); else whoever
+ * suggested it, else whoever granted it directly (BR-PTS-185) — never the approver of their own.
+ */
+const recogniserOf = (row: CountRow) =>
+  row.selfRequested ? THEMSELVES : row.suggestedByUserId ?? row.createdByUserId ?? row.createdBy ?? row.id;
 const stamp = (row: CountRow) => `${row.date}|${new Date(row.createdAt).toISOString()}`;
 
 /**
@@ -99,7 +111,9 @@ export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] 
       || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
     .map(([id, s]) => {
       const now = company.find(v => v.id === id);
-      return { id, name: now?.name ?? s.lastName, count: s.count, level: levelOf(s.count), next: nextOf(s.count), removed: !now };
+      return {
+        id, name: now?.name ?? s.lastName, icon: iconOf(now?.icon), count: s.count, level: levelOf(s.count), next: nextOf(s.count), removed: !now,
+      };
     });
 }
 
@@ -107,7 +121,20 @@ export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] 
 export const topValueOf = (strengths: Strength[]): Strength | null =>
   strengths.find(s => !s.removed && s.count >= TOP_VALUE_FROM) ?? null;
 
-export interface Moment { id: string; date: string; rule: string; values: string[]; suggestedByName: string | null }
+/** A value a moment names: as it's called now, with its icon now (a removed one: its name then, and the heart). */
+export interface MomentValue { name: string; icon: CoreValueIcon }
+
+export interface Moment {
+  id: string;
+  /** The Malaysian day it was given. */
+  date: string;
+  /** When it was given (for a nomination, approved), ISO in UTC — the screen shows it in Malaysian time. */
+  at: string;
+  rule: string;
+  values: MomentValue[];
+  suggestedByName: string | null;
+  selfRequested: boolean;
+}
 
 /** One row per grant that carried a value, newest first, naming its values as they're called now (BR-PTS-184, 193). */
 export function momentsOf(rows: GrantRow[], company: CoreValue[]): Moment[] {
@@ -117,8 +144,8 @@ export function momentsOf(rows: GrantRow[], company: CoreValue[]): Moment[] {
     .filter(({ values }) => values.length > 0)
     .sort((a, b) => stamp(b.row).localeCompare(stamp(a.row)))
     .map(({ row, values }) => ({
-      id: row.id, date: row.date, rule: row.label,
-      values: values.map(v => nameNow.get(v.id) ?? v.name),
-      suggestedByName: row.suggestedByName,
+      id: row.id, date: row.date, at: new Date(row.createdAt).toISOString(), rule: row.label,
+      values: withIcons(values, company).map(v => ({ name: nameNow.get(v.id) ?? v.name, icon: v.icon })),
+      suggestedByName: row.suggestedByName, selfRequested: row.selfRequested,
     }));
 }

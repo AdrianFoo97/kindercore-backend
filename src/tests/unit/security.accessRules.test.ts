@@ -162,10 +162,16 @@ describe('Security — every sensitive area is limited to the right role', () =>
       ['DELETE', '/api/teachers/:teacherId/personal-tasks/:taskId'],
       // A points request for a colleague (ADR 0045): `:teacherId` is the one asking — only they see, send and withdraw theirs.
       ['GET', '/api/teachers/:teacherId/points/requests/options'], ['GET', '/api/teachers/:teacherId/points/requests'],
-      ['POST', '/api/teachers/:teacherId/points/requests'], ['POST', '/api/teachers/:teacherId/points/requests/:id/withdraw'],
+      ['POST', '/api/teachers/:teacherId/points/requests/:id/withdraw'],
     ] as const) {
       expect(gateOf(m, p), `${m} ${p}`).toEqual(['ownTeacher()']);
     }
+    // Sending one carries files (ADR 0054): the owner gate runs before the upload, so nobody else's files reach the disk.
+    expect(gateOf('POST', '/api/teachers/:teacherId/points/requests')).toEqual(['ownTeacher()', 'pointsRequestFilesUpload']);
+    // A nomination's file is opened by its own rule in the handler (404 otherwise); taking one down is whole-school HR's.
+    expect(gateOf('GET', '/api/points/requests/:id/files/:fileId')).toEqual([]);
+    expect(gateOf('POST', '/api/points/request-files/:fileId/remove')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/strengths/moments/:momentId/files/:fileId')).toEqual(['strengthsReader()']);
     // Nothing else may use these two rules unnoticed: a new user is a new decision.
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([

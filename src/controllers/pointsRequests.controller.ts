@@ -1,3 +1,5 @@
+import { discardUploads, fileStem, filesOf, formData, keepFilesOnlyIfSaved, sendPrivateFile } from '../services/privateUploads.service.js';
+import { POINTS_REQUEST_FILES_DIR, requestFileFor, takeDownFile } from '../services/pointsRequestFiles.service.js';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { REQUEST_NOTE_MAX } from '../services/pointsRequests.logic.js';
@@ -28,15 +30,21 @@ export async function listMyRequests(req: Request, res: Response): Promise<void>
   res.json(await myRequests(req.params.teacherId));
 }
 
+/** Takes the form as plain JSON or as multipart with photos and videos; any refusal throws the uploaded files away (ADR 0054). */
 export async function sendRequest(req: Request, res: Response): Promise<void> {
-  const parsed = sendSchema.safeParse(req.body);
+  const files = filesOf(req);
+  const parsed = sendSchema.safeParse(formData(req));
   if (!parsed.success) {
+    discardUploads(files);
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const result = await send(req.user!, parsed.data);
-  if ('status' in result) { refused(res, result); return; }
-  res.status(201).json(result);
+  const outcome = await keepFilesOnlyIfSaved(files, async () => {
+    const result = await send(req.user!, { ...parsed.data, files });
+    return 'status' in result ? { status: 'refused' as const, result } : { status: 'ok' as const, result };
+  });
+  if (outcome.status === 'refused') { refused(res, outcome.result); return; }
+  res.status(201).json(outcome.result);
 }
 
 export async function withdrawRequest(req: Request, res: Response): Promise<void> {
@@ -69,5 +77,23 @@ export async function declineRequest(req: Request, res: Response): Promise<void>
   if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
   const result = await decline(req.user!, req.params.id, parsed.data.reason);
   if (result) { refused(res, result); return; }
+  res.json({ ok: true });
+}
+
+/**
+ * A photo or video from a request that still owns it (BR-PTS-233; ADR 0054). Any signed-in person may ask; the rule decides,
+ * and every refusal is the same 404, so nobody learns a request exists. Matched with or without its extension (the app asks
+ * without: a CDN answers addresses ending in .jpg itself).
+ */
+export async function getRequestFile(req: Request, res: Response): Promise<void> {
+  const file = await requestFileFor(req.user!, await isWholeSchoolHr(req), req.params.id, fileStem(req.params.fileId));
+  if (!file) { res.status(404).json({ message: 'File not found' }); return; }
+  // The stored name comes from the table, never from the URL, so it can't point outside the folder.
+  sendPrivateFile(res, POINTS_REQUEST_FILES_DIR, file.fileName, file.mime);
+}
+
+/** HR takes a photo or video down (BR-PTS-237); the route's wholeSchoolHr() is the gate. Done already: still ok. */
+export async function removeRequestFile(req: Request, res: Response): Promise<void> {
+  if (!(await takeDownFile(req.user!, fileStem(req.params.fileId)))) { res.status(404).json({ message: 'File not found' }); return; }
   res.json({ ok: true });
 }

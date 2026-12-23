@@ -1,3 +1,4 @@
+import { pointsRequestFilesUpload } from '../services/pointsRequestFiles.service.js';
 import { Router } from 'express';
 import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
@@ -15,9 +16,9 @@ import {
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
-import { getMoments, getStrengths } from '../controllers/strengths.controller.js';
+import { getMomentFile, getMoments, getStrengths } from '../controllers/strengths.controller.js';
 import {
-  approveRequest, declineRequest, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
+  approveRequest, declineRequest, getRequestFile, removeRequestFile, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
 } from '../controllers/pointsRequests.controller.js';
 
 export const pointsRouter = Router();
@@ -49,6 +50,7 @@ pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), as
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
 // My strengths (FB-116; ADR 0052): the person, those above them in the line, whole-school HR, admins.
 pointsRouter.get('/teachers/:teacherId/strengths/moments', authMiddleware, strengthsReader(), asyncHandler(getMoments));
+pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId/files/:fileId', authMiddleware, strengthsReader(), asyncHandler(getMomentFile));
 pointsRouter.get('/teachers/:teacherId/strengths', authMiddleware, strengthsReader(), asyncHandler(getStrengths));
 // A photo on the Leaderboard: signed in, and only by the link the board gave this same account (BR-PTS-58; ADR 0038).
 pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, boardPhotoLink(), asyncHandler(getBoardPhoto));
@@ -68,7 +70,8 @@ pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSch
 // `:teacherId` is the one asking, never the colleague.
 pointsRouter.get('/teachers/:teacherId/points/requests/options', authMiddleware, ownTeacher(), asyncHandler(requestOptions));
 pointsRouter.get('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(listMyRequests));
-pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(sendRequest));
+// The gate runs before multer, so nobody else's upload reaches the disk (ADR 0054).
+pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), pointsRequestFilesUpload, asyncHandler(sendRequest));
 pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddleware, ownTeacher(), asyncHandler(withdrawRequest));
 
 // Deciding a colleague's request (ADR 0045): the waiting list for whoever reads staff points; approve and decline for
@@ -76,6 +79,10 @@ pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddl
 pointsRouter.get('/points/requests', authMiddleware, pointsReader(), asyncHandler(listWaitingRequests));
 pointsRouter.post('/points/requests/:id/approve', authMiddleware, pointsCorrector(), asyncHandler(approveRequest));
 pointsRouter.post('/points/requests/:id/decline', authMiddleware, pointsCorrector(), asyncHandler(declineRequest));
+// Any signed-in person; who may open it is the request-owned file rule, in the handler (ADR 0054).
+pointsRouter.get('/points/requests/:id/files/:fileId', authMiddleware, asyncHandler(getRequestFile));
+// Take-down (BR-PTS-237): whole-school HR and admins.
+pointsRouter.post('/points/request-files/:fileId/remove', authMiddleware, wholeSchoolHr(), asyncHandler(removeRequestFile));
 
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));

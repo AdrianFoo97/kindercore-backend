@@ -101,8 +101,10 @@ describe('Colleagues’ requests — who sees which (BR-PTS-205)', () => {
     expect(await list(siti)).toEqual([{
       id: first, colleague: { teacherId: 't-ai', name: 'Nurul Aisyah', position: 'Teacher' }, requesterName: 'Mei Ling',
       ruleId: 'rule-love', ruleLabel: 'Love children', note: NOTE, createdAt: expect.any(String),
-      rule: { amount: 20, active: true, coreValues: [{ id: 'cv-1', name: 'Kindness' }] },
-      othersWaiting: 0, approvedThisYear: { toThem: 0, fromThem: 0 }, ordinal: 1, sentMonth: thisMonth(), canDecide: true, why: null,
+      rule: { amount: 20, active: true, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart' }] },
+      othersWaiting: 0, self: false, approvedThisYear: { toThem: 0, fromThem: 0 }, ordinal: 1, sentMonth: thisMonth(), canDecide: true, why: null,
+      // No files sent with it; only whole-school HR may take one down.
+      files: [], canRemoveFiles: false,
     }]);
     // Priya is above both, so she may decide both, oldest first.
     expect((await list(priya)).map(r => [r.id, r.canDecide])).toEqual([[first, true], [second, true]]);
@@ -271,7 +273,7 @@ describe('Colleagues’ requests — approving (BR-PTS-171)', () => {
   it('refuses the one who sent it, and anyone who may not grant that colleague points — with the reason', async () => {
     // Siti asks for Ravi (under Priya): Siti can't decide her own request.
     const sitiSent = await send(siti, { teacherId: 't-ravi' }, 't-siti');
-    expect(await approve(siti, sitiSent, 20)).toEqual({ status: 403, body: { message: 'Someone else decides a request you sent.' } });
+    expect(await approve(siti, sitiSent, 20)).toEqual({ status: 403, body: { message: 'Someone else decides a nomination you sent.' } });
     // Mei asks for Ravi: Siti isn't above him.
     const forRavi = await send(mei, { teacherId: 't-ravi' });
     const r = await decline(siti, forRavi);
@@ -286,7 +288,7 @@ describe('Colleagues’ requests — approving (BR-PTS-171)', () => {
     // Siti asked for Nurul from a sign-in that was later removed and invited again (a new account id, the same staff record).
     await db.insert(pointsRequests).values(row('from-old-account', { requesterUserId: 'u-siti-old', requesterTeacherId: 't-siti', requesterName: 'Siti Rahman' }));
     expect(await list(siti)).toEqual([]);
-    expect(await approve(siti, 'from-old-account')).toEqual({ status: 403, body: { message: 'Someone else decides a request you sent.' } });
+    expect(await approve(siti, 'from-old-account')).toEqual({ status: 403, body: { message: 'Someone else decides a nomination you sent.' } });
     expect((await stored('from-old-account')).status).toBe('WAITING');
     // Priya, above Siti, sees it and may decide it.
     expect((await list(priya)).map(r => r.id)).toEqual(['from-old-account']);
@@ -351,7 +353,7 @@ describe('Colleagues’ requests — the bells (ADR 0045 piece 4)', () => {
   it('rings the nearest one above who may decide when a request is sent — never the receiver, never with what was written', async () => {
     const id = await send(mei);
     expect(await bells()).toEqual([{
-      userId: 'u-siti', kind: 'POINTS_REQUESTED', title: 'Points request: Nurul Aisyah', body: 'Love children · suggested by Mei Ling',
+      userId: 'u-siti', kind: 'POINTS_REQUESTED', title: 'Nomination: Nurul Aisyah', body: 'Love children · nominated by Mei Ling',
       link: `/hr/points/requests?r=${id}`,
     }]);
   });
@@ -387,8 +389,8 @@ describe('Colleagues’ requests — the bells (ADR 0045 piece 4)', () => {
     await resetTables(notifications);
     await approve(siti, id);
     expect(await bells()).toEqual(expect.arrayContaining([
-      { userId: 'u-ai', kind: 'MY_POINTS', title: 'You received 20 points', body: 'Love children · Kindness. Suggested by Mei Ling.', link: expect.any(String) },
-      { userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Request approved: Nurul Aisyah', body: 'Love children · 20 points', link: expect.stringContaining('rewards/requests') },
+      { userId: 'u-ai', kind: 'MY_POINTS', title: 'You received 20 points', body: 'Love children · Kindness. Nominated by Mei Ling.', link: expect.any(String) },
+      { userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Nurul Aisyah', body: 'Love children · 20 points', link: expect.stringContaining('rewards/requests') },
     ]));
     expect(await bells()).toHaveLength(2);
     expect(JSON.stringify(await bells())).not.toContain(NOTE);
@@ -400,7 +402,7 @@ describe('Colleagues’ requests — the bells (ADR 0045 piece 4)', () => {
     await resetTables(notifications);
     await decline(siti, id, 'Please say what she did.');
     expect(await bells()).toEqual([{
-      userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Request declined: Nurul Aisyah', body: 'Why: Please say what she did.', link: expect.any(String),
+      userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Nomination declined: Nurul Aisyah', body: 'Why: Please say what she did.', link: expect.any(String),
     }]);
   });
 });
@@ -418,7 +420,7 @@ describe('Colleagues’ requests — the hourly tidy-up (BR-PTS-178, 206)', () =
     expect((await stored(forLee)).endedAt).toBeInstanceOf(Date);
     expect([(await stored(forNurul)).status, (await stored(decided)).status]).toEqual(['WAITING', 'DECLINED']);
     expect(await bells()).toEqual([{
-      userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Request closed: Lee Chong', body: 'Lee Chong has left.', link: expect.any(String),
+      userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Nomination closed: Lee Chong', body: 'Lee Chong has left.', link: expect.any(String),
     }]);
     expect(await closeLeaversRequests()).toBe(0);
     expect(await bells()).toHaveLength(1);

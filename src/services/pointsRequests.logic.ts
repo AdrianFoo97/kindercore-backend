@@ -19,6 +19,16 @@ export const COUNTED_STATUSES = ['WAITING', 'APPROVED', 'DECLINED'] as const sat
 /** Whether a request counts towards its rule's limit (COUNTED_STATUSES). */
 export const countsTowardsLimit = (status: RequestStatus): boolean => (COUNTED_STATUSES as readonly RequestStatus[]).includes(status);
 
+/**
+ * A request for yourself: its requester is its receiver (ADR 0055). Staff records, never sign-in ids — a sign-in removed
+ * and invited again gets a new id. The one test for it.
+ */
+export const isSelfRequest = (r: { requesterTeacherId: string; teacherId: string }): boolean => r.requesterTeacherId === r.teacherId;
+
+/** The limit a request is counted against: the rule's own one for yourself, else the colleague one (BR-PTS-245). */
+export const limitOf = (rule: { requestLimit: number | null; selfRequestLimit: number | null }, self: boolean): number | null =>
+  self ? rule.selfRequestLimit : rule.requestLimit;
+
 /** Whether one more may be sent: no limit, or fewer counted this month than the limit (BR-PTS-220, 224). */
 export const underLimit = (limit: number | null, counted: number): boolean => limit == null || counted < limit;
 
@@ -29,15 +39,21 @@ export function monthNames(month: string): [string, string] {
   return [MONTHS[m] ?? month, MONTHS[(m + 1) % 12] ?? ''];
 }
 
-/** The refusal at the limit, in the form's words (BR-PTS-225). `used` is above the limit when it was lowered later (BR-PTS-224). */
+/** Who the limit words name for a request for yourself: "You’ve already nominated yourself under …" (ADR 0055). */
+export const FOR_YOURSELF = 'yourself';
+
+/**
+ * The refusal at the limit, in the form's words (BR-PTS-225; "nominate" on screen, BR-PTS-256): `colleague` is their first
+ * name, or FOR_YOURSELF. `used` is above the limit when it was lowered later (BR-PTS-224).
+ */
 export function limitReachedMessage(colleague: string, rule: string, limit: number, month: string, used = limit): string {
   const [now, next] = monthNames(month);
   if (limit > 1 && used > limit) {
-    return `You’ve asked for ${colleague} under “${rule}” ${used} times in ${now}; this rule now allows ${limit}. You can ask again in ${next}.`;
+    return `You’ve nominated ${colleague} under “${rule}” ${used} times in ${now}; this rule now allows ${limit}. You can nominate again in ${next}.`;
   }
   return limit === 1
-    ? `You’ve already asked for ${colleague} under “${rule}” in ${now}. You can ask again in ${next}.`
-    : `You’ve asked for ${colleague} under “${rule}” ${limit} times in ${now}, the most this rule allows. You can ask again in ${next}.`;
+    ? `You’ve already nominated ${colleague} under “${rule}” in ${now}. You can nominate again in ${next}.`
+    : `You’ve nominated ${colleague} under “${rule}” ${limit} times in ${now}, the most this rule allows. You can nominate again in ${next}.`;
 }
 
 /** Why a colleague can't be picked: you may grant them yourself (BR-PTS-167), or nobody can decide (BR-PTS-169). */

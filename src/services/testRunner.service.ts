@@ -14,6 +14,12 @@ import { tmpdir } from 'node:os';
 // test is collected, starts, passes or fails; the final pass/fail + failure
 // messages come from Vitest's JSON report when the run ends.
 
+/** The environment without the site's upload roots, so a test run can't inherit them. */
+function withoutUploadRoots(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const { UPLOAD_ROOT: _u, PRIVATE_UPLOAD_ROOT: _p, ...rest } = env;
+  return rest;
+}
+
 export type TestStatus = 'pending' | 'running' | 'passed' | 'failed' | 'skipped';
 
 export interface TestRunState {
@@ -114,7 +120,9 @@ export function startRun(scope: TestRunState['scope']): { ok: true; run: TestRun
   const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   child = spawn(npx, args, {
     cwd: ROOT,
-    env: { ...process.env, TEST_DATABASE_URL: dbUrl, NO_COLOR: '1', FORCE_COLOR: '0', CI: '1' },
+    // Never the site's upload folders (vitest.config.ts sets the tests' own): the tests read the test database, so a file
+    // clean-up there would treat the site's real files as orphans.
+    env: { ...withoutUploadRoots(process.env), TEST_DATABASE_URL: dbUrl, NO_COLOR: '1', FORCE_COLOR: '0', CI: '1' },
     shell: false,
   });
 

@@ -5,7 +5,7 @@
 // Used by login (refuses to sign in) and authMiddleware (ends sessions that
 // are already open), so the rule lives in exactly one place.
 
-const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
+export const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** The Malaysian calendar date of an instant, as 'YYYY-MM-DD'. */
 export function malaysiaDate(at: Date): string {

@@ -4,12 +4,16 @@ import { pointsRequests, teachers, users } from '../db/schema.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { myPointsRequestMessage } from './notifications.logic.js';
 import { isCurrentStaff, malaysiaDate } from './staffAccess.service.js';
+import { isSelfRequest } from './pointsRequests.logic.js';
 
 // A colleague's points requests, kept tidy every hour (ADR 0045, piece 4): waiting ones for someone who has left are
 // closed, and the requester told in the same transaction (as ADR 0023); ended ones are deleted 12 months on (BR-PTS-206).
 // Only request rows are locked here, never a ledger, so this can't deadlock with an approval.
 
-/** Closes waiting requests for anyone no longer current staff (BR-PTS-178). Returns how many. */
+/**
+ * Closes waiting requests for anyone no longer current staff (BR-PTS-178). Returns how many. One they sent for themselves
+ * closes too, and nobody is told (BR-PTS-259).
+ */
 export async function closeLeaversRequests(now = new Date()): Promise<number> {
   const waiting = await db.select({
     id: pointsRequests.id, teacherId: pointsRequests.teacherId, ruleLabel: pointsRequests.ruleLabel,
@@ -37,6 +41,7 @@ export async function closeLeaversRequests(now = new Date()): Promise<number> {
           .set({ status: 'CLOSED', endedAt: now, updatedAt: now })
           .where(and(eq(pointsRequests.id, w.id), eq(pointsRequests.status, 'WAITING')));
         if (result.affectedRows !== 1) return 0;
+        if (isSelfRequest(w)) return 1;
         await notifyEachPerson('MY_POINTS_REQUEST',
           tid => myPointsRequestMessage({ teacherId: tid, outcome: 'closed', colleague: name, ruleLabel: w.ruleLabel }),
           requester, { tx });

@@ -5,12 +5,13 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
+  authRoleModules, authRoles, authRoleViews, pointsRequestFiles, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
   staffNotices, storedImages, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
 import { boardPhotoUrl } from '../../services/boardPhotoLink.logic.js';
+import { POINTS_REQUEST_FILES_DIR } from '../../services/pointsRequestFiles.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { SPEECH_DIR } from '../../services/speechClips.service.js';
 import { resetTables } from './testDb.js';
@@ -344,6 +345,48 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
       await db.delete(authRoles).where(eq(authRoles.id, 'role-pts-hr-only'));
       await db.update(teachers).set({ reportsToTeacherId: null }).where(inArray(teachers.id, extraTeachers));
       await db.delete(teachers).where(inArray(teachers.id, extraTeachers));
+    }
+  });
+
+  it('opens a waiting nomination’s photo to exactly those its rule lets in — for a colleague never the person it is about — and answers everyone else “not found”, signed out 401 (ADR 0054, 0055)', async () => {
+    // Tina nominates Olive (a colleague); Olive nominates herself. Each has one photo, still the nomination's own.
+    const stamp = new Date();
+    const request = (id: string, by: Persona, about: string) => ({
+      id, requesterUserId: PERSONAS[by].id, requesterTeacherId: (PERSONAS[by] as { teacherId: string }).teacherId, requesterName: by,
+      teacherId: about, ruleId: 'matrix-rule', ruleLabel: 'Love children', note: 'Read to the class.', status: 'WAITING' as const,
+      sentMonth: '2026-12', createdAt: stamp, updatedAt: stamp,
+    });
+    const file = (id: string, requestId: string) => ({
+      id, fileName: `${id}.png`, requestId, teacherId: OWNER, kind: 'image' as const, mime: 'image/png', size: 4, name: 'photo.png', position: 0, createdAt: stamp,
+    });
+    await resetTables(pointsRequestFiles, pointsRequests);
+    await db.insert(pointsRequests).values([request('matrix-colleague', 'teacher', OWNER), request('matrix-self', 'owner', OWNER)]);
+    await db.insert(pointsRequestFiles).values([file('matrix-file-colleague', 'matrix-colleague'), file('matrix-file-self', 'matrix-self')]);
+    for (const id of ['matrix-file-colleague', 'matrix-file-self']) fs.writeFileSync(path.join(POINTS_REQUEST_FILES_DIR, `${id}.png`), 'png!');
+    try {
+      const rows: { what: string; path: string; allowed: Who[] }[] = [
+        { what: 'A colleague nomination’s photo', path: '/api/points/requests/matrix-colleague/files/matrix-file-colleague', allowed: ['teacher', 'hr', 'admin'] },
+        { what: 'A nomination for yourself’s photo', path: '/api/points/requests/matrix-self/files/matrix-file-self', allowed: ['owner', 'hr', 'admin'] },
+        // A file asked for under another nomination is never found.
+        { what: 'A photo asked for under another nomination', path: '/api/points/requests/matrix-colleague/files/matrix-file-self', allowed: [] },
+      ];
+      const wrong: string[] = [];
+      for (const row of rows) {
+        for (const who of EVERYONE) {
+          const { status } = await callers[who].call('GET', row.path);
+          const expected = row.allowed.includes(who) ? 200 : who === 'nobody' ? 401 : 404;
+          if (status !== expected) wrong.push(`${row.what} — ${who}: got ${status}, expected ${expected}`);
+        }
+      }
+      expect(wrong).toEqual([]);
+      // Nor may she decide her own (BR-PTS-248; a decider deciding their own: hr.pointsRequestsSelf.test.ts).
+      for (const action of ['approve', 'decline']) {
+        expect((await callers.owner.call('POST', `/api/points/requests/matrix-self/${action}`, { amount: 20, reason: 'No' })).status, action).toBe(403);
+      }
+      expect((await db.select().from(pointsRequests).where(eq(pointsRequests.id, 'matrix-self')))[0].status).toBe('WAITING');
+    } finally {
+      for (const id of ['matrix-file-colleague', 'matrix-file-self']) fs.rmSync(path.join(POINTS_REQUEST_FILES_DIR, `${id}.png`), { force: true });
+      await resetTables(pointsRequestFiles, pointsRequests);
     }
   });
 });

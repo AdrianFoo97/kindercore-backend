@@ -73,7 +73,10 @@ describe('Core values — an admin’s save', () => {
   it('renames and moves a value without changing its id, adds one with an id of its own, and sends back what was stored (BR-PTS-156)', async () => {
     const r = await put({ values: [{ id: 'cv-2', name: ' Care ' }, { id: 'cv-1', name: 'Integrity' }, { name: 'Love' }], before: STORED });
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ key: KEY, value: [{ id: 'cv-2', name: 'Care' }, INTEGRITY, { id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Love' }] });
+    // Each value is stored with its icon from now on — the heart for these, saved before icons, and for the new one (ADR 0056).
+    expect(r.body).toEqual({ key: KEY, value: [
+      { id: 'cv-2', name: 'Care', icon: 'heart' }, { ...INTEGRITY, icon: 'heart' }, { id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Love', icon: 'heart' },
+    ] });
     expect((await row()).value).toEqual(r.body.value);
     // Saved again on the list it sent back: one value removed.
     const again = await put({ values: r.body.value.slice(1), before: r.body.value });
@@ -83,7 +86,7 @@ describe('Core values — an admin’s save', () => {
   it('saves the first core values of a school that never had any', async () => {
     await resetTables(systemSettings);
     const r = await put({ values: [{ name: 'Integrity' }], before: [] });
-    expect([r.status, r.body.value]).toEqual([200, [{ id: expect.any(String), name: 'Integrity' }]]);
+    expect([r.status, r.body.value]).toEqual([200, [{ id: expect.any(String), name: 'Integrity', icon: 'heart' }]]);
     expect((await row()).value).toEqual(r.body.value);
   });
 
@@ -149,6 +152,50 @@ describe('Core values — an admin’s save', () => {
     expect(now[0].id).not.toBe(now[1].id);
     // On the reloaded list the same change is taken.
     expect((await put({ values: [...now, { name: 'Love' }], before: now })).status).toBe(200);
+  });
+});
+
+// Each core value's icon (ADR 0056; points-rewards.md BR-PTS-270 to 278; AC-PTS-300 to 311): chosen from a set, stored on
+// the value, and part of what an older list is checked against.
+describe('Core values — each value’s icon', () => {
+  const WITH_ICONS = [{ ...INTEGRITY, icon: 'gem' }, { ...KINDNESS, icon: 'hand-heart' }];
+
+  it('saves the icon an admin picks for each value, a new value included, and sends it back as stored (AC-PTS-300, 301)', async () => {
+    const r = await put({ values: [{ ...INTEGRITY, icon: 'gem' }, KINDNESS, { name: 'Growth', icon: 'seedling' }], before: STORED });
+    expect([r.status, r.body.value]).toEqual([200, [
+      { ...INTEGRITY, icon: 'gem' }, { ...KINDNESS, icon: 'heart' }, { id: expect.any(String), name: 'Growth', icon: 'seedling' },
+    ]]);
+    expect((await row()).value).toEqual(r.body.value);
+  });
+
+  it('refuses an icon outside the set, in words, and stores nothing (BR-PTS-271)', async () => {
+    for (const icon of ['skull', 'fa-gem', '', 42]) {
+      const r = await put({ values: [{ ...INTEGRITY, icon }, KINDNESS], before: STORED });
+      expect([r.status, r.body.message], String(icon)).toEqual([400, 'Choose each core value’s icon from the list.']);
+    }
+    await expectUntouched('after an icon outside the set');
+  });
+
+  it('refuses a save made on a list whose icons changed since, even when only an icon changed (409) — and stores nothing (BR-PTS-273; AC-PTS-307)', async () => {
+    await storeRaw(WITH_ICONS);
+    // The screen loaded Integrity with the heart; another admin has given it the gem since.
+    const r = await put({ values: [{ ...INTEGRITY, icon: 'compass' }, KINDNESS], before: [{ ...INTEGRITY, icon: 'heart' }, { ...KINDNESS, icon: 'hand-heart' }] });
+    expect([r.status, r.body]).toEqual([409, OUT_OF_DATE]);
+    await expectUntouched('after an out-of-date icon', WITH_ICONS);
+    // On the list as it is, the same change goes through.
+    expect((await put({ values: [{ ...INTEGRITY, icon: 'compass' }, KINDNESS], before: WITH_ICONS })).body.value)
+      .toEqual([{ ...INTEGRITY, icon: 'compass' }, { ...KINDNESS, icon: 'hand-heart' }]);
+  });
+
+  it('keeps an icon no longer in the set as stored when the value is saved for a rename, until a real pick replaces it (BR-PTS-278; AC-PTS-310)', async () => {
+    const OLD = [{ ...INTEGRITY, icon: 'retired-icon' }, KINDNESS];
+    await storeRaw(OLD);
+    // The screen shows it as the heart, and sends the heart back (or nothing).
+    const before = [{ ...INTEGRITY, icon: 'retired-icon' }, { ...KINDNESS, icon: 'heart' }];
+    const renamed = await put({ values: [{ id: 'cv-1', name: 'Honesty', icon: 'heart' }, KINDNESS], before });
+    expect([renamed.status, renamed.body.value]).toEqual([200, [{ id: 'cv-1', name: 'Honesty', icon: 'retired-icon' }, { ...KINDNESS, icon: 'heart' }]]);
+    const picked = await put({ values: [{ id: 'cv-1', name: 'Honesty', icon: 'gem' }, KINDNESS], before: renamed.body.value });
+    expect(picked.body.value[0]).toEqual({ id: 'cv-1', name: 'Honesty', icon: 'gem' });
   });
 });
 

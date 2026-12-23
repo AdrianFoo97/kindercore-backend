@@ -15,7 +15,7 @@ import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolN
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
-import { CORE_VALUES_SETTING, coreValueNamesProblem } from '../services/coreValues.logic.js';
+import { CORE_VALUE_ICONS, CORE_VALUE_ICON_PROBLEM, CORE_VALUES_SETTING, coreValueNamesProblem } from '../services/coreValues.logic.js';
 import { saveCoreValues } from '../services/coreValues.service.js';
 import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
 import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
@@ -145,9 +145,13 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
 }
 
 const coreValuesSchema = z.object({
-  values: z.array(z.object({ id: z.string().optional(), name: z.string() })).max(100),
-  /** The list as the screen loaded it, so a save never undoes someone else's change. */
-  before: z.array(z.object({ id: z.string(), name: z.string() })),
+  values: z.array(z.object({
+    id: z.string().optional(), name: z.string(),
+    /** One of the set (BR-PTS-271); left out keeps the value's own (a new value: the heart). */
+    icon: z.enum(CORE_VALUE_ICONS, { error: CORE_VALUE_ICON_PROBLEM }).optional(),
+  })).max(100),
+  /** The list as the screen loaded it, icons included, so a save never undoes someone else's change. */
+  before: z.array(z.object({ id: z.string(), name: z.string(), icon: z.string().max(64).optional() })),
   /** Removed values the admin agreed to take off the earning rules that use them. */
   takeOffRules: z.array(z.string()).max(100).optional(),
 });
@@ -158,7 +162,12 @@ const coreValuesSchema = z.object({
  */
 export async function putCoreValues(req: Request, res: Response): Promise<void> {
   const parsed = coreValuesSchema.safeParse(req.body);
-  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  if (!parsed.success) {
+    // An icon outside the set is said in words (BR-PTS-271); anything else is a broken request.
+    const iconRefused = parsed.error.issues.some(i => i.path.at(-1) === 'icon' && i.path[0] === 'values');
+    res.status(400).json({ message: iconRefused ? CORE_VALUE_ICON_PROBLEM : 'Validation error', errors: parsed.error.issues });
+    return;
+  }
   const problem = coreValueNamesProblem(parsed.data.values.map(v => v.name));
   if (problem) { res.status(400).json({ message: problem }); return; }
   const result = await saveCoreValues(parsed.data);

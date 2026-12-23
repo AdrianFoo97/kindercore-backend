@@ -23,10 +23,11 @@ export interface NewGrant {
 export interface Granter { id: string; email: string; name: string | null }
 export interface Granted { id: string; amount: number; label: string; coreValues: CoreValue[]; /** An earlier send with this id wrote it. */ repeated?: true }
 /**
- * A grant from a colleague's request (ADR 0045): it names who suggested it, and the rule must still be on — a request can
- * wait for weeks, so approving it is a new decision, not one made moments ago in an open pop-up.
+ * A grant from a request (ADR 0045): a colleague's names who suggested it; the person's own is marked as such and names
+ * nobody (ADR 0055). The rule must still be on — a request can wait for weeks, so approving it is a new decision, not one
+ * made moments ago in an open pop-up.
  */
-export interface FromRequest { suggestedBy: { userId: string; name: string } }
+export type FromRequest = { suggestedBy: { userId: string; name: string } } | { self: true };
 
 /**
  * Add it to the person's ledger, under their ledger lock. From a rule, the points, the name and the core values are the
@@ -52,12 +53,14 @@ export async function writeGrant(
   }
   const { current } = await computeBalance(teacherId, tx);
   if (current + amount < 0) return refuse(400, 'Adjustment would make the balance negative');
+  const suggester = request && 'suggestedBy' in request ? request.suggestedBy : null;
   const granted: Granted = { id: requestId ?? randomUUID(), amount, label: rule?.label ?? label, coreValues: rule?.coreValues ?? [] };
   await tx.insert(pointsTransactions).values({
     id: granted.id, teacherId, kind: kindForAdjustment(amount), label: granted.label, delta: amount, balanceAfter: current + amount,
     date: todayISO(), ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
     createdBy: by.email, createdByUserId: by.id, createdByName: by.name,
-    suggestedByUserId: request?.suggestedBy.userId ?? null, suggestedByName: request?.suggestedBy.name ?? null, createdAt: now,
+    suggestedByUserId: suggester?.userId ?? null, suggestedByName: suggester?.name ?? null, selfRequested: !!request && 'self' in request,
+    createdAt: now,
   });
   return granted;
 }

@@ -20,9 +20,13 @@ const NOW = new Date('2026-01-01T00:00:00Z');
 const GONE = new Date('2025-06-30T00:00:00Z');
 const KL = 'b-kl';
 const PJ = 'b-pj';
-const LOVE = { id: 'rule-love', icon: 'heart', label: 'Love children', amount: 20, coreValues: [{ id: 'cv-1', name: 'Kindness' }], requestLimit: 1 };
+// Each value with its icon — the heart for one saved before icons (ADR 0056); for a colleague only, each kind's limit (ADR 0055).
+const LOVE = {
+  id: 'rule-love', icon: 'heart', label: 'Love children', amount: 20, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart' }],
+  forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1,
+};
 // Its id sorts after Love's, its name before: the form lists by name.
-const HELP = { id: 'rule-zhelp', icon: 'star', label: 'Helped a colleague', amount: 10, coreValues: [], requestLimit: 1 };
+const HELP = { id: 'rule-zhelp', icon: 'star', label: 'Helped a colleague', amount: 10, coreValues: [], forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1 };
 const NOTE = 'Stayed with a crying child at pick-up until the parent came.';
 /** This Malaysian month, as the server counts a rule's request limit. */
 const thisMonth = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 7);
@@ -94,10 +98,12 @@ const blockedOf = (body: { colleagues: { teacherId: string; blocked: unknown }[]
   Object.fromEntries(body.colleagues.map(c => [c.teacherId, c.blocked]));
 
 describe('Asking for points for a colleague — what the form offers', () => {
-  it('offers only the active rules that staff may ask for, A to Z, with their points, core values and request limit and nothing else (AC-PTS-183, 254)', async () => {
+  it('offers only the active rules that staff may nominate under, A to Z, with their points, core values, which kinds they allow and each kind’s limit, and nothing else (AC-PTS-183, 254, 277)', async () => {
     const { rules } = await options();
     expect(rules).toEqual([HELP, LOVE]);
-    for (const r of rules) expect(Object.keys(r).sort()).toEqual(['amount', 'coreValues', 'icon', 'id', 'label', 'requestLimit']);
+    for (const r of rules) {
+      expect(Object.keys(r).sort()).toEqual(['amount', 'coreValues', 'forColleague', 'forSelf', 'icon', 'id', 'label', 'requestLimit', 'selfRequestLimit']);
+    }
   });
 
   it('offers every other current colleague in any branch, by name only — never the asker, a leaver or a switched-off record — and their branch, or branch and position, only for two with the same name (AC-PTS-184)', async () => {
@@ -184,8 +190,14 @@ describe('Asking for points for a colleague — sending', () => {
     expect((await send(mei, { teacherId: 't-ravi' })).status).toBe(201);
   });
 
-  it('refuses asking for yourself (400)', async () => {
-    expect(await send(mei, { teacherId: 't-mei' })).toEqual({ status: 400, body: { message: 'You can’t ask for points for yourself.' } });
+  it('refuses a nomination for yourself under a rule that allows only nominating a colleague, and one for a colleague under a rule only for yourself (409 RULE_OFF) (AC-PTS-278)', async () => {
+    expect(await send(mei, { teacherId: 't-mei' })).toEqual({
+      status: 409, body: { code: 'RULE_OFF', message: '“Love children” can’t be used to nominate yourself.' },
+    });
+    await db.update(pointsEarningRules).set({ staffCanRequest: false, staffCanRequestSelf: true }).where(eq(pointsEarningRules.id, 'rule-love'));
+    expect(await send(mei, {})).toEqual({
+      status: 409, body: { code: 'RULE_OFF', message: '“Love children” can’t be used to nominate a colleague.' },
+    });
     expect(await everyRequest()).toEqual([]);
   });
 
@@ -202,7 +214,7 @@ describe('Asking for points for a colleague — sending', () => {
   it('refuses a staff member whose record is switched off (403)', async () => {
     await db.update(teachers).set({ isActive: false }).where(eq(teachers.id, 't-mei'));
     try {
-      expect(await send(mei, {})).toEqual({ status: 403, body: { message: 'Only current staff can ask for points for a colleague.' } });
+      expect(await send(mei, {})).toEqual({ status: 403, body: { message: 'Only current staff can nominate.' } });
     } finally {
       await db.update(teachers).set({ isActive: true }).where(eq(teachers.id, 't-mei'));
     }
@@ -221,7 +233,7 @@ describe('Asking for points for a colleague — sending', () => {
   it('refuses a rule that is switched off, deleted, or that staff may not ask for (409 RULE_OFF) (AC-PTS-183)', async () => {
     for (const ruleId of ['rule-old', 'rule-train', 'rule-deleted']) {
       expect(await send(mei, { ruleId }), ruleId).toEqual({
-        status: 409, body: { code: 'RULE_OFF', message: 'This earning rule can’t be asked for any more.' },
+        status: 409, body: { code: 'RULE_OFF', message: 'This earning rule no longer allows nominations.' },
       });
     }
     expect(await everyRequest()).toEqual([]);
@@ -241,7 +253,7 @@ describe('Asking for points for a colleague — sending', () => {
     expect(await send(mei, { note: 'Again' })).toEqual({
       status: 409, body: {
         code: 'REQUEST_LIMIT', limit: 1, count: 1, month: thisMonth(),
-        message: `You’ve already asked for Nurul under “Love children” in ${now}. You can ask again in ${next}.`,
+        message: `You’ve already nominated Nurul under “Love children” in ${now}. You can nominate again in ${next}.`,
       },
     });
     expect((await send(mei, { ruleId: 'rule-zhelp' })).status).toBe(201);
@@ -298,7 +310,9 @@ describe('Asking for points for a colleague — my requests and withdrawing', ()
       expect.objectContaining({ id: older, teacherId: 't-farah', colleagueName: 'Farah', ruleLabel: 'Helped a colleague', status: 'DECLINED', reason: 'Not enough detail' }),
     ]);
     for (const row of r.body) {
-      expect(Object.keys(row).sort()).toEqual(['amount', 'colleagueName', 'createdAt', 'endedAt', 'id', 'note', 'reason', 'ruleId', 'ruleLabel', 'status', 'teacherId']);
+      // No files on these, so no `files` key; `self` says it was for a colleague (ADR 0054, 0055).
+      expect(Object.keys(row).sort()).toEqual(['amount', 'colleagueName', 'createdAt', 'endedAt', 'id', 'note', 'reason', 'ruleId', 'ruleLabel', 'self', 'status', 'teacherId']);
+      expect(row.self).toBe(false);
     }
     for (const word of ['Siti', 'u-siti', 'Ravi’s own words', 'decided']) expect(JSON.stringify(r.body), word).not.toContain(word);
   });
@@ -331,7 +345,7 @@ describe('Asking for points for a colleague — my requests and withdrawing', ()
     const id = (await send(mei, {})).body.id;
     await withdraw(mei, id);
     expect(await withdraw(mei, id)).toEqual({
-      status: 409, body: { code: 'ALREADY_DECIDED', status: 'WITHDRAWN', message: 'This request has already been decided.' },
+      status: 409, body: { code: 'ALREADY_DECIDED', status: 'WITHDRAWN', message: 'This nomination has already been decided.' },
     });
     const approved = (await send(mei, { teacherId: 't-farah' })).body.id;
     await db.update(pointsRequests).set({ status: 'APPROVED', amount: 20 }).where(eq(pointsRequests.id, approved));
@@ -443,7 +457,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
   it('with a limit of 10, takes Mei’s 10th request for Aisyah in December and refuses her 11th in the form’s words with the limit, the count and the month, sending nothing — and takes one again on 1 January (AC-PTS-250)', async () => {
     await setLimit(10);
     await askTimes(10);
-    expect(await ask()).toEqual(refused('You’ve asked for Nurul under “Love children” 10 times in December, the most this rule allows. You can ask again in January.', 10, 10));
+    expect(await ask()).toEqual(refused('You’ve nominated Nurul under “Love children” 10 times in December, the most this rule allows. You can nominate again in January.', 10, 10));
     expect(await meiForAisyah()).toHaveLength(10);
     const next = await ask(MEI, {}, JAN);
     expect(next).toEqual({ id: expect.any(String) });
@@ -457,7 +471,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     expect(await send(mei, { ruleId: 'rule-zhelp' })).toEqual({
       status: 409, body: {
         code: 'REQUEST_LIMIT', limit: 2, count: 2, month: thisMonth(),
-        message: `You’ve asked for Nurul under “Helped a colleague” 2 times in ${now}, the most this rule allows. You can ask again in ${next}.`,
+        message: `You’ve nominated Nurul under “Helped a colleague” 2 times in ${now}, the most this rule allows. You can nominate again in ${next}.`,
       },
     });
     expect(await everyRequest()).toHaveLength(2);
@@ -479,14 +493,15 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
       id: `req-${i}`, requesterUserId: 'u-mei', requesterTeacherId: 't-mei', requesterName: 'Mei Ling', teacherId: 't-ai',
       ruleId: 'rule-love', ruleLabel: 'Love children', note: NOTE, status, sentMonth: '2026-12', createdAt: DEC, updatedAt: DEC,
     })));
-    expect(await ask()).toEqual(refused('You’ve asked for Nurul under “Love children” 3 times in December, the most this rule allows. You can ask again in January.', 3, 3));
+    expect(await ask()).toEqual(refused('You’ve nominated Nurul under “Love children” 3 times in December, the most this rule allows. You can nominate again in January.', 3, 3));
     expect((await requestOptions(MEI, DEC)).askedThisMonth).toEqual([{ teacherId: 't-ai', ruleId: 'rule-love', count: 3 }]);
     await setLimit(4);
     expect(await ask()).toEqual({ id: expect.any(String) });
     expect((await requestOptions(MEI, DEC)).askedThisMonth).toEqual([{ teacherId: 't-ai', ruleId: 'rule-love', count: 4 }]);
   });
 
-  it('never refuses with no limit — Mei’s 40th request for Aisyah in December is taken, and more straight to the server — and once HR sets a limit of 10, refuses her next until January, keeping her 40 (AC-PTS-259)', async () => {
+  // 40 sends: more time than one send's test needs.
+  it('never refuses with no limit — Mei’s 40th request for Aisyah in December is taken, and more straight to the server — and once HR sets a limit of 10, refuses her next until January, keeping her 40 (AC-PTS-259)', { timeout: 30_000 }, async () => {
     await setLimit(null);
     await askTimes(40);
     const opts = await requestOptions(MEI, DEC);
@@ -495,7 +510,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     // Over HTTP the server's own clock counts, so these go to another colleague: they mustn't add to the 40.
     for (let i = 0; i < 3; i++) expect((await send(mei, { teacherId: 't-farah' })).status).toBe(201);
     expect((await priya.call('PATCH', '/api/points/rules/rule-love', { requestLimit: 10 })).body.requestLimit).toBe(10);
-    expect(await ask()).toEqual(refused('You’ve asked for Nurul under “Love children” 40 times in December; this rule now allows 10. You can ask again in January.', 10, 40));
+    expect(await ask()).toEqual(refused('You’ve nominated Nurul under “Love children” 40 times in December; this rule now allows 10. You can nominate again in January.', 10, 40));
     expect((await meiForAisyah()).map(r => r.status)).toEqual(Array(40).fill('WAITING'));
     expect(await ask(MEI, {}, JAN)).toEqual({ id: expect.any(String) });
   });
@@ -505,9 +520,9 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     await askTimes(5);
     const before = await meiForAisyah();
     expect((await priya.call('PATCH', '/api/points/rules/rule-love', { requestLimit: 3 })).status).toBe(200);
-    expect(await ask()).toEqual(refused('You’ve asked for Nurul under “Love children” 5 times in December; this rule now allows 3. You can ask again in January.', 3, 5));
+    expect(await ask()).toEqual(refused('You’ve nominated Nurul under “Love children” 5 times in December; this rule now allows 3. You can nominate again in January.', 3, 5));
     expect((await priya.call('PATCH', '/api/points/rules/rule-love', { requestLimit: 1 })).status).toBe(200);
-    expect(await ask()).toEqual(refused('You’ve already asked for Nurul under “Love children” in December. You can ask again in January.', 1, 5));
+    expect(await ask()).toEqual(refused('You’ve already nominated Nurul under “Love children” in December. You can nominate again in January.', 1, 5));
     expect(await meiForAisyah()).toEqual(before);
     expect((await priya.call('PATCH', '/api/points/rules/rule-love', { requestLimit: 10 })).status).toBe(200);
     expect(await ask()).toEqual({ id: expect.any(String) });
@@ -518,7 +533,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     const early = await ask(MEI, {}, new Date('2026-12-31T16:10:00Z'));
     expect([late, early]).toEqual([{ id: expect.any(String) }, { id: expect.any(String) }]);
     expect([(await stored((late as { id: string }).id)).sentMonth, (await stored((early as { id: string }).id)).sentMonth]).toEqual(['2026-12', '2027-01']);
-    expect(await ask(MEI, {}, new Date('2026-12-31T16:20:00Z'))).toEqual(refused('You’ve already asked for Nurul under “Love children” in January. You can ask again in February.', 1, 1, '2027-01'));
+    expect(await ask(MEI, {}, new Date('2026-12-31T16:20:00Z'))).toEqual(refused('You’ve already nominated Nurul under “Love children” in January. You can nominate again in February.', 1, 1, '2027-01'));
   });
 
   it('with one left, two sends at the same moment give exactly one request and one refusal — never one too many (ADR 0049)', async () => {
@@ -527,7 +542,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     const answers = await whileRangeHeld(() => [ask(), ask()]);
     const sent = answers.filter(a => 'id' in a);
     expect(sent).toHaveLength(1);
-    expect(answers.filter(a => !('id' in a))).toEqual([refused('You’ve asked for Nurul under “Love children” 2 times in December, the most this rule allows. You can ask again in January.', 2, 2)]);
+    expect(answers.filter(a => !('id' in a))).toEqual([refused('You’ve nominated Nurul under “Love children” 2 times in December, the most this rule allows. You can nominate again in January.', 2, 2)]);
     expect(await meiForAisyah()).toHaveLength(2);
   });
 
@@ -535,7 +550,7 @@ describe('The request limit on each rule (ADR 0049; BR-PTS-220 to 225)', () => {
     await setLimit(3);
     await askTimes(1);
     const [answer] = await whileRangeHeld(() => [ask()], () => priya.call('PATCH', '/api/points/rules/rule-love', { requestLimit: 1 }));
-    expect(answer).toEqual(refused('You’ve already asked for Nurul under “Love children” in December. You can ask again in January.', 1, 1));
+    expect(answer).toEqual(refused('You’ve already nominated Nurul under “Love children” in December. You can nominate again in January.', 1, 1));
     expect(await meiForAisyah()).toHaveLength(1);
   });
 });

@@ -20,6 +20,8 @@ const INTEGRITY = { id: 'cv-1', name: 'Integrity' };
 const KINDNESS = { id: 'cv-2', name: 'Kindness' };
 const RESPECT = { id: 'cv-3', name: 'Respect' };
 const VALUES = [INTEGRITY, KINDNESS, RESPECT];
+/** As a reply shows a value: with its icon, looked up by id — the heart for values saved before icons (ADR 0056). */
+const withIcon = (values: { id: string; name: string }[]) => values.map(v => ({ ...v, icon: 'heart' }));
 
 let server: LiveServer;
 let who: People;
@@ -71,7 +73,7 @@ describe('A grant from an earning rule', () => {
     expect(await told()).toEqual([['You received 20 points', 'Helped a colleague · Kindness · Respect']]);
     for (const name of ['mia', 'lead', 'hope', 'ada'] as const) {
       const rows = (await who[name].call('GET', HISTORY)).body;
-      expect(rows.map((x: { id: string; coreValues: unknown }) => [x.id, x.coreValues]), name).toEqual([[id, [KINDNESS, RESPECT]]]);
+      expect(rows.map((x: { id: string; coreValues: unknown }) => [x.id, x.coreValues]), name).toEqual([[id, withIcon([KINDNESS, RESPECT])]]);
     }
   });
 
@@ -83,7 +85,7 @@ describe('A grant from an earning rule', () => {
         status: 409,
         body: {
           code: 'RULE_CHANGED', message: `The points changed to ${text}. Check before you grant.`,
-          rule: { amount, label: 'Went out of their way', coreValues: [INTEGRITY], active: true },
+          rule: { amount, label: 'Went out of their way', coreValues: withIcon([INTEGRITY]), active: true },
         },
       });
     }
@@ -157,20 +159,21 @@ describe('What a grant keeps', () => {
     const care = { id: 'cv-2', name: 'Care' };
 
     await saveValues([INTEGRITY, care, RESPECT], VALUES);
-    expect(await shown(), 'renamed').toEqual(KEPT);
-    expect((await grant()).body.coreValues, 'the next grant, after the rename').toEqual([care, RESPECT]);
+    // The names as granted; each icon is the value's own now (ADR 0056).
+    expect(await shown(), 'renamed').toEqual(withIcon(KEPT));
+    expect((await grant()).body.coreValues, 'the next grant, after the rename').toEqual(withIcon([care, RESPECT]));
 
     await saveValues([INTEGRITY, care], [INTEGRITY, care, RESPECT], ['cv-3']);
-    expect(await shown(), 'removed').toEqual(KEPT);
-    expect((await grant()).body.coreValues, 'the next grant, after the removal').toEqual([care]);
+    expect(await shown(), 'removed').toEqual(withIcon(KEPT));
+    expect((await grant()).body.coreValues, 'the next grant, after the removal').toEqual(withIcon([care]));
 
     expect((await changeRule({ coreValueIds: ['cv-1'] })).status).toBe(200);
-    expect(await shown(), 'the rule moved').toEqual(KEPT);
-    expect((await grant()).body.coreValues, 'the next grant, after the move').toEqual([INTEGRITY]);
+    expect(await shown(), 'the rule moved').toEqual(withIcon(KEPT));
+    expect((await grant()).body.coreValues, 'the next grant, after the move').toEqual(withIcon([INTEGRITY]));
 
     const fixed = await who.ada.call('PATCH', `/api/transactions/${id}`, { amount: 15, label: 'Helped for half a day', reason: 'Only half a day' });
-    expect([fixed.status, fixed.body.delta, fixed.body.coreValues]).toEqual([200, 15, KEPT]);
-    expect(await shown(), 'corrected').toEqual(KEPT);
+    expect([fixed.status, fixed.body.delta, fixed.body.coreValues]).toEqual([200, 15, withIcon(KEPT)]);
+    expect(await shown(), 'corrected').toEqual(withIcon(KEPT));
     // The granter's account stays too: it isn't the corrector's.
     expect(await row(id)).toMatchObject({ delta: 15, label: 'Helped for half a day', coreValues: KEPT, createdByUserId: 'u-lead' });
   });

@@ -1,12 +1,12 @@
 import {
-  MB, attachmentKind, discardUploads, privateFolder, privateUpload, toAttachment, type StoredAttachment,
+  MB, attachmentKind, privateFolder, privateUpload, toAttachment, type StoredAttachment,
 } from './privateUploads.service.js';
 import { MAX_NOTICE_ATTACHMENTS } from './staffNotices.logic.js';
 
 // Photos and PDFs on a staff notice (BR-NB-8 / 27). Kept in the PRIVATE upload root and served only through an
 // authenticated endpoint to the notice's audience while it's posted, and to posters and admins always.
 
-export { discardUploads, toAttachment };
+export { toAttachment };
 export type NoticeAttachment = StoredAttachment;
 
 export const NOTICE_ATTACHMENTS_DIR = privateFolder('staff-notices');

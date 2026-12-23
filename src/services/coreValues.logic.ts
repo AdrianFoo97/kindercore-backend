@@ -2,31 +2,77 @@ import { parseList } from '../utils/jsonList.js';
 import { nameKey } from './branches.logic.js';
 
 // The company's core values (Settings → Company; ADR 0044). Each has a lasting id, so earning rules stay linked to it when
-// it's renamed or moved. Pure rules, unit-tested — no database here.
+// it's renamed or moved, and one icon from a fixed set, looked up by id on every read (ADR 0056; BR-PTS-270 to 278). Pure
+// rules, unit-tested — no database here.
 
-export interface CoreValue { id: string; name: string }
+/** The icons a core value can have, in the picker's order (UI-CONVENTIONS §5 "Core value icons"). The only server copy. */
+export const CORE_VALUE_ICONS = [
+  'heart', 'hand-heart', 'child', 'helping-hand', 'dove',
+  'people', 'handshake', 'speech', 'ear', 'globe',
+  'gem', 'scales', 'anchor', 'compass', 'target',
+  'seedling', 'book', 'bulb', 'palette', 'smile',
+] as const;
+export type CoreValueIcon = (typeof CORE_VALUE_ICONS)[number];
+/** What every value has until an admin picks another, and what one shows when its icon is missing or unknown (BR-PTS-272, 278). */
+export const DEFAULT_CORE_VALUE_ICON: CoreValueIcon = 'heart';
+const ICONS: ReadonlySet<string> = new Set(CORE_VALUE_ICONS);
+
+export const isCoreValueIcon = (icon: unknown): icon is CoreValueIcon => typeof icon === 'string' && ICONS.has(icon);
+
+/** The icon to show for a stored key: itself when it's in the set, else the heart (missing, or taken out of the set). */
+export const iconOf = (key: unknown): CoreValueIcon => (isCoreValueIcon(key) ? key : DEFAULT_CORE_VALUE_ICON);
+
+/**
+ * A value as stored. `icon` is the key as saved: kept even once it's no longer in the set, as nothing changes it by itself
+ * (BR-PTS-278) — show it through `iconOf`. A value saved before icons existed reads as the heart.
+ */
+export interface CoreValue { id: string; name: string; icon: string }
+/** What a grant keeps of its values: the name as it was given (BR-PTS-159), never the icon (BR-PTS-276). */
+export type GrantValue = Pick<CoreValue, 'id' | 'name'>;
+/** A value as a reply sends it: its icon always one of the set. */
+export interface ShownValue extends GrantValue { icon: CoreValueIcon }
 
 export const CORE_VALUES_SETTING = 'company_core_values';
 export const MAX_CORE_VALUE_NAME = 191;
+/** The refusal when a save sends an icon that isn't in the set (BR-PTS-271). */
+export const CORE_VALUE_ICON_PROBLEM = 'Choose each core value’s icon from the list.';
 
-const isCoreValue = (v: unknown): v is CoreValue => {
+type StoredValue = GrantValue & { icon?: unknown };
+const isCoreValue = (v: unknown): v is StoredValue => {
   const { id, name } = (v ?? {}) as Partial<CoreValue>;
   return typeof id === 'string' && id !== '' && typeof name === 'string';
 };
 
 /** The stored list (a list, or its text on MariaDB) with every value given an id; null when they all have one already. */
-export function withCoreValueIds(raw: unknown, newId: () => string): CoreValue[] | null {
+export function withCoreValueIds(raw: unknown, newId: () => string): StoredValue[] | null {
   const list = storedList(raw);
   if (list.every(isCoreValue)) return null;
-  return list.flatMap((v): CoreValue[] => {
+  return list.flatMap((v): StoredValue[] => {
     if (isCoreValue(v)) return [v];
     const name = String((typeof v === 'object' ? (v as Partial<CoreValue> | null)?.name : v) ?? '').trim();
     return name ? [{ id: newId(), name }] : [];
   });
 }
 
-/** The stored core values, in the company's order. Any still without an id (the start-up step failed) are left out. */
-export const coreValuesOf = (raw: unknown): CoreValue[] => storedList(raw).filter(isCoreValue).map(({ id, name }) => ({ id, name }));
+/** The stored core values, in the company's order, each with its icon key. Any still without an id (the start-up step failed) are left out. */
+export const coreValuesOf = (raw: unknown): CoreValue[] => storedList(raw).filter(isCoreValue)
+  .map(({ id, name, icon }) => ({ id, name, icon: typeof icon === 'string' && icon ? icon : DEFAULT_CORE_VALUE_ICON }));
+
+/** The values a grant carries as stored (a list of {id, name}, or its text on MariaDB); anything unreadable is left out. */
+export const grantValuesOf = (raw: unknown): GrantValue[] => storedList(raw).filter(isCoreValue).map(({ id, name }) => ({ id, name }));
+
+/**
+ * The one look-up of a value's icon by id, from today's list (ADR 0056): each value gets its icon now; one no longer in the
+ * list gets the heart (BR-PTS-276).
+ */
+export function withIcons<T extends { id: string }>(values: T[], company: CoreValue[]): (T & { icon: CoreValueIcon })[] {
+  const iconNow = new Map(company.map(v => [v.id, v.icon]));
+  return values.map(v => ({ ...v, icon: iconOf(iconNow.get(v.id)) }));
+}
+
+/** A grant's stored values (`PointsTransaction.coreValues`) as a reply sends them: each with its icon now; none stays null. */
+export const grantValuesWithIcons = (raw: unknown, company: CoreValue[]): ShownValue[] | null =>
+  (raw === null || raw === undefined ? null : withIcons(grantValuesOf(raw), company));
 
 /** Something is stored, but not as a list: nothing here can read it, so a save must not replace it. */
 export const isUnreadable = (raw: unknown): boolean => raw !== undefined && raw !== null && parsedList(raw) === null;
@@ -51,29 +97,37 @@ export function coreValueNamesProblem(names: string[]): string | null {
   return null;
 }
 
+/** A value as the screen sends it to be saved: no id is a new one; `icon` already checked against the set. */
+export interface SentValue { id?: string; name: string; icon?: CoreValueIcon }
+/** A value as the screen loaded it: no icon is how a value saved before icons reads (the heart). */
+export interface BeforeValue { id: string; name: string; icon?: string }
+
 /**
- * The list to store for a save: a known id keeps it (a new name is a rename), no id is a new value. Null when the list
- * changed since the screen loaded it (`before`), or the screen sends an id that isn't there.
+ * The list to store for a save: a known id keeps it (a new name is a rename, a new icon a new look), no id is a new value.
+ * Null when the list changed since the screen loaded it (`before`), its icons included (BR-PTS-273), or the screen sends an
+ * id that isn't there.
  */
-export function nextCoreValues(
-  stored: CoreValue[], before: CoreValue[], values: { id?: string; name: string }[], newId: () => string,
-): CoreValue[] | null {
-  const unchanged = stored.length === before.length && stored.every((v, i) => v.id === before[i].id && v.name === before[i].name);
+export function nextCoreValues(stored: CoreValue[], before: BeforeValue[], values: SentValue[], newId: () => string): CoreValue[] | null {
+  const unchanged = stored.length === before.length && stored.every((v, i) =>
+    v.id === before[i].id && v.name === before[i].name && v.icon === (before[i].icon ?? DEFAULT_CORE_VALUE_ICON));
   if (!unchanged) return null;
-  const known = new Set(stored.map(v => v.id));
+  const iconOfKnown = new Map(stored.map(v => [v.id, v.icon]));
   const next: CoreValue[] = [];
-  for (const { id, name } of values) {
+  for (const { id, name, icon } of values) {
+    const own = id === undefined ? DEFAULT_CORE_VALUE_ICON : iconOfKnown.get(id);
     // Each known id once: a repeated one would give two values the same links.
-    if (id !== undefined && !known.delete(id)) return null;
-    next.push({ id: id ?? newId(), name: name.trim() });
+    if (own === undefined) return null;
+    if (id !== undefined) iconOfKnown.delete(id);
+    // Sent back as it shows (or not sent): untouched, so a key since taken out of the set stays stored (BR-PTS-278).
+    next.push({ id: id ?? newId(), name: name.trim(), icon: icon === undefined || icon === iconOf(own) ? own : icon });
   }
   return next;
 }
 
-/** The values a rule is linked to, in the company's order; a link to a value that isn't in the list is left out. */
-export function linkedCoreValues(values: CoreValue[], ids: unknown): CoreValue[] {
+/** The values a rule is linked to, in the company's order, each with its icon; a link to a value not in the list is left out. */
+export function linkedCoreValues(values: CoreValue[], ids: unknown): ShownValue[] {
   const linked = new Set(parseList(ids));
-  return values.filter(v => linked.has(v.id));
+  return values.filter(v => linked.has(v.id)).map(v => ({ id: v.id, name: v.name, icon: iconOf(v.icon) }));
 }
 
 export interface RuleLinks { id: string; coreValueIds: unknown }
@@ -97,8 +151,9 @@ export function removalFromRules(removed: CoreValue[], rules: RuleLinks[], confi
   return { inUse, changed };
 }
 
-/** What a grant keeps: the values as they are now, and null rather than an empty list. */
-export const valuesOrNone = (values: CoreValue[]): CoreValue[] | null => (values.length ? values : null);
+/** What a grant keeps: the values' names as they are now, never their icons (ADR 0056), and null rather than an empty list. */
+export const valuesOrNone = (values: GrantValue[]): GrantValue[] | null =>
+  (values.length ? values.map(({ id, name }) => ({ id, name })) : null);
 
 /** Links as stored: each id once, and null rather than an empty list. */
 export const idsOrNone = (ids: string[]): string[] | null => (ids.length ? [...new Set(ids)] : null);

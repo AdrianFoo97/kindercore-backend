@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN, REQUEST_NOTE_MAX, colleagueLabels, countsTowardsLimit, limitReachedMessage, monthNames,
-  sentMonthOf, underLimit, type Colleague, type RequestStatus,
+  FOR_YOURSELF, REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN, REQUEST_NOTE_MAX, colleagueLabels, countsTowardsLimit, isSelfRequest, limitOf,
+  limitReachedMessage, monthNames, sentMonthOf, underLimit, type Colleague, type RequestStatus,
 } from '../../services/pointsRequests.logic.js';
 
 // The rules of a colleague's points request that need no database (ADR 0045 piece 2, ADR 0049; points-rewards.md
@@ -45,6 +45,26 @@ describe('The request limit — what counts and when one more may be sent', () =
   });
 });
 
+describe('Nominating yourself (ADR 0055)', () => {
+  it('is a nomination for yourself only when the staff record that sent it is the one it is for', () => {
+    expect(isSelfRequest({ requesterTeacherId: 't-1', teacherId: 't-1' })).toBe(true);
+    expect(isSelfRequest({ requesterTeacherId: 't-1', teacherId: 't-2' })).toBe(false);
+  });
+
+  it('counts a nomination for yourself against the rule’s own limit for yourself, and one for a colleague against the colleague limit (BR-PTS-245)', () => {
+    const rule = { requestLimit: 4, selfRequestLimit: 1 };
+    expect(limitOf(rule, true)).toBe(1);
+    expect(limitOf(rule, false)).toBe(4);
+    expect(limitOf({ requestLimit: 4, selfRequestLimit: null }, true)).toBeNull();
+    expect(limitOf({ requestLimit: null, selfRequestLimit: 2 }, false)).toBeNull();
+  });
+
+  it('says “yourself” at the limit for yourself', () => {
+    expect(limitReachedMessage(FOR_YOURSELF, 'Tidy the playroom', 1, '2026-12'))
+      .toBe('You’ve already nominated yourself under “Tidy the playroom” in December. You can nominate again in January.');
+  });
+});
+
 describe('The request limit — the words at the limit', () => {
   it('names the month and the next one, December going on to January', () => {
     expect(monthNames('2026-12')).toEqual(['December', 'January']);
@@ -52,22 +72,22 @@ describe('The request limit — the words at the limit', () => {
     expect(monthNames('2026-06')).toEqual(['June', 'July']);
   });
 
-  it('says “already asked” for a limit of 1 (BR-PTS-225)', () => {
+  it('says “already nominated” for a limit of 1 (BR-PTS-225)', () => {
     expect(limitReachedMessage('Ali', 'Help a colleague', 1, '2026-12'))
-      .toBe('You’ve already asked for Ali under “Help a colleague” in December. You can ask again in January.');
+      .toBe('You’ve already nominated Ali under “Help a colleague” in December. You can nominate again in January.');
   });
 
   it('says how many times, the most the rule allows, for a limit above 1 (AC-PTS-250)', () => {
     expect(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12'))
-      .toBe('You’ve asked for Ali under “Help a colleague” 10 times in December, the most this rule allows. You can ask again in January.');
+      .toBe('You’ve nominated Ali under “Help a colleague” 10 times in December, the most this rule allows. You can nominate again in January.');
     expect(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12', 10)).toBe(limitReachedMessage('Ali', 'Help a colleague', 10, '2026-12'));
   });
 
-  it('says how many were asked and what the rule now allows when the limit was lowered below them — but keeps “already asked” when it was lowered to 1 (AC-PTS-256)', () => {
+  it('says how many were nominated and what the rule now allows when the limit was lowered below them — but keeps “already nominated” when it was lowered to 1 (AC-PTS-256)', () => {
     expect(limitReachedMessage('Ali', 'Help a colleague', 3, '2026-12', 5))
-      .toBe('You’ve asked for Ali under “Help a colleague” 5 times in December; this rule now allows 3. You can ask again in January.');
+      .toBe('You’ve nominated Ali under “Help a colleague” 5 times in December; this rule now allows 3. You can nominate again in January.');
     expect(limitReachedMessage('Ali', 'Help a colleague', 1, '2026-12', 5))
-      .toBe('You’ve already asked for Ali under “Help a colleague” in December. You can ask again in January.');
+      .toBe('You’ve already nominated Ali under “Help a colleague” in December. You can nominate again in January.');
   });
 });
 

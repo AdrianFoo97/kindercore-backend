@@ -227,41 +227,50 @@ export function myAppraisalMessage(a: { id: string; formName: string }): Notific
  */
 const POINT_HISTORY = (teacherId: string) => teacherPage(teacherId, 'rewards/history');
 
-export function myPointsMessage(p: { teacherId: string; amount: number; label: string; coreValues?: string[]; suggestedBy?: string | null }): NotificationMessage {
+export function myPointsMessage(p: {
+  teacherId: string; amount: number; label: string; coreValues?: string[]; suggestedBy?: string | null; selfRequested?: boolean;
+}): NotificationMessage {
+  const from = p.selfRequested ? '. Your nomination.' : p.suggestedBy ? `. Nominated by ${p.suggestedBy}.` : '';
   return {
     kind: 'MY_POINTS',
     title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
-    // What for, the core values it shows (BR-PTS-160), and who suggested it, when a colleague did (BR-PTS-171).
-    body: clip([p.label, ...(p.coreValues ?? [])].join(' · ') + (p.suggestedBy ? `. Suggested by ${p.suggestedBy}.` : ''), 300),
+    // What for, the core values it shows (BR-PTS-160), and who nominated them, a colleague (BR-PTS-171) or they
+    // themselves (BR-PTS-253).
+    body: clip([p.label, ...(p.coreValues ?? [])].join(' · ') + from, 300),
     link: POINT_HISTORY(p.teacherId),
   };
 }
 
 /**
- * Points suggested for a colleague, to whoever may decide it (ADR 0045): who suggested it, for whom, and the rule — never
- * what they wrote, which may mention a child.
+ * A nomination, to whoever may decide it (ADR 0045, 0055): for whom, the rule, and who nominated them — or that they did
+ * themselves. Never what they wrote, which may mention a child.
  */
-export function pointsRequestedMessage(r: { requestId: string; requesterName: string; colleagueName: string; ruleLabel: string }): NotificationMessage {
+export function pointsRequestedMessage(r: {
+  requestId: string; requesterName: string; colleagueName: string; ruleLabel: string; self?: boolean;
+}): NotificationMessage {
   return {
     kind: 'POINTS_REQUESTED',
     // "Subject: name", so grouped bells can list the names (subjectOf).
-    title: clip(`Points request: ${r.colleagueName}`, 191),
-    body: clip(`${r.ruleLabel} · suggested by ${r.requesterName}`, 300),
+    title: clip(`Nomination: ${r.colleagueName}`, 191),
+    body: clip(`${r.ruleLabel} · ${r.self ? 'self-nominated' : `nominated by ${r.requesterName}`}`, 300),
     link: `/hr/points/requests?r=${encodeURIComponent(r.requestId)}`,
   };
 }
 
-/** What became of points you suggested (BR-PTS-172, 178): never who decided. */
+/**
+ * What became of a nomination you sent (BR-PTS-172, 178): never who decided. For yourself only a decline is sent, naming
+ * "yourself" — an approval is the MY_POINTS bell alone, and a close none (BR-PTS-253, 259).
+ */
 export function myPointsRequestMessage(r: {
   teacherId: string; outcome: 'approved' | 'declined' | 'closed'; colleague: string; ruleLabel: string;
-  amount?: number; reason?: string | null;
+  amount?: number; reason?: string | null; self?: boolean;
 }): NotificationMessage {
   const body = r.outcome === 'declined' ? `Why: ${r.reason ?? ''}`
     : r.outcome === 'closed' ? `${r.colleague} has left.`
     : `${r.ruleLabel} · ${r.amount ?? 0} point${r.amount === 1 ? '' : 's'}`;
   return {
     kind: 'MY_POINTS_REQUEST',
-    title: clip(`Request ${r.outcome}: ${r.colleague}`, 191),
+    title: clip(`Nomination ${r.outcome}: ${r.self ? 'yourself' : r.colleague}`, 191),
     body: clip(body, 300),
     link: teacherPage(r.teacherId, 'rewards/requests'),
   };
