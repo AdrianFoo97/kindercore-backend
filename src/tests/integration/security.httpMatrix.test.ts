@@ -227,10 +227,17 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     }
   });
 
-  it('gives a teacher only their own pool figures — no school finances', async () => {
+  it('gives a teacher only the team pool figures — no school finances, no weights and no personal share', async () => {
     const pools = (await callers.owner.call('GET', `/api/teachers/${OWNER}/pay-pools`)).body;
     expect(Object.keys(pools).sort()).toEqual(['annualBonus', 'quarterIdx', 'teamPool', 'year']);
-    for (const secret of ['revenue', 'staffCost', 'operatingCost', 'profit', 'weight', 't-tina']) {
+    // Each pool: the team's figures and one answer on whether she's in the split (pay-pools.md BR-POOL-6, 9).
+    for (const p of [pools.teamPool, pools.annualBonus]) {
+      expect(Object.keys(p).sort()).toEqual(['elapsedCount', 'eligibility', 'hitsCount', 'months', 'poolAmount']);
+      expect(['eligible', 'notThisPeriod', 'excluded']).toContain(p.eligibility);
+      expect(p).not.toHaveProperty('myShare');
+      expect(p).not.toHaveProperty('mySharePct');
+    }
+    for (const secret of ['revenue', 'staffCost', 'operatingCost', 'profit', 'weight', 'share', 'Share', 't-tina']) {
       expect(JSON.stringify(pools), secret).not.toContain(secret);
     }
   });

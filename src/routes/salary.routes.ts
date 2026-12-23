@@ -29,7 +29,7 @@ salaryRouter.get('/teachers', authMiddleware, payrollAccess(), logSensitiveAcces
 salaryRouter.get('/teachers/:teacherId', authMiddleware, selfOrTeamPay(), logSensitiveAccess('STAFF_PAY'), asyncHandler(getTeacherSalary));
 salaryRouter.get('/payroll-by-month', authMiddleware, payrollAccess(), logSensitiveAccess('PAYROLL'), asyncHandler(getPayrollByMonth));
 // Every staff member's profit-share weight, position, level and days worked —
-// HR / Finance / Analysis. Teachers get their own share via /teachers/:id/pay-pools.
+// HR / Finance / Analysis. Teachers see only the team pools (no weight, no share) via /teachers/:id/pay-pools.
 salaryRouter.get('/teacher-weights-by-month', authMiddleware, payrollAccess(), logSensitiveAccess('PAYROLL'), asyncHandler(getTeacherWeightsByMonth));
 // Seniority wages (staff-records.md §15): a person's increments + next due date (HR with pay for them); add (same); change /
 // delete (whole-school HR with pay); the monthly "Increments due" list (pay access).

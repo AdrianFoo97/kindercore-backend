@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { notifications, positions, profitSharePublications, sensitiveAccessLogs, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { careerRecords, notifications, positions, profitSharePublications, sensitiveAccessLogs, teachers, userAuthRoles, users } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
@@ -21,7 +21,7 @@ let pat: Caller; // Principal
 let tina: Caller; // Teacher
 
 beforeAll(async () => {
-  await resetTables(notifications, profitSharePublications, sensitiveAccessLogs, userAuthRoles, users, teachers, positions);
+  await resetTables(notifications, profitSharePublications, sensitiveAccessLogs, userAuthRoles, users, careerRecords, teachers, positions);
   await db.insert(positions).values({ positionId: 'P-T', name: 'Teacher', createdAt: NOW, updatedAt: NOW } as never);
   await db.insert(teachers).values({ id: TINA_TEACHER, name: 'Tina Teacher', color: '#7c3aed', positionId: 'P-T', createdAt: NOW, updatedAt: NOW } as never);
   await db.insert(users).values([
@@ -69,6 +69,8 @@ describe('Profit sharing — publishing a month', () => {
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
     expect(told.map(n => ({ kind: n.kind, link: n.link }))).toEqual([{ kind: 'PROFIT_SHARE_PUBLISHED', link: `/teachers/${TINA_TEACHER}/my-compensation/pools` }]);
     expect(told[0].title).toBe(`Profit sharing for January ${PAST_YEAR} is published`);
+    // No personal share is promised (BR-POOL-17): just where to look.
+    expect(told[0].body).toBe('See the team pool and annual bonus on Pay.');
 
     expect((await unpublish(fiona, PAST_YEAR, 0, '   ')).status).toBe(409); // a reason is needed
     expect((await unpublish(fiona, PAST_YEAR, 0, 'Costs were entered twice')).status).toBe(200);
@@ -77,6 +79,27 @@ describe('Profit sharing — publishing a month', () => {
 
     const history = (await fiona.call('GET', `/api/profit-sharing/publications?year=${PAST_YEAR}`)).body.history;
     expect(history.map((h: { action: string; reason: string | null }) => [h.action, h.reason])).toEqual([['UNPUBLISHED', 'Costs were entered twice'], ['PUBLISHED', null]]);
+  });
+
+  it('tells a teacher on Pay whether they’re in the split — eligible, not working here that year, or left out by HR — never their share', async () => {
+    const eligibility = async () => { const p = await tinasPools(); return [p.teamPool.eligibility, p.annualBonus.eligibility]; };
+    // Tina joined in 2026, so in 2025 she has no weight: not eligible, though she still sees the pools.
+    expect(await eligibility()).toEqual(['notThisPeriod', 'notThisPeriod']);
+    try {
+      await db.update(teachers).set({ createdAt: new Date('2024-01-01T00:00:00Z') }).where(eq(teachers.id, TINA_TEACHER));
+      await db.update(positions).set({ titleWeight: 1 }).where(eq(positions.positionId, 'P-T'));
+      expect(await eligibility()).toEqual(['eligible', 'eligible']);
+      // HR leaves her out of profit sharing: both pools say so, rather than "no weight".
+      await db.update(teachers).set({ excludeFromProfitShare: true }).where(eq(teachers.id, TINA_TEACHER));
+      const pools = await tinasPools();
+      expect([pools.teamPool.eligibility, pools.annualBonus.eligibility]).toEqual(['excluded', 'excluded']);
+      expect(pools.teamPool).toMatchObject({ poolAmount: 0, months: expect.any(Array) });
+      const sent = JSON.stringify(pools);
+      for (const secret of ['myShare', 'mySharePct', 'share', 'weight']) expect(sent, secret).not.toContain(secret);
+    } finally {
+      await db.update(teachers).set({ createdAt: NOW, excludeFromProfitShare: false }).where(eq(teachers.id, TINA_TEACHER));
+      await db.update(positions).set({ titleWeight: 0 }).where(eq(positions.positionId, 'P-T'));
+    }
   });
 
   it('won’t publish a month that hasn’t finished', async () => {

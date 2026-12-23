@@ -1,20 +1,21 @@
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { profitSharePublications, systemSettings } from '../db/schema.js';
+import { profitSharePublications, systemSettings, teachers } from '../db/schema.js';
 import { publishedMonths, type PublishedMonth } from './profitSharePublish.logic.js';
-import { computeFinanceMonths } from './finance.service.js';
 import { computeTeacherWeightsByMonth } from './payroll.service.js';
 import {
   DEFAULT_ANNUAL_BONUS_PERCENT, DEFAULT_EXPENSE_RATIO_TARGET, DEFAULT_PROFIT_SHARE_PERCENT,
-  monthPool, poolWeight, settingNum, splitPool, type PoolFinanceMonth, type WeightMonth,
+  poolWeight, settingNum, type WeightMonth,
 } from './poolMath.service.js';
 
 // A teacher's profit-share and annual-bonus progress, worked out on the
-// server. The response carries ONLY what the teacher's Pay / Home pages show
-// — each month hit / missed / upcoming, the pool so far, their own share —
-// never the school's revenue, costs, profit, or colleagues' weights. (Before
-// this, every teacher's phone downloaded the full finance summary and every
-// colleague's position and weight to do this maths itself.)
+// server. The response carries ONLY what the teacher's Pay pages show — each
+// month hit / missed / upcoming, the TEAM pool so far, and whether they're in
+// the split — never the school's revenue, costs or profit, anyone's weight,
+// or a personal share: the split isn't final until payout (months not worked
+// yet, people left out, HR corrections), so staff see the team pool only.
+// (Before this, every teacher's phone downloaded the full finance summary and
+// every colleague's position and weight to do this maths itself.)
 
 export const MONTHS_IN_QUARTER = 3;
 export const YEAR_MONTHS = Array.from({ length: 12 }, (_, i) => i);
@@ -29,38 +30,31 @@ export interface PoolMonthStatus {
   published?: boolean;
 }
 
+/**
+ * Whether the teacher is in a pool's split. `excluded` = left out of profit
+ * sharing on their staff record (`excludeFromProfitShare`, both pools);
+ * `notThisPeriod` = no weight in the period (not employed then, no weighted
+ * position). Only the reason is sent, never the weight.
+ */
+export type PoolEligibility = 'eligible' | 'notThisPeriod' | 'excluded';
+
+/** The teacher a pool is shown to. */
+export interface PoolViewer {
+  teacherId: string;
+  /** `excludeFromProfitShare` on their staff record. */
+  excluded: boolean;
+}
+
 export interface PoolProgress {
   months: PoolMonthStatus[];
-  /** RM paid into the pool so far (confirmed months only). */
+  /** RM paid into the team pool so far (confirmed months only). */
   poolAmount: number;
   hitsCount: number;
   elapsedCount: number;
-  isEligible: boolean;
-  /** This teacher's estimated RM share of poolAmount. */
-  myShare: number;
-  /** Their weight as a whole-number % of the team's. */
-  mySharePct: number;
+  eligibility: PoolEligibility;
 }
 
-/** One pool (a quarter, or the year) seen by one teacher — pure, so it's unit-tested. */
-export function poolProgress(
-  finance: (PoolFinanceMonth | undefined)[],
-  team: { teacherId: string; months: (WeightMonth | undefined)[] }[],
-  monthIdxs: number[],
-  expenseTarget: number,
-  percent: number,
-  teacherId: string,
-): PoolProgress {
-  const pools = monthIdxs.map(mi => monthPool(mi, finance[mi], expenseTarget, percent));
-  const poolAmount = pools.reduce((s, m) => s + m.pool, 0);
-  return {
-    months: pools.map(m => ({ monthIdx: m.monthIdx, hit: m.hit, isForecast: m.isForecast })),
-    poolAmount,
-    hitsCount: pools.filter(m => m.hit).length,
-    elapsedCount: pools.filter(m => !m.isForecast).length,
-    ...shareOf(team, monthIdxs, poolAmount, teacherId),
-  };
-}
+type TeamWeights = { teacherId: string; months: (WeightMonth | undefined)[] }[];
 
 /**
  * A quarter's team pool as staff see it: ONLY the published months, at the
@@ -69,9 +63,9 @@ export function poolProgress(
  */
 export function publishedPoolProgress(
   published: Map<number, Pick<PublishedMonth, 'poolAmount' | 'hit'>>,
-  team: { teacherId: string; months: (WeightMonth | undefined)[] }[],
+  team: TeamWeights,
   monthIdxs: number[],
-  teacherId: string,
+  viewer: PoolViewer,
 ): PoolProgress {
   const months = monthIdxs.map(mi => {
     const p = published.get(mi);
@@ -83,20 +77,15 @@ export function publishedPoolProgress(
     poolAmount,
     hitsCount: months.filter(m => m.hit).length,
     elapsedCount: months.filter(m => m.published).length,
-    ...shareOf(team, monthIdxs, poolAmount, teacherId),
+    eligibility: eligibilityOf(team, monthIdxs, viewer),
   };
 }
 
-/** One teacher's share of a pool — split exactly as the admin Profit Sharing / Annual Bonus pages do, so "my share" matches what's paid. */
-function shareOf(team: { teacherId: string; months: (WeightMonth | undefined)[] }[], monthIdxs: number[], poolAmount: number, teacherId: string) {
-  const weights = team.map(t => ({ teacherId: t.teacherId, weight: poolWeight(t.months, monthIdxs) })).filter(t => t.weight > 0);
-  const totalWeight = weights.reduce((s, t) => s + t.weight, 0);
-  const myWeight = weights.find(t => t.teacherId === teacherId)?.weight ?? 0;
-  return {
-    isEligible: myWeight > 0,
-    myShare: splitPool(weights, poolAmount).find(t => t.teacherId === teacherId)?.amount ?? 0,
-    mySharePct: totalWeight > 0 ? Math.round((myWeight / totalWeight) * 100) : 0,
-  };
+/** In the period's split or not — by the same weight the admin Profit Sharing / Annual Bonus pages split by. */
+function eligibilityOf(team: TeamWeights, monthIdxs: number[], viewer: PoolViewer): PoolEligibility {
+  if (viewer.excluded) return 'excluded';
+  const mine = team.find(t => t.teacherId === viewer.teacherId);
+  return mine && poolWeight(mine.months, monthIdxs) > 0 ? 'eligible' : 'notThisPeriod';
 }
 
 const POOL_SETTING_KEYS = ['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent'];
@@ -117,18 +106,20 @@ export async function poolSettings() {
 
 /** This quarter's team pool and this year's annual bonus, as one teacher sees them. */
 export async function teacherPayPools(teacherId: string, year: number, quarterIdx: number) {
-  const [{ months: finance }, weights, s, publications] = await Promise.all([
-    computeFinanceMonths(year), computeTeacherWeightsByMonth(year), poolSettings(),
+  const [weights, publications, [me]] = await Promise.all([
+    computeTeacherWeightsByMonth(year),
     db.select().from(profitSharePublications).where(eq(profitSharePublications.year, year)),
+    db.select({ excluded: teachers.excludeFromProfitShare }).from(teachers).where(eq(teachers.id, teacherId)),
   ]);
   const team = weights.teachers.map(t => ({ teacherId: t.teacherId, months: t.months }));
+  const viewer: PoolViewer = { teacherId, excluded: !!me?.excluded };
   const published = publishedMonths(publications, year);
   return {
     year,
     quarterIdx,
     // Only what Finance has published (Analysis → Profit Sharing) — never a live estimate.
-    teamPool: publishedPoolProgress(published, team, quarterMonths(quarterIdx), teacherId),
+    teamPool: publishedPoolProgress(published, team, quarterMonths(quarterIdx), viewer),
     annualBonus: publishedPoolProgress(
-      new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.annualBonusAmount, hit: p.hit }])), team, YEAR_MONTHS, teacherId),
+      new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.annualBonusAmount, hit: p.hit }])), team, YEAR_MONTHS, viewer),
   };
 }

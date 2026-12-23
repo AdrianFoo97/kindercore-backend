@@ -10,9 +10,10 @@ const MAX_YEAR = 2100;
 const QUARTERS = 4;
 
 /**
- * A teacher's own team-pool and annual-bonus progress (their Pay / Home
- * pages). Only pool figures and their own share — never the school's
- * finance numbers or colleagues' weights. Defaults to this quarter in Malaysia.
+ * A teacher's own team-pool and annual-bonus progress (their Pay pages).
+ * Only the team pool figures and whether they're in the split — no personal
+ * share, no weights, never the school's finance numbers. Defaults to this
+ * quarter in Malaysia.
  */
 export async function getTeacherPayPools(req: Request, res: Response): Promise<void> {
   const today = malaysiaDate(new Date());

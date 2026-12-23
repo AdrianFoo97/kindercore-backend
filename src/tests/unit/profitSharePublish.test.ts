@@ -35,13 +35,17 @@ describe('Profit sharing — publishing a month', () => {
       { teacherId: 't1', months: [{ isActive: true, weight: 3 }, { isActive: true, weight: 3 }, { isActive: true, weight: 3 }] },
       { teacherId: 't2', months: [{ isActive: true, weight: 1 }, { isActive: true, weight: 1 }, { isActive: true, weight: 1 }] },
     ];
-    const p = publishedPoolProgress(new Map([[0, { poolAmount: 1000, hit: true }]]), team, [0, 1, 2], 't1');
+    const t1 = { teacherId: 't1', excluded: false };
+    const p = publishedPoolProgress(new Map([[0, { poolAmount: 1000, hit: true }]]), team, [0, 1, 2], t1);
     expect(p.months).toEqual([
       { monthIdx: 0, hit: true, isForecast: false, published: true },
       { monthIdx: 1, hit: false, isForecast: true, published: false },
       { monthIdx: 2, hit: false, isForecast: true, published: false },
     ]);
-    expect(p).toMatchObject({ poolAmount: 1000, hitsCount: 1, elapsedCount: 1, myShare: 750, mySharePct: 75 });
-    expect(publishedPoolProgress(new Map(), team, [0, 1, 2], 't1')).toMatchObject({ poolAmount: 0, myShare: 0, elapsedCount: 0 });
+    // The team pool only — t1's 75 % (RM 750) is not sent (BR-POOL-6).
+    expect(p).toEqual({ months: p.months, poolAmount: 1000, hitsCount: 1, elapsedCount: 1, eligibility: 'eligible' });
+    expect(publishedPoolProgress(new Map(), team, [0, 1, 2], t1)).toEqual({
+      months: p.months.map(m => ({ ...m, hit: false, isForecast: true, published: false })), poolAmount: 0, hitsCount: 0, elapsedCount: 0, eligibility: 'eligible',
+    });
   });
 });

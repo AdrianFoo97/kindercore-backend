@@ -6506,7 +6506,8 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "ProfitSharePublication",
-        "SystemSetting"
+        "SystemSetting",
+        "Teacher"
       ]
     },
     {

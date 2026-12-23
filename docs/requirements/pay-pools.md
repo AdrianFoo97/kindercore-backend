@@ -1,0 +1,161 @@
+# Profit sharing and annual bonus on staff Pay — Requirements
+
+- **Status:** **Built on dev (v1.266.1), not released** (FB-101). Agreed 2026-12-23. No open questions. **Before
+  production:** Finance publishes every ended 2026 month (§11).
+- **Owner (business):** Finance (whoever holds "Publish profit sharing"), with the owner / Principal for the payout policy
+- **Last updated:** 2026-12-23
+
+> **Non-negotiables**
+> - Staff see a month only **after Finance publishes it**, at the amount fixed then. They never see a live estimate (ADR 0007).
+> - Staff see the **team's pool and one line about whether they're included**. They never see a personal share in RM or as a % (user,
+>   2026-12-23). The split per person stays in Analysis → Profit Sharing / Annual Bonus.
+> - The server never sends the school's revenue, costs or profit, or colleagues' weights or shares, to the staff app.
+> - Real RM amounts only. No points, XP or scores on these screens. No appraisal or attendance conditions are shown, because none
+>   is applied (user, 2026-12-23: weight only).
+
+## 1. Business context and goal
+The school shares profit with staff. Each month Finance checks the figures. In a month when costs stay within the target share
+of revenue, a set part of profit goes into the quarter's **profit-sharing pool** and the year's **annual bonus pool**
+(`DOMAIN.md` §8). Finance publishes a month on Analysis → Profit Sharing, and staff are notified. Until now, the staff
+app's way in to the pools (cards on Home, Pay Breakdown and Benefits) was hidden by a release switch. Staff could reach the pool
+pages only from the notification's link.
+
+The user, 2026-12-23: *"allow staff to reach it from the app, under pay i think."* **Goal:** staff can see on Pay, at any time,
+how the team's pool is growing. More enrolments and careful costs mean more to share (`staff-noticeboard.md` §1). The screens
+must not promise anyone a personal amount the school hasn't decided.
+
+## 2. Actors
+| Actor | What they do here |
+|---|---|
+| Staff member (own staff app) | Sees the team pool for this quarter and this year, and whether they're included, on Pay → Pay Breakdown and the two pool pages |
+| Whoever holds "Publish profit sharing" (Analysis module; not in the built-in Principal role) | Publishes a month once it has ended, or takes it back with a reason |
+| HR with "See pay & salaries", for the staff they can see; admins | May open the same staff figures (as for any pay read) |
+| Finance / Analysis | See the full split per person on Analysis → Profit Sharing / Annual Bonus (unchanged) |
+
+## 3. Scope
+**In:** the Profit Sharing Pool and Annual Bonus Pool cards on Pay → Pay Breakdown. The two pool pages they open. The pages' info
+sheet. The publish notification's wording.
+
+**Out / later:**
+- The pool cards on staff Home and the "Shared Rewards" block on Benefits & Perks stay hidden (FB-133).
+- A personal share for staff (user, 2026-12-23: team pool only).
+- Appraisal or attendance conditions on payout (user, 2026-12-23: weight only).
+- Keeping last year's annual bonus on the card after 1 January (BR-POOL-14).
+- A year or quarter picker for staff.
+- Making the payment. The school pays through its own payroll.
+
+## 4. User stories
+- As a staff member, I want to see how much the team's pool holds this quarter and this year, so that I know the school's
+  results matter to me.
+- As a staff member, I want to know whether I'm included, so that I'm not surprised at payout.
+- As Finance, I want staff to see only months I have checked and published, so that nobody is shown a figure that may change.
+
+## 5. Use cases
+### UC-POOL-1 A staff member looks at the pools
+Actor: staff member · Preconditions: signed in to the staff app.
+1. They open Pay. The Pay Breakdown tile's summary reads, for example, "RM 2,400 base + extras · team pools" (BR-POOL-18).
+2. On Pay Breakdown, below "Ways your earnings can grow", are two cards: **Profit Sharing Pool** (this quarter) and
+   **Annual Bonus Pool** (this year). Each card has its title, the team pool amount (or "Nothing published yet"), the line
+   "Team pool so far · {hits} of {published} published months hit target", and the month track (Hit / Missed / Waiting /
+   Upcoming). **There is no eligibility line on the cards.**
+3. Tapping a card opens its pool page. The page has the same figures month by month, the **eligibility line**
+   (BR-POOL-9), and an info sheet ("!") with three lines (BR-POOL-13).
+
+Alternative flows:
+- **Nothing published yet in the quarter or year:** the card and the page say "Nothing published yet", with no hit count.
+- **Not included:** on the pool page, the line reads "Not part of profit sharing", "Not part of the annual bonus", or "Not
+  eligible this quarter / this year" (BR-POOL-9).
+- **The figures can't be loaded:** on Pay Breakdown, one "Couldn't load the pools." card with Retry takes the place of both
+  cards. A pool page shows its own Couldn't load with Retry. No RM amount and no eligibility line (BR-POOL-12).
+
+### UC-POOL-2 Finance publishes a month (as built)
+Actor: holder of "Publish profit sharing". A month can be published only once it has ended. Every active staff account is
+notified, and the notice opens the Profit Sharing Pool page. Finance may take a month back, with a reason. It then stops
+counting on staff screens at once.
+
+## 6. Business rules
+| ID | Rule | Source |
+|---|---|---|
+| BR-POOL-1 | Pay → Pay Breakdown shows two cards below "Ways your earnings can grow": the **Profit Sharing Pool** for this calendar quarter and the **Annual Bonus Pool** for this calendar year, in Malaysia time. Each opens its pool page. | User 2026-12-23 ("under pay"); quarter and year as built |
+| BR-POOL-2 | Staff Home shows no pool cards, and Benefits & Perks shows no "Shared Rewards" block, until FB-133 is released. | User 2026-12-23 (Pay only) |
+| BR-POOL-3 | A month counts on staff screens only while it is **published**, at the pool and annual-bonus amounts **frozen when it was published**. A later change to costs or revenue doesn't change what staff see. A month taken back stops counting at once. | As built (`profitSharePublish.logic.ts`); ADR 0007 |
+| BR-POOL-4 | A month can be published only after it has ended. Only someone with "Publish profit sharing" may publish it or take it back, and taking it back needs a reason. | As built |
+| BR-POOL-5 | The team pool shown is the sum of the frozen amounts of the published months in the quarter (or year). | As built |
+| BR-POOL-6 | Staff screens show **no personal share**, in RM or as a %. The server doesn't send one to the staff app. The split per person shows only on Analysis → Profit Sharing / Annual Bonus. **Changed 2026-12-23:** the built pages showed "Your estimated share". | User 2026-12-23 ("Team pool only") |
+| BR-POOL-7 | Who is included, and how the pool is split at payout, depends on **weight only**: position weight plus the level part, half for part-time, HR's custom weight where set, pro-rated by the days between Join Date and Last Working Day. Appraisal score and attendance play no part. | User 2026-12-23 ("Weight only, as built"); weight as built (`payroll.service.ts`) |
+| BR-POOL-8 | No staff screen states a payout condition other than BR-POOL-7. The old wording about appraisal ≥ 60, attendance ≥ 97% and "a higher appraisal earns a larger share" is removed from the info sheets. The Benefits block that holds it stays hidden (FB-133). | User 2026-12-23 |
+| BR-POOL-9 | Each **pool page** (not the Pay Breakdown cards) has one eligibility line. Someone left out by HR's exclude setting sees **"Not part of profit sharing"** on the Profit Sharing Pool page and **"Not part of the annual bonus"** on the Annual Bonus page. Someone with no weight in the period (e.g. not yet joined, or no position) sees **"Not eligible this quarter"** or **"Not eligible this year"**. Someone with weight sees **"You're eligible this quarter"** or **"You're eligible this year"**. The pool itself still shows to all of them. | BA default D1, accepted by the user 2026-12-23; placement and wording the designer's (as built v1.266.1) |
+| BR-POOL-10 | The card's count reads **"Team pool so far · {hits} of {published} published months hit target"**. While nothing in the period is published, it reads **"Nothing published yet"** and gives no count. | BA default D4 accepted 2026-12-23; wording the designer's |
+| BR-POOL-11 | A month that has ended but isn't published shows as **"Waiting"**, never as a miss or as upcoming. A month not yet ended shows as **"Upcoming"**. A "months left" count counts only months that haven't ended. | BA default D4 accepted 2026-12-23; wording the designer's |
+| BR-POOL-12 | If the figures can't be loaded, Pay Breakdown shows **one** "Couldn't load the pools." card with Retry in place of both cards, and a pool page shows its own Couldn't load with Retry. Neither shows an RM amount or an eligibility line, never "RM 0" or "Not eligible". | BA default D4 accepted 2026-12-23 (honest money, ADR 0007); one card as built v1.266.1 |
+| BR-POOL-13 | The pool pages' info sheet holds only these three lines: "This is the team's pool, not your payout." · "A month shows here once Finance publishes it." · "Your share is worked out at payout." **Changed in v1.266.1:** the lever chips ("Enrolment growth", "Cost control") and the old caveats are gone. | User 2026-12-23 (designer's wording) |
+| BR-POOL-14 | On 1 January the cards move to the new quarter and year, and show "Nothing published yet" until January is published. Last year's annual bonus doesn't stay on the card. | BA default D2 accepted 2026-12-23; as built |
+| BR-POOL-15 | Staff may read only their own pool view. HR with "See pay & salaries" may read it for the staff they can see, and admins for anyone. Every read is written to the access log as a pay read. | As built; ADR 0007 |
+| BR-POOL-16 | The staff app is never sent the school's revenue, costs or profit, or colleagues' positions, weights or shares. | As built; ADR 0007, `SECURITY.md` |
+| BR-POOL-17 | When a month is published, every active staff account is notified: "Profit sharing for {Month} {Year} is published", with a body "See the team pool and annual bonus on Pay." (no personal share). It opens the Profit Sharing Pool page. **Changed in v1.266.1:** the body used to end "…and your share on Pay". | As built; wording changed by BR-POOL-6 |
+| BR-POOL-18 | On the Pay hub, the Pay Breakdown tile's summary ends **"· team pools"** while the pool cards are shown, e.g. "RM 2,400 base + extras · team pools". "+ extras" appears when there's a level increment or an allowance. It names no pool amount. | As built v1.266.1 (designer's) |
+
+## 7. Acceptance criteria
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-POOL-1 | **Given** a staff member, **when** they open Pay → Pay Breakdown, **then** they see the Profit Sharing Pool card (this quarter) and the Annual Bonus Pool card (this year), each opening its pool page. | 1 |
+| AC-POOL-2 | **Given** the release, **then** staff Home has no pool cards and Benefits & Perks has no Shared Rewards block. | 2 |
+| AC-POOL-3 | **Given** a month that has ended but isn't published, **then** it adds nothing to either pool and shows as Waiting. **When** it's published, **then** it counts at the frozen amount. **When** costs change afterwards, **then** staff still see the frozen amount. **When** it's taken back, **then** it stops counting and shows Waiting again. | 3, 5, 11 |
+| AC-POOL-4 | **Given** any staff member, **then** the pool reply and every staff pool screen hold no personal share, in RM or as a %. The school's revenue, costs, profit and colleagues' weights are absent too. | 6, 16 |
+| AC-POOL-5 | **Given** a staff member excluded from profit sharing, **then** the Profit Sharing Pool page shows the team pool and "Not part of profit sharing", the Annual Bonus page shows its pool and "Not part of the annual bonus", and the Pay Breakdown cards show the pools with no eligibility line. | 9 |
+| AC-POOL-6 | **Given** a staff member with no weight this quarter (e.g. joining next quarter), **then** the Profit Sharing Pool page shows "Not eligible this quarter" and the pool still shows. **Given** someone with weight, **then** it shows "You're eligible this quarter" (the Annual Bonus page: "…this year"). | 9 |
+| AC-POOL-7 | **Given** 1 of 2 published months hit target, **then** the card reads "Team pool so far · 1 of 2 published months hit target". **Given** none published, **then** it reads "Nothing published yet". | 10 |
+| AC-POOL-8 | **Given** the pool request fails, **then** Pay Breakdown shows one "Couldn't load the pools." card with Retry in place of both cards, and a pool page shows its own Couldn't load with Retry. No RM amount and no eligibility line show. **When** Retry succeeds, **then** the figures show. | 12 |
+| AC-POOL-9 | **Given** the pool pages' info sheet, **then** it has only the three BR-POOL-13 lines (no lever chips) and says nothing about appraisal or attendance. | 8, 13 |
+| AC-POOL-12 | **Given** a staff member with a level increment or an allowance, **then** the Pay hub's Pay Breakdown tile reads "RM {base} base + extras · team pools", with no pool amount. | 18 |
+| AC-POOL-10 | **Given** a request for someone else's pool view, **then** it's allowed for HR with "See pay & salaries" for that person and for admins, refused for anyone else, and each read is logged. | 15 |
+| AC-POOL-11 | **Given** a month is published, **then** every active staff account gets the notification, its text mentions no personal share, and it opens the Profit Sharing Pool page. | 17 |
+
+## 8. Data, privacy and audit
+- Kept: one row per publish or take-back (month, frozen pool and annual-bonus amounts, hit or missed, who, when, the reason
+  for a take-back). That is the history Finance sees.
+- Staff see only school-level pool totals, which the school chose to share by publishing, and a line about themselves. A
+  person's weight and share are pay data. Only Finance / Analysis see them, and HR with pay access for their team. Reads are logged.
+- Keep the publish history as long as payroll records ⚠ (7 years is usual practice under the Employment Act 1955 and LHDN
+  record-keeping; to confirm, as with `staff-records.md`).
+
+## 9. Notifications and reports
+- Notification: BR-POOL-17.
+- Report: Analysis → Profit Sharing / Annual Bonus (unchanged) has the split per person.
+
+## 10. Non-functional needs
+- Works at phone width (two cards stacked).
+- One request per screen. The figures are worked out on the server (ADR 0007).
+
+## 11. Release checklist
+1. **Before production:** whoever holds "Publish profit sharing" publishes every ended 2026 month on production: at least
+   October and November, and the earlier months for the annual bonus. Otherwise staff first see "Nothing published yet" or a
+   small annual figure. December can be published only after 31 December. *On dev on 2026-12-23 only May 2026 is published.*
+2. Check on the test site at phone width, for three people: someone included, someone excluded, and someone with no weight this quarter.
+
+## 12. Open questions
+None. Answered by the user 2026-12-23:
+- What staff see: **"Team pool only"**. No personal share in RM or %.
+- Payout: **"Weight only, as built"**. The appraisal and attendance claims come off staff screens.
+- Defaults accepted: D1 (BR-POOL-9), D2 (BR-POOL-14), D4 (BR-POOL-10 to 12). D3 (a share moving after publishing) is moot, since no share is shown.
+
+## Implementation notes
+- Switches (v1.266.1), in `kindercore-frontend/src/config/releaseFlags.ts`:
+  - `SHOW_TEACHER_POOLS_ON_PAY = true` shows the Pay Breakdown cards and the tile's "· team pools" (FB-101).
+  - `SHOW_TEACHER_POOLS = false` still hides the Home cards and the Benefits block (FB-133).
+- Wording: `pages/profitSharing/publishState.ts` holds the eligibility lines and the Waiting / Upcoming labels.
+- Server: `GET /api/teachers/:teacherId/pay-pools` (`payPools.service.ts` `teacherPayPools`, gate `selfOrTeamPay()`, logged
+  STAFF_PAY). It sends no personal share (BR-POOL-6), only an eligibility state: eligible, no weight or excluded
+  (BR-POOL-9). It never sends the weight.
+- Screens: `TeacherPayBreakdownPage.tsx`, `TeacherMyCompensationPoolsPage.tsx`, `TeacherMyAnnualBonusPage.tsx`, info sheet in
+  `TeacherTopBar.tsx` (`INFO_CONTENT`), month states in `pages/profitSharing/publishState.ts`. Notification text in
+  `notifications.logic.ts` (`profitSharePublishedMessage`).
+- Existing tests: `finance.profitSharePublish.test.ts`, `payPools.test.ts`, `profitSharePublish.test.ts`,
+  `security.httpMatrix` ("One person's pay pools"), `security.teamAccess`, `profitSharePublishState.test.ts`. The
+  `staffHomeHeadings.test.tsx` mock of the flag changes with the split.
+
+## Change log
+| Date | Change |
+|---|---|
+| 2026-12-23 | Written from the code as built, and agreed with the user: the cards on Pay only (FB-101, Home and Benefits split off as FB-133); team pool only, no personal share; weight only; defaults D1, D2, D4. |
+| 2026-12-23 | As built (v1.266.1, the designer's spec), from the code review. The eligibility line is on the two pool pages only, not on the cards (UC-POOL-1, BR-POOL-9, AC-POOL-5, 6). Excluded people see "Not part of the annual bonus" on the Annual Bonus page, and eligible people "You're eligible this quarter / year". A failed load on Pay Breakdown is one card in place of both (BR-POOL-12, AC-POOL-8). The info sheet has only the three lines, with no lever chips (BR-POOL-13, AC-POOL-9). Added BR-POOL-18 and AC-POOL-12: the Pay hub tile ends "· team pools". The notification body is as built. Status: Built on dev. |

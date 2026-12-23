@@ -485,7 +485,7 @@ export function profitSharePublishedMessage(p: { teacherId: string; year: number
   return {
     kind: 'PROFIT_SHARE_PUBLISHED',
     title: `Profit sharing for ${MONTH_NAMES[p.month]} ${p.year} is published`,
-    body: 'See the team pool, annual bonus and your share on Pay.',
+    body: 'See the team pool and annual bonus on Pay.',
     link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/pools`,
   };
 }
