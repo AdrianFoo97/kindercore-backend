@@ -2,12 +2,14 @@
 // may receive it. One function per event, so the wording and the link live in
 // one place.
 import { MODULES } from '../constants/authModules.js';
+import { dayText, rmText } from '../utils/bellText.js';
 
 export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT'
+  | 'MEDICAL_CLAIM_RECORDED' | 'MEDICAL_CLAIM_PAID';
 
 export interface NotificationMessage { kind: NotificationKind; title: string; body: string | null; link: string }
 
@@ -86,6 +88,9 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
   { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved or cancelled.', audience: PERSONAL },
+  // Medical claims (BR-MED-25): only recorded and paid — edits, deletes and Mark as not paid send nothing.
+  { kind: 'MEDICAL_CLAIM_RECORDED', category: 'About you', label: 'Medical claim recorded', description: 'HR records a medical claim for you, with how much is approved.', audience: PERSONAL },
+  { kind: 'MEDICAL_CLAIM_PAID', category: 'About you', label: 'Medical claim paid', description: 'A medical claim of yours is marked as paid.', audience: PERSONAL },
 ];
 export const NOTIFICATION_KINDS = NOTIFICATION_EVENTS.map(e => e.kind);
 
@@ -487,6 +492,28 @@ export function profitSharePublishedMessage(p: { teacherId: string; year: number
     title: `Profit sharing for ${MONTH_NAMES[p.month]} ${p.year} is published`,
     body: 'See the team pool and annual bonus on Pay.',
     link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/pools`,
+  };
+}
+
+const MEDICAL_CLAIMS_PAGE = (teacherId: string) => teacherPage(teacherId, 'my-compensation/medical');
+
+/** HR recorded a claim (BR-MED-25): the date of visit and what's approved — never the clinic. */
+export function medicalClaimRecordedMessage(c: { teacherId: string; visitDate: string; amountSen: number; approvedSen: number }): NotificationMessage {
+  return {
+    kind: 'MEDICAL_CLAIM_RECORDED',
+    title: `Medical claim recorded: ${rmText(c.approvedSen)} of ${rmText(c.amountSen)} approved.`,
+    body: `Visit on ${dayText(c.visitDate)}`,
+    link: MEDICAL_CLAIMS_PAGE(c.teacherId),
+  };
+}
+
+/** A claim was marked paid (BR-MED-25): the amount only. */
+export function medicalClaimPaidMessage(c: { teacherId: string; approvedSen: number; visitDate: string }): NotificationMessage {
+  return {
+    kind: 'MEDICAL_CLAIM_PAID',
+    title: `Medical claim paid: ${rmText(c.approvedSen)}.`,
+    body: `Visit on ${dayText(c.visitDate)}`,
+    link: MEDICAL_CLAIMS_PAGE(c.teacherId),
   };
 }
 

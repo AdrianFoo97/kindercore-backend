@@ -40,6 +40,9 @@ export interface CopySubject {
   maxPerDay: number | null;
   /** Each class's preferred days (FB-121): they follow the class by name, as its lessons a week do. */
   classPreferredDays: Record<string, number[]> | null;
+  /** Its allowed time (ADR 0058): copied as it is (BR-PLAN-124). */
+  allowedStartMinute?: number | null;
+  allowedEndMinute?: number | null;
 }
 
 /** Names compared the way people read them: spaces and case don't make a different item (class, subject, task category). */

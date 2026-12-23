@@ -66,7 +66,7 @@ async function branchContents(branchId: string) {
   return {
     classes: cls.map(c => ({ id: c.id, name: c.name, capacity: c.capacity, startMinute: c.startMinute, endMinute: c.endMinute, daysOfWeek: c.daysOfWeek })),
     subjects: subs.map((s): CopySubject => ({ id: s.id, name: s.name, color: s.color, lessonsPerWeek: s.lessonsPerWeek, defaultDuration: s.defaultDuration, classLessons: asLessons(s.classLessons),
-      maxPerDay: s.maxPerDay, classPreferredDays: cleanPreferredDays(readPreferredDays(s.classPreferredDays)) })),
+      maxPerDay: s.maxPerDay, classPreferredDays: cleanPreferredDays(readPreferredDays(s.classPreferredDays)), allowedStartMinute: s.allowedStartMinute, allowedEndMinute: s.allowedEndMinute })),
   };
 }
 
@@ -85,7 +85,8 @@ export async function copyBranch(fromBranchId: string, toBranchId: string, pick:
     if (plan.subjects.length) {
       await tx.insert(subjects).values(plan.subjects.map(s => ({
         id: s.id, name: s.name, color: s.color, lessonsPerWeek: s.lessonsPerWeek, defaultDuration: s.defaultDuration,
-        classLessons: s.classLessons as never, maxPerDay: s.maxPerDay, classPreferredDays: s.classPreferredDays as never, branchId: toBranchId, createdAt: now,
+        classLessons: s.classLessons as never, maxPerDay: s.maxPerDay, classPreferredDays: s.classPreferredDays as never,
+        allowedStartMinute: s.allowedStartMinute ?? null, allowedEndMinute: s.allowedEndMinute ?? null, branchId: toBranchId, createdAt: now,
       })));
     }
   });

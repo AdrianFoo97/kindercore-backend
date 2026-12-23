@@ -8,6 +8,7 @@ import {
   getSavedTimetables, saveTimetable, loadTimetable, deleteSavedTimetable, publishTimetable, unpublishTimetable,
 } from '../controllers/planner.controller.js';
 import { createTask, deleteTask, getTaskPlannedWhere, getTasks, updateTask } from '../controllers/planner-tasks.controller.js';
+import { postSubjectPeriodCheck } from '../controllers/planner-subject-time.controller.js';
 import { createTaskCategory, deleteTaskCategory, listTaskCategories, reorderTaskCategories, updateTaskCategory } from '../controllers/task-categories.controller.js';
 import { authMiddleware, requireView } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -46,6 +47,8 @@ plannerRouter.delete('/classrooms/:id', authMiddleware, requireView('OPERATION_T
 plannerRouter.get('/subjects', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getSubjects));
 plannerRouter.post('/subjects', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(createSubject));
 plannerRouter.put('/subjects/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(updateSubject));
+// Before saving a subject's allowed time: how many planned lessons it would put outside (ADR 0058).
+plannerRouter.post('/subjects/:id/period-check', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(postSubjectPeriodCheck));
 plannerRouter.delete('/subjects/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(deleteSubject));
 // Copy every class and subject of one branch to another (adds only what's missing there).
 plannerRouter.post('/branches/copy', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(postCopyBranch));

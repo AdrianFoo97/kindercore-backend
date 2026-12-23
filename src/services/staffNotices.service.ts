@@ -10,6 +10,7 @@ import { newsShowDaysSetting } from './schoolNews.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { categoryLookup } from './staffNoticeCategories.service.js';
 import { boardEventsFor, pastEventsFor } from './schoolEvents.service.js';
+import { boardVisitsFor } from './schoolVisits.service.js';
 import {
   SHOW_DAYS_SETTING, boardOrder, canConfirm, effectivePinned, inAudience, isCurrent, readList, remindable, showDays, unreadCount,
   type NoticeAudience,
@@ -101,10 +102,11 @@ async function recentSchoolNews(now: Date, days?: number) {
 /**
  * The board for one staff member (BR-NB-9 / 11, 32–40): current notices whose audience includes them, then every
  * school-news post still showing — in board order, each with THEIR seen state as it was before this visit (reading
- * never marks anything). Posters also get each notice's counts.
+ * never marks anything). Posters also get each notice's counts. Without the booked school visits (boardFor adds them),
+ * so the tab badge never reads them.
  */
 // Staff aren't sent who posted a notice (BR-NB-9, user 2026-12-01) — only those who may post are.
-export async function boardFor(me: StaffMember | null, poster: boolean, now = new Date(), newsDays?: number) {
+async function noticeItemsFor(me: StaffMember | null, poster: boolean, now: Date, newsDays?: number) {
   if (!me) return [];
   const [notices, news, staff, categories] = await Promise.all([currentPosted(now), recentSchoolNews(now, newsDays), poster ? currentStaff(now) : Promise.resolve([]), categoryLookup()]);
   const mine = notices.filter(n => inAudience(me, audienceOf(n)));
@@ -137,10 +139,20 @@ export async function boardFor(me: StaffMember | null, poster: boolean, now = ne
   return boardOrder(items);
 }
 
-/** The Notices tab badge: unread board items, and how many wait for their confirmation. */
+/**
+ * The staff board: what noticeItemsFor gives, then the booked school visits — soonest first, outside board order: their
+ * own group, never paged, never unread (BR-NB-88..95; ADR 0060).
+ */
+export async function boardFor(me: StaffMember | null, poster: boolean, now = new Date()) {
+  if (!me) return [];
+  const [items, visits] = await Promise.all([noticeItemsFor(me, poster, now), boardVisitsFor(now)]);
+  return [...items, ...visits];
+}
+
+/** The Notices tab badge: unread board items, and how many wait for their confirmation. Visits never count, so aren't read. */
 export async function summaryFor(me: StaffMember | null, now = new Date()) {
   const newsShowDays = await newsShowDaysSetting(); // read once: the count and the board's "last N days" agree
-  const items = await boardFor(me, false, now, newsShowDays);
+  const items = await noticeItemsFor(me, false, now, newsShowDays);
   // newsShowDays: for the board's "No new students in the last N days.", so the staff board needn't load every setting for one number.
   return { unread: unreadCount(items), waiting: items.filter(i => i.waiting).length, newsShowDays };
 }

@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { plannerTaskCategories, plannerTasks } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR, selectTasks } from '../services/planner/taskCategories.service.js';
-import { MAX_AT_ONCE, MAX_TIME_WINDOWS, MAX_TASKS_PER_DAY, MAX_TASKS_PER_WEEK } from '../services/planner/rules.logic.js';
+import { MAX_AT_ONCE, MAX_BLOCK_MINUTES, MAX_TIME_WINDOWS, MAX_TASKS_PER_DAY, MAX_TASKS_PER_WEEK, MIN_BLOCK_MINUTES } from '../services/planner/rules.logic.js';
 import { EVERYWHERE_BUT_PAST } from '../services/planner/plannedWhere.logic.js';
 import { deleteTaskForGood, findPlanned, usedInPast } from '../services/planner/plannedWhere.service.js';
 
@@ -68,7 +68,8 @@ const MAX_TASK_NAME = 191;
 const createTaskSchema = z.object({
   name: z.string().min(1).max(MAX_TASK_NAME),
   categoryId: z.string().min(1).max(36),
-  defaultDuration: z.number().int().min(1).optional().default(30),
+  // 15 min to 4 h (BR-PLAN-113; ADR 0057); a new task still starts at 30.
+  defaultDuration: z.number().int().min(MIN_BLOCK_MINUTES).max(MAX_BLOCK_MINUTES).optional().default(30),
   ...taskPlanFields,
 }).strict();
 
@@ -103,7 +104,8 @@ export async function createTask(req: Request, res: Response): Promise<void> {
 const updateTaskSchema = z.object({
   name: z.string().min(1).max(MAX_TASK_NAME).optional(),
   categoryId: z.string().min(1).max(36).optional(),
-  defaultDuration: z.number().int().min(1).optional(),
+  // Checked below: 15 min to 4 h, or the length it already has (one saved before stays saveable — BR-PLAN-114).
+  defaultDuration: z.number().int().min(1).max(24 * 60).optional(),
   ...taskPlanFields,
 }).strict();
 
@@ -114,8 +116,12 @@ export async function updateTask(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select({ id: plannerTasks.id }).from(plannerTasks).where(eq(plannerTasks.id, id));
+  const [existing] = await db.select({ id: plannerTasks.id, defaultDuration: plannerTasks.defaultDuration }).from(plannerTasks).where(eq(plannerTasks.id, id));
   if (!existing) { res.status(404).json({ message: 'Task not found' }); return; }
+  const length = parsed.data.defaultDuration;
+  if (length !== undefined && length !== existing.defaultDuration && (length < MIN_BLOCK_MINUTES || length > MAX_BLOCK_MINUTES)) {
+    res.status(400).json({ message: `A task is ${MIN_BLOCK_MINUTES} min to ${MAX_BLOCK_MINUTES / 60} h long.` }); return;
+  }
 
   const { daysOfWeek, timeWindows, ...rest } = parsed.data;
   const ok = await db.transaction(async tx => {

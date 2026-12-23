@@ -125,6 +125,13 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Who the Planner may plan, and planned staff’s upcoming last days', path: '/api/planner/staff', allowed: ['admin'] },
   { what: 'Staff to plan — every current staff member with their position name, branches, tick and upcoming last day (ADR 0041)', path: '/api/planner/staff-to-plan', allowed: ['admin'] },
   { what: 'A child\'s greeting voice clip', path: `/api/students/${CLIP_STUDENT}/speech/audio`, allowed: ['admin'] },
+  // Medical claims (ADR 0059): HR with “See pay & salaries” (the HR persona) and admins; the person reads only their own —
+  // HR and the admin read it through HR's routes, never the staff app's.
+  { what: 'Every staff member’s medical claims (clinics, amounts, receipts)', path: '/api/medical-claims?status=ALL', allowed: ['hr', 'admin'] },
+  { what: 'The school’s medical claim limit', path: '/api/medical-claims/settings', allowed: ['hr', 'admin'] },
+  { what: 'The staff a medical claim may be recorded for', path: '/api/medical-claims/staff', allowed: ['hr', 'admin'] },
+  { what: 'One person’s medical claims, own limit and what is left', path: `/api/medical-claims/staff/${OWNER}`, allowed: ['hr', 'admin'] },
+  { what: 'One person’s own medical claims in the staff app', path: `/api/teachers/${OWNER}/medical-claims`, allowed: ['owner'] },
 ];
 
 let server: LiveServer;

@@ -215,6 +215,16 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['PUT', '/api/school-event-stages/any', { name: 'x' }],
     ['POST', '/api/school-event-stages/reorder', { orderedIds: ['any'] }],
     ['DELETE', '/api/school-event-stages/any?moveTo=other'],
+    // Medical claims (ADR 0059): recording, editing, deleting, paying and the limits are HR with pay, on their staff.
+    ['GET', '/api/medical-claims'],
+    ['PUT', '/api/medical-claims/settings', { amountSen: 20000, period: 'QUARTER' }],
+    ['POST', '/api/medical-claims/staff/any/claims', { visitDate: '2026-12-01', clinic: 'x', amountSen: 100 }],
+    ['PATCH', '/api/medical-claims/staff/any/claims/any', { visitDate: '2026-12-01', clinic: 'x', amountSen: 100, version: 1 }],
+    ['DELETE', '/api/medical-claims/staff/any/claims/any?version=1'],
+    ['POST', '/api/medical-claims/staff/any/claims/any/paid', { paidOn: '2026-12-01', reference: '', version: 1 }],
+    ['POST', '/api/medical-claims/staff/any/claims/any/not-paid', { reason: 'x', version: 1 }],
+    ['PUT', '/api/medical-claims/staff/any/limit', { amountSen: 0 }],
+    ['PATCH', '/api/settings/medical_claim_limit', { value: { amountSen: 20000, period: 'QUARTER' } }],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

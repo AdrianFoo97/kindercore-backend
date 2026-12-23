@@ -63,6 +63,11 @@
 - Retention is a real problem in ECE (low pay, burnout) — career paths, recognition (points / rewards), training and fair
   appraisal matter to the business, not just to HR.
 - **Training & development:** SOP / practice observations, CPD, mandatory courses (first aid, KAP) ⚠.
+- **Medical benefits** ⚠: many schools pay back staff's outpatient costs up to a yearly or quarterly limit, or use a panel
+  clinic. Health information is **sensitive personal data** under the PDPA (explicit consent or an employment-law exception);
+  where an employer appoints a doctor, the Employment Act generally makes the employer bear the cost of a sick-leave
+  examination (s.60F); a reimbursement of medical costs is generally not EPF wages and is a tax-exempt benefit (LHDN). All to
+  confirm (JPDP, JTK, the accountant) — `medical-claims.md` Q1, Q2, Q7.
 - **Talent reviews (performance × values / 9-box):** common practice for sorting staff by what they achieve and how they behave.
   In ECE, "values" usually means child-first care, safe habits, honesty, teamwork and how staff treat parents. High results with
   low values is first a child-safety question, handled through incidents and safeguarding at once, not at the next review.
@@ -131,4 +136,7 @@ Business knowledge the user has given, with the date. Start the next analysis fr
 | 2026-12-21 | **Praise should become a habit.** "colleague can request for a colleague multiple times, we want to build good habits by allowing each people to praise them." Colleagues may ask for points for the same person many times, up to a limit HR sets on each earning rule (the user's example: "Help a colleague", core value Teamwork, 10 times). Each colleague has their own count. Only someone above the person in Reports-to, or an admin, approves (confirmed). | `points-rewards.md` BR-PTS-220 to 226 |
 | 2026-12-22 | **HR does HR work; Operation decides who teaches what.** "Operation manager is the one who can tick which subjects each teacher may teach, hr only responsible for HR related stuff"; "planners only can see preferred day. hr should not be able see subject list, that is under operation". HR keeps contracts, hours, branches and pay; Operation keeps subjects, classes and the timetable. | `operations-planner.md` BR-PLAN-90 to 94 |
 | 2026-12-23 | **Staff may ask for points for their own work**, where the earning rule allows it ("e.g. writing reflection"), with a monthly limit as for colleague requests ("similarly should have limit"). Someone above them still decides; nobody grants themselves. | `points-rewards.md` §6.18 |
+| 2026-12-23 | **The timetable is planned in quarter hours, and some subjects belong at a time of day.** "allow minimum duratno to be 15 mns"; "15-min steps everywhere". A subject may be "only allowed between 8am -10am", as a **hard rule**, one window per subject for all classes. | `operations-planner.md` BR-PLAN-112 to 124 |
+| 2026-12-23 | **Medical claims are HR's, paid back up to a limit, outside payroll.** Staff hand receipts to HR, who records the claim ("HR records only"). One limit for everyone, monthly, quarterly or yearly, with an override per staff member; a claim over the limit is accepted but only what's left is paid ("Pay up to the limit"); paid separately, not through payroll; a receipt is optional; only HR with pay access sees claims. | `medical-claims.md` |
+| 2026-12-23 | **Staff should know when a family is coming to visit**, but nothing about the family: booked visits show on the noticeboard with "Date & time only". | `staff-noticeboard.md` §18 |
 | 2026-12-02 | **Small support teams often have no head and answer to Management.** E.g. a Support Team of an admin and a kindergarten helper at the same rank, managed directly by the Principal. A department with no head may report straight into Management. | `org-structure.md` BR-ORG-6 |

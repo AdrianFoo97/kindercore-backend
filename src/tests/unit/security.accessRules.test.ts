@@ -176,6 +176,8 @@ describe('Security — every sensitive area is limited to the right role', () =>
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
       'DELETE /api/teachers/:teacherId/personal-tasks/:taskId',
+      // A staff member's own medical claims and their receipts (BR-MED-26; ADR 0059).
+      'GET /api/teachers/:teacherId/medical-claims', 'GET /api/teachers/:teacherId/medical-claims/:claimId/files/:fileId',
       'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
       'GET /api/teachers/:teacherId/points/requests/options', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
       'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/requests',
@@ -197,7 +199,9 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('DELETE', '/api/planner/teachers/:id')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/planner/teachers')).toEqual([]);
     const rest = planner.filter(e => !shared.includes(key(e)) && !hrOrEveryone.includes(key(e)));
-    expect(rest.length).toBe(44);
+    expect(rest.length).toBe(45);
+    // Counting the lessons a subject's new allowed time would leave outside (BR-PLAN-121): planners only, like the rest.
+    expect(gateOf('POST', '/api/planner/subjects/:id/period-check')).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
     // The class and subject lists: planners and admins only (ADR 0051).
     for (const p of ['/api/planner/classrooms', '/api/planner/subjects']) expect(gateOf('GET', p), p).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
     for (const e of rest) expect(gateOf(e.method, e.path), key(e)).toEqual(["requireView('OPERATION_TIMETABLE_PLAN')"]);
@@ -249,5 +253,40 @@ describe('Security — every sensitive area is limited to the right role', () =>
     ] as const) {
       expect(gateOf(m, p)?.[0], `${m} ${p}`).toMatch(/^requireView\((POST_NOTICES|'HR_NOTICES_POST')\)$/);
     }
+  });
+
+  it('medical claims are HR with “See pay & salaries” on their own staff, the staff member reads only their own — and every HR read of a claim is written to the access log (BR-MED-22 to 27; ADR 0059)', () => {
+    const medical = endpoints.filter(e => e.path.startsWith('/api/medical-claims') || /^\/api\/teachers\/:teacherId\/medical-claims/.test(e.path));
+    expect(medical.map(key).sort()).toEqual([
+      'DELETE /api/medical-claims/staff/:teacherId/claims/:claimId',
+      'GET /api/medical-claims', 'GET /api/medical-claims/settings', 'GET /api/medical-claims/staff', 'GET /api/medical-claims/staff/:teacherId',
+      'GET /api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId', 'GET /api/medical-claims/staff/:teacherId/claims/:claimId/history',
+      'GET /api/medical-claims/staff/:teacherId/room',
+      'GET /api/teachers/:teacherId/medical-claims', 'GET /api/teachers/:teacherId/medical-claims/:claimId/files/:fileId',
+      'PATCH /api/medical-claims/staff/:teacherId/claims/:claimId',
+      'POST /api/medical-claims/staff/:teacherId/claims', 'POST /api/medical-claims/staff/:teacherId/claims/:claimId/not-paid',
+      'POST /api/medical-claims/staff/:teacherId/claims/:claimId/paid',
+      'PUT /api/medical-claims/settings', 'PUT /api/medical-claims/staff/:teacherId/limit',
+    ]);
+    // The whole list, the school's limit and the people to pick: HR with pay (whole school or their scope, in the handler).
+    for (const [m, p] of [['GET', '/api/medical-claims'], ['GET', '/api/medical-claims/settings'], ['PUT', '/api/medical-claims/settings'], ['GET', '/api/medical-claims/staff']] as const) {
+      expect(gateOf(m, p), `${m} ${p}`).toEqual(['hrWithPay()']);
+    }
+    // One person's claims: HR with pay, and that person in their scope — the receipts' upload runs only after the gate.
+    for (const e of medical.filter(x => x.path.startsWith('/api/medical-claims/staff/:teacherId'))) {
+      const gate = gateOf(e.method, e.path) ?? [];
+      expect(gate[0], key(e)).toBe('teamPay()');
+      expect(gate.slice(1), key(e)).toEqual(/\/claims(\/:claimId)?$/.test(e.path) && e.method !== 'DELETE' ? ['medicalClaimFilesUpload'] : []);
+    }
+    // The staff member's own: the person only — no admin, manager or HR shortcut.
+    for (const p of ['/api/teachers/:teacherId/medical-claims', '/api/teachers/:teacherId/medical-claims/:claimId/files/:fileId']) expect(gateOf('GET', p), p).toEqual(['ownTeacher()']);
+    // HR's reads of a claim, a record, the room, the history or a receipt are logged as medical; the staff's own aren't.
+    const logged = medical.filter(e => e.middleware.includes("logSensitiveAccess('MEDICAL')")).map(key).sort();
+    expect(logged).toEqual([
+      'GET /api/medical-claims', 'GET /api/medical-claims/staff/:teacherId', 'GET /api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId',
+      'GET /api/medical-claims/staff/:teacherId/claims/:claimId/history', 'GET /api/medical-claims/staff/:teacherId/room',
+    ]);
+    // No path ends in a file extension (the CDN would cache a private receipt).
+    expect(medical.filter(e => /\.[a-z0-9]{2,4}$/i.test(e.path))).toEqual([]);
   });
 });

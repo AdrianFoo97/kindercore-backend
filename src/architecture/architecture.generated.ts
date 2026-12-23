@@ -1973,6 +1973,179 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "medicalClaims.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/medical-claims",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()",
+            "logSensitiveAccess('MEDICAL')"
+          ],
+          "handler": "listClaims",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/settings",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "getSchoolLimit",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/medical-claims/settings",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "putSchoolLimit",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/staff",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "listStaffOptions",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/staff/:teacherId",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "logSensitiveAccess('MEDICAL')"
+          ],
+          "handler": "getPersonClaims",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/staff/:teacherId/room",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "logSensitiveAccess('MEDICAL')"
+          ],
+          "handler": "getClaimRoom",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/medical-claims/staff/:teacherId/limit",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "putOwnLimit",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/medical-claims/staff/:teacherId/claims",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "medicalClaimFilesUpload"
+          ],
+          "handler": "postClaim",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "PATCH",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "medicalClaimFilesUpload"
+          ],
+          "handler": "patchClaim",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "removeClaim",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/paid",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "postPaid",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/not-paid",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "postNotPaid",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/history",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "logSensitiveAccess('MEDICAL')"
+          ],
+          "handler": "getClaimHistory",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()",
+            "logSensitiveAccess('MEDICAL')"
+          ],
+          "handler": "getReceipt",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/medical-claims",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "getMyClaims",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/medical-claims/:claimId/files/:fileId",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "getReceipt",
+          "controller": "medicalClaims.controller"
+        }
+      ]
+    },
+    {
       "id": "mission-categories.routes",
       "mount": "/api",
       "endpoints": [
@@ -2657,6 +2830,16 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "updateSubject",
           "controller": "planner.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/planner/subjects/:id/period-check",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_TIMETABLE_PLAN')"
+          ],
+          "handler": "postSubjectPeriodCheck",
+          "controller": "planner-subject-time.controller"
         },
         {
           "method": "DELETE",
@@ -5599,6 +5782,20 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "medicalClaims.controller",
+      "services": [
+        "medicalClaimFiles.service",
+        "medicalClaimLimits.service",
+        "medicalClaims.logic",
+        "medicalClaims.service",
+        "medicalClaimsRead.service",
+        "privateUploads.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "messageWrite.controller",
       "services": [
         "index"
@@ -5701,6 +5898,14 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "ScheduleBlock"
       ]
+    },
+    {
+      "id": "planner-subject-time.controller",
+      "services": [
+        "subjectTime.service"
+      ],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "planner-tasks.controller",
@@ -5963,6 +6168,7 @@ export const ARCHITECTURE: Architecture = {
         "checklist.logic",
         "coreValues.logic",
         "coreValues.service",
+        "medicalClaims.logic",
         "messageTemplates.logic",
         "schoolEventStages.logic",
         "schoolNews.logic",
@@ -6449,6 +6655,53 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "medicalClaimFiles.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "MedicalClaimFile"
+      ]
+    },
+    {
+      "id": "medicalClaimLimits.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "MedicalClaim",
+        "MedicalClaimHistory",
+        "MedicalClaimLimit",
+        "SystemSetting",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "medicalClaims.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "medicalClaims.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "MedicalClaim",
+        "MedicalClaimFile",
+        "MedicalClaimHistory",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "medicalClaimsRead.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "MedicalClaim",
+        "MedicalClaimHistory",
+        "Teacher"
+      ]
     },
     {
       "id": "messageTemplates.logic",
@@ -6951,6 +7204,20 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "schoolVisits.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "schoolVisits.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Lead"
+      ]
+    },
+    {
       "id": "secretBox",
       "services": [],
       "controllers": [],
@@ -7207,6 +7474,10 @@ export const ARCHITECTURE: Architecture = {
     "LeadLabelAssignment",
     "LevelIncentive",
     "MarketingCampaign",
+    "MedicalClaim",
+    "MedicalClaimFile",
+    "MedicalClaimHistory",
+    "MedicalClaimLimit",
     "MissionCategory",
     "Notification",
     "NotificationMute",

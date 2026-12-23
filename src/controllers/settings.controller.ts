@@ -19,6 +19,7 @@ import { CORE_VALUE_ICONS, CORE_VALUE_ICON_PROBLEM, CORE_VALUES_SETTING, coreVal
 import { saveCoreValues } from '../services/coreValues.service.js';
 import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
 import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
+import { MEDICAL_CLAIM_LIMIT_SETTING } from '../services/medicalClaims.logic.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -49,6 +50,8 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
     if (row.key === TALENT_MATRIX_SETTING) continue;
     // The old Staff to plan setting (ADR 0039), moved onto staff records on start-up (ADR 0041) — never sent if one is left.
     if (row.key === LEGACY_STAFF_TO_PLAN_SETTING) continue;
+    // The medical claim limit: holders read it through its own endpoint, staff see only their own (BR-MED-21, 22).
+    if (row.key === MEDICAL_CLAIM_LIMIT_SETTING) continue;
     const val = row.value;
     result[row.key] = typeof val === 'string' ? (() => { try { return JSON.parse(val); } catch { return val; } })() : val;
   }
@@ -79,7 +82,8 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   }
 
   // Core values keep lasting ids through their own save (ADR 0044): a page from before that would send bare names.
-  if (key === CORE_VALUES_SETTING) {
+  // The medical claim limit too: only its own PUT writes the history line with it (ADR 0059).
+  if (key === CORE_VALUES_SETTING || key === MEDICAL_CLAIM_LIMIT_SETTING) {
     res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
     return;
   }

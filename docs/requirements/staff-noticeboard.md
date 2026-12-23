@@ -5,11 +5,12 @@
   **Also in production:** the Enroll Student form's first day (BR-NB-70) and the **Announce to staff** tick box on the enrolment
   forms (BR-NB-72 to 75, in place of BR-NB-71), school news dressed as a welcome (BR-NB-76), since 2026-12-14 (v1.234.0); how long
   school news shows, set in Settings (§16, BR-NB-77 to 82), the month's total on enrolment posts (§17, BR-NB-83 to 87) and the
-  shorter school news wording (BR-NB-34), since 2026-12-15 (v1.235.0 to v1.237.0). No open questions.
+  shorter school news wording (BR-NB-34), since 2026-12-15 (v1.235.0 to v1.237.0). **Agreed 2026-12-23, not built:** booked
+  school visits on the board (§18, BR-NB-88 to 96, FB-138); questions 29 to 31 have working answers.
   Differences from the rules: §14.11. §15's details are BA working defaults the user may change. As built: §15.1.
 - **Owner (business):** Whoever may post staff notices (through their access roles; by default the Principal, HR Manager and
   HR Director roles)
-- **Last updated:** 2026-12-20
+- **Last updated:** 2026-12-24
 - **Related:** `UI-CONVENTIONS.md` (staff tab bar, decided 2026-12-01: Career opens from Home's identity card); backlog FB-19
   (this feature) and FB-102 (Rewards and Leaderboard tabs held back, five tabs at most); ADR 0002 (access by roles, never by
   job title); school news (Settings → Students → School news, the automatic "New student joining …" posts on staff Home); How-to
@@ -859,6 +860,64 @@ posted in the same Malaysia month and not hidden. Count and insert must not race
 characters; the longest text with the total fits. `NEWS_MAX_PAST_START_DAYS` and the "Announce to staff" choice are
 unchanged.
 
+## 18. Booked school visits on the board
+**Agreed 2026-12-23, not built (FB-138).** The user, 2026-12-23: "i need another function, if there's a 'confirmed' enquiry,
+show it in the notice board as well". Asked what "confirmed" means: a lead whose school visit is booked, shown as **Appt
+Confirmed** on Leads ("Yes, booked visits"). Asked what staff see: **"Date & time only"**. Rules not marked as the user's are
+BA defaults, not asked.
+
+**Why it matters.** A family visiting is the step before an enrolment (`DOMAIN.md` §2), and enrolments feed the staff
+profit-sharing pool (§1). Staff who know a family is coming can have the classroom ready and greet them well, and see that
+the school is growing. Today only whoever books the visit knows about it.
+
+**What exists today** (checked in the code 2026-12-23): a lead is booked from the Leads page (Marketing module). A confirmed
+visit has the status **Appt Confirmed** and a start and end time. A tentative slot ("placeholder") has a time but stays
+**Contacted**. **A lead has no branch**, so a visit can't be shown only to one branch's staff (Q29).
+
+**Scope.** In: a row on the Notices board for each booked visit, date and time only, while the visit is still to come; its
+own group with a fixed heading, not a notice category. Out / later: a switch in Settings (BR-NB-96, dropped 2026-12-23); anything about the family; staff Home; a bell; a branch for each
+visit (Q29, FB-139); visits on the staff timetable; who is showing the family round.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-NB-88 | **Which visits show.** A lead shows as a visit on the board while all hold: its status is **Appt Confirmed**; it has a visit date and time; it isn't deleted; and the end of the visit's day (Malaysia time) hasn't passed. A tentative slot (status Contacted) never shows. A visit booked for a day already past never shows. | User (2026-12-23): "if there's a 'confirmed' enquiry, show it in the notice board as well"; "Yes, booked visits". The rest: default, not asked |
+| BR-NB-89 | **Date and time only.** Each visit is one row: title **"School visit"** and when it is, counted from today, e.g. "In 3 days · Thu, 10:00 AM" or "Today · 10:00 AM" (exact wording for each case: the designer's spec). **Two or more visits on the same day at the same time are one row**, e.g. "2 school visits". *Changed 2026-12-23, as built (the designer's spec): was the date in full, "Thu 8 Jan, 10:00 AM".* **Never** the child's or parents' names, phone, age, programme, enrolment year, where they heard of the school, notes or anything else from the lead, on the board, in the row's details or in what the server sends staff. | User (2026-12-23): "Date & time only"; wording and one row for the same time: the designer's spec, as built; ⚠ PDPA 2010 (personal data seen only by those who need it), to confirm |
+| BR-NB-90 | **It follows the lead, live.** The row is worked out from the lead each time the board loads, never a copy: a visit moved to another date or time shows the new one at once, with no "Edited" mark. It leaves the board at once when the lead stops being Appt Confirmed (Follow-up, Enrolled, Lost, Rejected, back to Contacted, its visit cleared), is deleted, or the visit's day ends. | Default, not asked |
+| BR-NB-91 | **Who sees it.** Every staff member who receives notices (BR-NB-4), at every branch, as school news (BR-NB-38), because a lead has no branch today. When visits get a branch (**Q29**), only that branch's staff. | Default, not asked; leads have no branch (checked 2026-12-23) |
+| BR-NB-92 | **No bell, not unread.** A visit sends no bell notification. It doesn't count in the Notices tab's unread number and has no seen record. | No bell: the main session's default (2026-12-23). Not unread: default, not asked (**Q30**: in the September to January intake, visits would keep the number high and hide notices that need reading) |
+| BR-NB-93 | **Visits aren't a notice category.** There is **no** "School visits" notice category: nothing is stored or made for visits, nothing appears in Settings → Notice categories, and nothing can be renamed, recoloured, deleted or picked for a notice because of visits. A school's own category that happens to be named "School visits" is an ordinary category and has nothing to do with booked visits. On the board, visits show only in their own group (BR-NB-94) under a **fixed "School visits" heading**, with a **fixed icon and colour** that no one can change (look: the designer's); each row has a date tile and no category tile or name. **They aren't offered in the board's category filter** (BR-NB-56 to 61), and **with any category chosen in the filter, no visits show**; they show only with the filter on all. *Changed 2026-12-24 (main session decision, as built): was a hidden built-in "School visits" category used as a marker; before that a visible category whose name and colour could change.* | Main session decision 2026-12-24, as built; the filter and the look: the designer's spec, as built |
+| BR-NB-94 | **Where it sits: its own group, soonest first.** Visits are a **School visits** group of their own, **between Pinned and Latest** (BR-NB-12), the soonest visit first. Moving a visit moves its row to its new place in the group. They're never above notices waiting for confirmation or pinned ones, aren't mixed into Latest, aren't on staff Home and never go to Past notices. *Supersedes 2026-12-23 (as built, the designer's spec) "in Latest by when the visit was confirmed, newest first".* | The designer's spec, as built 2026-12-23 (**Q31** answered (b)) |
+| BR-NB-95 | **Nothing to do with it on the board.** A visit row never asks for confirmation, is never pinned, has no read list, and can't be edited, withdrawn, deleted or hidden from the board. It's changed only on Leads, by whoever may manage leads. | Default, not asked |
+| BR-NB-96 | ~~**A switch in Settings.** "Show booked school visits on the board" (on by default) in the leads settings (Settings → Marketing → CRM; the place is the designer's). Anyone with the Marketing module, and admins, may switch it; the server refuses anyone else. Off: no visit shows on the board. On again: every visit that BR-NB-88 allows shows again.~~ **Dropped 2026-12-23, not built** (main session decision: the user didn't ask for a switch). Booked visits always show as BR-NB-88 says. | Was: default, not asked. Dropped: main session decision, 2026-12-23 |
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-NB-92 | Given a lead booked and confirmed for Friday 8 January 2027 at 10:00 AM, when any staff member opens Notices on Tuesday 5 January 2027, then the School visits group, between Pinned and Latest, shows a row "School visit" with "In 3 days · Fri, 10:00 AM", with a date tile and no category tile. On 8 January it reads "Today · 10:00 AM". Given a second visit confirmed for the same day at 10:00 AM, then the group shows one row "2 school visits". | 88, 89, 93, 94 |
+| AC-NB-93 | Given that row, then neither the board nor the server's answer to the staff member holds the child's or parents' names, phone, age, programme, enrolment year, source, notes or the lead's id. | 89 |
+| AC-NB-94 | Given a tentative slot (status Contacted) for tomorrow, then no row shows. Given a visit confirmed for yesterday, then no row shows. Given a visit today at 9:00 AM, then the row shows all day and is gone on the board from 12:00 AM tomorrow, Malaysia time. | 88 |
+| AC-NB-95 | Given a visit row, when the visit is moved to Monday 11 January at 2:30 PM on Leads, then on its next load the board shows the new day and time, with no "Edited", in its new place in the School visits group (soonest first). When the lead is set to Follow-up, Enrolled, Lost or Rejected, or deleted, then the row is gone. | 90, 94 |
+| AC-NB-96 | Given a visit row, then no bell is sent when it's confirmed or moved, the Notices tab's unread number doesn't change, and it never shows "To confirm", a pin or a read list. A poster sees no Edit, Withdraw, Delete or Hide on it. | 92, 95 |
+| AC-NB-97 | Given a school with two branches, then staff at both see the row. | 91 |
+| AC-NB-98 | Given the board's category filter, then School visits isn't one of its options. Given the filter on all, then visits show; given any category chosen (e.g. New students or General), then no visit shows. Given a fresh start-up of the system, then Settings → Notice categories lists no "School visits" category and no category is made or marked for visits; the category list when writing a notice offers none either. Given a school adds its own category named "School visits" and posts a notice in it, then that notice shows in Latest like any other, the filter offers that category, and choosing it shows that notice and no booked visit. Given a visit row, then it sits under the group's fixed "School visits" heading with the fixed icon and colour and a date tile, and no category tile or name. | 93 |
+| AC-NB-99 | Given a notice waiting for confirmation, a pinned notice, a notice in Latest, and visits on 10 January and 7 January, then the order is: the notice to confirm, the pinned one, the School visits group (7 January, then 10 January), then Latest. | 94 |
+| AC-NB-100 | ~~Given a user with the Marketing module, when they switch "Show booked school visits on the board" off, then no visit shows on any staff member's board; on again, then they're back. Given a user without the Marketing module (not an admin), then the server refuses the change.~~ **Dropped 2026-12-23** with BR-NB-96. | 96 |
+
+**Open questions** (29 and 30 have working answers; none blocks the build; 31 is answered):
+
+| # | Question | Options | Recommendation | Answer |
+|---|---|---|---|---|
+| 29 | **Which branch is the visit for?** A lead has no branch, so every branch's staff see every visit. In a school with two or more branches, staff at one branch see the other's visits. | (a) Everyone, as now. (b) Add a branch to the visit when booking it on Leads (a change to Leads), then show it only to that branch's staff. | **(b)** if you run more than one branch: the staff at that branch are the ones who get ready. It's a change to Leads, so it's a backlog item (FB-139); until then (a). | Open. **Working answer: (a)** → BR-NB-91 |
+| 30 | **Should a visit count as unread?** | (a) No (default). (b) Yes, like school news, until it's shown on the board. | **(a).** There's no bell and nothing to do; in the intake season the number would stay high and hide notices that need reading. | Open. **Working answer: (a)** → BR-NB-92 |
+| 31 | **Order on the board.** | (a) By when the visit was confirmed, newest first, in Latest. (b) Soonest visit first, together in one group. | **(a)** keeps one rule for the whole board; (b) suits a school with many visits a week. | **(b)**, as built 2026-12-23: the designer's spec, a School visits group between Pinned and Latest, soonest first (main session) → BR-NB-94 |
+
+**For the architect and developers:** leads are `Lead` (`status` `APPOINTMENT_BOOKED`, `appointmentStart`, `appointmentEnd`,
+`appointmentIsPlaceholder`, `deletedAt`, `statusChangedAt`); there's no branch column. Booking and confirming:
+`leads.controller.ts` (a placeholder slot stays `CONTACTED`). "Appt Confirmed" is the Leads page's label
+(`LeadsPage.tsx`). The staff payload must carry only the date-time and a row key that isn't the lead's id (BR-NB-89).
+Visits have **no** `StaffNoticeCategory` row and **no** `builtIn` value (no `VISITS` in the enum, no start-up seed); the
+group's heading, icon and colour are fixed in the staff screen (BR-NB-93). A `VISITS` row made on an earlier dev build must be
+cleared before the enum value is dropped.
+
 ## Change log
 | Date | Change |
 |---|---|
@@ -891,3 +950,8 @@ unchanged.
 | 2026-12-15 | **Shorter school news wording** (designer's proposal: the School news card was the tallest on staff Home for one sentence; approved by the user). "Great news —" and the "warm welcome" lines are dropped: title "New student joining Full Day (4Y)" / "New student joined Full Day (4Y)"; text "Starts Tue 15 Dec." / "Started Mon 30 Nov.", then the month's total, unchanged. Reverses the 2026-12-09 "Great news" choice, with the user's approval; the welcome dressing (BR-NB-76) and the total's "!" carry the excitement. Posts already made keep their words. What the post shows about the child is unchanged. New Q27 (year only when different from the posting year, Malaysia time) and Q28 ("joined" once started), both answered (b) and (a) as recommended. BR-NB-34 rewritten (enrolment date used when no start date recorded, as built); AC-NB-31, 73, 88, BR-NB-87, UC-NB-5 (also now mentions Announce to staff), the §1 row, the Related line and the status line updated; new AC-NB-91. Agreed, building. |
 | 2026-12-15 | **Shorter school news wording built** (backend bbda8f1, frontend 981d180), pushed to the test site, not on production. Status line: Built 2026-12-15. No rule changed. |
 | 2026-12-20 | Statuses corrected: BR-NB-34, 70, 72 to 87 are built and in production (v1.234.0 to v1.237.0). No rule changed. |
+| 2026-12-23 | **Booked school visits on the board (§18, Agreed, not built; FB-138).** User (2026-12-23): "i need another function, if there's a 'confirmed' enquiry, show it in the notice board as well"; "Yes, booked visits"; "Date & time only". New BR-NB-88 to 96, AC-NB-92 to 100, questions 29 to 31 (working answers). BA defaults, not asked: shown while Appt Confirmed until the end of the visit day; live from the lead; every staff member (a lead has no branch, Q29); no bell (main session) and not unread; a built-in School visits category; placed by when confirmed; nothing to manage on the board; a Settings switch for the Marketing module. Found: leads have no branch (FB-139). |
+| 2026-12-23 | **BR-NB-96 dropped, not built** (main session decision: the user didn't ask for a Settings switch); AC-NB-100 dropped with it. Booked visits always show as BR-NB-88 says. |
+| 2026-12-23 | **§18 aligned with the build** (the designer's spec, via the main session). BR-NB-94 superseded: visits are their own School visits group between Pinned and Latest, soonest first (Q31 now (b)). BR-NB-93: the category isn't in the board's filter and no visits show with a category chosen; only its name and colour can change. BR-NB-89: two visits at the same day and time are one row ("2 school visits"); the row reads "In 3 days · Thu, 10:00 AM" / "Today · 10:00 AM". AC-NB-92, 95, 98, 99 rewritten; AC-NB-92's and 95's dates corrected (8 January 2027 is a Friday; 9 January a Saturday). |
+| 2026-12-23 | **BR-NB-93: School visits is an internal marker only** (main session decision): not listed in Settings → Notice categories, nothing about it visible on the board (fixed group heading, date tile, no category tile); can't be deleted or hold notices. AC-NB-92 and 98 updated. |
+| 2026-12-24 | **BR-NB-93: no "School visits" notice category at all** (main session decision during the build, the user away with "do anything you think suitable"). Nothing stored or seeded for visits and nothing in Settings → Notice categories; visits are worked out from leads at Appt Confirmed on each read and shown in their own group under a fixed "School visits" heading with a fixed icon and colour; the filter leaves them out. Replaces the hidden built-in marker of the entry above. AC-NB-98 rewritten (fresh start-up makes no such category; a school's own "School visits" category is ordinary). Scope line and the architect note updated. Unchanged: date and time only, a count for several at the same minute, no lead name, phone, notes or id (BR-NB-89); no bell, never unread (BR-NB-92). |

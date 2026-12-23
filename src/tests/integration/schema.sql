@@ -626,6 +626,75 @@ CREATE TABLE `MarketingCampaign` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `MedicalClaim` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `visitDate` date NOT NULL,
+  `clinic` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amountSen` int NOT NULL,
+  `approvedSen` int NOT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `paidOn` date DEFAULT NULL,
+  `paidReference` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `paidAt` datetime(3) DEFAULT NULL,
+  `paidByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `paidByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recordedAt` datetime(3) NOT NULL,
+  `recordedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `recordedByName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  `version` int NOT NULL DEFAULT '1',
+  `createKey` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `MedicalClaim_createKey_key` (`createKey`),
+  KEY `MedicalClaim_teacher_visit_idx` (`teacherId`,`visitDate`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `MedicalClaimFile` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fileName` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `claimId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('image','pdf') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mime` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `size` int NOT NULL,
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `position` int NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `MedicalClaimFile_claim_idx` (`claimId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `MedicalClaimHistory` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('RECORDED','EDITED','PAID','NOT_PAID','DELETED','SCHOOL_LIMIT','OWN_LIMIT') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `claimId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `before` json DEFAULT NULL,
+  `after` json DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `MedicalClaimHistory_claim_idx` (`claimId`),
+  KEY `MedicalClaimHistory_teacher_idx` (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `MedicalClaimLimit` (
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amountSen` int NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `MissionCategory` (
   `code` varchar(50) COLLATE utf8mb4_unicode_ci NOT NULL,
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1612,6 +1681,8 @@ CREATE TABLE `Subject` (
   `branchId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `maxPerDay` int DEFAULT NULL,
   `classPreferredDays` json DEFAULT NULL,
+  `allowedStartMinute` int DEFAULT NULL,
+  `allowedEndMinute` int DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

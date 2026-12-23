@@ -417,6 +417,9 @@ private files (`staffNoticeAttachments.service.ts`; PDF allowed in `privateUploa
   - **The month's total:** each enrolment post ends with the month's running count (`monthTotalSentence`). The count and
     the insert are one locked transaction (§3 Deadlock retry, ADR 0021), counted in the Malaysian month
     (`malaysiaMonthStart`, §4); hidden posts don't count. Bells go after the commit.
+- **Booked school visits (§18, FB-138; built on `dev` 2026-12-24) — decision 0060:** a fourth item type, `VISIT`, read live
+  from Appt Confirmed leads by `boardVisitsFor` (`schoolVisits.service.ts`, pure `schoolVisits.logic.ts`): day + start minute
+  only, never the lead; its own "School visits" group, outside Latest, the filter and the badge; no stored category.
 
 ### School events (FB-20) — built v1.225.0–v1.230.0; decisions 0022–0026
 Requirement `requirements/school-events.md`. Two Operation functions (ADR 0026): **Plan** (`OPERATION_EVENTS_MANAGE`,

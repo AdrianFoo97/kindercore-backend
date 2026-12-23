@@ -4,7 +4,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { classrooms, placeholderTeachers, plannerTasks, scheduleBlocks, subjects, systemSettings } from '../../db/schema.js';
 import { lunchPlanOf } from './lunchParts.logic.js';
-import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, placementProblems, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
+import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING, blockProblems, deletedTaskIn, placementProblems, resubjectProblems, weekClash, type PlanBlock, type PlanContext } from './rules.logic.js';
 import { autoPlan } from './autoPlan.logic.js';
 import { readBranches } from '../branches.service.js';
 import { NotPlannedError, plannerStaff } from './plannerStaff.service.js';
@@ -72,7 +72,7 @@ export async function planContext(): Promise<PlanContext> {
       ...lunchOf(r),
     }] as const)]),
     classes: new Map(c.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, startMinute: r.startMinute, endMinute: r.endMinute, daysOfWeek: nums(r.daysOfWeek) }])),
-    subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay, classPreferredDays: readPreferredDays(r.classPreferredDays) }])),
+    subjects: new Map(s.map(r => [r.id, { id: r.id, name: r.name, branchId: r.branchId, defaultDuration: r.defaultDuration, classLessons: lessons(r.classLessons), maxPerDay: r.maxPerDay, classPreferredDays: readPreferredDays(r.classPreferredDays), allowedStartMinute: r.allowedStartMinute, allowedEndMinute: r.allowedEndMinute }])),
     tasks: new Map(k.map(r => [r.id, { id: r.id, name: r.name, defaultDuration: r.defaultDuration, timesPerWeek: r.timesPerWeek, days: nums(r.daysOfWeek), requiredForAll: !!r.requiredForAll, usesWorkTime: !!r.usesWorkTime, autoPlanned: !!r.autoPlanned, timesPerDay: r.timesPerDay, windows: windowsOf(r.timeWindows), maxAtOnce: r.maxAtOnce, isLunch: !!r.isLunch }])),
   };
 }
@@ -88,15 +88,19 @@ export async function weekBlocks(weekDate: Date): Promise<PlanBlock[]> {
   return (await db.select().from(scheduleBlocks).where(eq(scheduleBlocks.weekDate, weekDate))).map(toPlanBlock);
 }
 
-/** What's wrong with putting this block in the week ([] = fine). `sameBranchToo: false` lets a drag-swap pass through a brief clash in this branch. */
 /**
- * The rules for a block as it would be. `placing` (the default): it's being placed or moved, so the lunch placement
- * rules apply too; false for an edit that keeps its day, time, length, people and task (ADR 0053).
+ * The rules for a block as it would be ([] = fine; `sameBranchToo: false` lets a drag-swap pass through a brief clash in
+ * this branch). `placing` (the default): it's being placed or moved, so the placing rules apply too; false for an edit
+ * that keeps its day, time, length, people and task (ADR 0053) — then `subjectChanged` (a subject dropped on it) still
+ * checks the new subject's allowed time (ADR 0058).
  */
-export async function checkBlock(block: PlanBlock, weekDate: Date, opts: { sameBranchToo?: boolean; placing?: boolean } = {}): Promise<string[]> {
+export async function checkBlock(block: PlanBlock, weekDate: Date, opts: { sameBranchToo?: boolean; placing?: boolean; subjectChanged?: boolean } = {}): Promise<string[]> {
   const [ctx, others] = await Promise.all([planContext(), weekBlocks(weekDate)]);
-  return (opts.placing === false ? blockProblems : placementProblems)(block, others, ctx, opts);
+  return rulesFor(opts.placing !== false, !!opts.subjectChanged)(block, others, ctx, opts);
 }
+
+/** Which rule set an edit answers to: a placement, a new subject on a block that stays put, or neither (notes, the lock, undo). */
+const rulesFor = (placing: boolean, subjectChanged: boolean) => (placing ? placementProblems : subjectChanged ? resubjectProblems : blockProblems);
 
 /** Whether an edit places the block anew — a change to when it is, how long, who, or which task (ADR 0053). */
 export function movesBlock(before: PlanBlock, after: PlanBlock): boolean {
@@ -180,8 +184,9 @@ export interface BlockChanges { deletes: string[]; updates: { id: string; data: 
  * single change needs (only the blocks that change are touched). The END result
  * is checked against every rule, so e.g. undoing a swap never trips over its own
  * half-way state. Returns the new blocks' ids (in order), or the reason it can't.
- * `restore` (undo / redo): it puts back a week that existed, so its blocks count as saved — the lunch placement rules
- * don't apply (ADR 0053). Otherwise (a bulk action) a block placed or moved obeys them; one whose place stays doesn't.
+ * `restore` (undo / redo): it puts back a week that existed, so its blocks count as saved — the placing rules don't
+ * apply (ADR 0053, 0058). Otherwise (a bulk action) a block placed or moved obeys them; one whose place stays doesn't,
+ * but a new subject on it still meets that subject's allowed time.
  */
 export async function applyBlockChanges(weekDate: Date, branchId: string, c: BlockChanges, opts: { restore?: boolean } = {}): Promise<{ createdIds: string[] } | { problem: string }> {
   const [ctx, every] = await Promise.all([planContext(), weekBlocks(weekDate)]);
@@ -196,7 +201,8 @@ export async function applyBlockChanges(weekDate: Date, branchId: string, c: Blo
   for (const b of touched) {
     const was = before.get(b.id);
     const placing = !opts.restore && (!was || movesBlock(was, b));
-    const problem = (placing ? placementProblems : blockProblems)(b, end.filter(o => o.id !== b.id), ctx)[0];
+    const subjectChanged = !opts.restore && !!was && (was.subjectId ?? null) !== (b.subjectId ?? null);
+    const problem = rulesFor(placing, subjectChanged)(b, end.filter(o => o.id !== b.id), ctx)[0];
     if (problem) return { problem };
   }
   const now = new Date();

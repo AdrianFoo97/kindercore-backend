@@ -1,0 +1,210 @@
+import type { Request, Response } from 'express';
+import { z } from 'zod';
+import { discardUploads, filesOf, formData, keepFilesOnlyIfSaved, sendPrivateFile } from '../services/privateUploads.service.js';
+import { nameOf } from '../services/userNames.service.js';
+import { MEDICAL_CLAIM_FILES_DIR, receiptOf } from '../services/medicalClaimFiles.service.js';
+import { saveOwnLimit, saveSchoolLimit, schoolLimitSetting, type Actor } from '../services/medicalClaimLimits.service.js';
+import {
+  deleteClaim, editClaim, markClaimNotPaid, markClaimPaid, recordClaim, type WriteResult,
+} from '../services/medicalClaims.service.js';
+import {
+  LIST_STATUSES, claimHistory, claimRoom, claimStaffOptions, hrClaim, isClaimOf, listMedicalClaims, personMedicalClaims,
+  staffMedicalClaims, type ListStatus,
+} from '../services/medicalClaimsRead.service.js';
+import {
+  MAX_RECEIPTS, NOT_PAID_REASON_MAX, PERIODS, REFERENCE_MAX, isRealDay, limitProblem, ownClaimRefusal,
+  ownLimitProblem, type Period,
+} from '../services/medicalClaims.logic.js';
+
+// Medical claims (medical-claims.md; ADR 0059). HR routes are /medical-claims…: the list, the school's limit and the staff
+// options behind hrWithPay(); everything about one person under /medical-claims/staff/:teacherId behind teamPay(), so the
+// holder's staff scope decides. Nobody acts on their own claim or limit — checked first in every write (ownClaimRefusal),
+// before the body is read. Staff read their own at /teachers/:teacherId/medical-claims (ownTeacher()).
+
+const LOOSE_TEXT = 1000;
+
+const claimFields = {
+  visitDate: z.string({ error: 'Add the date of visit.' }).max(10),
+  clinic: z.string({ error: 'Add the clinic.' }).max(LOOSE_TEXT),
+  amountSen: z.number({ error: 'Enter the amount.' }).int('Enter the amount in ringgit and sen.'),
+  note: z.string().max(LOOSE_TEXT).default(''),
+};
+const recordSchema = z.object({
+  ...claimFields,
+  /** One per Record claim pop-up (BR-MED-33). */
+  createKey: z.string().min(8).max(64).regex(/^[A-Za-z0-9-]+$/, 'Close the form and start again.').optional(),
+});
+const editSchema = z.object({
+  ...claimFields,
+  version: z.number().int(),
+  keepFileIds: z.array(z.string().max(60)).max(MAX_RECEIPTS).default([]),
+});
+const paidSchema = z.object({
+  paidOn: z.string({ error: 'Add the date paid.' }).max(10),
+  reference: z.string().max(REFERENCE_MAX * 2).default(''),
+  version: z.number().int(),
+});
+const notPaidSchema = z.object({ reason: z.string({ error: 'Add the reason.' }).max(NOT_PAID_REASON_MAX * 2), version: z.number().int() });
+const schoolLimitSchema = z.object({ amountSen: z.number({ error: 'Enter the limit.' }), period: z.enum(PERIODS, { error: 'Choose a period.' }) });
+const ownLimitSchema = z.object({ amountSen: z.number().nullable() });
+
+/** zod's first reason, in words a person can act on. */
+const badRequest = (res: Response, error: z.ZodError) => res.status(400).json({ message: error.issues[0]?.message ?? 'Check the form and try again.' });
+
+async function actorOf(req: Request): Promise<Actor> {
+  return { userId: req.user!.id, name: (await nameOf(req.user!.id, '')) || 'Unnamed account', teacherId: req.user!.teacherId ?? null };
+}
+
+/** 403 when it's the caller's own claim or limit (BR-MED-20) — the first check of every write, admins included. */
+function refusedAsOwn(req: Request, res: Response): boolean {
+  const refusal = ownClaimRefusal(req.user!.teacherId, req.params.teacherId);
+  if (!refusal) return false;
+  discardUploads(filesOf(req));
+  res.status(403).json({ message: refusal });
+  return true;
+}
+
+async function answer(req: Request, res: Response, r: WriteResult, status = 200): Promise<void> {
+  if ('refusal' in r) {
+    const { claimId, ...refusal } = r.refusal;
+    res.status(refusal.status).json({ message: refusal.message, code: refusal.code, ...(claimId ? { claim: await hrClaim(req.params.teacherId, claimId) } : {}) });
+    return;
+  }
+  res.status(status).json(await hrClaim(req.params.teacherId, r.id));
+}
+
+// ── The school's limit (Settings → Medical claims) ──────────────────────────────────────────────────────────────────
+
+export async function getSchoolLimit(_req: Request, res: Response): Promise<void> {
+  res.json(await schoolLimitSetting());
+}
+
+export async function putSchoolLimit(req: Request, res: Response): Promise<void> {
+  const parsed = schoolLimitSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const problem = limitProblem(parsed.data);
+  if (problem) { res.status(400).json({ message: problem }); return; }
+  res.json({ limit: await saveSchoolLimit(await actorOf(req), { amountSen: parsed.data.amountSen, period: parsed.data.period as Period }) });
+}
+
+// ── HR's list and pickers ───────────────────────────────────────────────────────────────────────────────────────────
+
+const pick = (v: unknown, max = 40): string | null => (typeof v === 'string' && v && v.length <= max ? v : null);
+
+/** Most staff one list filter takes; more are dropped. */
+const MAX_STAFF_FILTER = 200;
+
+/** `?teacherId=a&teacherId=b` (or `a,b`): the id-sized strings, the first 200 — anything else is dropped, never refused (an address filter). */
+function pickIds(v: unknown): string[] {
+  const raw = (Array.isArray(v) ? v : v === undefined ? [] : [v]).flatMap(x => (typeof x === 'string' ? x.split(',') : []));
+  return [...new Set(raw.filter(x => pick(x) !== null))].slice(0, MAX_STAFF_FILTER);
+}
+
+export async function listClaims(req: Request, res: Response): Promise<void> {
+  const status = LIST_STATUSES.includes(req.query.status as ListStatus) ? req.query.status as ListStatus : 'TO_PAY';
+  const teacherIds = pickIds(req.query.teacherId);
+  res.json(await listMedicalClaims(req.user!, {
+    status, period: pick(req.query.period, 7), branchId: pick(req.query.branchId), teacherIds,
+  }));
+}
+
+export async function listStaffOptions(req: Request, res: Response): Promise<void> {
+  res.json(await claimStaffOptions(req.user!));
+}
+
+// ── One person (teamPay) ──────────────────────────────────────────────────────────────────────────────────────────────
+
+export async function getPersonClaims(req: Request, res: Response): Promise<void> {
+  const person = await personMedicalClaims(req.params.teacherId);
+  if (!person) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  res.json(person);
+}
+
+export async function getClaimRoom(req: Request, res: Response): Promise<void> {
+  const visitDate = req.query.visitDate;
+  if (!isRealDay(visitDate)) { res.status(400).json({ message: 'Add the date of visit.' }); return; }
+  res.json(await claimRoom(req.params.teacherId, visitDate, pick(req.query.claimId)));
+}
+
+export async function putOwnLimit(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const parsed = ownLimitSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  const problem = ownLimitProblem(parsed.data.amountSen);
+  if (problem) { res.status(400).json({ message: problem }); return; }
+  if (!(await saveOwnLimit(await actorOf(req), req.params.teacherId, parsed.data.amountSen))) {
+    res.status(404).json({ message: 'Teacher not found' });
+    return;
+  }
+  res.json({ ownLimitSen: parsed.data.amountSen });
+}
+
+/** Multipart (the form as `data`, receipts under `files`) or plain JSON; a refused save throws its uploads away. */
+export async function postClaim(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const files = filesOf(req);
+  const parsed = recordSchema.safeParse(formData(req));
+  if (!parsed.success) { discardUploads(files); badRequest(res, parsed.error); return; }
+  const actor = await actorOf(req);
+  const r = await keepFilesOnlyIfSaved(files, async () => {
+    const result = await recordClaim(actor, req.params.teacherId, parsed.data, files);
+    // A retry already saved keeps none of this send's files: the claim has the first send's.
+    return { status: result.ok && !result.replayed ? 'ok' : 'refused', result };
+  });
+  await answer(req, res, r.result, r.result.ok && r.result.replayed ? 200 : 201);
+}
+
+export async function patchClaim(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const files = filesOf(req);
+  const parsed = editSchema.safeParse(formData(req));
+  if (!parsed.success) { discardUploads(files); badRequest(res, parsed.error); return; }
+  const actor = await actorOf(req);
+  const r = await keepFilesOnlyIfSaved(files, async () => {
+    const result = await editClaim(actor, req.params.teacherId, req.params.claimId, parsed.data, files);
+    return { status: result.ok ? 'ok' : 'refused', result };
+  });
+  await answer(req, res, r.result);
+}
+
+export async function removeClaim(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const version = Number(req.query.version);
+  if (!Number.isInteger(version)) { res.status(400).json({ message: 'Close this claim to see the latest, then try again.' }); return; }
+  const r = await deleteClaim(await actorOf(req), req.params.teacherId, req.params.claimId, version);
+  if ('refusal' in r) { res.status(r.refusal.status).json({ message: r.refusal.message, code: r.refusal.code }); return; }
+  res.json({ ok: true });
+}
+
+export async function postPaid(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const parsed = paidSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  await answer(req, res, await markClaimPaid(await actorOf(req), req.params.teacherId, req.params.claimId, parsed.data));
+}
+
+export async function postNotPaid(req: Request, res: Response): Promise<void> {
+  if (refusedAsOwn(req, res)) return;
+  const parsed = notPaidSchema.safeParse(req.body);
+  if (!parsed.success) { badRequest(res, parsed.error); return; }
+  await answer(req, res, await markClaimNotPaid(await actorOf(req), req.params.teacherId, req.params.claimId, parsed.data));
+}
+
+export async function getClaimHistory(req: Request, res: Response): Promise<void> {
+  if (!(await isClaimOf(req.params.teacherId, req.params.claimId))) { res.status(404).json({ message: 'This claim is no longer there.' }); return; }
+  res.json(await claimHistory(req.params.teacherId, req.params.claimId));
+}
+
+/** A receipt, for a holder (the route's teamPay) or the person (ownTeacher): only one of this person's claims. */
+export async function getReceipt(req: Request, res: Response): Promise<void> {
+  const file = (await isClaimOf(req.params.teacherId, req.params.claimId)) ? await receiptOf(req.params.claimId, req.params.fileId) : null;
+  if (!file) { res.status(404).json({ message: 'File not found' }); return; }
+  // The stored name comes from the table, never from the address, so it can't point outside the folder.
+  sendPrivateFile(res, MEDICAL_CLAIM_FILES_DIR, file.fileName, file.mime);
+}
+
+// ── The staff member's own (ownTeacher) ─────────────────────────────────────────────────────────────────────────────
+
+export async function getMyClaims(req: Request, res: Response): Promise<void> {
+  res.json(await staffMedicalClaims(req.params.teacherId));
+}

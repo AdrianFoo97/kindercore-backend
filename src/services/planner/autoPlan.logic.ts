@@ -1,4 +1,4 @@
-import { placementProblems, branchTimeProblems, teacherProblems, teachersOn, overlaps, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
+import { DEFAULT_LESSON_MINUTES, clockText, placementFits, placementProblems, branchTimeProblems, subjectWindow, teacherProblems, teachersOn, overlaps, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from './rules.logic.js';
 
 // Operations Planner → "Auto-plan": plan a branch's week — exactly the
 // lessons each class has per week (Settings → Subjects), never more, spread
@@ -15,14 +15,14 @@ import { placementProblems, branchTimeProblems, teacherProblems, teachersOn, ove
 // and a run that uses them is never allowed to cost a lesson — if it leaves one unplaced, the week is planned
 // again without them and the one that places more is kept. What it couldn't meet comes back as codes.
 
-/** Lessons start on the half hour. */
-export const SLOT_MINUTES = 30;
+/** Lessons, tasks and lunch parts start on the quarter hour (BR-PLAN-112; ADR 0057). */
+export const SLOT_MINUTES = 15;
 /** Weekdays (0 = Monday) when a class has no days set. */
 export const DEFAULT_DAYS = [0, 1, 2, 3, 4];
 /** A class's hours when it has none set. */
 export const DEFAULT_START = 8 * 60;
 export const DEFAULT_END = 15 * 60;
-export const DEFAULT_LESSON_MINUTES = 60;
+export { DEFAULT_LESSON_MINUTES };
 /** Without time windows, every-teacher tasks (e.g. lunch) are staggered across this much of the middle of the day. */
 export const STAGGER_MINUTES = 120;
 
@@ -33,13 +33,17 @@ export interface ClassLoad {
   noSubjects: boolean;
 }
 
-export type UnplacedCode = 'NO_TEACHER_ALLOWED' | 'NO_FREE_TIME';
+/** SUBJECT_TIME: the subject's allowed time held no free place for it (ADR 0058). */
+export type UnplacedCode = 'NO_TEACHER_ALLOWED' | 'NO_FREE_TIME' | 'SUBJECT_TIME';
 /** A teacher's day where not every lunch part could be placed (ADR 0053): placed of parts, and the first rule in the way. */
 export interface LunchUnplaced { teacherId: string; teacherName: string; day: number; placed: number; parts: number; partMinutes: number; reason: string }
 export interface Unplaced { classId: string; className: string; subjectId: string; subjectName: string; missing: number; code: UnplacedCode; reason: string }
 
-/** Why a preferred day wasn't used, checked in this order (ADR 0048). */
-export type MissCode = 'CLASS_DAY_OFF' | 'BRANCH_CLOSED' | 'TIME_TAKEN' | 'NO_TEACHER_WORKS' | 'NO_TEACHER_FREE' | 'FOR_OTHER_LESSONS';
+/**
+ * Why a preferred day wasn't used, checked in this order (ADR 0048). SUBJECT_TIME (ADR 0058): the class's time that day
+ * inside the subject's allowed time is taken (or there is none), where TIME_TAKEN would be said without a window.
+ */
+export type MissCode = 'CLASS_DAY_OFF' | 'BRANCH_CLOSED' | 'SUBJECT_TIME' | 'TIME_TAKEN' | 'NO_TEACHER_WORKS' | 'NO_TEACHER_FREE' | 'FOR_OTHER_LESSONS';
 /** A class and subject that missed the class's preferred days (BR-PLAN-83, 84). */
 export interface MissedPreference {
   classId: string; className: string; subjectId: string; subjectName: string;
@@ -52,6 +56,8 @@ export interface MissedPreference {
   reasons: { day: number; code: MissCode }[];
   /** The lessons placed off the preferred days. */
   blockIds: string[];
+  /** The subject's allowed time, when it has one — the words of a SUBJECT_TIME reason name it (ADR 0058). */
+  allowedTime?: { start: number; end: number };
 }
 
 /** A class's preferred days for a subject that act: one to four (none, or all five, means any day — BR-PLAN-79). */
@@ -75,11 +81,33 @@ function seeded(seed: number) {
 /** A locked lesson Auto-plan completed: what it filled in. */
 export interface Completed { id: string; subjectId: string | null; teacherId: string | null; durationMinutes: number }
 
-interface Need { cls: PlanClass; subject: PlanSubject; duration: number; missing: number; teachers: PlanTeacher[]; days: number }
+interface Need {
+  cls: PlanClass; subject: PlanSubject; duration: number; missing: number; teachers: PlanTeacher[]; days: number;
+  /** A subject with an allowed time: how many starts its class still has free inside it (null = any time). */
+  room: number | null;
+}
 
 /** How many of the class's days at least one of these teachers works: the fewer, the sooner it must be placed. */
 const openDays = (cls: PlanClass, teachers: readonly PlanTeacher[]) =>
   (cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS).filter(d => teachers.some(t => !t.workDays.length || t.workDays.includes(d))).length;
+
+/** When in the day a lesson of this subject may be in this class: the class's hours inside the subject's allowed time (ADR 0058). */
+function lessonSpan(cls: PlanClass, subject: PlanSubject): { start: number; end: number } {
+  const w = subjectWindow(subject);
+  const start = cls.startMinute ?? DEFAULT_START, end = cls.endMinute ?? DEFAULT_END;
+  return w ? { start: Math.max(start, w.start), end: Math.min(end, w.end) } : { start, end };
+}
+
+/** Why the subject's allowed time left lessons unplaced (BR-PLAN-122): the class has no room in it, or nobody free then. */
+function subjectTimeReason(cls: PlanClass, subject: PlanSubject, duration: number): string {
+  const w = subjectWindow(subject)!;
+  const span = lessonSpan(cls, subject);
+  const window = `${clockText(w.start)}–${clockText(w.end)}`;
+  if (span.end - span.start < duration) {
+    return `${cls.name} runs ${clockText(cls.startMinute ?? DEFAULT_START)}–${clockText(cls.endMinute ?? DEFAULT_END)}, outside ${subject.name}’s ${window}.`;
+  }
+  return `${subject.name} is taught only ${window}, and no teacher who may teach it is free then.`;
+}
 
 /** Teachers who could ever take this lesson (branch, subject, class) — before time is considered. */
 function candidates(cls: PlanClass, subject: PlanSubject, branchId: string, ctx: PlanContext): PlanTeacher[] {
@@ -99,7 +127,8 @@ export function autoPlan(branchId: string, existing: PlanBlock[], ctx: PlanConte
   const anyPrefs = [...ctx.subjects.values()].some(s => s.branchId === branchId && [...ctx.classes.values()].some(c => c.branchId === branchId && activePreferredDays(s, c.id).length));
   // A preference never leaves a lesson unplaced that could have been placed without it (BR-PLAN-81).
   // Only lessons short of free time can gain from a run without them; "no teacher allowed" is the same in both.
-  if (!anyPrefs || !withPrefs.unplaced.some(u => u.code === 'NO_FREE_TIME')) return finish(withPrefs, null);
+  // (A lesson held to its allowed time is short of free time too.)
+  if (!anyPrefs || !withPrefs.unplaced.some(u => u.code === 'NO_FREE_TIME' || u.code === 'SUBJECT_TIME')) return finish(withPrefs, null);
   const without = planWeek(branchId, existing, ctx, opts, false);
   const short = (r: Run) => r.unplaced.reduce((n, u) => n + u.missing, 0);
   return short(without) < short(withPrefs) ? finish(without, 'FOR_OTHER_LESSONS') : finish(withPrefs, null);
@@ -146,16 +175,18 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     const classDays = cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS;
     if (!classDays.includes(day)) return 'CLASS_DAY_OFF';
     const duration = durationOf(subject);
-    const start = cls.startMinute ?? DEFAULT_START, end = cls.endMinute ?? DEFAULT_END;
+    const windowed = subjectWindow(subject) != null;
+    const { start, end } = lessonSpan(cls, subject);
     const at = (m: number): PlanBlock => ({ branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: null, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id });
     const starts: number[] = [];
     for (let m = start; m + duration <= end; m += SLOT_MINUTES) starts.push(m);
+    if (!starts.length && windowed) return 'SUBJECT_TIME';
     const open = starts.filter(m => !branchTimeProblems(at(m), ctx).length);
     if (!open.length) return 'BRANCH_CLOSED';
     const free = open.filter(m => !week.some(o => o.branchId === branchId && o.classroomId === cls.id && overlaps(o, at(m))));
-    if (!free.length) return 'TIME_TAKEN';
+    if (!free.length) return windowed ? 'SUBJECT_TIME' : 'TIME_TAKEN';
     if (!free.some(m => teachers.some(t => !teacherProblems(t, { ...at(m), teacherId: t.id }).length))) return 'NO_TEACHER_WORKS';
-    if (roomCode && free.some(m => teachers.some(t => !placementProblems({ ...at(m), teacherId: t.id }, week, ctx).length))) return roomCode;
+    if (roomCode && free.some(m => teachers.some(t => placementFits({ ...at(m), teacherId: t.id }, week, ctx)))) return roomCode;
     return 'NO_TEACHER_FREE';
   };
 
@@ -167,8 +198,8 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
   const placeOne = (cls: PlanClass, subject: PlanSubject, teachers: PlanTeacher[]): PlanBlock | null => {
     const duration = durationOf(subject);
     const days = cls.daysOfWeek.length ? [...cls.daysOfWeek].sort() : DEFAULT_DAYS;
-    const start = cls.startMinute ?? DEFAULT_START;
-    const end = cls.endMinute ?? DEFAULT_END;
+    // Only inside the subject's allowed time (ADR 0058) — placementProblems would refuse the rest anyway.
+    const { start, end } = lessonSpan(cls, subject);
     const lessonsOn = (d: number) => all().filter(b => b.classroomId === cls.id && b.subjectId === subject.id && b.dayOfWeek === d).length;
     const classMinutesOn = (d: number) => all().filter(b => b.classroomId === cls.id && b.dayOfWeek === d).reduce((s, b) => s + b.durationMinutes, 0);
     const preferred = usePrefs ? activePreferredDays(subject, cls.id) : [];
@@ -177,11 +208,13 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     const dayOrder = [...days].sort((a, b) => Number(preferred.includes(b)) - Number(preferred.includes(a)) || lessonsOn(a) - lessonsOn(b) || wantedByOthers(a) - wantedByOthers(b)
       || classMinutesOn(a) - classMinutesOn(b) || byRank(`day:${cls.id}:${a}`, `day:${cls.id}:${b}`) || a - b);
     const byLoad = [...teachers].sort((a, b) => realFirst(a, b) || minutesOf(a.id) - minutesOf(b.id) || byRank(`t:${a.id}`, `t:${b.id}`) || a.name.localeCompare(b.name));
+    // The week as it is (nothing is placed while looking), read once for every place tried.
+    const week = all();
     for (const day of dayOrder) {
       for (let m = start; m + duration <= end; m += SLOT_MINUTES) {
         for (const t of byLoad) {
           const block: PlanBlock = { branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id };
-          if (placementProblems(block, all(), ctx).length) continue;
+          if (!placementFits(block, week, ctx)) continue;
           // Off the preferred days: why each one not used to the full couldn't take it, as the week is now (ADR 0048).
           if (preferred.length && !preferred.includes(day)) {
             const why = whyMissed(cls, subject);
@@ -217,7 +250,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
       for (const teacherId of teacherOptions) {
         // Same start, but always the subject's own length — and only if that still fits every rule.
         const next: PlanBlock = { ...b, subjectId: s.id, teacherId, durationMinutes: durationOf(s) };
-        if (!placementProblems(next, others, ctx).length) { done = next; break; }
+        if (placementFits(next, others, ctx)) { done = next; break; }
       }
       if (done) break;
     }
@@ -254,13 +287,14 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
     const starts: number[] = [];
     for (let m = t.workStartMinute!; m + duration <= t.workEndMinute!; m += SLOT_MINUTES) starts.push(m);
     starts.sort((a, b) => Math.abs(a + duration / 2 - mid) - Math.abs(b + duration / 2 - mid) || a - b);
+    const week = all();
     for (const day of dayOrder) {
       // A teacher's parts of one task that day go apart when they can (two lunch parts back to back are one break).
       const mine = all().filter(b => b.taskId === task.id && b.dayOfWeek === day && teachersOn(b).includes(t.id));
       const touches = (m: number) => mine.some(b => m <= b.startMinute + b.durationMinutes && b.startMinute <= m + duration);
       for (const m of [...starts.filter(x => !touches(x)), ...starts.filter(touches)]) {
         const block: PlanBlock = { branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: null, taskId: task.id, classroomId: null };
-        if (!placementProblems(block, all(), ctx).length) return block;
+        if (placementFits(block, week, ctx)) return block;
       }
     }
     return null;
@@ -288,11 +322,11 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
         }
         if (have() < parts) {
           const probe: PlanBlock = { branchId, dayOfWeek: day, startMinute: t.workStartMinute!, durationMinutes: partMinutes, teacherId: t.id, assignedTeacherIds: [], subjectId: null, taskId: lunchTask.id, classroomId: null };
-          // Try every 15 minutes in the lunch times: one reason everywhere is worth saying; mixed reasons mean no free time.
+          // Try every start in the lunch times: one reason everywhere is worth saying; mixed reasons mean no free time.
           const windows = lunchTask.windows?.length ? lunchTask.windows : [{ start: t.workStartMinute!, end: t.workEndMinute! }];
           const reasons = new Set<string>();
           for (const w of windows) {
-            for (let m = Math.max(w.start, t.workStartMinute!); m + partMinutes <= Math.min(w.end, t.workEndMinute!); m += 15) {
+            for (let m = Math.max(w.start, t.workStartMinute!); m + partMinutes <= Math.min(w.end, t.workEndMinute!); m += SLOT_MINUTES) {
               const r = placementProblems({ ...probe, startMinute: m }, all(), ctx)[0];
               if (r) reasons.add(r);
             }
@@ -331,6 +365,18 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
   }
 
   // ── 3. The lessons each class still needs ──
+  /** Starts (each day, each quarter hour) where a lesson of `subject` would find `cls` free inside its allowed time. */
+  const freeStarts = (cls: PlanClass, subject: PlanSubject, duration: number) => {
+    const { start, end } = lessonSpan(cls, subject);
+    const week = all().filter(b => b.branchId === branchId && b.classroomId === cls.id);
+    let n = 0;
+    for (const day of cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS) {
+      for (let m = start; m + duration <= end; m += SLOT_MINUTES) {
+        if (!week.some(o => overlaps(o, { dayOfWeek: day, startMinute: m, durationMinutes: duration }))) n += 1;
+      }
+    }
+    return n;
+  };
   const needs: Need[] = [];
   for (const cls of [...ctx.classes.values()].filter(c => c.branchId === branchId)) {
     for (const subject of [...ctx.subjects.values()].filter(s => s.branchId === branchId)) {
@@ -339,13 +385,30 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
       const have = countIn(cls.id, subject.id);
       if (have >= wanted) continue;
       const teachers = candidates(cls, subject, branchId, ctx);
-      needs.push({ cls, subject, duration: subject.defaultDuration ?? DEFAULT_LESSON_MINUTES, missing: wanted - have, teachers, days: openDays(cls, teachers) });
+      const duration = durationOf(subject);
+      needs.push({ cls, subject, duration, missing: wanted - have, teachers, days: openDays(cls, teachers), room: subjectWindow(subject) ? freeStarts(cls, subject, duration) : null });
     }
   }
-  // Hardest first: the fewest teachers who could take it, then the fewest days it could go on (so a lesson whose
-  // teachers work one day gets that day before one that could go elsewhere, AC-PLAN-105), then the most lessons to place.
-  needs.sort((a, b) => a.teachers.length - b.teachers.length || a.days - b.days || b.missing - a.missing
+  // Hardest first: a subject held to an allowed time, the least room left in it first (ADR 0058 — else lessons that may
+  // go any time take its few hours first); then the fewest teachers who could take it, then the fewest days it could go
+  // on (so a lesson whose teachers work one day gets that day before one that could go elsewhere, AC-PLAN-105), then the
+  // most lessons to place.
+  const roomOf = (n: Need) => n.room ?? Number.MAX_SAFE_INTEGER;
+  needs.sort((a, b) => roomOf(a) - roomOf(b) || a.teachers.length - b.teachers.length || a.days - b.days || b.missing - a.missing
     || byRank(`n:${a.cls.id}:${a.subject.id}`, `n:${b.cls.id}:${b.subject.id}`) || a.cls.name.localeCompare(b.cls.name) || a.subject.name.localeCompare(b.subject.name));
+
+  /** Whether one more lesson would have had a place if the subject could go any time — only then is its allowed time the reason (BR-PLAN-122). */
+  const fitsWithoutWindow = (cls: PlanClass, subject: PlanSubject, teachers: PlanTeacher[]) => {
+    const anyTime = { ...ctx, subjects: new Map(ctx.subjects).set(subject.id, { ...subject, allowedStartMinute: null, allowedEndMinute: null }) };
+    const duration = durationOf(subject), week = all();
+    const start = cls.startMinute ?? DEFAULT_START, end = cls.endMinute ?? DEFAULT_END;
+    return (cls.daysOfWeek.length ? cls.daysOfWeek : DEFAULT_DAYS).some(day => {
+      for (let m = start; m + duration <= end; m += SLOT_MINUTES) {
+        if (teachers.some(t => placementFits({ branchId, dayOfWeek: day, startMinute: m, durationMinutes: duration, teacherId: t.id, assignedTeacherIds: [], subjectId: subject.id, taskId: null, classroomId: cls.id }, week, anyTime))) return true;
+      }
+      return false;
+    });
+  };
 
   for (const need of needs) {
     const { cls, subject, duration } = need;
@@ -361,7 +424,10 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
       left -= 1;
     }
     if (left > 0) {
-      unplaced.push({ classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: left, code: 'NO_FREE_TIME', reason: 'No free time when an allowed teacher is working and the class is free.' });
+      const base = { classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, missing: left };
+      unplaced.push(subjectWindow(subject) && fitsWithoutWindow(cls, subject, need.teachers)
+        ? { ...base, code: 'SUBJECT_TIME', reason: subjectTimeReason(cls, subject, duration) }
+        : { ...base, code: 'NO_FREE_TIME', reason: 'No free time when an allowed teacher is working and the class is free.' });
     }
   }
   const subjectsOf = (cls: PlanClass) => branchSubjects.filter(s => (s.classLessons[cls.id] ?? 0) > 0);
@@ -405,6 +471,7 @@ function planWeek(branchId: string, existing: PlanBlock[], ctx: PlanContext, opt
         out.push({
           classId: cls.id, className: cls.name, subjectId: subject.id, subjectName: subject.name, lessons, preferred,
           used: [...new Set(shown.map(b => b.dayOfWeek))].sort((a, b) => a - b), reasons, blockIds: shown.map(b => b.id).filter((id): id is string => !!id),
+          ...(subjectWindow(subject) ? { allowedTime: subjectWindow(subject)! } : {}),
         });
       }
     }

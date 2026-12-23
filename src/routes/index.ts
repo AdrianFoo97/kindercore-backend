@@ -55,6 +55,7 @@ import { appraisalSchedulesRouter } from './appraisal-schedules.routes.js';
 import { staffTimetableRouter } from './staff-timetable.routes.js';
 import { personalTasksRouter } from './personalTasks.routes.js';
 import { payPoolsRouter } from './pay-pools.routes.js';
+import { medicalClaimsRouter } from './medicalClaims.routes.js';
 
 export const router = Router();
 
@@ -118,3 +119,4 @@ router.use('/', appraisalSchedulesRouter);
 router.use('/', staffTimetableRouter);
 router.use('/', personalTasksRouter);
 router.use('/', payPoolsRouter);
+router.use('/', medicalClaimsRouter);

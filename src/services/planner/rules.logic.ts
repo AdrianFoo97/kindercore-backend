@@ -42,6 +42,9 @@ export interface PlanSubject {
   maxPerDay?: number | null;
   /** Each class's preferred days (0 = Monday): Auto-plan tries them first; never a rule (ADR 0048). */
   classPreferredDays?: Record<string, number[]>;
+  /** Its allowed time (ADR 0058): one window, every class and day, minutes from midnight; both null / absent = any time. */
+  allowedStartMinute?: number | null;
+  allowedEndMinute?: number | null;
 }
 
 export interface PlanBlock {
@@ -116,12 +119,29 @@ export const teachersOn = (b: Pick<PlanBlock, 'teacherId' | 'assignedTeacherIds'
 export const overlaps = (a: Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>, b: Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>) =>
   a.dayOfWeek === b.dayOfWeek && a.startMinute < b.startMinute + b.durationMinutes && b.startMinute < a.startMinute + a.durationMinutes;
 
+type AtOnceBlock = Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes' | 'teacherId' | 'assignedTeacherIds'>;
+
+/**
+ * The most PEOPLE on `others` at one moment during `b` (same day; BR-PLAN-11 — a block with teachers added counts each).
+ * "N at the same time" is at one moment, so a chain (12:00, 12:45, 1:30 for an hour each) is 2 at once, never 3. The
+ * count only rises where one starts, so `b`'s start and each start inside it are the moments to check. The browser's
+ * copy: taskRules.ts `mostAtOnce`.
+ */
+export function mostAtOnce(b: Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes'>, others: AtOnceBlock[]): number {
+  const during = others.filter(o => overlaps(o, b));
+  const moments = [b.startMinute, ...during.map(o => o.startMinute).filter(m => m > b.startMinute)];
+  return Math.max(0, ...moments.map(m => during
+    .filter(o => o.startMinute <= m && m < o.startMinute + o.durationMinutes)
+    .reduce((people, o) => people + teachersOn(o).length, 0)));
+}
+
 /** 60 → "1 h", 90 → "1 h 30 min", 30 → "30 min". */
 const length = (m: number) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} h` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
 
 const DAY = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 /** "9 AM", "2:30 PM" — how people read a time. */
-const time = (m: number) => { const h = Math.floor(m / 60), mm = m % 60, h12 = h % 12 === 0 ? 12 : h % 12; return `${h12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+const time = (m: number) => { const h = Math.floor(m / 60), mm = m % 60, h12 = h % 12 === 0 ? 12 : h % 12; return `${h12}${mm ? `:${String(mm).padStart(2, '0')}` : ''} ${h < 12 || h === 24 ? 'AM' : 'PM'}`; }; // 1440 = midnight at the day's end: "12 AM"
+export { time as clockText };
 
 export const NO_HOURS = (name: string) => `${name} has no working hours set.`;
 /** The lunch break everyone gets unless their own is set (Settings → Operations → Working day). */
@@ -138,6 +158,10 @@ export const MAX_TIME_WINDOWS = 5;
 export const MAX_AT_ONCE = 50;
 /** A subject can be allowed at most this many times a day in one class. */
 export const MAX_LESSONS_PER_DAY = 6;
+/** A block placed is at least this long (BR-PLAN-113; ADR 0057) — a placing rule, so nothing already planned is marked. */
+export const MIN_BLOCK_MINUTES = 15;
+/** A lesson's or a task's length: at most this (BR-PLAN-113). */
+export const MAX_BLOCK_MINUTES = 240;
 /** A task that doesn't count as working time (e.g. a lunch break) doesn't use up the teacher's hours. */
 const isBreak = (b: PlanBlock, ctx: PlanContext) => !!b.taskId && ctx.tasks?.get(b.taskId)?.usesWorkTime === false;
 const dayList = (days: number[]) => days.map(d => (DAY[d] ?? '').slice(0, 3)).join(', ');
@@ -236,9 +260,16 @@ export function deletedTaskIn(week: PlanBlock[], ctx: PlanContext): string | nul
   return b ? `${DAY[b.dayOfWeek] ?? ''} ${time(b.startMinute)}: That task no longer exists.` : null;
 }
 
+type Rule = (b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean }) => string[];
+/** The block's own rules, in the order their words are said. */
+const BLOCK_RULES: Rule[] = [
+  (b, _o, ctx) => eligibilityProblems(b, ctx), (b, o, ctx, opts) => clashProblems(b, o, ctx, opts), (b, o, ctx) => lunchProblems(b, o, ctx),
+  (b, o, ctx) => lessonCountProblems(b, o, ctx), (b, o, ctx) => taskProblems(b, o, ctx),
+];
+
 /** Everything wrong with a block, in plain words. [] = it can go in. */
 export function blockProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] {
-  return [...eligibilityProblems(b, ctx), ...clashProblems(b, others, ctx, opts), ...lunchProblems(b, others, ctx), ...lessonCountProblems(b, others, ctx), ...taskProblems(b, others, ctx)];
+  return BLOCK_RULES.flatMap(rule => rule(b, others, ctx, opts));
 }
 
 /** A task only on its days, and no more often than its times a week (per teacher, or for the branch). */
@@ -251,10 +282,10 @@ export function taskProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext
   if (windows.length && !windows.some(w => b.startMinute >= w.start && b.startMinute + b.durationMinutes <= w.end)) {
     return [`${task.name} is only between ${windows.map(w => `${time(w.start)}–${time(w.end)}`).join(' or ')}.`];
   }
-  // At the same time: at most `maxAtOnce` of it at once at this branch (e.g. 2 teachers on lunch).
+  // At the same time: at most `maxAtOnce` people on it at one moment at this branch (e.g. 2 teachers on lunch).
   if (task.maxAtOnce) {
-    const atOnce = others.filter(o => !sameBlock(o, b) && o.taskId === task.id && o.branchId === b.branchId && overlaps(o, b)).length;
-    if (atOnce >= task.maxAtOnce) return [`Only ${task.maxAtOnce} can have ${task.name} at the same time.`];
+    const atOnce = mostAtOnce(b, others.filter(o => !sameBlock(o, b) && o.taskId === task.id && o.branchId === b.branchId));
+    if (atOnce + teachersOn(b).length > task.maxAtOnce) return [`Only ${task.maxAtOnce} can have ${task.name} at the same time.`];
   }
   // How often: `timesPerDay` (blank = once) on `timesPerWeek` days a week (blank = every allowed day). Neither set = any number.
   // The lunch task's own counts are ignored: each teacher's parts are its blocks (ADR 0053; lunchPartProblems).
@@ -393,10 +424,101 @@ export const lunchPlacementProblems = (b: PlanBlock, others: PlanBlock[], ctx: P
   [...lunchPartProblems(b, others, ctx), ...lunchFitProblems(b, others, ctx)];
 
 /**
- * Everything wrong with PLACING or MOVING this block: every rule of `blockProblems`, plus the lunch placement rules.
- * Use it wherever a block is written (one block, a swap, undo / redo's touched blocks, Auto-plan); never for blocks
- * already in the week (loading, whole-week replace, copy-week, publish), which keep `blockProblems` (ADR 0053).
+ * Everything wrong with PLACING or MOVING this block: every rule of `blockProblems`, plus the placing rules — the
+ * subject's allowed time (ADR 0058), the shortest block (ADR 0057) and lunch (ADR 0053).
+ * Use it wherever a block is placed or moved (one block, a swap, a bulk change, Auto-plan); never for blocks already in
+ * the week (loading, whole-week replace, undo / redo's `restore`, publish), which keep `blockProblems`.
  */
 export function placementProblems(b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] {
-  return [...blockProblems(b, others, ctx, opts), ...lunchPlacementProblems(b, others, ctx)];
+  return PLACEMENT_RULES.flatMap(rule => rule(b, others, ctx, opts));
 }
+const PLACEMENT_RULES: Rule[] = [
+  ...BLOCK_RULES, (b, _o, ctx) => subjectTimeProblems(b, ctx), (b, _o, ctx) => blockLengthProblems(b, ctx), (b, o, ctx) => lunchPlacementProblems(b, o, ctx),
+];
+
+/**
+ * `placementProblems(…)` is empty — the same rules, stopping at the first that refuses. Auto-plan tries thousands of
+ * places and only asks "does it fit?", so it skips the rest (ADR 0057: 15-minute steps made it try more).
+ */
+export const placementFits = (b: PlanBlock, others: PlanBlock[], ctx: PlanContext): boolean =>
+  PLACEMENT_RULES.every(rule => rule(b, others, ctx, {}).length === 0);
+
+/**
+ * An edit that keeps the block's place but gives it another subject (a subject dropped on a block): the block's own
+ * rules, plus the new subject's allowed time — a lesson never gets a subject outside its window (ADR 0058).
+ */
+export const resubjectProblems = (b: PlanBlock, others: PlanBlock[], ctx: PlanContext, opts: { sameBranchToo?: boolean } = {}): string[] =>
+  [...blockProblems(b, others, ctx, opts), ...subjectTimeProblems(b, ctx)];
+
+/** A block placed is at least MIN_BLOCK_MINUTES long; the lunch task's parts keep HR's split (ADR 0053, 0057). */
+export function blockLengthProblems(b: Pick<PlanBlock, 'durationMinutes' | 'taskId'>, ctx: Pick<PlanContext, 'lunchTaskId'>): string[] {
+  if (b.durationMinutes >= MIN_BLOCK_MINUTES || (b.taskId != null && b.taskId === ctx.lunchTaskId)) return [];
+  return [`A block is at least ${MIN_BLOCK_MINUTES} min long.`];
+}
+
+// ── A subject's allowed time (FB-135; ADR 0058) ─────────────────────────────────────────────────────────────────────
+// A placing rule (placementProblems) — refused wherever a lesson is placed, moved or given the subject — and a broken
+// rule for lessons already outside it: never moved, but Publish, Schedule and Copy week refuse them (outsideSubjectTime).
+
+/** A lesson's length when its subject has none set — Auto-plan's too. */
+export const DEFAULT_LESSON_MINUTES = 60;
+
+/** The subject's allowed time, or null when it may be taught at any time. */
+export function subjectWindow(s: Pick<PlanSubject, 'allowedStartMinute' | 'allowedEndMinute'> | null | undefined): { start: number; end: number } | null {
+  return s && s.allowedStartMinute != null && s.allowedEndMinute != null ? { start: s.allowedStartMinute, end: s.allowedEndMinute } : null;
+}
+
+/** "Music is taught only 8 AM–10 AM." — word for word in the browser (plannerRules.ts `subjectTimeProblem`). */
+export const subjectTimeText = (name: string, w: { start: number; end: number }) => `${name} is taught only ${time(w.start)}–${time(w.end)}.`;
+
+/** A lesson (a subject, no task) starts and ends inside its subject's allowed time — with a teacher and class or without. */
+export function subjectTimeProblems(b: Pick<PlanBlock, 'subjectId' | 'taskId' | 'startMinute' | 'durationMinutes'>, ctx: Pick<PlanContext, 'subjects'>): string[] {
+  if (!b.subjectId || b.taskId) return [];
+  const subject = ctx.subjects.get(b.subjectId);
+  const w = subjectWindow(subject);
+  if (!subject || !w) return [];
+  return b.startMinute < w.start || b.startMinute + b.durationMinutes > w.end ? [subjectTimeText(subject.name, w)] : [];
+}
+
+/**
+ * What's wrong with a subject's allowed time as it would be saved — both times or neither, the end after the start, and
+ * room for one lesson (its length, else DEFAULT_LESSON_MINUTES) — or null. Refused, never clamped (BR-PLAN-120). The
+ * browser says the same (pages/planner/subjectPeriod.ts).
+ */
+export function subjectWindowProblem(start: number | null, end: number | null, lessonMinutes: number | null): string | null {
+  if (start == null && end == null) return null;
+  if (start == null || end == null) return 'Set both the start and the end time.';
+  if (end <= start) return 'End after the start time.';
+  const lesson = lessonMinutes ?? DEFAULT_LESSON_MINUTES;
+  return end - start < lesson ? `The allowed time is shorter than one lesson (${length(lesson)}).` : null;
+}
+
+/** Lessons of a week outside their subject's allowed time: how many, which subjects, and the first (day, time, then class). */
+export interface OutsideSubjectTime {
+  count: number;
+  subjectIds: string[];
+  first: { dayOfWeek: number; startMinute: number; classroomId: string | null; subjectId: string } | null;
+}
+
+type WeekLesson = Pick<PlanBlock, 'dayOfWeek' | 'startMinute' | 'durationMinutes' | 'subjectId' | 'taskId' | 'classroomId'>;
+
+export function outsideSubjectTime(week: WeekLesson[], ctx: Pick<PlanContext, 'subjects' | 'classes'>): OutsideSubjectTime {
+  const outside = week.filter(b => subjectTimeProblems(b, ctx).length > 0);
+  const className = (b: WeekLesson) => (b.classroomId ? ctx.classes.get(b.classroomId)?.name ?? '' : '');
+  const first = [...outside].sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.startMinute - b.startMinute || className(a).localeCompare(className(b)))[0];
+  return {
+    count: outside.length,
+    subjectIds: [...new Set(outside.map(b => b.subjectId!))],
+    first: first ? { dayOfWeek: first.dayOfWeek, startMinute: first.startMinute, classroomId: first.classroomId, subjectId: first.subjectId! } : null,
+  };
+}
+
+/** The refusal in words: "3 Music lessons are outside their allowed time — move them to publish." (`to`: what waits). */
+export function outsideSubjectTimeMessage(r: OutsideSubjectTime, ctx: Pick<PlanContext, 'subjects'>, to: string): string {
+  const one = r.subjectIds.length === 1 ? ctx.subjects.get(r.subjectIds[0])?.name : undefined;
+  const lessons = `${r.count} ${one ? `${one} ` : ''}${r.count === 1 ? 'lesson is' : 'lessons are'}`;
+  return `${lessons} outside ${r.count === 1 ? 'its' : 'their'} allowed time — move ${r.count === 1 ? 'it' : 'them'} to ${to}.`;
+}
+
+/** The 409 code for a timetable or week holding lessons outside their subject's allowed time (ADR 0058). */
+export const OUTSIDE_SUBJECT_TIME = 'OUTSIDE_SUBJECT_TIME';

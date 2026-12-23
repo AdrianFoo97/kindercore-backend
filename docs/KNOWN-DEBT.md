@@ -292,6 +292,23 @@ Upcoming and Past aren't per year: Past is every past and cancelled event, newes
 year. **Fix direction:** bound each view in SQL (Upcoming by status and last day, Year by first day, Past by year with a
 server page), keeping the tracker's `status <> 'PLANNING'` filter at the source (ADR 0026).
 
+### The Benefits & Perks "Medical benefit" card still shows RM 50 / quarter
+BR-MED-31 (`requirements/medical-claims.md`) isn't built. The card comes from `medicalQuarterlyAllowance: 50` in
+`kindercore-frontend/src/pages/TeacherCompensationPage.tsx`, shown by `pages/teacherPay/benefits/benefitsCatalog.ts` (and the
+legacy Benefits page) as locked until an appraisal score is reached. It matches no setting, so staff can see one figure there
+and their real limit on Medical claims. Those pages are ones the user said never to edit, so the fix waits on the user's OK.
+Staff reach their claims from the Pay hub's third row and the two medical-claim bells. **Fix direction (with the user's OK):**
+the card reads the person's limit and period from `GET /api/teachers/:teacherId/medical-claims`, drops the appraisal lock and
+links to Medical claims; until then it should show no amount (ADR 0059).
+
+### Medical claims and their receipts are never removed
+BR-MED-30 (kept 7 years after the end of the year a claim was paid, then removed with its receipts and history ⚠ to confirm
+with the accountant) isn't built. Claims, `MedicalClaimFile` rows and the files in `privateFolder('medical-claims')` stay
+forever; only a deleted claim's receipts are removed (after its commit). **Fix direction:** an hourly or daily job started in
+`server.ts`, like `endRequestFiles` (ADR 0054): pick claims paid in a year that ended over 7 years ago, delete each claim, its
+file rows and history in one statement re-checked against the cut-off, then the files, taking the folder as an argument so
+tests can't touch a real one (SECURITY.md).
+
 ### Leaving a settings page can lose unsaved changes without asking
 On every settings page, the Settings side menu, the top menu and the browser's or phone's own Back leave without asking:
 `App.tsx` uses `BrowserRouter`, and React Router's `useBlocker` needs a data router. What does ask differs by page (checked

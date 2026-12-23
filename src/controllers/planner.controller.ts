@@ -20,9 +20,9 @@ import { copyBranch, readBranches } from '../services/branches.service.js';
 import { WeekClashError, idList, applyBlockChanges, checkBlock, movesBlock, replaceBranchWeek, runAutoPlan, swapBlocks, toPlanBlock, weekBlocks, type BlockData } from '../services/planner/planner.service.js';
 import { activateDueTimetables, lastActionOf, publishTimetable as publishTimetableNow, unpublishTimetable as unpublishTimetableNow, type ActionBy } from '../services/planner/publishing.service.js';
 import { nameOf } from '../services/userNames.service.js';
-import { MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES } from '../services/planner/rules.logic.js';
+import { DEFAULT_LESSON_MINUTES, MAX_BLOCK_MINUTES, MAX_LESSONS_PER_DAY, MAX_LUNCH_MINUTES, MIN_BLOCK_MINUTES, OUTSIDE_SUBJECT_TIME, outsideSubjectTime, outsideSubjectTimeMessage, subjectWindowProblem } from '../services/planner/rules.logic.js';
 import { MAX_LUNCH_PARTS, lunchPartsProblem, lunchPlanOf } from '../services/planner/lunchParts.logic.js';
-import { defaultLunchMinutes } from '../services/planner/planner.service.js';
+import { defaultLunchMinutes, planContext } from '../services/planner/planner.service.js';
 import { overlaps, teachersOn } from '../services/planner/rules.logic.js';
 import { savedFingerprint, weekFingerprint } from '../services/planner/workingCopyMatch.logic.js';
 
@@ -407,15 +407,22 @@ const preferredDaysSchema = z.record(z.string().min(1).max(36),
   z.array(z.number().int().min(0).max(4)).max(5).refine(days => new Set(days).size === days.length, 'Each day once.'))
   .refine(m => Object.keys(m).length <= MAX_PREFERRED_CLASSES, `At most ${MAX_PREFERRED_CLASSES} classes.`);
 
+/** A time of day, minutes from midnight (1440 = midnight at the day's end). */
+const minuteOfDay = z.number().int().min(0).max(1440);
+
 const createSubjectSchema = z.object({
   name: z.string().min(1),
   branchId: z.string().min(1).max(36).nullable().optional(),
   color: z.string().min(1).max(7),
   lessonsPerWeek: z.number().int().positive().optional(),
-  defaultDuration: z.number().int().min(15).optional(),
+  // A lesson is 15 min to 4 h (BR-PLAN-113; ADR 0057).
+  defaultDuration: z.number().int().min(MIN_BLOCK_MINUTES).max(MAX_BLOCK_MINUTES).optional(),
   classLessons: z.record(z.string(), z.number().int().min(0)).optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
   classPreferredDays: preferredDaysSchema.nullable().optional(),
+  // Its allowed time (ADR 0058): both or neither, checked with the lesson length below.
+  allowedStartMinute: minuteOfDay.nullable().optional(),
+  allowedEndMinute: minuteOfDay.nullable().optional(),
 });
 
 export async function createSubject(req: Request, res: Response): Promise<void> {
@@ -424,8 +431,12 @@ export async function createSubject(req: Request, res: Response): Promise<void> 
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
+  const defaultDuration = parsed.data.defaultDuration ?? DEFAULT_LESSON_MINUTES;
+  const allowedStartMinute = parsed.data.allowedStartMinute ?? null, allowedEndMinute = parsed.data.allowedEndMinute ?? null;
+  const windowProblem = subjectWindowProblem(allowedStartMinute, allowedEndMinute, defaultDuration);
+  if (windowProblem) { res.status(400).json({ message: windowProblem }); return; }
   const id = randomUUID();
-  await db.insert(subjects).values({ id, name: parsed.data.name, color: parsed.data.color, lessonsPerWeek: parsed.data.lessonsPerWeek ?? null, defaultDuration: parsed.data.defaultDuration ?? 60, classLessons: parsed.data.classLessons ?? null, maxPerDay: parsed.data.maxPerDay ?? null, classPreferredDays: cleanPreferredDays(parsed.data.classPreferredDays), branchId: parsed.data.branchId ?? null, createdAt: new Date() });
+  await db.insert(subjects).values({ id, name: parsed.data.name, color: parsed.data.color, lessonsPerWeek: parsed.data.lessonsPerWeek ?? null, defaultDuration, classLessons: parsed.data.classLessons ?? null, maxPerDay: parsed.data.maxPerDay ?? null, classPreferredDays: cleanPreferredDays(parsed.data.classPreferredDays), allowedStartMinute, allowedEndMinute, branchId: parsed.data.branchId ?? null, createdAt: new Date() });
   const [created] = await db.select().from(subjects).where(eq(subjects.id, id));
   res.status(201).json(created);
 }
@@ -435,10 +446,13 @@ const updateSubjectSchema = z.object({
   branchId: z.string().min(1).max(36).nullable().optional(),
   color: z.string().min(1).max(7).optional(),
   lessonsPerWeek: z.number().int().positive().nullable().optional(),
-  defaultDuration: z.number().int().min(15).nullable().optional(),
+  // Up to MAX_BLOCK_MINUTES — a longer length saved before stays saveable as it is (BR-PLAN-114), checked below.
+  defaultDuration: z.number().int().min(MIN_BLOCK_MINUTES).max(24 * 60).nullable().optional(),
   classLessons: z.record(z.string(), z.number().int().min(0)).nullable().optional(),
   maxPerDay: z.number().int().min(1).max(MAX_LESSONS_PER_DAY).nullable().optional(),
   classPreferredDays: preferredDaysSchema.nullable().optional(),
+  allowedStartMinute: minuteOfDay.nullable().optional(),
+  allowedEndMinute: minuteOfDay.nullable().optional(),
 });
 
 export async function updateSubject(req: Request, res: Response): Promise<void> {
@@ -450,6 +464,16 @@ export async function updateSubject(req: Request, res: Response): Promise<void> 
   }
   const [existing] = await db.select().from(subjects).where(eq(subjects.id, id));
   if (!existing) { res.status(404).json({ message: 'Subject not found' }); return; }
+
+  const d = parsed.data;
+  if (d.defaultDuration != null && d.defaultDuration > MAX_BLOCK_MINUTES && d.defaultDuration !== existing.defaultDuration) {
+    res.status(400).json({ message: `A lesson is at most ${MAX_BLOCK_MINUTES / 60} h.` }); return;
+  }
+  // The allowed time as it would be saved, against the lesson length as it would be — a longer lesson that no longer
+  // fits the window is refused too (BR-PLAN-120).
+  const pick = <K extends 'allowedStartMinute' | 'allowedEndMinute' | 'defaultDuration'>(k: K) => (d[k] !== undefined ? d[k] ?? null : existing[k]);
+  const windowProblem = subjectWindowProblem(pick('allowedStartMinute'), pick('allowedEndMinute'), pick('defaultDuration'));
+  if (windowProblem) { res.status(400).json({ message: windowProblem }); return; }
 
   // Preferred days are saved tidied; left out of the save, they stay as they were (an older page never sends them).
   const { classPreferredDays, ...rest } = parsed.data;
@@ -679,8 +703,12 @@ export async function updateBlock(req: Request, res: Response): Promise<void> {
     if (d[k] !== undefined) (merged as Record<string, unknown>)[k] = d[k];
   }
   if (d.assignedTeacherIds !== undefined) merged.assignedTeacherIds = d.assignedTeacherIds ?? [];
-  // Only notes or the lock changing: it isn't placed anew, so the lunch placement rules don't apply (ADR 0053).
-  const problems = await checkBlock(merged, existing.weekDate, { sameBranchToo: !d.skipConflictCheck, placing: movesBlock(toPlanBlock(existing), merged) });
+  // Only notes or the lock changing: it isn't placed anew, so the lunch placement rules don't apply (ADR 0053); a new
+  // subject on it still answers to that subject's allowed time (ADR 0058).
+  const was = toPlanBlock(existing);
+  const problems = await checkBlock(merged, existing.weekDate, {
+    sameBranchToo: !d.skipConflictCheck, placing: movesBlock(was, merged), subjectChanged: (was.subjectId ?? null) !== (merged.subjectId ?? null),
+  });
   if (problems.length) { refuse(res, problems); return; }
 
   const { skipConflictCheck, ...updateData } = parsed.data;
@@ -766,6 +794,9 @@ export async function copyWeek(req: Request, res: Response): Promise<void> {
   // Never copy blocks onto someone who isn't planned (BR-PLAN-62).
   const off = await notPlannedOn(sourceBlocks);
   if (off) { res.status(409).json(notPlannedBody(off)); return; }
+  // …nor lessons outside their subject's allowed time: copying places them anew (BR-PLAN-118; ADR 0058).
+  const outside = await outsideSubjectTimeRefusal(sourceBlocks, 'copy the week');
+  if (outside) { res.status(409).json(outside); return; }
 
   const now = new Date();
   const newBlocks = sourceBlocks.map((block) => ({
@@ -1040,9 +1071,23 @@ export async function publishTimetable(req: Request, res: Response): Promise<voi
   // Staff never get a timetable with blocks on someone who isn't planned (left, position unticked) — BR-PLAN-63.
   const off = saved ? await notPlannedOn(blocksOf(saved.blocks)) : null;
   if (off) { res.status(409).json(notPlannedBody(off)); return; }
+  // …nor one with lessons outside their subject's allowed time (BR-PLAN-121 (3); ADR 0058).
+  const outside = saved ? await outsideSubjectTimeRefusal(blocksOf(saved.blocks) as BlockData[], parsed.data.at ? 'schedule' : 'publish') : null;
+  if (outside) { res.status(409).json(outside); return; }
   const r = await publishTimetableNow(req.params.id, parsed.data.at ? new Date(parsed.data.at) : null, await actionBy(req));
   if (!r) { res.status(404).json({ message: 'That timetable isn’t there any more.' }); return; }
   res.json({ id: req.params.id, ...r });
+}
+
+/**
+ * The 409 body when lessons of `blocks` are outside their subject's allowed time — how many, of which subjects (the
+ * screen names the subject when there is one), and the first (earliest day, then time, then class) for "Go to the
+ * first" — or null (ADR 0058). `to`: what they stop, in the message.
+ */
+async function outsideSubjectTimeRefusal(blocks: Pick<BlockData, 'dayOfWeek' | 'startMinute' | 'durationMinutes' | 'subjectId' | 'taskId' | 'classroomId'>[], to: string) {
+  const ctx = await planContext();
+  const r = outsideSubjectTime(blocks.map(b => ({ ...b, subjectId: b.subjectId ?? null, taskId: b.taskId ?? null, classroomId: b.classroomId ?? null })), ctx);
+  return r.count ? { code: OUTSIDE_SUBJECT_TIME, count: r.count, subjectIds: r.subjectIds, first: r.first, message: outsideSubjectTimeMessage(r, ctx, to) } : null;
 }
 
 /** The signed-in person, as a timetable records who published it (BR-PLAN-59). */

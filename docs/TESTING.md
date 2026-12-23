@@ -876,3 +876,19 @@ The batch of 2026-12-22 (one test round; ADR 0047, FB-116, FB-124, FB-127, FB-10
   person page's 500 "Couldn't load" + Retry (the page retries 3 times with back-off, ~7 s in jsdom); the person page's WhatsApp menu item;
   the Home card inside `TeacherHomePage` (tested on its own); My strengths' infinite "load more" moments; the EditTeacherPage strengths tab
   wiring (the section is tested on its own); `FormModal`'s notice beside a destructive button; a 44 px tap target's real size (jsdom has no layout).
+
+**1.267.0 batch (2026-12-24): 15-minute steps, a subject's allowed time, medical claims, pop-ups that stay open, booked school visits.**
+Backend: `plannerQuarterHours`, `subjectTime`, `plannerSteps.parity` (the browser's snap, lengths, allowed-time words and `mostAtOnce`
+against the server's), `planner.subjectTime` (HTTP: saves, lengths, every placement path, the period check, Publish / Schedule / Copy
+week refused), `medicalClaims.logic`, `medicalClaims.parity`, `hr.medicalClaims` (HTTP: limits, approvals, the own-claim refusal, access
+and scope, access log, staff fields, bells, pay / edit / delete with versions, private receipts, safe retries, list filters),
+`schoolVisits.logic`, `hr.schoolVisitsBoard` (real leads; the badge never reads visits — a `vi.mock` wrapper around `boardVisitsFor`).
+`security.accessRules` pins every medical-claim route's guard; `security.httpMatrix` and `security.defaultTeacher` (MANAGER_ACTIONS) carry
+their rows. `hr.staffNotices` now clears the leads too (a booked visit left by another file would add a board row). Frontend:
+`plannerQuarterHours`, `subjectPeriod`, `keepOpen`, `plannerPageSubjectTime`, `shortBlocks`, `schoolVisitsBoard`, `medicalClaimsWords`.
+Proved able to fail (2026-12-24): `ownClaimRefusal` (3 tests red) and the visit row's PDPA key pin (3 red), each restored byte for byte.
+- **Not tested:** `PlanningDetailsModal`'s locked fieldset while saving, its ‹ › arrows and "Checking…" for the period check (the hook and
+  the frame are tested in `keepOpen`, the words in `subjectPeriod`); `EditTaskModal`'s per-task draft kept across ‹ ›; the task save reply
+  written into `['planner-tasks']`; the medical claim pages rendered (`MedicalClaimsPage` only for its Staff filter; the form, Mark paid,
+  Not paid and History pop-ups, `TeacherMyMedicalClaimsPage` and the Settings page aren't); `ClaimFormModal`'s new createKey when the
+  person changes; AC-NB-98's fresh start-up is covered only by `startup.noticeCategories` pinning the exact category list.

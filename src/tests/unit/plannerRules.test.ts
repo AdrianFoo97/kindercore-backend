@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { blockProblems, clashProblems, deletedTaskIn, eligibilityProblems,lessonCountProblems, taskProblems, teacherProblems, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from '../../services/planner/rules.logic.js';
+import { blockProblems, clashProblems, deletedTaskIn, eligibilityProblems,lessonCountProblems, mostAtOnce, taskProblems, teacherProblems, type PlanBlock, type PlanClass, type PlanContext, type PlanSubject, type PlanTask, type PlanTeacher } from '../../services/planner/rules.logic.js';
 import { autoPlan } from '../../services/planner/autoPlan.logic.js';
 
 // Operations Planner — the rules every block must meet, and Auto-plan.
@@ -202,7 +202,8 @@ describe('Planner — Auto-plan', () => {
     const ctx: PlanContext = { ...ctxOf(four, [cls('n1')], [subj('math', { n1: 1 })]), tasks: new Map([[lunch.id, lunch]]) };
     const lunches = autoPlan(A, [], ctx).placed.filter(b => b.taskId === 'lunch');
     expect(lunches).toHaveLength(4);
-    for (const b of lunches) expect(lunches.filter(o => o !== b && o.startMinute < b.startMinute + 60 && b.startMinute < o.startMinute + 60).length).toBeLessThanOrEqual(1);
+    // At most 2 people at lunch at any one moment (AC-PLAN-161): each lunch plus the most others on lunch with it at once.
+    for (const b of lunches) expect(mostAtOnce(b, lunches.filter(o => o !== b)) + 1).toBeLessThanOrEqual(2);
     const two = [block({ id: 'x', taskId: 'lunch', teacherId: 'a', startMinute: 720, durationMinutes: 60 }), block({ id: 'y', taskId: 'lunch', teacherId: 'b', startMinute: 720, durationMinutes: 60 })];
     expect(taskProblems(block({ id: 'z', taskId: 'lunch', teacherId: 'c', startMinute: 750, durationMinutes: 60 }), two, ctx)).toEqual(['Only 2 can have Lunch at the same time.']);
   });

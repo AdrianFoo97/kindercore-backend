@@ -1099,6 +1099,74 @@ export const personalTasks = mysqlTable('PersonalTask', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byTeacher: index('PersonalTask_teacher_idx').on(t.teacherId, t.dayOfWeek) }));
 
+// Medical claims (medical-claims.md; ADR 0059): HR records a staff member's claim; what it approves is worked out once,
+// under the person's lock, when it's saved. Money in whole sen. The status is worked out (statusOf), never stored.
+export const medicalClaims = mysqlTable('MedicalClaim', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  visitDate: date('visitDate', { mode: 'string' }).notNull(),
+  clinic: varchar('clinic', { length: 120 }).notNull(),
+  amountSen: int('amountSen').notNull(),
+  approvedSen: int('approvedSen').notNull(),
+  /** Shown to the staff member. No diagnosis field anywhere (BR-MED-8). */
+  note: varchar('note', { length: 500 }).notNull().default(''),
+  paidOn: date('paidOn', { mode: 'string' }),
+  paidReference: varchar('paidReference', { length: 60 }),
+  paidAt: datetime('paidAt', { mode: 'date', fsp: 3 }),
+  paidByUserId: varchar('paidByUserId', { length: 36 }),
+  paidByName: varchar('paidByName', { length: 191 }),
+  recordedAt: datetime('recordedAt', { mode: 'date', fsp: 3 }).notNull(),
+  recordedByUserId: varchar('recordedByUserId', { length: 36 }).notNull(),
+  recordedByName: varchar('recordedByName', { length: 191 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+  version: int('version').notNull().default(1),
+  /** The browser's key for one Record claim pop-up: a retry after a lost answer finds this claim, not a second one. */
+  createKey: varchar('createKey', { length: 64 }),
+}, t => ({
+  byTeacher: index('MedicalClaim_teacher_visit_idx').on(t.teacherId, t.visitDate),
+  createKey: uniqueIndex('MedicalClaim_createKey_key').on(t.createKey),
+}));
+
+/** A claim's receipts (optional, up to 3): private files, served only through signed-in routes without an extension. */
+export const medicalClaimFiles = mysqlTable('MedicalClaimFile', {
+  /** The stored file name's stem — the id in the download address. */
+  id: varchar('id', { length: 36 }).primaryKey(),
+  fileName: varchar('fileName', { length: 64 }).notNull(),
+  claimId: varchar('claimId', { length: 36 }).notNull(),
+  kind: mysqlEnum('kind', ['image', 'pdf']).notNull(),
+  mime: varchar('mime', { length: 100 }).notNull(),
+  size: int('size').notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  position: int('position').notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byClaim: index('MedicalClaimFile_claim_idx').on(t.claimId) }));
+
+/** A staff member's own limit (BR-MED-3): replaces the school's, with the school's period. 0 = not covered. */
+export const medicalClaimLimits = mysqlTable('MedicalClaimLimit', {
+  teacherId: varchar('teacherId', { length: 36 }).primaryKey(),
+  amountSen: int('amountSen').notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+});
+
+/** Append-only (BR-MED-26): every claim step, and every change to the school's or a person's limit. Outlives a deleted claim. */
+export const medicalClaimHistory = mysqlTable('MedicalClaimHistory', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  kind: mysqlEnum('kind', ['RECORDED', 'EDITED', 'PAID', 'NOT_PAID', 'DELETED', 'SCHOOL_LIMIT', 'OWN_LIMIT']).notNull(),
+  /** Null for the school's limit. */
+  teacherId: varchar('teacherId', { length: 36 }),
+  /** No foreign key: the line stays once the claim is deleted. */
+  claimId: varchar('claimId', { length: 36 }),
+  before: json('before'),
+  after: json('after'),
+  reason: varchar('reason', { length: 500 }),
+  byUserId: varchar('byUserId', { length: 36 }).notNull(),
+  byName: varchar('byName', { length: 191 }).notNull(),
+  at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({
+  byClaim: index('MedicalClaimHistory_claim_idx').on(t.claimId),
+  byTeacher: index('MedicalClaimHistory_teacher_idx').on(t.teacherId),
+}));
+
 // Feature ideas sent from the ⋯ menu (Request a feature). Admins review them in
 // Tools → Feature requests; the sender only gets a "sent" confirmation — no status to follow.
 export const featureRequests = mysqlTable('FeatureRequest', {
@@ -1779,6 +1847,9 @@ export const subjects = mysqlTable('Subject', {
   maxPerDay: int('maxPerDay'),
   /** Each class's preferred days (FB-121, ADR 0048): class id → weekdays, 0 = Monday. A wish Auto-plan tries first; null = none. */
   classPreferredDays: jsonColumn('classPreferredDays'),
+  /** Its allowed time (FB-135, ADR 0058): one window for every class and day, minutes from midnight; both null = any time. A hard rule. */
+  allowedStartMinute: int('allowedStartMinute'),
+  allowedEndMinute: int('allowedEndMinute'),
   /** The branch it's taught at (Settings → Company → Branches, by id). */
   branchId: varchar('branchId', { length: 36 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),

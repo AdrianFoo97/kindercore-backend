@@ -1427,6 +1427,65 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`PersonalTask_teacher_idx\` (\`teacherId\`, \`dayOfWeek\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // Medical claims (medical-claims.md, ADR 0059): claims in whole sen, their receipts, a person's own limit, and the
+    // append-only history (no foreign key to the claim, so it outlives a deleted one).
+    `CREATE TABLE IF NOT EXISTS \`MedicalClaim\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`visitDate\` DATE NOT NULL,
+      \`clinic\` VARCHAR(120) NOT NULL,
+      \`amountSen\` INT NOT NULL,
+      \`approvedSen\` INT NOT NULL,
+      \`note\` VARCHAR(500) NOT NULL DEFAULT '',
+      \`paidOn\` DATE NULL,
+      \`paidReference\` VARCHAR(60) NULL,
+      \`paidAt\` DATETIME(3) NULL,
+      \`paidByUserId\` VARCHAR(36) NULL,
+      \`paidByName\` VARCHAR(191) NULL,
+      \`recordedAt\` DATETIME(3) NOT NULL,
+      \`recordedByUserId\` VARCHAR(36) NOT NULL,
+      \`recordedByName\` VARCHAR(191) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      \`version\` INT NOT NULL DEFAULT 1,
+      \`createKey\` VARCHAR(64) NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE INDEX \`MedicalClaim_createKey_key\` (\`createKey\`),
+      INDEX \`MedicalClaim_teacher_visit_idx\` (\`teacherId\`, \`visitDate\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`MedicalClaimFile\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`fileName\` VARCHAR(64) NOT NULL,
+      \`claimId\` VARCHAR(36) NOT NULL,
+      \`kind\` ENUM('image','pdf') NOT NULL,
+      \`mime\` VARCHAR(100) NOT NULL,
+      \`size\` INT NOT NULL,
+      \`name\` VARCHAR(120) NOT NULL,
+      \`position\` INT NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`MedicalClaimFile_claim_idx\` (\`claimId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`MedicalClaimLimit\` (
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`amountSen\` INT NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`teacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`MedicalClaimHistory\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`kind\` ENUM('RECORDED','EDITED','PAID','NOT_PAID','DELETED','SCHOOL_LIMIT','OWN_LIMIT') NOT NULL,
+      \`teacherId\` VARCHAR(36) NULL,
+      \`claimId\` VARCHAR(36) NULL,
+      \`before\` JSON NULL,
+      \`after\` JSON NULL,
+      \`reason\` VARCHAR(500) NULL,
+      \`byUserId\` VARCHAR(36) NOT NULL,
+      \`byName\` VARCHAR(191) NOT NULL,
+      \`at\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`MedicalClaimHistory_claim_idx\` (\`claimId\`),
+      INDEX \`MedicalClaimHistory_teacher_idx\` (\`teacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
 
   const addColumns = [
@@ -1743,6 +1802,9 @@ async function runMigrations() {
     `ALTER TABLE \`PlannerTask\` ADD COLUMN \`isLunch\` TINYINT(1) NOT NULL DEFAULT 0`,
     `ALTER TABLE \`Teacher\` ADD COLUMN \`lunchParts\` TINYINT NULL`,
     `ALTER TABLE \`PlaceholderTeacher\` ADD COLUMN \`lunchParts\` TINYINT NULL`,
+    // A subject's allowed time (FB-135, ADR 0058): one window, minutes from midnight; none at first (any time).
+    `ALTER TABLE \`Subject\` ADD COLUMN \`allowedStartMinute\` INT NULL`,
+    `ALTER TABLE \`Subject\` ADD COLUMN \`allowedEndMinute\` INT NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */

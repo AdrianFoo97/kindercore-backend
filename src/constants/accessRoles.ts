@@ -35,7 +35,7 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
   { key: 'ANALYSIS_PROFIT_PUBLISH', module: MODULES.ANALYSIS, label: 'Publish profit sharing',
     description: 'Publish a month’s profit-sharing pool so staff see it on Pay, or take it back with a reason. Staff see no month until it’s published.' },
   { key: 'HR_SEE_PAY', module: MODULES.HR, label: 'See pay & salaries',
-    description: 'Salaries, allowances, pay settings and payroll for the staff they can see. Without it, HRMS shows no pay at all.' },
+    description: 'Salaries, allowances, pay settings, payroll and medical claims for the staff they can see. Without it, HRMS shows no pay at all.' },
   // User, 2026-12-16 (ADR 0037) and 2026-12-18 (ADR 0042; points-rewards BR-PTS-113): granting points is its own function,
   // for the people below you in the reporting line only — checked by pointsChangeRefusal().
   { key: 'HR_POINTS_GRANT', module: MODULES.HR, label: 'Grant points',
