@@ -83,3 +83,27 @@ export function splitPool<T extends { weight: number }>(rows: T[], amount: numbe
     return { ...r, share: r.weight / totalWeight, amount: a };
   });
 }
+
+// The minimum average appraisal each pool page shows against the person's own average (ADR 0066, FB-145).
+// Display only: it doesn't change who is in the split or what is paid.
+export const PROFIT_SHARE_MIN_APPRAISAL_SETTING = 'profit_share_min_appraisal';
+export const ANNUAL_BONUS_MIN_APPRAISAL_SETTING = 'annual_bonus_min_appraisal';
+export const DEFAULT_MIN_APPRAISAL = 60;
+const MIN_APPRAISAL_LO = 1;
+const MIN_APPRAISAL_HI = 100;
+
+/** Why this can't be saved as a minimum appraisal (a whole number 1–100), or null. Never clamped (house rule). */
+export function minAppraisalProblem(value: unknown): string | null {
+  const n = typeof value === 'number' ? value : typeof value === 'string' && /^\s*-?\d+\s*$/.test(value) ? Number(value) : NaN;
+  return Number.isInteger(n) && n >= MIN_APPRAISAL_LO && n <= MIN_APPRAISAL_HI ? null : 'Use a whole number from 1 to 100.';
+}
+
+/** The stored minimum, or 60 when missing or unreadable. */
+export function storedMinAppraisal(stored: unknown): number {
+  return minAppraisalProblem(stored) === null ? Number(stored) : DEFAULT_MIN_APPRAISAL;
+}
+
+/** The person's average against the minimum: met only with a score at or above it (no score = not met). */
+export function appraisalCheck(min: number, average: number | null): { min: number; average: number | null; met: boolean } {
+  return { min, average, met: average !== null && average >= min };
+}

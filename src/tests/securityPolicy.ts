@@ -31,6 +31,7 @@ export const APPROVED_PUBLIC: Record<string, string> = {
 export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/me/permissions': 'Your own permissions — scoped to the caller.',
   'GET /api/notifications': 'Your own notifications only — filtered to the caller.',
+  'GET /api/medical-claims/benefit': 'The school’s medical claim limit and period for the Benefits & Perks card (BR-MED-31; ADR 0063) — a policy figure about nobody, the same for everyone; never anyone’s own limit, a claim, or what is used or left.',
   'GET /api/school-news': 'School news on everyone\'s Home — only the celebratory text (a new child\'s class and start date) and the New students category\'s id, name, colour and icon (as every staff member sees on the board), never the child\'s name or record.',
   'GET /api/auth/me/photo': 'Your own profile photo — always the caller\'s, no user id in the address.',
   'PUT /api/auth/me/photo': 'Sets your own profile photo — always the caller\'s.',

@@ -8,6 +8,7 @@ import {
 } from '../controllers/points.controller.js';
 import {
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption, redemptionSummary,
+  askToUseReward, withdrawUseRequest, approveRewardUse, declineRewardUse,
 } from '../controllers/redemptions.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -87,6 +88,9 @@ pointsRouter.post('/points/request-files/:fileId/remove', authMiddleware, wholeS
 // Teacher-scoped rewards / redemptions
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));
 pointsRouter.post('/teachers/:teacherId/rewards/redeem', authMiddleware, ownTeacher(), asyncHandler(redeemReward));
+// Using a received reward: the owner asks (a day and a note, both optional) or takes the ask back while it waits.
+pointsRouter.post('/teachers/:teacherId/rewards/:id/use', authMiddleware, ownTeacher(), asyncHandler(askToUseReward));
+pointsRouter.post('/teachers/:teacherId/rewards/:id/withdraw-use', authMiddleware, ownTeacher(), asyncHandler(withdrawUseRequest));
 // Whole-school HR's redemptions list (B11): ?view=open|delivered|cancelled&offset= — and its "To deliver" summary,
 // registered before /redemptions/:id so "summary" isn't read as an id.
 pointsRouter.get('/redemptions', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRedemptions));
@@ -96,3 +100,6 @@ pointsRouter.get('/redemptions/:id', authMiddleware, asyncHandler(getRedemption)
 pointsRouter.patch('/redemptions/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateRedemption));
 // Cancel a reward that's in the wallet or pending, with a reason; its cost comes back (BR-PTS-25). Never one's own.
 pointsRouter.post('/redemptions/:id/cancel', authMiddleware, wholeSchoolHr(), asyncHandler(cancelRedemption));
+// Answer an ask to use a received reward: approve (used, final) or decline with a reason (back to delivered). Never one's own.
+pointsRouter.post('/redemptions/:id/approve-use', authMiddleware, wholeSchoolHr(), asyncHandler(approveRewardUse));
+pointsRouter.post('/redemptions/:id/decline-use', authMiddleware, wholeSchoolHr(), asyncHandler(declineRewardUse));

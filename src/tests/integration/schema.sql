@@ -985,6 +985,7 @@ CREATE TABLE `PointsRewardItem` (
   `rmValue` decimal(10,2) DEFAULT NULL,
   `stock` enum('in','limited','out') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'in',
   `category` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'other',
+  `useWithinDays` int DEFAULT NULL,
   `active` tinyint(1) NOT NULL DEFAULT '1',
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
@@ -1132,7 +1133,7 @@ CREATE TABLE `RewardRedemption` (
   `icon` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `pointsSpent` int NOT NULL,
   `rmValue` decimal(10,2) DEFAULT NULL,
-  `status` enum('redeemed','pending','delivered','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'redeemed',
+  `status` enum('redeemed','pending','delivered','use_requested','used','cancelled') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'redeemed',
   `voucherCode` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `redemptionCode` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
   `instructions` text COLLATE utf8mb4_unicode_ci,
@@ -1146,6 +1147,14 @@ CREATE TABLE `RewardRedemption` (
   `deliveredAt` datetime(3) DEFAULT NULL,
   `deliveredByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `deliveredByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `expiresOn` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `useOn` varchar(10) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `useNote` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `useRequestedAt` datetime(3) DEFAULT NULL,
+  `useDeclineReason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `usedAt` datetime(3) DEFAULT NULL,
+  `usedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `usedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_rr_teacher` (`teacherId`),
   KEY `RewardRedemption_status_idx` (`status`,`redeemedDate`),
@@ -1810,6 +1819,28 @@ CREATE TABLE `TeacherMissionProgress` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `TMP_teacher_mission_uq` (`teacherId`,`missionId`),
   KEY `TMP_teacherId_idx` (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `TeacherQualificationTier` (
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tierId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updatedBy` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updatedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `TrainingCompletion` (
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `courseId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `semester` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `recordedBy` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `recordedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`teacherId`,`courseId`,`semester`),
+  KEY `TrainingCompletion_teacher_semester_idx` (`teacherId`,`semester`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

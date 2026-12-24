@@ -7,7 +7,7 @@
 ## Non-negotiables
 - Every endpoint has `authMiddleware` + a "who" rule — or is listed with a reason in `src/tests/securityPolicy.ts`.
 - Access by access roles, functions and the reporting line — **never by job title**.
-- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants) call `logSensitiveAccess`.
+- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims) call `logSensitiveAccess`.
 - The session is the httpOnly cookie — never localStorage; `secret.*` settings never leave the server.
 - **Never** build fixtures, demo data or examples from the root `test data/` folder (real personal data).
 - `TEST_RUNNER_ENABLED=true` only on test / dev — **never production**.
@@ -72,7 +72,14 @@
   (`HR_ONLY_TEACHER_FIELDS`, **including working days and hours**, decision 0012) change only by HR for that person; pay
   (`PAY_EDIT_FIELDS`) also needs pay access. A caller who isn't HR for that person changes **only** `PLANNER_EDIT_FIELDS`
   (lunch, allowed subjects and classes), and only with the function (ADR 0034) — an allow-list, so a new teacher field is
-  refused to planners until someone adds it there.
+  refused to planners until someone adds it there. **Medical claims are never on a staff row**: not the own limit, not a
+  claim (ADR 0059). Finance and Analysis see pay but no claim or limit (BR-MED-21). Claims are for HR only (ADR 0063).
+  Staff get no claims page, no claim rows and no medical bell. Today the Benefits card reads only the school's limit
+  (`GET /api/medical-claims/benefit`, any signed-in). From ADR 0065, it reads the person's own limit, used and left from
+  `GET /api/teachers/:teacherId/medical-benefit`, behind `ownTeacher()`: the person only, never anyone else's, with no admin
+  or HR shortcut. No claim rows, and never whether the limit is their own. The `PUT` takes `medicalOwnLimitSen`
+  (ADR 0061). Sent at all, it is refused (403) for one's own record and for anyone the `teamPay()` rule refuses,
+  even when the value is unchanged.
 - **Who the Planner plans** (ADR 0039 / 0041). Planners never get a colleague's position, Last Working Day or HR field,
   except:
   - a planned person's **upcoming** last day (`GET /api/planner/staff`);
@@ -114,7 +121,7 @@
   it (`settingKeyAccess`). The joiner's own list (`staff_self_onboarding_tasks`) still goes to everyone.
 - **A new joiner is never sent HR's onboarding tasks about them** (ADR 0043). No staff row carries either onboarding list: a
   reply that sends a whole Teacher row goes through `withoutOnboardingLists` (`staffRecordAccess.ts`; `normalizeTeacher` uses it).
-- **Access log:** every read of pay, finance, appraisal or applicant records ends with `logSensitiveAccess('AREA')` after
+- **Access log:** every read of pay, finance, appraisal, applicant or medical claim records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
 
 ## Production hosting (Hostinger) — traps

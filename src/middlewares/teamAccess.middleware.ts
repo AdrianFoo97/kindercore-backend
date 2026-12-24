@@ -50,6 +50,13 @@ function teamRule(rule: Rule, param: string) {
 export const mayReadRecordOf = async (req: Request, teacherId: string): Promise<boolean> =>
   (await teamRefusal({ self: true, pay: false }, req, teacherId)) === null;
 
+/**
+ * teamPay's rule as a check, for a pay field sent on a route with another gate (the medical own limit on the staff
+ * record's PUT; ADR 0061): why the caller may not change this person's pay, or null.
+ */
+export const payChangeRefusal = (req: Request, teacherId: string): Promise<string | null> =>
+  teamRefusal({ self: false, pay: true }, req, teacherId);
+
 /** Read a staff member's record: themselves, or HR for someone in their team (everyone with Whole-school HR). */
 export const selfOrTeam = (param = 'teacherId') => teamRule({ self: true, pay: false }, param);
 /** Change a staff member's record: HR for someone in their team (not the person themselves). */

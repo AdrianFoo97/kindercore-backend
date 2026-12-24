@@ -5,7 +5,10 @@ import { z } from 'zod';
 import { db } from '../db/client.js';
 import { pointsRewardItems, pointsTransactions, rewardRedemptions, teachers } from '../db/schema.js';
 import { notify, notifyOwner } from '../services/notifications.service.js';
-import { myRewardCancelledMessage, myRewardMessage, rewardRedeemedMessage } from '../services/notifications.logic.js';
+import {
+  myRewardCancelledMessage, myRewardMessage, myRewardUseAnsweredMessage, rewardRedeemedMessage, rewardUseRequestedMessage,
+} from '../services/notifications.logic.js';
+import { DELIVERED_STATUSES, answerUseRefusal, askToUseRefusal, expiresAfterDecline, expiresOnFor, isExpired } from '../services/rewardUse.logic.js';
 import { isCurrentStaff, lastWorkingDayOf } from '../services/staffAccess.service.js';
 import { mayReadRecordOf } from '../middlewares/teamAccess.middleware.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -21,7 +24,8 @@ export async function listRedemptions(req: Request, res: Response): Promise<void
   const rows = await db.select().from(rewardRedemptions)
     .where(eq(rewardRedemptions.teacherId, teacherId))
     .orderBy(desc(rewardRedemptions.redeemedDate), desc(rewardRedemptions.createdAt));
-  res.json(rows.map(r => staffRedemptionView(req, r)));
+  const today = todayISO();
+  res.json(rows.map(r => staffRedemptionView(req, r, today)));
 }
 
 /** Not yet delivered or cancelled: what whole-school HR still has to deliver (BR-PTS-24). */
@@ -30,7 +34,8 @@ const OPEN_STATUSES = ['redeemed', 'pending'] as const;
 export const REDEMPTION_PAGE = 50;
 
 const listQuery = z.object({
-  view: z.enum(['open', 'delivered', 'cancelled']).default('open'),
+  // use: asked to use, waiting for HR's answer — all of it, oldest ask first, like open.
+  view: z.enum(['open', 'use', 'delivered', 'cancelled']).default('open'),
   offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
 });
 
@@ -52,19 +57,27 @@ export async function listAllRedemptions(req: Request, res: Response): Promise<v
     redeemedDate: r.redeemedDate, createdAt: r.createdAt,
     deliveredAt: r.deliveredAt, deliveredByName: r.deliveredByName,
     cancelledAt: r.cancelledAt, cancelledByName: r.cancelledByName, cancelReason: r.cancelReason,
+    expiresOn: r.expiresOn, useOn: r.useOn, useNote: r.useNote, useRequestedAt: r.useRequestedAt,
+    useDeclineReason: r.useDeclineReason, usedAt: r.usedAt, usedByName: r.usedByName,
   }).from(r).leftJoin(teachers, eq(r.teacherId, teachers.id));
 
+  const whole = view === 'open' || view === 'use';
   const rows = view === 'open'
     ? await base.where(inArray(r.status, [...OPEN_STATUSES])).orderBy(asc(r.redeemedDate), asc(r.createdAt), asc(r.id))
-    // The id last: rows written in the same instant keep one order, so no page repeats or skips one.
-    : await base.where(eq(r.status, view))
-      .orderBy(...(view === 'delivered' ? [desc(r.deliveredAt)] : [desc(r.cancelledAt)]), desc(r.createdAt), desc(r.id))
-      .limit(REDEMPTION_PAGE + 1).offset(offset);
-  const more = view !== 'open' && rows.length > REDEMPTION_PAGE;
+    : view === 'use'
+      ? await base.where(eq(r.status, 'use_requested')).orderBy(asc(r.useRequestedAt), asc(r.id))
+      // The id last: rows written in the same instant keep one order, so no page repeats or skips one. Delivered keeps
+      // the ones asked to use or used since, so the list stays whole.
+      : await base.where(view === 'delivered' ? inArray(r.status, [...DELIVERED_STATUSES]) : eq(r.status, view))
+        .orderBy(...(view === 'delivered' ? [desc(r.deliveredAt)] : [desc(r.cancelledAt)]), desc(r.createdAt), desc(r.id))
+        .limit(REDEMPTION_PAGE + 1).offset(offset);
+  const more = !whole && rows.length > REDEMPTION_PAGE;
   const me = req.user?.teacherId ?? null;
+  const today = todayISO();
   res.json({
-    rows: rows.slice(0, view === 'open' ? rows.length : REDEMPTION_PAGE).map(({ resignedAt, isActive, ...row }) => ({
+    rows: rows.slice(0, whole ? rows.length : REDEMPTION_PAGE).map(({ resignedAt, isActive, ...row }) => ({
       ...row,
+      expired: isExpired(row, today),
       // A cancelled reward's instructions go to nobody (AC-PTS-69), as its voucher code is cleared.
       instructions: row.status === 'cancelled' ? null : row.instructions,
       lastWorkingDay: lastWorkingDayOf(resignedAt),
@@ -78,17 +91,21 @@ export async function listAllRedemptions(req: Request, res: Response): Promise<v
 
 /**
  * What HR has to deliver, for the "To deliver" card (B11): how many, the oldest one's redeemed day, and how many belong to
- * someone with a Last Working Day saved — leaving or already left (BR-PTS-37, 111).
+ * someone with a Last Working Day saved — leaving or already left (BR-PTS-37, 111); and how many were asked to use.
  */
 export async function redemptionSummary(_req: Request, res: Response): Promise<void> {
   const r = rewardRedemptions;
   const open = inArray(r.status, [...OPEN_STATUSES]);
-  const [[all], [leavers]] = await Promise.all([
+  const [[all], [leavers], [asked]] = await Promise.all([
     db.select({ toDeliver: count(), oldest: min(r.redeemedDate) }).from(r).where(open),
     db.select({ forLeavers: count() }).from(r).innerJoin(teachers, eq(r.teacherId, teachers.id))
       .where(and(open, isNotNull(teachers.resignedAt))),
+    db.select({ askedToUse: count() }).from(r).where(eq(r.status, 'use_requested')),
   ]);
-  res.json({ toDeliver: all?.toDeliver ?? 0, oldestRedeemedDate: all?.oldest ?? null, forLeavers: leavers?.forLeavers ?? 0 });
+  res.json({
+    toDeliver: all?.toDeliver ?? 0, oldestRedeemedDate: all?.oldest ?? null, forLeavers: leavers?.forLeavers ?? 0,
+    askedToUse: asked?.askedToUse ?? 0,
+  });
 }
 
 // Lookup by internal id OR human redemption code (the teacher detail
@@ -104,7 +121,7 @@ export async function getRedemption(req: Request, res: Response): Promise<void> 
     res.status(404).json({ message: 'Redemption not found' });
     return;
   }
-  res.json(staffRedemptionView(req, row));
+  res.json(staffRedemptionView(req, row, todayISO()));
 }
 
 type RedemptionRow = typeof rewardRedemptions.$inferSelect;
@@ -113,21 +130,23 @@ type RedemptionRow = typeof rewardRedemptions.$inferSelect;
  * A redemption as the staff pages get it — the owner, a manager in the line, HR or an admin reading the person's
  * Rewards (BR-PTS-26, 30, 66; ADR 0037). Never its RM value, who delivered or cancelled it, or their account; the
  * voucher code and HR's instructions only to its owner (BR-PTS-70), and to nobody once it's cancelled, as the code can
- * be spent. The dates stay: Past rewards
- * shows and orders by them. HR's own screens (moving one forward, cancelling) get the rest.
+ * be spent. Never who approved its use either. The dates stay: Past rewards
+ * shows and orders by them; `expired` is worked out from today. HR's own screens (moving one forward, cancelling) get the rest.
  */
-function staffRedemptionView(req: Request, row: RedemptionRow) {
+function staffRedemptionView(req: Request, row: RedemptionRow, today: string) {
   const {
-    rmValue: _rm, deliveredByName: _dn, cancelledByName: _cn, deliveredByUserId: _du, cancelledByUserId: _cu, ...rest
+    rmValue: _rm, deliveredByName: _dn, cancelledByName: _cn, deliveredByUserId: _du, cancelledByUserId: _cu,
+    usedByName: _un, usedByUserId: _uu, ...rest
   } = row;
+  const view = { ...rest, expired: isExpired(row, today) };
   return row.teacherId === req.user?.teacherId && row.status !== 'cancelled'
-    ? rest
-    : { ...rest, voucherCode: null, instructions: null };
+    ? view
+    : { ...view, voucherCode: null, instructions: null };
 }
 
-/** Whose account delivered or cancelled a reward stays on the server — HR's answers included. */
-function withoutUserIds<T extends { deliveredByUserId?: string | null; cancelledByUserId?: string | null }>(row: T): Omit<T, 'deliveredByUserId' | 'cancelledByUserId'> {
-  const { deliveredByUserId: _d, cancelledByUserId: _c, ...rest } = row;
+/** Whose account delivered, cancelled or approved the use of a reward stays on the server — HR's answers included. */
+function withoutUserIds<T extends { deliveredByUserId?: string | null; cancelledByUserId?: string | null; usedByUserId?: string | null }>(row: T): Omit<T, 'deliveredByUserId' | 'cancelledByUserId' | 'usedByUserId'> {
+  const { deliveredByUserId: _d, cancelledByUserId: _c, usedByUserId: _u, ...rest } = row;
   return rest;
 }
 
@@ -191,6 +210,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       status: 'redeemed', voucherCode: null, redemptionCode, instructions: null, redeemedDate: today, createdAt: now, updatedAt: now,
       cancelReason: null, cancelledAt: null, cancelledByName: null, cancelledByUserId: null,
       deliveredAt: null, deliveredByName: null, deliveredByUserId: null,
+      expiresOn: null, useOn: null, useNote: null, useRequestedAt: null, useDeclineReason: null, usedAt: null, usedByName: null, usedByUserId: null,
     };
     await tx.insert(rewardRedemptions).values(redemption);
 
@@ -213,7 +233,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
   });
   if ('status' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
   // Sent again: the redemption as it is now (cancelled stays cancelled), and HR isn't told twice (ADR 0047).
-  if (!('who' in outcome)) { res.json({ ...staffRedemptionView(req, outcome.redemption), repeated: true }); return; }
+  if (!('who' in outcome)) { res.json({ ...staffRedemptionView(req, outcome.redemption, today), repeated: true }); return; }
 
   const { redemption, who } = outcome;
   // Whole-school HR is told, to deliver it — never the person who redeemed it (BR-PTS-24). notify never throws.
@@ -222,7 +242,7 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
     lastWorkingDay: lastWorkingDayOf(who.resignedAt), hasLeft: !isCurrentStaff(who),
   }), { actorUserId: req.user!.id });
   // The reply is built from what was written, not read back, so a failed re-read can't turn a saved redemption into a 500.
-  res.status(201).json(staffRedemptionView(req, redemption));
+  res.status(201).json(staffRedemptionView(req, redemption, today));
 }
 
 // HR fulfilment — move a redemption forward and attach the real voucher code / instructions (BR-PTS-14, 40).
@@ -253,7 +273,7 @@ export async function updateRedemption(req: Request, res: Response): Promise<voi
     const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
     if (!r) return refuse(404, 'Redemption not found');
     if (r.teacherId === req.user?.teacherId) return refuse(403, OWN_REDEMPTION);
-    if (r.status === 'delivered') {
+    if (r.status === 'delivered' || r.status === 'use_requested' || r.status === 'used') {
       return refuse(409, 'This reward was already delivered.', { deliveredByName: r.deliveredByName, deliveredAt: r.deliveredAt });
     }
     if (r.status === 'cancelled') return refuse(409, 'This reward was cancelled.', { cancelledByName: r.cancelledByName, cancelledAt: r.cancelledAt });
@@ -262,11 +282,15 @@ export async function updateRedemption(req: Request, res: Response): Promise<voi
       return refuse(400, 'A redemption can only move forward (redeemed → pending → delivered).');
     }
     const now = new Date();
+    // Its last day to use, copied now from the reward as it is today, so a later change to the reward never moves it.
+    const useWithinDays = next === 'delivered'
+      ? (await tx.select({ days: pointsRewardItems.useWithinDays }).from(pointsRewardItems).where(eq(pointsRewardItems.id, r.rewardId)))[0]?.days ?? null
+      : null;
     await tx.update(rewardRedemptions).set({
       ...(next !== undefined ? { status: next } : {}),
       ...(parsed.data.voucherCode !== undefined ? { voucherCode: parsed.data.voucherCode ?? null } : {}),
       ...(parsed.data.instructions !== undefined ? { instructions: parsed.data.instructions ?? null } : {}),
-      ...(next === 'delivered' ? { deliveredAt: now, deliveredByName, deliveredByUserId: req.user!.id } : {}),
+      ...(next === 'delivered' ? { deliveredAt: now, deliveredByName, deliveredByUserId: req.user!.id, expiresOn: expiresOnFor(todayISO(), useWithinDays) } : {}),
       updatedAt: now,
     }).where(eq(rewardRedemptions.id, id));
     return { delivered: next === 'delivered' };
@@ -306,7 +330,7 @@ export async function cancelRedemption(req: Request, res: Response): Promise<voi
     await lockTeacherLedger(tx, found.teacherId);
     const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
     if (!r) return refuse(404, 'Redemption not found');
-    if (r.status === 'delivered') {
+    if (r.status === 'delivered' || r.status === 'use_requested' || r.status === 'used') {
       return refuse(409, 'This reward was already delivered, so it can’t be cancelled.', { deliveredByName: r.deliveredByName, deliveredAt: r.deliveredAt });
     }
     if (r.status === 'cancelled') {
@@ -342,4 +366,115 @@ export async function cancelRedemption(req: Request, res: Response): Promise<voi
     { teacherId: found.teacherId }, { actorUserId: req.user?.id ?? null });
   const [updated] = await db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id));
   res.json(withoutUserIds(updated));
+}
+
+// ── Using a received reward: the owner asks, whole-school HR approves or declines (points-rewards.md) ──────────────────
+// No points move. Each step locks the row, so two answers at once leave one outcome.
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const askToUseSchema = z.object({
+  /** The day they want to use it (e.g. the leave day), Malaysian; optional. */
+  useOn: z.string().regex(DAY, 'Give the day as YYYY-MM-DD.')
+    .refine(d => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), 'Give a real day.')
+    .nullable().optional(),
+  note: z.string().trim().max(500, 'Keep the note to 500 characters.').nullable().optional(),
+});
+
+/** Nobody approves or declines their own ask, admins included. */
+const OWN_USE = 'You can’t approve or decline your own reward — someone else in HR does.';
+const NOT_FOUND = 'Redemption not found';
+
+/** The owner asks to use a delivered reward, by a day (optional) with a note (optional). HR is told. */
+export async function askToUseReward(req: Request, res: Response): Promise<void> {
+  const { teacherId, id } = req.params;
+  const parsed = askToUseSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error', errors: parsed.error.issues }); return; }
+  const useOn = parsed.data.useOn ?? null;
+  const note = parsed.data.note || null;
+  const today = todayISO();
+  const outcome = await db.transaction(async (tx): Promise<Refusal | RedemptionRow> => {
+    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
+    // Someone else's reward answers as a missing one, so an id can't be probed.
+    if (!r || r.teacherId !== teacherId) return refuse(404, NOT_FOUND);
+    const refusal = askToUseRefusal(r, useOn, today);
+    if (refusal) return refuse(r.status === 'delivered' && !isExpired(r, today) ? 400 : 409, refusal);
+    const now = new Date();
+    const next = { status: 'use_requested' as const, useOn, useNote: note, useRequestedAt: now, useDeclineReason: null, updatedAt: now };
+    await tx.update(rewardRedemptions).set(next).where(eq(rewardRedemptions.id, id));
+    return { ...r, ...next };
+  });
+  if ('message' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
+  const [who] = await db.select({ name: teachers.name }).from(teachers).where(eq(teachers.id, teacherId));
+  await notify(rewardUseRequestedMessage({ redemptionId: id, name: who?.name ?? 'A staff member', label: outcome.label, useOn }),
+    { actorUserId: req.user!.id });
+  res.json(staffRedemptionView(req, outcome, today));
+}
+
+/** The owner takes back their ask while it waits: it's theirs to use again — by its last day as before (no grace: their choice). */
+export async function withdrawUseRequest(req: Request, res: Response): Promise<void> {
+  const { teacherId, id } = req.params;
+  const outcome = await db.transaction(async (tx): Promise<Refusal | RedemptionRow> => {
+    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
+    if (!r || r.teacherId !== teacherId) return refuse(404, NOT_FOUND);
+    const refusal = answerUseRefusal(r.status);
+    if (refusal) return refuse(409, refusal);
+    const now = new Date();
+    const next = { status: 'delivered' as const, useOn: null, useNote: null, useRequestedAt: null, updatedAt: now };
+    await tx.update(rewardRedemptions).set(next).where(eq(rewardRedemptions.id, id));
+    return { ...r, ...next };
+  });
+  if ('message' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
+  res.json(staffRedemptionView(req, outcome, todayISO()));
+}
+
+/** Whole-school HR approves the ask: it's used (final). The owner is told. Never one's own. */
+export async function approveRewardUse(req: Request, res: Response): Promise<void> {
+  const { id } = req.params;
+  const usedByName = (await nameOf(req.user!.id, '')) || null;
+  const outcome = await db.transaction(async (tx): Promise<Refusal | RedemptionRow> => {
+    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
+    if (!r) return refuse(404, NOT_FOUND);
+    if (r.teacherId === req.user?.teacherId) return refuse(403, OWN_USE);
+    const refusal = answerUseRefusal(r.status);
+    if (refusal) return refuse(409, refusal, r.status === 'used' ? { usedByName: r.usedByName, usedAt: r.usedAt } : undefined);
+    const now = new Date();
+    const next = { status: 'used' as const, usedAt: now, usedByName, usedByUserId: req.user!.id, updatedAt: now };
+    await tx.update(rewardRedemptions).set(next).where(eq(rewardRedemptions.id, id));
+    return { ...r, ...next };
+  });
+  if ('message' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
+  await notifyOwner(teacherId => myRewardUseAnsweredMessage({ teacherId, redemptionId: id, label: outcome.label, approved: true }),
+    { teacherId: outcome.teacherId }, { actorUserId: req.user?.id ?? null });
+  res.json(withoutUserIds(outcome));
+}
+
+const declineUseSchema = z.object({ reason: reasonField });
+
+/**
+ * Whole-school HR declines the ask, with why: it goes back to delivered, the reason kept on it. The owner is told. Declined
+ * after its last day, it was still asked in time: they get DECLINE_GRACE_DAYS from today to ask again.
+ */
+export async function declineRewardUse(req: Request, res: Response): Promise<void> {
+  const { id } = req.params;
+  const parsed = declineUseSchema.safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? 'Validation error', errors: parsed.error.issues }); return; }
+  const reason = parsed.data.reason;
+  const outcome = await db.transaction(async (tx): Promise<Refusal | RedemptionRow> => {
+    const [r] = await tx.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, id)).for('update');
+    if (!r) return refuse(404, NOT_FOUND);
+    if (r.teacherId === req.user?.teacherId) return refuse(403, OWN_USE);
+    const refusal = answerUseRefusal(r.status);
+    if (refusal) return refuse(409, refusal);
+    const now = new Date();
+    const next = {
+      status: 'delivered' as const, useOn: null, useNote: null, useRequestedAt: null, useDeclineReason: reason,
+      expiresOn: expiresAfterDecline(r.expiresOn, todayISO()), updatedAt: now,
+    };
+    await tx.update(rewardRedemptions).set(next).where(eq(rewardRedemptions.id, id));
+    return { ...r, ...next };
+  });
+  if ('message' in outcome) { res.status(outcome.status).json({ message: outcome.message, ...outcome.extra }); return; }
+  await notifyOwner(teacherId => myRewardUseAnsweredMessage({ teacherId, redemptionId: id, label: outcome.label, approved: false, reason }),
+    { teacherId: outcome.teacherId }, { actorUserId: req.user?.id ?? null });
+  res.json(withoutUserIds(outcome));
 }

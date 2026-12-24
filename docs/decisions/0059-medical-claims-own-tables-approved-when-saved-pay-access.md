@@ -1,7 +1,9 @@
 # 0059. Medical claims: own tables in whole sen, the approved amount worked out under the person's lock when a claim is saved, "See pay & salaries" on the holder's staff scope, staff read their own only
 
-- **Status:** Proposed (design by the architect, 2026-12-23; built on `dev` 2026-12-23, not committed; BR-MED-30 and 31 not
-  built, `KNOWN-DEBT.md`). The requirement is `requirements/medical-claims.md`
+- **Status:** Proposed (design by the architect, 2026-12-23; built and committed on `dev` in 1.267.0; BR-MED-30 and 31 not
+  built, `KNOWN-DEBT.md`). **Amended by 0061:** the own limit is changed on the staff record's Edit and saved with the
+  record, and read from `GET …/staff/:teacherId/limit`. Its own `PUT` goes. **Superseded in part by 0063:** claims are for HR
+  only. The staff routes and both bells go, and staff get only the school's limit for the Benefits & Perks card. The requirement is `requirements/medical-claims.md`
   (FB-137, BR-MED-1 to 31, AC-MED-1 to 21), **Agreed 2026-12-23**. The user's answers there: HR records only; one limit with
   an override per staff member; pay up to the limit; paid separately (not payroll); receipt optional; "HR with pay access" —
   claims come with "See pay & salaries" itself (Q6 (a)). Follows 0002 (a function, never a title), 0003, 0004, 0007 (money

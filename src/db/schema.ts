@@ -520,6 +520,9 @@ export const pointsRewardItems = mysqlTable('PointsRewardItem', {
   rmValue: decimal('rmValue', { precision: 10, scale: 2 }),
   stock: mysqlEnum('stock', ['in', 'limited', 'out']).notNull().default('in'),
   category: varchar('category', { length: 20 }).notNull().default('other'),
+  // Days a received one may be used within (1–3650), counted from the day it's delivered; null = no limit. Delivering
+  // copies the date onto the redemption (expiresOn), so a later change here never moves it.
+  useWithinDays: int('useWithinDays'),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -577,7 +580,9 @@ export const pointsTransactionChanges = mysqlTable('PointsTransactionChange', {
 });
 
 // Per-teacher claimed rewards ("My rewards"). Lifecycle (BR-PTS-14, 25):
-//   redeemed → pending → delivered, or → cancelled from redeemed / pending. Delivered and cancelled are final.
+//   redeemed → pending → delivered, or → cancelled from redeemed / pending. Cancelled is final.
+//   delivered → use_requested (the owner asks) → used (HR approves; final), or back to delivered (declined / withdrawn).
+//   A delivered one past expiresOn can't be asked to use ("expired" is worked out from the date, never stored).
 // 'redeemed' = sits in teacher's account; 'pending' = teacher applied
 // to use it, awaiting HR; 'delivered' = HR delivered the item or
 // approved the application; 'cancelled' = HR cancelled it and its cost came back as a 'refunded' ledger row.
@@ -590,7 +595,7 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   pointsSpent: int('pointsSpent').notNull(),
   // The reward's RM value on the day it was redeemed — null if it had none then (BR-PTS-15). Never sent to staff.
   rmValue: decimal('rmValue', { precision: 10, scale: 2 }),
-  status: mysqlEnum('status', ['redeemed', 'pending', 'delivered', 'cancelled'])
+  status: mysqlEnum('status', ['redeemed', 'pending', 'delivered', 'use_requested', 'used', 'cancelled'])
     .notNull().default('redeemed'),
   voucherCode: varchar('voucherCode', { length: 60 }),
   redemptionCode: varchar('redemptionCode', { length: 40 }).notNull(),
@@ -608,6 +613,18 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   /** Their name at the time; null when their account has no name — never their email. */
   deliveredByName: varchar('deliveredByName', { length: 191 }),
   deliveredByUserId: varchar('deliveredByUserId', { length: 36 }),
+  /** Last Malaysian day it may be asked to use (deliveredDay + the reward's useWithinDays); null = no limit. */
+  expiresOn: varchar('expiresOn', { length: 10 }),
+  /** The owner's ask to use it: the day they want (optional), their note, and when they asked. Kept after HR answers. */
+  useOn: varchar('useOn', { length: 10 }),
+  useNote: varchar('useNote', { length: 500 }),
+  useRequestedAt: datetime('useRequestedAt', { mode: 'date', fsp: 3 }),
+  /** Why HR declined the last ask to use it (it went back to delivered). */
+  useDeclineReason: varchar('useDeclineReason', { length: 500 }),
+  usedAt: datetime('usedAt', { mode: 'date', fsp: 3 }),
+  /** Who approved the use: their name at the time (never their email) and their account (never sent out). */
+  usedByName: varchar('usedByName', { length: 191 }),
+  usedByUserId: varchar('usedByUserId', { length: 36 }),
 }, (t) => [
   index('RewardRedemption_status_idx').on(t.status, t.redeemedDate),
   index('RewardRedemption_reward_idx').on(t.rewardId, t.status, t.redeemedDate),
@@ -1140,6 +1157,27 @@ export const medicalClaimFiles = mysqlTable('MedicalClaimFile', {
   position: int('position').notNull(),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byClaim: index('MedicalClaimFile_claim_idx').on(t.claimId) }));
+
+/** HR's record that a staff member finished a required-training course in a semester (`2026-S1` = Jan–Jun). A row = done. */
+export const trainingCompletions = mysqlTable('TrainingCompletion', {
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  /** The course's id in the `required_training` setting — kept when the course is renamed or removed. */
+  courseId: varchar('courseId', { length: 36 }).notNull(),
+  semester: varchar('semester', { length: 7 }).notNull(),
+  recordedBy: varchar('recordedBy', { length: 36 }).notNull(),
+  recordedAt: datetime('recordedAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({
+  pk: primaryKey({ columns: [t.teacherId, t.courseId, t.semester] }),
+  bySemester: index('TrainingCompletion_teacher_semester_idx').on(t.teacherId, t.semester),
+}));
+
+/** The qualification incentive tier HR picked for a staff member (an id in the `qualification_tiers` setting). No row = none. */
+export const teacherQualificationTiers = mysqlTable('TeacherQualificationTier', {
+  teacherId: varchar('teacherId', { length: 36 }).primaryKey(),
+  tierId: varchar('tierId', { length: 36 }).notNull(),
+  updatedBy: varchar('updatedBy', { length: 36 }).notNull(),
+  updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
+});
 
 /** A staff member's own limit (BR-MED-3): replaces the school's, with the school's period. 0 = not covered. */
 export const medicalClaimLimits = mysqlTable('MedicalClaimLimit', {

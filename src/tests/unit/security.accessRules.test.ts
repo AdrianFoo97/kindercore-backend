@@ -104,6 +104,23 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('PUT', '/api/teachers/:teacherId/allowances')).toEqual(['teamPay()']);
   });
 
+  it('the training and qualification settings are HR with “See pay & salaries”; a person’s training and tier are read by them or HR with pay on their team — logged as staff pay — and changed only by HR with pay on their team (1.268.0)', () => {
+    const incentives = endpoints.filter(e => e.path.includes('pay-incentives'));
+    expect(incentives.map(key).sort()).toEqual([
+      'GET /api/pay-incentives/settings', 'GET /api/teachers/:teacherId/pay-incentives',
+      'PUT /api/pay-incentives/settings/tiers', 'PUT /api/pay-incentives/settings/training',
+      'PUT /api/teachers/:teacherId/pay-incentives/tier', 'PUT /api/teachers/:teacherId/pay-incentives/training',
+    ]);
+    for (const [m, p] of [['GET', '/api/pay-incentives/settings'], ['PUT', '/api/pay-incentives/settings/training'], ['PUT', '/api/pay-incentives/settings/tiers']] as const) {
+      expect(gateOf(m, p), `${m} ${p}`).toEqual(['hrWithPay()']);
+    }
+    expect(gateOf('GET', '/api/teachers/:teacherId/pay-incentives')).toEqual(['selfOrTeamPay()']);
+    // Changing them: never the person themselves — teamPay() lets no one through as "self"; the handler refuses admins' own too.
+    expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/training')).toEqual(['teamPay()']);
+    expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/tier')).toEqual(['teamPay()']);
+    expect(incentives.filter(e => e.middleware.includes("logSensitiveAccess('STAFF_PAY')")).map(key)).toEqual(['GET /api/teachers/:teacherId/pay-incentives']);
+  });
+
   it('the school\'s finance figures are Finance / Analysis only; a teacher gets just their own pool figures', () => {
     expect(gateOf('GET', '/api/finance/summary')).toEqual(['requireAnyModule(MODULES.FINANCE, MODULES.ANALYSIS)']);
     expect(gateOf('GET', '/api/salary/teacher-weights-by-month')).toEqual(['payrollAccess()']);
@@ -155,7 +172,14 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(at('/api/redemptions/summary')).toBeLessThan(at('/api/redemptions/:id'));
   });
 
-  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points and asking for points for a colleague share the owner-only rule (ADR 0037, 0045)', () => {
+  it('asking to use a received reward, and taking the ask back, are the person’s own; approving or declining it is whole-school HR’s (1.268.0)', () => {
+    expect(gateOf('POST', '/api/teachers/:teacherId/rewards/:id/use')).toEqual(['ownTeacher()']);
+    expect(gateOf('POST', '/api/teachers/:teacherId/rewards/:id/withdraw-use')).toEqual(['ownTeacher()']);
+    expect(gateOf('POST', '/api/redemptions/:id/approve-use')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('POST', '/api/redemptions/:id/decline-use')).toEqual(['wholeSchoolHr()']);
+  });
+
+  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points, reading one’s own medical benefit, using a received reward and asking for points for a colleague share the owner-only rule (ADR 0037, 0045, 0065)', () => {
     expect(gateOf('GET', '/api/teachers/:teacherId/personal-tasks')).toEqual(['selfOrLineAbove()']);
     for (const [m, p] of [
       ['POST', '/api/teachers/:teacherId/personal-tasks'], ['PATCH', '/api/teachers/:teacherId/personal-tasks/:taskId'],
@@ -176,12 +200,12 @@ describe('Security — every sensitive area is limited to the right role', () =>
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
       'DELETE /api/teachers/:teacherId/personal-tasks/:taskId',
-      // A staff member's own medical claims and their receipts (BR-MED-26; ADR 0059).
-      'GET /api/teachers/:teacherId/medical-claims', 'GET /api/teachers/:teacherId/medical-claims/:claimId/files/:fileId',
-      'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
+      'GET /api/teachers/:teacherId/medical-benefit', 'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
       'GET /api/teachers/:teacherId/points/requests/options', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
       'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/requests',
       'POST /api/teachers/:teacherId/points/requests/:id/withdraw', 'POST /api/teachers/:teacherId/points/seen',
+      // Using a received reward (1.268.0): the owner only, no HR or admin shortcut.
+      'POST /api/teachers/:teacherId/rewards/:id/use', 'POST /api/teachers/:teacherId/rewards/:id/withdraw-use',
       'POST /api/teachers/:teacherId/rewards/redeem',
     ]);
   });
@@ -255,18 +279,18 @@ describe('Security — every sensitive area is limited to the right role', () =>
     }
   });
 
-  it('medical claims are HR with “See pay & salaries” on their own staff, the staff member reads only their own — and every HR read of a claim is written to the access log (BR-MED-22 to 27; ADR 0059)', () => {
+  it('medical claims are HR with “See pay & salaries” on their own staff, the staff app reads none of them, the Benefits card the school’s limit and only the person themselves their own totals — and every HR read of a claim or own limit is written to the access log (BR-MED-27, 31, 34; ADR 0059, 0061, 0063, 0065)', () => {
     const medical = endpoints.filter(e => e.path.startsWith('/api/medical-claims') || /^\/api\/teachers\/:teacherId\/medical-claims/.test(e.path));
     expect(medical.map(key).sort()).toEqual([
       'DELETE /api/medical-claims/staff/:teacherId/claims/:claimId',
-      'GET /api/medical-claims', 'GET /api/medical-claims/settings', 'GET /api/medical-claims/staff', 'GET /api/medical-claims/staff/:teacherId',
+      'GET /api/medical-claims', 'GET /api/medical-claims/benefit', 'GET /api/medical-claims/settings', 'GET /api/medical-claims/staff',
+      'GET /api/medical-claims/staff/:teacherId',
       'GET /api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId', 'GET /api/medical-claims/staff/:teacherId/claims/:claimId/history',
-      'GET /api/medical-claims/staff/:teacherId/room',
-      'GET /api/teachers/:teacherId/medical-claims', 'GET /api/teachers/:teacherId/medical-claims/:claimId/files/:fileId',
+      'GET /api/medical-claims/staff/:teacherId/limit', 'GET /api/medical-claims/staff/:teacherId/room',
       'PATCH /api/medical-claims/staff/:teacherId/claims/:claimId',
       'POST /api/medical-claims/staff/:teacherId/claims', 'POST /api/medical-claims/staff/:teacherId/claims/:claimId/not-paid',
       'POST /api/medical-claims/staff/:teacherId/claims/:claimId/paid',
-      'PUT /api/medical-claims/settings', 'PUT /api/medical-claims/staff/:teacherId/limit',
+      'PUT /api/medical-claims/settings',
     ]);
     // The whole list, the school's limit and the people to pick: HR with pay (whole school or their scope, in the handler).
     for (const [m, p] of [['GET', '/api/medical-claims'], ['GET', '/api/medical-claims/settings'], ['PUT', '/api/medical-claims/settings'], ['GET', '/api/medical-claims/staff']] as const) {
@@ -278,13 +302,18 @@ describe('Security — every sensitive area is limited to the right role', () =>
       expect(gate[0], key(e)).toBe('teamPay()');
       expect(gate.slice(1), key(e)).toEqual(/\/claims(\/:claimId)?$/.test(e.path) && e.method !== 'DELETE' ? ['medicalClaimFilesUpload'] : []);
     }
-    // The staff member's own: the person only — no admin, manager or HR shortcut.
-    for (const p of ['/api/teachers/:teacherId/medical-claims', '/api/teachers/:teacherId/medical-claims/:claimId/files/:fileId']) expect(gateOf('GET', p), p).toEqual(['ownTeacher()']);
-    // HR's reads of a claim, a record, the room, the history or a receipt are logged as medical; the staff's own aren't.
+    // The Benefits card: any signed-in person (APPROVED_ANY_SIGNED_IN), the school's limit only — no other gate.
+    expect(gateOf('GET', '/api/medical-claims/benefit')).toEqual([]);
+    // Under a staff member's own address only their Medical benefit card's totals — the person themselves, nobody else: not
+    // their team lead, not HR (ADR 0065). No claim is ever there: claims are for HR only (BR-MED-34).
+    expect(endpoints.filter(e => /medical/i.test(e.path) && !e.path.startsWith('/api/medical-claims')).map(key)).toEqual(['GET /api/teachers/:teacherId/medical-benefit']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/medical-benefit')).toEqual(['ownTeacher()']);
+    // HR's reads of a claim, a record, the own limit, the room, the history or a receipt are logged as medical.
     const logged = medical.filter(e => e.middleware.includes("logSensitiveAccess('MEDICAL')")).map(key).sort();
     expect(logged).toEqual([
       'GET /api/medical-claims', 'GET /api/medical-claims/staff/:teacherId', 'GET /api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId',
-      'GET /api/medical-claims/staff/:teacherId/claims/:claimId/history', 'GET /api/medical-claims/staff/:teacherId/room',
+      'GET /api/medical-claims/staff/:teacherId/claims/:claimId/history', 'GET /api/medical-claims/staff/:teacherId/limit',
+      'GET /api/medical-claims/staff/:teacherId/room',
     ]);
     // No path ends in a file extension (the CDN would cache a private receipt).
     expect(medical.filter(e => /\.[a-z0-9]{2,4}$/i.test(e.path))).toEqual([]);

@@ -31,6 +31,9 @@ import { signIn, startLiveServer, type Caller, type LiveServer } from './liveSer
 // never used), C (Kitchen, Performance only), D (a draft), and the legacy one. Schedules: Nora, Nia and Newt on Form A;
 // Rita and Zed on Form B.
 
+// Each test builds forms and completed appraisals over HTTP; 5 s ran out with the batch’s other test files running.
+vi.setConfig({ testTimeout: 30_000 });
+
 const PASSWORD = 'Matrix-Pass-42';
 const NOW = new Date();
 const JOINED_2020 = new Date(Date.UTC(2020, 0, 15, 4));

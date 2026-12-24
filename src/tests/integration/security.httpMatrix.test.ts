@@ -26,6 +26,9 @@ import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCate
 // they shouldn't see.
 
 type Who = Persona | 'nobody';
+// Each test makes a call per persona and per address: room for a busy machine (four timed out at 5 s on 2026-12-24).
+vi.setConfig({ testTimeout: 30_000 });
+
 const EVERYONE: Who[] = ['nobody', 'teacher', 'owner', 'hr', 'finance', 'analysis', 'admin'];
 const OWNER = OWNER_TEACHER_ID;
 /** A staff notice for one branch (Tina works there, Olive doesn't), with a PDF attached. */
@@ -58,6 +61,9 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Employer contributions', path: '/api/salary/employer-contributions', allowed: ['hr', 'finance', 'analysis', 'admin'] },
   { what: 'One person\'s allowances', path: `/api/teachers/${OWNER}/allowances`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person\'s pay pools', path: `/api/teachers/${OWNER}/pay-pools`, allowed: ['owner', 'hr', 'admin'] },
+  { what: 'One person’s required training done and qualification tier', path: `/api/teachers/${OWNER}/pay-incentives`, allowed: ['owner', 'hr', 'admin'] },
+  { what: 'The school’s required training and qualification tiers, with their amounts (settings)', path: '/api/pay-incentives/settings', allowed: ['hr', 'admin'] },
+  { what: 'One person’s own medical limit, used and left — themselves only (ADR 0065)', path: `/api/teachers/${OWNER}/medical-benefit`, allowed: ['owner'] },
   { what: 'One person\'s own pay record', path: `/api/salary/teachers/${OWNER}`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person’s pay increments and when the next is due (not their own: BR-STAFF-37)', path: `/api/salary/teachers/${OWNER}/seniority`, allowed: ['hr', 'admin'] },
   { what: 'One person\'s appraisals', path: `/api/teachers/${OWNER}/appraisals`, allowed: ['owner', 'hr', 'admin'] },
@@ -97,6 +103,7 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Every reward still to deliver, with its RM value', path: '/api/redemptions?view=open', allowed: ['hr', 'admin'] },
   { what: 'Every reward delivered', path: '/api/redemptions?view=delivered', allowed: ['hr', 'admin'] },
   { what: 'Every reward cancelled, and why', path: '/api/redemptions?view=cancelled', allowed: ['hr', 'admin'] },
+  { what: 'Every reward someone asked to use, with their day and note', path: '/api/redemptions?view=use', allowed: ['hr', 'admin'] },
   { what: 'How many rewards are still to deliver, and how many for leavers', path: '/api/redemptions/summary', allowed: ['hr', 'admin'] },
   // A Leaderboard photo link signed for Olive (BR-PTS-58; ADR 0038): nobody else may use it, HR and the admin included.
   { what: 'A photo on the Leaderboard, by the link one person was given', path: boardPhotoUrl(PERSONAS.owner.id, OWNER, PHOTO, new Date()), allowed: ['owner'] },
@@ -125,13 +132,14 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Who the Planner may plan, and planned staff’s upcoming last days', path: '/api/planner/staff', allowed: ['admin'] },
   { what: 'Staff to plan — every current staff member with their position name, branches, tick and upcoming last day (ADR 0041)', path: '/api/planner/staff-to-plan', allowed: ['admin'] },
   { what: 'A child\'s greeting voice clip', path: `/api/students/${CLIP_STUDENT}/speech/audio`, allowed: ['admin'] },
-  // Medical claims (ADR 0059): HR with “See pay & salaries” (the HR persona) and admins; the person reads only their own —
-  // HR and the admin read it through HR's routes, never the staff app's.
+  // Medical claims (ADR 0059, 0061, 0063): HR with “See pay & salaries” (the HR persona) and admins only — the person
+  // themselves reads none of it, not even their own limit; the Benefits card gets the school's limit, for everyone.
   { what: 'Every staff member’s medical claims (clinics, amounts, receipts)', path: '/api/medical-claims?status=ALL', allowed: ['hr', 'admin'] },
   { what: 'The school’s medical claim limit', path: '/api/medical-claims/settings', allowed: ['hr', 'admin'] },
   { what: 'The staff a medical claim may be recorded for', path: '/api/medical-claims/staff', allowed: ['hr', 'admin'] },
   { what: 'One person’s medical claims, own limit and what is left', path: `/api/medical-claims/staff/${OWNER}`, allowed: ['hr', 'admin'] },
-  { what: 'One person’s own medical claims in the staff app', path: `/api/teachers/${OWNER}/medical-claims`, allowed: ['owner'] },
+  { what: 'One person’s own medical limit, for their staff record’s Edit', path: `/api/medical-claims/staff/${OWNER}/limit`, allowed: ['hr', 'admin'] },
+  { what: 'The school’s medical limit for the Benefits card (a policy figure about nobody)', path: '/api/medical-claims/benefit', allowed: ['teacher', 'owner', 'hr', 'finance', 'analysis', 'admin'] },
 ];
 
 let server: LiveServer;
@@ -214,6 +222,25 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: done, finance: 403, analysis: 403, admin: done });
   });
 
+  it('lets only whole-school HR and admins approve or decline an ask to use a reward, and only the person themselves ask or take it back — signed out is 401, everyone else 403', async () => {
+    // A redemption that isn't there: those let in are told so (404), and nothing is changed.
+    const answers: Record<string, Record<string, number>> = {};
+    for (const who of EVERYONE) {
+      answers[who] = {
+        approve: (await callers[who].call('POST', '/api/redemptions/matrix-no-such-reward/approve-use')).status,
+        decline: (await callers[who].call('POST', '/api/redemptions/matrix-no-such-reward/decline-use', { reason: 'Not that day' })).status,
+        use: (await callers[who].call('POST', `/api/teachers/${OWNER}/rewards/matrix-no-such-reward/use`, {})).status,
+        withdraw: (await callers[who].call('POST', `/api/teachers/${OWNER}/rewards/matrix-no-such-reward/withdraw-use`)).status,
+      };
+    }
+    const hrOnly = { approve: 404, decline: 404, use: 403, withdraw: 403 };
+    const refused = { approve: 403, decline: 403, use: 403, withdraw: 403 };
+    expect(answers).toEqual({
+      nobody: { approve: 401, decline: 401, use: 401, withdraw: 401 }, teacher: refused,
+      owner: { approve: 403, decline: 403, use: 404, withdraw: 404 }, hr: hrOnly, finance: refused, analysis: refused, admin: hrOnly,
+    });
+  });
+
   it('shows a teacher their colleagues by name only — never pay, phone or date of birth', async () => {
     const asTeacher = (await callers.teacher.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const olive = asTeacher.find(t => t.id === OWNER)!;
@@ -236,10 +263,14 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
 
   it('gives a teacher only the team pool figures — no school finances, no weights and no personal share', async () => {
     const pools = (await callers.owner.call('GET', `/api/teachers/${OWNER}/pay-pools`)).body;
-    expect(Object.keys(pools).sort()).toEqual(['annualBonus', 'quarterIdx', 'teamPool', 'year']);
+    expect(Object.keys(pools).sort()).toEqual(['annualBonus', 'quarterIdx', 'quarters', 'teamPool', 'year']);
+    // Which quarters she may pick: only year and quarter, nothing about anyone (ADR 0064).
+    for (const q of pools.quarters) expect(Object.keys(q).sort()).toEqual(['quarterIdx', 'year']);
     // Each pool: the team's figures and one answer on whether she's in the split (pay-pools.md BR-POOL-6, 9).
     for (const p of [pools.teamPool, pools.annualBonus]) {
-      expect(Object.keys(p).sort()).toEqual(['elapsedCount', 'eligibility', 'hitsCount', 'months', 'poolAmount']);
+      expect(Object.keys(p).sort()).toEqual(['appraisal', 'elapsedCount', 'eligibility', 'hitsCount', 'months', 'poolAmount']);
+      // Her own average against the school's minimum — one whole score, no month-by-month marks (ADR 0066).
+      expect(Object.keys(p.appraisal).sort()).toEqual(['average', 'met', 'min']);
       expect(['eligible', 'notThisPeriod', 'excluded']).toContain(p.eligibility);
       expect(p).not.toHaveProperty('myShare');
       expect(p).not.toHaveProperty('mySharePct');

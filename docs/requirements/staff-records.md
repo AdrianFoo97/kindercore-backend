@@ -5,9 +5,10 @@
   date and Career History durations, BR-STAFF-19 to 28): built v1.232.0. §14.6 (increment due date): built v1.232.0
   **except the monthly due list (BR-STAFF-35) and the "how many staff" warning (BR-STAFF-33)**. Part D (§15, Seniority wages):
   built v1.232.0. **Not built:** the change log, so BR-STAFF-3, 18
-  and 47 (with FB-8). No open questions.
+  and 47 (with FB-8). No open questions. **§17 (one Edit page, Personal and Operations together): agreed 2026-12-24, not
+  built.**
 - **Owner (business):** HR
-- **Last updated:** 2026-12-20
+- **Last updated:** 2026-12-24
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -437,6 +438,22 @@ Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No ru
 **Question S1 (staff seeing "Seniority wages" by name): closed.** The user had already answered on 2026-12-06: show it
 (BR-STAFF-50).
 
+## 17. One Edit page: Personal and Operations together (agreed 2026-12-24, not built)
+The user, 2026-12-24: "i think the edit and operations can be merged into 1 edit"; then "this settings should be in the
+edit" (the medical claim own limit). Layout on a computer for people with pay access: three columns (the user's choice on
+the designer's options); without pay access, two columns. The look is the designer's.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-STAFF-51 | **One Edit page** on the staff record holds everything that was on Personal and on Operations, with **one Save**. The medical claim own limit is on it too (`medical-claims.md` BR-MED-37). Who may see and change each field doesn't change: HR-only fields, pay fields only with "See pay & salaries", working hours HR's only (`operations-planner.md` BR-PLAN-96 to 99), and the own limit for medical claims holders only. | User (2026-12-24) |
+| BR-STAFF-52 | **One Save saves every change on the page, or none.** Save is off, with the reason by the field, while anything typed can't be saved; if the server still refuses a change, nothing is saved and everything typed stays on screen. A field the person may not change is shown read-only or not at all, and never blocks their Save. | Default (house rules: disabled until valid; never lose what was typed) |
+| BR-STAFF-53 | **Ways in that opened Operations open the Edit page** at the same field, e.g. a "Needs a manager" row opens it at Reports to. An old address naming Personal or Operations opens the Edit page. Add staff member works as before (it already had both together). | As built ("Needs a manager" → Reports to); old addresses: default |
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-STAFF-42 | Given HR changes a staff member's phone number and Reports to on the Edit page, when they press Save once, then both are saved and still there after reloading. Given one field can't be saved, then Save is off with the reason by that field; given the server refuses one change, then nothing is saved and both changes are still on screen. | 51, 52 |
+| AC-STAFF-43 | Given HR without "See pay & salaries" opens the Edit page, then the pay fields and the medical claim own limit aren't there, and Save saves the rest. Given a "Needs a manager" row, or an old address naming Operations, then the Edit page opens, at Reports to for the first. | 51, 53 |
+
 ## Change log
 | Date | Change |
 |---|---|
@@ -455,3 +472,4 @@ Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No ru
 | 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |
 | 2026-12-18 | **Bug fixed (not yet committed): "Add staff member" (`/teachers/new`) crashed** with "Rendered fewer hooks than expected" since v1.206.0, so the New staff form couldn't be used (BR-STAFF-4 to 9 depend on it). Fixed in the frontend, found during the FB-102 build. No rule changed. **Also new on the staff record (2026-12-18, built, not yet committed):** a "Points & rewards" card on the Personal tab with the **"Show on the Leaderboard"** switch, on new staff records too; only whole-school HR and admins change it, never on their own record; the server sends who may change it with each full staff row (`points-rewards.md` BR-PTS-124 to 128). |
 | 2026-12-20 | Statuses corrected: the two bugs fixed on 2026-12-08 (§16 items 2 and 3) are in production (v1.234.0). No rule changed. |
+| 2026-12-24 | **§17 added, agreed, not built:** Personal and Operations become one Edit page with one Save, holding the medical claim own limit (user: "i think the edit and operations can be merged into 1 edit"; "this settings should be in the edit"). BR-STAFF-51 to 53, AC-STAFF-42, 43. §14.7's "Personal tab" now means the Edit page. |

@@ -1,9 +1,9 @@
 // The Leaderboard's rules (points-rewards.md §6.5, BR-PTS-42 to 46; ADR 0037), kept apart from the database so they're
-// tested on their own. The board never shames: only the top 5 with points, the viewer's own place, and rises — never
+// tested on their own. The board never shames: only the top 4 with points, the viewer's own place, and rises — never
 // anyone else's 0 or drop.
 
 /** How many places the list shows (more when people tie at the last one). */
-export const BOARD_TOP = 5;
+export const BOARD_TOP = 4; // 1st to 4th (user, 2026-12-24)
 /** How many biggest climbers the page shows. */
 export const BOARD_CLIMBERS = 3;
 
@@ -41,6 +41,11 @@ export interface Standings {
   me: BoardRow | null;
   /** Whether the viewer is on the board at all (BR-PTS-47: the page says so when they aren't). */
   onBoard: boolean;
+  /**
+   * How far the viewer is from the place above: `pts` more points puts them ahead of everyone at `rank` (user, 2026-12-24).
+   * Null when they're 1st, have no points or aren't on the board. Only a gap is sent, never anyone else's points outside the top.
+   */
+  toNext: { pts: number; rank: number } | null;
   climbers: { teacherId: string; displayName: string; realName: string; color: string; movement: number }[];
   /** The team's month total and the change on last month — null on All time, whose total only grows (BR-PTS-46, 54). */
   team: { totalPts: number; vsPrevious: number } | null;
@@ -107,10 +112,14 @@ export function buildStandings(
   const total = (ps: BoardPerson[], m: Map<string, number>) => ps.reduce((s, p) => s + (m.get(p.teacherId) ?? 0), 0);
   const totalPts = total(people, pts);
 
+  // The nearest place above the viewer: the fewest points that are still more than theirs.
+  const above = mine && mine.rank > 1 ? all.filter(r => r.rank > 0 && r.pts > mine.pts).sort((a, b) => a.pts - b.pts)[0] ?? null : null;
+
   return {
     rows,
     me: mine && !rows.some(r => r.isMe) ? mine : null,
     onBoard: !!mine,
+    toNext: mine && above ? { pts: above.pts - mine.pts + 1, rank: above.rank } : null,
     climbers,
     team: prevPeople ? { totalPts, vsPrevious: totalPts - total(prevPeople, prevPts) } : null,
   };

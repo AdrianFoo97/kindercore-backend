@@ -23,7 +23,7 @@ const ruleColumns = {
 const staffRewardColumns = {
   id: pointsRewardItems.id, icon: pointsRewardItems.icon, label: pointsRewardItems.label, sub: pointsRewardItems.sub,
   cost: pointsRewardItems.cost, stock: pointsRewardItems.stock, category: pointsRewardItems.category,
-  active: pointsRewardItems.active, createdAt: pointsRewardItems.createdAt, updatedAt: pointsRewardItems.updatedAt,
+  useWithinDays: pointsRewardItems.useWithinDays, active: pointsRewardItems.active, createdAt: pointsRewardItems.createdAt, updatedAt: pointsRewardItems.updatedAt,
 };
 const withLinks = { ...ruleColumns, coreValueIds: pointsEarningRules.coreValueIds };
 // HR's Settings also gets the request limits; staff's How to earn doesn't (ADR 0049, 0055).

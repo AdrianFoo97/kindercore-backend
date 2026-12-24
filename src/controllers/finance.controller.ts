@@ -1,31 +1,33 @@
 import { Request, Response } from 'express';
 import { computeFinanceMonths, type FinanceMonth } from '../services/finance.service.js';
-import { teacherPayPools } from '../services/payPools.service.js';
+import { teacherPayPools, lastQuarters, latestPublishedQuarter } from '../services/payPools.service.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
 
 export type { FinanceMonth };
 
-const MIN_YEAR = 2000;
-const MAX_YEAR = 2100;
-const QUARTERS = 4;
-
 /**
  * A teacher's own team-pool and annual-bonus progress (their Pay pages).
  * Only the team pool figures and whether they're in the split — no personal
- * share, no weights, never the school's finance numbers. Defaults to this
- * quarter in Malaysia.
+ * share, no weights, never the school's finance numbers. Staff may look at the
+ * last four quarters (Malaysia time, ADR 0064); with no quarter asked for, it's
+ * the latest of them with a published month, else this quarter.
  */
 export async function getTeacherPayPools(req: Request, res: Response): Promise<void> {
   const today = malaysiaDate(new Date());
-  const thisYear = Number(today.slice(0, 4));
-  const thisQuarter = Math.floor((Number(today.slice(5, 7)) - 1) / 3);
-  const year = req.query.year === undefined ? thisYear : Number(req.query.year);
-  const quarter = req.query.quarter === undefined ? thisQuarter : Number(req.query.quarter);
-  if (!Number.isInteger(year) || year < MIN_YEAR || year > MAX_YEAR || !Number.isInteger(quarter) || quarter < 0 || quarter >= QUARTERS) {
-    res.status(400).json({ message: 'Pick a valid year and quarter.' });
+  const quarters = lastQuarters(Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3));
+  let pick: { year: number; quarterIdx: number } | undefined;
+  if (req.query.year === undefined && req.query.quarter === undefined) {
+    pick = await latestPublishedQuarter(quarters) ?? quarters[quarters.length - 1];
+  } else {
+    const year = Number(req.query.year);
+    const quarter = Number(req.query.quarter);
+    pick = quarters.find(q => q.year === year && q.quarterIdx === quarter);
+  }
+  if (!pick) {
+    res.status(400).json({ message: 'Pick one of the last four quarters.' });
     return;
   }
-  res.json(await teacherPayPools(req.params.teacherId, year, quarter));
+  res.json({ ...(await teacherPayPools(req.params.teacherId, pick.year, pick.quarterIdx)), quarters });
 }
 
 /** The school's finance summary for a year — Finance / Analysis only (see finance.routes). */

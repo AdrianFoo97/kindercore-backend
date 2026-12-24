@@ -14,14 +14,60 @@ export const MAX_LINK_LABEL_LENGTH = 40;
 export const MAX_LINK_URL_LENGTH = 2000;
 export const MAX_DESCRIPTION_LENGTH = 500;
 
+/** The units a When can count in, and the highest number each takes (BR-ONB-50): every period ends within the first year. */
+export const WHEN_UNITS = { day: 365, week: 52, month: 12 } as const;
+export type WhenUnit = keyof typeof WHEN_UNITS;
+
 /**
- * When a staff onboarding task is due (FB-109; ADR 0043; BR-ONB-1 to 3): a period, or a day number from 1 to 365. Missing
- * means Any time. Only staff lists carry it — student lists come out exactly as before.
+ * When a staff onboarding task is due (FB-109, FB-141; ADR 0043, 0062; BR-ONB-49 to 54), as stored: Before start (HR's
+ * list only), Week N (`weekN`), Month N (`monthN`), or Day N (the number N). `'firstDay'` is never written again but is
+ * still read, as Day 1 — values saved before FB-141 are a subset of this form and are never rewritten. Missing means Any
+ * time. Only staff lists carry it — student lists come out exactly as before.
  */
-export const WHEN_PERIODS = ['beforeStart', 'firstDay', 'week1', 'week2', 'month1', 'month2', 'month3'] as const;
-export type WhenPeriod = (typeof WHEN_PERIODS)[number];
-export type When = WhenPeriod | number;
-export const MAX_WHEN_DAY = 365;
+export type When = 'beforeStart' | 'firstDay' | `week${number}` | `month${number}` | number;
+
+/**
+ * One key per meaning (ADR 0062): `'firstDay'` and `1` are both `'day1'`; `'week1'` and `'day7'` stay different
+ * (BR-ONB-59). Grouping and "the same step" compare this — never the stored value (only the steps key reads that).
+ */
+export type WhenKey = 'any' | 'beforeStart' | `${WhenUnit}${number}`;
+
+export function whenKey(when: When | undefined): WhenKey {
+  if (when === undefined) return 'any';
+  if (when === 'firstDay') return 'day1';
+  if (typeof when === 'number') return `day${when}`;
+  return when;
+}
+
+/** What `parseWhen` read: the value to store (undefined = Any time), or the reason it can't be saved. */
+export type ParsedWhen = { when?: When; problem: string | null };
+
+const WHEN_TEXT = /^(day|week|month)(.*)$/;
+const DIGITS = /^\d+$/;
+const whenOk = (when: When | undefined): ParsedWhen => ({ when, problem: null });
+const whenRefused = (problem: string): ParsedWhen => ({ problem });
+const outOfRange = (unit: WhenUnit) => whenRefused(`Use a whole number from 1 to ${WHEN_UNITS[unit]}.`);
+
+/**
+ * The one reader of a When (ADR 0062): the value to store, or the reason it can't be saved on this kind of list. A value
+ * already stored reads back exactly as it is; `dayN` is stored as the number N, and `weekN` / `monthN` lose any leading
+ * zeros ("06" is 6, BR-ONB-51).
+ */
+export function parseWhen(raw: unknown, kind: ChecklistKind): ParsedWhen {
+  if (raw === undefined || raw === null) return whenOk(undefined);
+  if (raw === 'beforeStart') return kind.beforeStart ? whenOk(raw) : whenRefused('Before start is only for HR’s tasks.');
+  if (raw === 'firstDay') return whenOk(raw);
+  if (typeof raw === 'number') return Number.isInteger(raw) && raw >= 1 && raw <= WHEN_UNITS.day ? whenOk(raw) : outOfRange('day');
+  const match = typeof raw === 'string' ? WHEN_TEXT.exec(raw) : null;
+  if (!match) return whenRefused('Choose when this task is due.');
+  const unit = match[1] as WhenUnit;
+  const digits = match[2];
+  if (digits === '') return whenRefused('Enter a number.');
+  if (!DIGITS.test(digits)) return outOfRange(unit);
+  const n = Number(digits);
+  if (n < 1 || n > WHEN_UNITS[unit]) return outOfRange(unit);
+  return whenOk(unit === 'day' ? n : `${unit}${n}`);
+}
 
 export interface ChecklistItem { task: string; description?: string; linkLabel?: string; linkUrl?: string; when?: When }
 export interface ChecklistProgressItem extends ChecklistItem { done: boolean }
@@ -39,12 +85,7 @@ export function checklistKindOf(settingKey: string): ChecklistKind {
 
 /** Why a When can't be saved on this kind of list — or null when it can (missing = Any time). */
 export function whenProblem(when: unknown, kind: ChecklistKind): string | null {
-  if (when === undefined || when === null) return null;
-  if (typeof when === 'number') {
-    return Number.isInteger(when) && when >= 1 && when <= MAX_WHEN_DAY ? null : `A day is a whole number from 1 to ${MAX_WHEN_DAY}.`;
-  }
-  if (when === 'beforeStart' && !kind.beforeStart) return 'Before start is only for HR’s tasks.';
-  return (WHEN_PERIODS as readonly unknown[]).includes(when) ? null : 'Choose when this task is due.';
+  return parseWhen(when, kind).problem;
 }
 
 /** Why a link can't be used — or null when it can. Web addresses (http/https) or a page in this app ("/…"). */
@@ -95,8 +136,12 @@ function cleanItem(raw: unknown, kind: ChecklistKind = STUDENT_LIST): ChecklistI
   const label = typeof r.linkLabel === 'string' ? r.linkLabel.trim() : '';
   const url = typeof r.linkUrl === 'string' ? r.linkUrl.trim() : '';
   if (label && url && !checklistLinkProblem(url)) { item.linkLabel = label; item.linkUrl = url; }
-  // A When only on a staff list, and only a valid one for that list — anything else reads as Any time.
-  if (kind.timed && r.when !== undefined && r.when !== null && !whenProblem(r.when, kind)) item.when = r.when as When;
+  // A When only on a staff list, and only a valid one for that list — anything else reads as Any time. A stored value
+  // comes back exactly as stored (the steps key hashes it, ADR 0062).
+  if (kind.timed) {
+    const parsed = parseWhen(r.when, kind);
+    if (!parsed.problem && parsed.when !== undefined) item.when = parsed.when;
+  }
   return item;
 }
 

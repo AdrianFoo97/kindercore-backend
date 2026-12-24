@@ -1,10 +1,11 @@
 # Points, rewards and the Leaderboard — Requirements
 
 - **Status (checked against the code and git, 2026-12-23):** everything below that is built is **in production since 2026-12-23
-  (v1.265.1)**. Changes since, all the user's decisions of 2026-12-23: the Home strengths row (BR-PTS-191), no "more to" the next
-  level on My strengths (BR-PTS-192) and two lines taken off the request form (BR-PTS-180, 181) are built on dev, not committed, not on the test site or in production; a Home shortcut to
-  request points (BR-PTS-227; FB-129) and photos or videos on a request (§6.17; FB-130) are **agreed, not built**. Requests for
-  yourself (§6.18; FB-131) are **agreed**: Q43 answered 2026-12-23 (b), an approved self-request is a moment on My strengths.
+  (v1.265.1)**. *Release rows checked against the test and production branches 2026-12-24.* Changes since, all the user's
+  decisions of 2026-12-23, are **built, on the test site, not in production**: the Home strengths row (BR-PTS-191, v1.265.2);
+  no "more to" the next level (BR-PTS-192), two lines off the request form (BR-PTS-180, 181) and the Home shortcut to request
+  points (BR-PTS-227; FB-129), v1.265.3; photos, videos and PDFs on a request (§6.17; FB-130), requests for yourself (§6.18;
+  FB-131; Q43 answered (b), a moment on My strengths) and core value icons (§6.13a; FB-132), v1.266.0.
 
   | Part | State |
   |---|---|
@@ -14,22 +15,22 @@
   | Settings: earning rules and rewards on their own pages (§6.11, BR-PTS-138 to 147) | **Built, in production** since 2026-12-23 (v1.253.0). One part isn't built: retiring the preview (BR-PTS-146; checked 2026-12-23, the preview mode is still in the code) |
   | The Rewards page: waiting, received and four buttons; the catalogue as cards with Redeem (§6.12, BR-PTS-148 to 151, 200 to 204) | **Built, in production** since 2026-12-23 (v1.254.0; the price check, FB-118, v1.259.0). Not checked yet: two cards across on a phone 360 px wide (AC-PTS-170) |
   | Core values on earning rules, replacing Category (§6.13, BR-PTS-152 to 163; FB-112) | **Built, in production** since 2026-12-23 (ADR 0044; v1.255.0, v1.257.0, v1.258.0) |
-  | An icon for each core value (§6.13a, BR-PTS-270 to 278; FB-132) | **Agreed** (the user asked 2026-12-23; the rest the BA's defaults, not asked), being built |
+  | An icon for each core value (§6.13a, BR-PTS-270 to 278; FB-132) | **Built, on the test site** since 2026-12-23 (v1.266.0). **Not in production**. The user asked 2026-12-23; the rest the BA's defaults, not asked |
   | Points requests for a colleague (§6.14, BR-PTS-164 to 182, 205, 206, 220 to 226; FB-115) | **Built, in production** since 2026-12-23 (ADR 0045, 0049; v1.260.0 to v1.263.0) |
   | One confirm counts once (BR-PTS-219; FB-120, ADR 0047) | **Built, in production** since 2026-12-23 (v1.265.0) |
-  | My strengths (§6.15, BR-PTS-183 to 199; FB-116), both steps: Home, the page and the staff record; the Leaderboard badge | **Built, in production** since 2026-12-23 (v1.265.0). Known gap: FB-125 (BR-PTS-195). The Home row's change and no "more to" the next level, both 2026-12-23 (BR-PTS-191, 192): built on dev, not released |
+  | My strengths (§6.15, BR-PTS-183 to 199; FB-116), both steps: Home, the page and the staff record; the Leaderboard badge | **Built, in production** since 2026-12-23 (v1.265.0). Known gap: FB-125 (BR-PTS-195). The Home row's change and no "more to" the next level, both 2026-12-23 (BR-PTS-191, 192): built, on the test site (v1.265.2, v1.265.3), not in production |
   | Settings lists redesigned: Earning rules and Rewards (§6.16, BR-PTS-207 to 217; FB-119) | **Built, in production** since 2026-12-23 (v1.257.0). The rules are our defaults, the user being away |
   | Points lapsing on the Last Working Day (BR-PTS-23) | **Agreed, not built** |
-  | Two lines off the request form, "If it's approved, ⟨name⟩ will see that you suggested it." and "About a child's safety? Use the Incident Log." (BR-PTS-180, 181; the user, 2026-12-23) | **Built on dev**, not committed, not released |
-  | A Home shortcut to request points for a colleague (BR-PTS-227; FB-129) | **Agreed, not built** (the user, 2026-12-23). Placement and look: as designed |
-  | Photos or videos on a points request, which the receiver opens from the moment once approved (§6.17, BR-PTS-228 to 242; FB-130) | **Agreed, not built** (the user, 2026-12-23). Q41 and Q42 answered the same day |
-  | Points requests for yourself, where the earning rule allows it, with their own limit (§6.18, BR-PTS-243 to 260; FB-131) | **Agreed** (the user, 2026-12-23), being built on dev, not committed. Q43 answered (b): it is a moment on My strengths |
+  | Two lines off the request form, "If it's approved, ⟨name⟩ will see that you suggested it." and "About a child's safety? Use the Incident Log." (BR-PTS-180, 181; the user, 2026-12-23) | **Built, on the test site** since 2026-12-23 (v1.265.3). **Not in production** |
+  | A Home shortcut to request points for a colleague (BR-PTS-227; FB-129) | **Built, on the test site** since 2026-12-23 (v1.265.3). **Not in production** |
+  | Photos or videos on a points request, which the receiver opens from the moment once approved (§6.17, BR-PTS-228 to 242; FB-130) | **Built, on the test site** since 2026-12-23 (v1.266.0), PDFs included. **Not in production**. Q41 and Q42 answered 2026-12-23 |
+  | Points requests for yourself, where the earning rule allows it, with their own limit (§6.18, BR-PTS-243 to 260; FB-131) | **Built, on the test site** since 2026-12-23 (v1.266.0). **Not in production**. Q43 answered (b): it is a moment on My strengths |
 
   **Still open (§12):** Q6, the accountant's answer on tax, was due before production and is **overdue**; Q11, Q18 to Q24 and
   Q26 to Q34, Q36 and Q40 wait for the user, each with a working default. BA defaults are marked **"default, not asked"**.
   **Not confirmed:** whether every current staff member had a Reports-to on production before v1.251.0 went out (§14 item 16).
 - **Owner (business):** the school's owner, with whole-school HR
-- **Last updated:** 2026-12-23
+- **Last updated:** 2026-12-24
 
 > **Non-negotiables**
 > - **Points are recognition, not pay.** They're never added into a pay total, never shown on My pay, never paid out in
@@ -37,7 +38,7 @@
 > - **Points only come from a grant someone makes by hand.** Nothing earns points automatically (ADR 0006).
 > - **Nobody grants points to themselves — admins included.**
 > - **Only someone above a person in their reporting line, or an admin, changes their points** (grant, deduct, correct,
->   remove). Whole-school HR sees everyone but changes points only within its own line. *(Built 2026-12-18, v1.251.0, on the test site; §6.10.)*
+>   remove). Whole-school HR sees everyone but changes points only within its own line. *(Built 2026-12-18, v1.251.0, in production since 2026-12-23; §6.10.)*
 > - **Only the staff member spends their own points.** Nobody redeems or marks points seen for someone else.
 > - **A balance never goes below zero.**
 > - **A reward someone has redeemed is never quietly lost.** It stays on HR's list until it's delivered or cancelled with a
@@ -1703,3 +1704,4 @@ the Leaderboard never shows money and isn't reached from Pay (BR-PTS-30).
 | 2026-12-23 | **Aligned with the designer (UI-CONVENTIONS §5 "Core value icons").** BR-PTS-271: the designer's 20 icons in 4 rows, with their keys, and never a shield, star, medal, award, trophy, crown, lock, ring or tick (replaces the BA's 24). BR-PTS-274: the picker says when another value has the icon, never blocks. BR-PTS-277: icons on Settings → Company and the staff app only; names only on HR and admin screens, the staff record, the rule form and notifications. AC-PTS-300, 302, 304, 305, 309 to match. **Self-nominations:** "Your nomination" for the owner and "Self-nominated" for anyone else, in place of "Your request" / "Requested by themselves" (BR-PTS-250 to 254, 193, UC-PTS-8, AC-PTS-283 to 285; GLOSSARY, BACKLOG). **§6.17:** a PDF on a nomination or moment may be saved; photos and videos have no Download (the user, "Allow saving PDFs"; ADR 0054 D amended). |
 | 2026-12-23 | **Icons settled (the main session).** BR-PTS-272, AC-PTS-301: a new value starts on the first icon in the set no value has yet (the heart when all are used); existing, missing and unknown icons stay the heart. BR-PTS-277, AC-PTS-309: the names-only places, the review of a nomination included, show no icon at all; the one heart they show today goes too. |
 | 2026-12-23 | **Q44 answered: "Remove it" (the user), and the rule form's limits (the user: "Show only while on").** The earning-rule form's child-safety hint goes, nothing replaces it; BR-PTS-27 stays. A nomination limit (colleague / themselves) shows only while its switch is on; the switch always shows. The form's other hint lines go, in line with UI-CONVENTIONS §5 "The earning rule and reward form, redesigned" (agreed, not built). Changed BR-PTS-26 (h), 41, 139, 223, 244, 261, §6.16, Q34's note, Q44, AC-PTS-35, 97 (test note), 241, 255, 277; new AC-PTS-312. |
+| 2026-12-24 | **Release status brought in line** (checked against the test and production branches; no rule changed). On the test site, not in production: BR-PTS-191 (v1.265.2); BR-PTS-180, 181, 192 and the Home request shortcut FB-129 (v1.265.3); files on a request FB-130, requests for yourself FB-131, core value icons FB-132 (v1.266.0). The Non-negotiables note on §6.10 now says in production. |

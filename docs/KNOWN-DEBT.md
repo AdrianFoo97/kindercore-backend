@@ -222,16 +222,15 @@ frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings 
 
 Raise it with the code-reviewer / security check.
 
-### Adding a staff member saves pay fields from HR without pay access (security)
-`POST /api/planner/teachers` (`wholeSchoolHr()`, `createTeacher` in `planner.controller.ts`) saves the pay fields it is sent:
-`isFixedSalary`, `fixedSalaryAmount`, `salaryType`, `hourlyRate`, the profit-share fields and the EPF / SOCSO / EIS flags. It
-saves them even from whole-school HR without "See pay & salaries". `updateTeacher` refuses the same change ("Pay isn't part
-of your access"). Found by the tester on 2026-12-22, during FB-123; it was there before it. Since FB-123 the reply goes
-through `asSeenBy`, so such a caller no longer gets pay back.
-**Fix direction:** in `createTeacher`, refuse any `PAY_TEACHER_FIELDS` value other than the default unless `staffViewOf(req).pay`,
-with the same message as `updateTeacher`, and add the row to the security tests. Position and level are pay fields when
-editing (`PAY_EDIT_FIELDS`) but are set when a person is added. Ask the user whether HR without pay access may still set them
-there.
+### A pay field sent unchanged lets HR without pay access test a guess (security, low)
+`updateTeacher` (`planner.controller.ts`) refuses a pay field (`PAY_EDIT_FIELDS`) only when it **changes** the stored value. A
+value equal to what's stored passes as "unchanged". So HR for that person without "See pay & salaries" can test a guess in
+one request: 200 = right, 403 = wrong. EPF / SOCSO / EIS are yes / no flags, so one request is enough to learn them. The
+reply never shows pay (`asSeenBy`). Found by the architect on 2026-12-24, while planning ADR 0061. The new medical field is
+refused whenever it is sent.
+**Fix direction:** for a caller without pay access, refuse any pay field that is sent, whatever its value. First check that
+no screen of theirs sends pay fields it never received (the staff record's form for HR without pay). Add the rows to the
+security tests.
 
 ### Upload folder paths live in a route file, so services import a route
 `services/privateUploads.service.ts` and `services/speechClips.service.ts` import `PRIVATE_UPLOAD_ROOT` / `UPLOAD_ROOT` from
@@ -291,15 +290,6 @@ Upcoming and Past aren't per year: Past is every past and cancelled event, newes
 (`PAST_PAGE`, `pages/schoolEvents/SchoolEventsPage.tsx`) from one full load. Fine for tens of events a year; it grows every
 year. **Fix direction:** bound each view in SQL (Upcoming by status and last day, Year by first day, Past by year with a
 server page), keeping the tracker's `status <> 'PLANNING'` filter at the source (ADR 0026).
-
-### The Benefits & Perks "Medical benefit" card still shows RM 50 / quarter
-BR-MED-31 (`requirements/medical-claims.md`) isn't built. The card comes from `medicalQuarterlyAllowance: 50` in
-`kindercore-frontend/src/pages/TeacherCompensationPage.tsx`, shown by `pages/teacherPay/benefits/benefitsCatalog.ts` (and the
-legacy Benefits page) as locked until an appraisal score is reached. It matches no setting, so staff can see one figure there
-and their real limit on Medical claims. Those pages are ones the user said never to edit, so the fix waits on the user's OK.
-Staff reach their claims from the Pay hub's third row and the two medical-claim bells. **Fix direction (with the user's OK):**
-the card reads the person's limit and period from `GET /api/teachers/:teacherId/medical-claims`, drops the appraisal lock and
-links to Medical claims; until then it should show no amount (ADR 0059).
 
 ### Medical claims and their receipts are never removed
 BR-MED-30 (kept 7 years after the end of the year a claim was paid, then removed with its receipts and history ⚠ to confirm

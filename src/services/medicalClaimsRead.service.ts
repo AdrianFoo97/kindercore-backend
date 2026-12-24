@@ -11,40 +11,31 @@ import {
   type Approval, type ClaimStatus, type Period, type SchoolLimit,
 } from './medicalClaims.logic.js';
 
-// What the medical claim screens read (BR-MED-22, 24; ADR 0059) — each reply names its columns, so nothing else leaves:
-// HR's list and a person's claims (holders, on their staff scope), the form's "what it approves", and the person's own
-// view in the staff app, which never carries the reference, who recorded or paid it, the history or whether the limit is
-// their own.
+// What the medical claim screens read (BR-MED-24; ADR 0059) — each reply names its columns, so nothing else leaves:
+// HR's list and a person's claims (holders, on their staff scope) and the form's "what it approves". Claims are for HR
+// only: the staff app reads none of this.
 
 type ClaimRow = typeof medicalClaims.$inferSelect;
 type Viewer = { id: string; role: string; teacherId?: string | null };
 
-/** A claim as the staff member sees it (BR-MED-22). */
-export interface StaffClaim {
+/** A claim as a holder sees it: its fields, who, the reference and the version an edit sends back. */
+export interface HrClaim {
   id: string; visitDate: string; clinic: string; amountSen: number; approvedSen: number; approval: Approval;
   status: ClaimStatus; paidOn: string | null; note: string; periodKey: string | null; periodLabel: string | null;
   receipts: ListedReceipt[];
-}
-
-/** A claim as a holder sees it: the staff view plus who, the reference and the version an edit sends back. */
-export interface HrClaim extends StaffClaim {
   teacherId: string; teacherName: string; paidReference: string | null; recordedByName: string; recordedAt: Date; version: number;
 }
 
-function staffClaimOf(c: ClaimRow, receipts: ListedReceipt[], period: Period | null): StaffClaim {
+function hrClaimOf(c: ClaimRow, teacherName: string, receipts: ListedReceipt[], period: Period | null): HrClaim {
   const window = period ? periodOf(c.visitDate, period) : null;
   return {
     id: c.id, visitDate: c.visitDate, clinic: c.clinic, amountSen: c.amountSen, approvedSen: c.approvedSen,
     approval: approvalOf(c), status: statusOf(c), paidOn: c.paidOn, note: c.note,
     periodKey: window?.key ?? null, periodLabel: window?.label ?? null, receipts,
+    teacherId: c.teacherId, teacherName, paidReference: c.paidReference, recordedByName: c.recordedByName, recordedAt: c.recordedAt,
+    version: c.version,
   };
 }
-
-const hrClaimOf = (c: ClaimRow, teacherName: string, receipts: ListedReceipt[], period: Period | null): HrClaim => ({
-  ...staffClaimOf(c, receipts, period),
-  teacherId: c.teacherId, teacherName, paidReference: c.paidReference, recordedByName: c.recordedByName, recordedAt: c.recordedAt,
-  version: c.version,
-});
 
 /** Newest visit first; ties by when recorded, then id, so the order never shifts. */
 const NEWEST_FIRST = [desc(medicalClaims.visitDate), desc(medicalClaims.recordedAt), desc(medicalClaims.id)];
@@ -57,19 +48,6 @@ function figuresOf(school: SchoolLimit, own: number | null, claims: readonly Cla
   const limitSen = limitOf(school, own);
   const usedSen = usedIn(claims.filter(c => c.visitDate >= window.from && c.visitDate <= window.to));
   return { period: school.period, key: window.key, label: window.label, limitSen, usedSen, leftSen: leftOf(limitSen, usedSen) };
-}
-
-/** The staff app's Medical claims (BR-MED-22): what's left now, and every claim of theirs, newest visit first. */
-export async function staffMedicalClaims(teacherId: string, now = new Date()) {
-  const [school, own, claims] = await Promise.all([
-    readSchoolLimit(), ownLimitOf(teacherId),
-    db.select().from(medicalClaims).where(eq(medicalClaims.teacherId, teacherId)).orderBy(...NEWEST_FIRST),
-  ]);
-  const receipts = await receiptsOf(claims.map(c => c.id));
-  return {
-    current: school ? figuresOf(school, own, claims, malaysiaDate(now)) : null,
-    claims: claims.map(c => staffClaimOf(c, receipts.get(c.id) ?? [], school?.period ?? null)),
-  };
 }
 
 /** A staff member's record → Medical claims: the period's figures, their own limit, and every claim (BR-MED-24). */
@@ -92,6 +70,24 @@ export async function personMedicalClaims(teacherId: string, now = new Date()) {
     toPaySen: rows.filter(r => r.status === 'TO_PAY').reduce((s, r) => s + r.approvedSen, 0),
     claims: rows,
   };
+}
+
+/**
+ * The person's own Medical benefit card (ADR 0065): their limit (own if HR set one, else the school's) for the current
+ * period, what's used and what's left — totals only, never a claim, date or clinic. null when the school has no limit.
+ * Self only (ownTeacher on the route).
+ */
+export async function myMedicalBenefit(teacherId: string, now = new Date()) {
+  const [school, own, claims] = await Promise.all([
+    readSchoolLimit(), ownLimitOf(teacherId),
+    db.select({ visitDate: medicalClaims.visitDate, approvedSen: medicalClaims.approvedSen })
+      .from(medicalClaims).where(eq(medicalClaims.teacherId, teacherId)),
+  ]);
+  if (!school) return null;
+  const window = periodOf(malaysiaDate(now), school.period);
+  const limitSen = limitOf(school, own);
+  const usedSen = usedIn(claims.filter(c => c.visitDate >= window.from && c.visitDate <= window.to));
+  return { period: school.period, label: window.label, from: window.from, to: window.to, limitSen, usedSen, leftSen: leftOf(limitSen, usedSen) };
 }
 
 /**

@@ -1,12 +1,23 @@
-import type { ChecklistProgressItem, When, WhenPeriod } from './checklist.logic.js';
-import { addDays } from './schoolEvents.logic.js';
+import { whenKey, type ChecklistProgressItem, type When, type WhenKey, type WhenUnit } from './checklist.logic.js';
+import { addDays, daysBetween } from './schoolEvents.logic.js';
 import { addMonthsClamped } from './seniority.logic.js';
 
-// Staff onboarding due dates (FB-109; ADR 0043; BR-ONB-4 to 19, 36 to 38). The server works out every date here, in one
-// place; screens only put days ('YYYY-MM-DD', Malaysia) into words. Nothing here reads the database or the clock.
+// Staff onboarding due dates (FB-109, FB-141; ADR 0043, 0062; BR-ONB-4 to 19, 36 to 38, 52 to 57). The server works out
+// every date here, in one place; screens only put days ('YYYY-MM-DD', Malaysia) into words. Nothing here reads the
+// database or the clock.
 
-/** A group's key: a period, a day number, or Any time. */
-export type GroupKey = WhenPeriod | number | 'any';
+/** A group's key: the When's meaning (`whenKey`) — `'firstDay'` and Day 1 share the `'day1'` group (BR-ONB-56). */
+export type GroupKey = WhenKey;
+
+const DAYS_A_WEEK = 7;
+/** A Day N task opens this many days before it's due (never before day 1). */
+const DAY_OPENS_BEFORE = 7;
+
+/** The unit and number of a dated group; null for Before start and Any time. */
+function unitOf(key: GroupKey): { unit: WhenUnit; n: number } | null {
+  const match = /^(day|week|month)(\d+)$/.exec(key);
+  return match ? { unit: match[1] as WhenUnit, n: Number(match[2]) } : null;
+}
 export type GroupState = 'overdue' | 'open' | 'any' | 'later' | 'done';
 export type ListName = 'hr' | 'own';
 
@@ -36,28 +47,21 @@ const beforeStartIsAnyTime = (j: Joiner) => !!j.tasksCreatedOn && j.startDay <= 
 export function groupOf(when: When | undefined, j: Joiner): GroupKey {
   if (when === undefined) return 'any';
   if (when === 'beforeStart' && beforeStartIsAnyTime(j)) return 'any';
-  return when;
+  return whenKey(when);
 }
 
-/** When a group starts and is due (BR-ONB-6, 7, 11; the table in staff-onboarding.md §6.1). */
+/** When a group starts and is due (BR-ONB-6, 7, 11, 52 to 54; the table in staff-onboarding.md §6.1). */
 export function spanOf(group: GroupKey, dayOne: string): Span {
-  const monthEnd = (n: number) => addDays(addMonthsClamped(dayOne, n), -1);
-  switch (group) {
-    case 'any': return { start: null, due: null };
-    case 'beforeStart': return { start: null, due: addDays(dayOne, -1) };
-    case 'firstDay': return { start: dayOne, due: dayOne };
-    case 'week1': return { start: dayOne, due: addDays(dayOne, 6) };
-    case 'week2': return { start: addDays(dayOne, 7), due: addDays(dayOne, 13) };
-    case 'month1': return { start: addDays(dayOne, 14), due: monthEnd(1) };
-    case 'month2': return { start: addMonthsClamped(dayOne, 1), due: monthEnd(2) };
-    case 'month3': return { start: addMonthsClamped(dayOne, 2), due: monthEnd(3) };
-    default: {
-      // Day N: due on day N, open the 7 days before, never before day 1.
-      const due = addDays(dayOne, group - 1);
-      const weekBefore = addDays(due, -7);
-      return { start: weekBefore > dayOne ? weekBefore : dayOne, due };
-    }
-  }
+  if (group === 'any') return { start: null, due: null };
+  if (group === 'beforeStart') return { start: null, due: addDays(dayOne, -1) };
+  const { unit, n } = unitOf(group)!;
+  if (unit === 'week') return { start: addDays(dayOne, DAYS_A_WEEK * (n - 1)), due: addDays(dayOne, DAYS_A_WEEK * n - 1) };
+  // Month N: the Nth month from day 1 — Month 1 from day 1 itself (BR-ONB-54) — to the day before the next one starts.
+  if (unit === 'month') return { start: addMonthsClamped(dayOne, n - 1), due: addDays(addMonthsClamped(dayOne, n), -1) };
+  // Day N: due on day N, open the 7 days before, never before day 1.
+  const due = addDays(dayOne, n - 1);
+  const weekBefore = addDays(due, -DAY_OPENS_BEFORE);
+  return { start: weekBefore > dayOne ? weekBefore : dayOne, due };
 }
 
 /** An unticked task is overdue from the day after its due date; a ticked one never is (BR-ONB-8, 9). */
@@ -76,7 +80,19 @@ export interface Group extends Span {
   tasks: DatedTask[];
 }
 
-const KEY_ORDER: GroupKey[] = ['beforeStart', 'firstDay', 'week1', 'week2', 'month1', 'month2', 'month3'];
+/** Two groups due the same day and opened the same day: Before start, Month, Week, Day, then the smaller number; Any time last (BR-ONB-56). */
+const UNIT_PLACE: Record<WhenUnit, number> = { month: 1, week: 2, day: 3 };
+const UNIT_SPAN = 1000;
+function keyPlace(key: GroupKey): number {
+  if (key === 'beforeStart') return 0;
+  if (key === 'any') return Number.MAX_SAFE_INTEGER;
+  const { unit, n } = unitOf(key)!;
+  return UNIT_PLACE[unit] * UNIT_SPAN + n;
+}
+
+/** BR-ONB-56's tie rule for groups due the same day: the one that opened first, then `keyPlace`. */
+const byOpenedThenKey = (a: Span & { key: GroupKey }, b: Span & { key: GroupKey }) =>
+  (a.start ?? '').localeCompare(b.start ?? '') || keyPlace(a.key) - keyPlace(b.key);
 
 function stateOf(g: Span & { key: GroupKey; tasks: DatedTask[] }, today: string): GroupState {
   if (g.tasks.every(t => t.done)) return 'done';
@@ -104,7 +120,6 @@ export function groupTasks(lists: Partial<Record<ListName, ChecklistProgressItem
       byKey.set(key, tasks);
     });
   }
-  const keyPlace = (k: GroupKey) => (k === 'any' ? 1e6 : typeof k === 'number' ? 1e3 + k : KEY_ORDER.indexOf(k));
   return [...byKey.entries()]
     .map(([key, tasks]) => {
       const span = spanOf(key, dayOne);
@@ -112,21 +127,32 @@ export function groupTasks(lists: Partial<Record<ListName, ChecklistProgressItem
     })
     .sort((a, b) => RANK[a.state] - RANK[b.state]
       || (a.due ?? '9999').localeCompare(b.due ?? '9999')
-      || (a.start ?? '').localeCompare(b.start ?? '')
-      || keyPlace(a.key) - keyPlace(b.key));
+      || byOpenedThenKey(a, b));
 }
 
-/** The period they're in now, for HR's list (BR-ONB-36). */
-export type CurrentPeriod = { kind: 'startsOn'; day: string } | { kind: 'in'; key: WhenPeriod } | { kind: 'afterMonth3' };
+/**
+ * The period they're in now (BR-ONB-36, 57): "Starts on ⟨day⟩" before day 1, "First day" on it, then the week of
+ * onboarding they're in — until every dated group in both lists (Before start and Any time left out) is past its due
+ * date: then "After ⟨the group that ended last⟩".
+ */
+export type CurrentPeriod =
+  | { kind: 'startsOn'; day: string }
+  | { kind: 'firstDay' }
+  | { kind: 'week'; n: number }
+  | { kind: 'after'; key: GroupKey };
 
-export function currentPeriodOf(j: Joiner, today: string): CurrentPeriod {
+/** `groups`: both lists' groups, as `groupTasks` gives them. */
+export function currentPeriodOf(j: Joiner, today: string, groups: Pick<Group, 'key' | 'start' | 'due'>[]): CurrentPeriod {
   const dayOne = dayOneOf(j);
   if (today < dayOne) return { kind: 'startsOn', day: dayOne };
-  for (const key of ['firstDay', 'week1', 'week2', 'month1', 'month2', 'month3'] as const) {
-    const { due } = spanOf(key, dayOne);
-    if (due && today <= due) return { kind: 'in', key };
+  const dated = groups.filter(g => g.key !== 'any' && g.key !== 'beforeStart' && g.due);
+  if (dated.length && dated.every(g => g.due! < today)) {
+    // The latest due date; a tie goes to the one BR-ONB-56's order puts first.
+    const [last] = [...dated].sort((a, b) => b.due!.localeCompare(a.due!) || byOpenedThenKey(a, b));
+    return { kind: 'after', key: last.key };
   }
-  return { kind: 'afterMonth3' };
+  if (today === dayOne) return { kind: 'firstDay' };
+  return { kind: 'week', n: Math.floor(daysBetween(dayOne, today) / DAYS_A_WEEK) + 1 };
 }
 
 export interface OnboardingSummary {
@@ -144,7 +170,7 @@ export function summaryOf(lists: Record<ListName, ChecklistProgressItem[]>, j: J
   const count = (list: ListName, keep: (t: (typeof tasks)[number]) => boolean) => tasks.filter(t => t.list === list && keep(t)).length;
   const upcoming = tasks.filter(t => !t.done && t.due && t.due >= today).map(t => t.due!).sort();
   return {
-    period: currentPeriodOf(j, today),
+    period: currentPeriodOf(j, today, groups),
     nextDue: upcoming[0] ?? null,
     overdue: { hr: count('hr', t => t.overdue), own: count('own', t => t.overdue) },
     done: { hr: count('hr', t => t.done), own: count('own', t => t.done) },

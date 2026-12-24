@@ -4,12 +4,12 @@ import {
   limitProblem, ownClaimRefusal, ownLimitProblem, paidProblem, periodFromKey, periodOf, receiptKind, receiptsProblem, statusOf, usedIn,
 } from '../../services/medicalClaims.logic.js';
 import { schoolLimitOf } from '../../services/medicalClaimLimits.service.js';
-import { dayText, rmText } from '../../utils/bellText.js';
-import { medicalClaimPaidMessage, medicalClaimRecordedMessage } from '../../services/notifications.logic.js';
+import { rmText } from '../../utils/bellText.js';
+import { NOTIFICATION_EVENTS, NOTIFICATION_KINDS, RETIRED_NOTIFICATION_KINDS } from '../../services/notifications.logic.js';
 
 // Medical claims — the one copy of the rules (medical-claims.md BR-MED-1 to 33; ADR 0059): Malaysian calendar periods by
 // the visit date, what is left (never below nothing), what a claim approves, its status, every refusal's words, and the
-// bells, which never name the clinic.
+// money words of a refusal. Claims send no bells any more (BR-MED-35, 36).
 
 const FACTS = { today: '2026-12-24', joinDate: '2026-01-05', lastWorkingDay: null };
 const claim = (over: Partial<{ visitDate: string; clinic: string; amountSen: number; note: string }> = {}) =>
@@ -149,16 +149,16 @@ describe('Medical claims — what can be saved, with the reason', () => {
   });
 });
 
-describe('Medical claims — the bells', () => {
-  it('writes money as "RM 1,234.50" and a day as "12 Dec 2026"', () => {
+describe('Medical claims — refusal words, and no bells (BR-MED-35, 36)', () => {
+  it('writes money as "RM 1,234.50"', () => {
     expect([rmText(0), rmText(8000), rmText(123450), rmText(9999999)]).toEqual(['RM 0.00', 'RM 80.00', 'RM 1,234.50', 'RM 99,999.99']);
-    expect([dayText('2026-12-12'), dayText('2027-01-03')]).toEqual(['12 Dec 2026', '3 Jan 2027']);
   });
 
-  it('says what was approved and when the visit was — never the clinic — and opens the person’s Medical claims', () => {
-    const recorded = medicalClaimRecordedMessage({ teacherId: 't-a', visitDate: '2026-12-20', amountSen: 12000, approvedSen: 8000 });
-    expect(recorded).toEqual({ kind: 'MEDICAL_CLAIM_RECORDED', title: 'Medical claim recorded: RM 80.00 of RM 120.00 approved.', body: 'Visit on 20 Dec 2026', link: '/teachers/t-a/my-compensation/medical' });
-    const paid = medicalClaimPaidMessage({ teacherId: 't-a', approvedSen: 8000, visitDate: '2026-12-20' });
-    expect(paid).toEqual({ kind: 'MEDICAL_CLAIM_PAID', title: 'Medical claim paid: RM 80.00.', body: 'Visit on 20 Dec 2026', link: '/teachers/t-a/my-compensation/medical' });
+  it('has no “claim recorded” or “claim paid” notification any more — not in Settings → Notifications, and both listed as retired', () => {
+    expect([...RETIRED_NOTIFICATION_KINDS].sort()).toEqual(['MEDICAL_CLAIM_PAID', 'MEDICAL_CLAIM_RECORDED']);
+    for (const kind of RETIRED_NOTIFICATION_KINDS) {
+      expect(NOTIFICATION_KINDS as string[]).not.toContain(kind);
+    }
+    expect(JSON.stringify(NOTIFICATION_EVENTS)).not.toMatch(/medical/i);
   });
 });

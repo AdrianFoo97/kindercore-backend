@@ -20,6 +20,7 @@ import { saveCoreValues } from '../services/coreValues.service.js';
 import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
 import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
 import { MEDICAL_CLAIM_LIMIT_SETTING } from '../services/medicalClaims.logic.js';
+import { ANNUAL_BONUS_MIN_APPRAISAL_SETTING, PROFIT_SHARE_MIN_APPRAISAL_SETTING, minAppraisalProblem } from '../services/poolMath.service.js';
 
 const updateSettingSchema = z.object({
   value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
@@ -109,6 +110,12 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   if (key === NEWS_SHOW_DAYS_SETTING) {
     const daysProblem = newsShowDaysProblem(val);
     if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
+    val = Number(val);
+  }
+  // The pools' minimum average appraisal: a whole number 1–100, refused with the reason — never clamped (ADR 0066).
+  if (key === PROFIT_SHARE_MIN_APPRAISAL_SETTING || key === ANNUAL_BONUS_MIN_APPRAISAL_SETTING) {
+    const minProblem = minAppraisalProblem(val);
+    if (minProblem) { res.status(400).json({ message: minProblem }); return; }
     val = Number(val);
   }
   // School events' "The person in charge may move the stage": on or off, nothing else (BR-EV-41).

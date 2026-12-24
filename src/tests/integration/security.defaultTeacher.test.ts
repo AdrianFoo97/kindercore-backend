@@ -133,6 +133,11 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', `/api/teachers/${COLLEAGUE}/points/grant`, { amount: -100, label: 'Took my stickers' }],
     ['PATCH', '/api/redemptions/any', { status: 'delivered' }],
     ['POST', '/api/redemptions/any/cancel', { reason: 'x' }],
+    // Answering an ask to use a received reward — whole-school HR’s; asking for a colleague’s — only they may.
+    ['POST', '/api/redemptions/any/approve-use'],
+    ['POST', '/api/redemptions/any/decline-use', { reason: 'x' }],
+    ['POST', `/api/teachers/${COLLEAGUE}/rewards/any/use`, {}],
+    ['POST', `/api/teachers/${COLLEAGUE}/rewards/any/withdraw-use`],
     // Correcting or removing anyone's grant — whole-school HR with “Grant points” only (BR-PTS-8).
     ['PATCH', '/api/transactions/any', { amount: 1, reason: 'Entered wrongly' }],
     ['POST', '/api/transactions/any/remove', { reason: 'Entered wrongly' }],
@@ -223,8 +228,20 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['DELETE', '/api/medical-claims/staff/any/claims/any?version=1'],
     ['POST', '/api/medical-claims/staff/any/claims/any/paid', { paidOn: '2026-12-01', reference: '', version: 1 }],
     ['POST', '/api/medical-claims/staff/any/claims/any/not-paid', { reason: 'x', version: 1 }],
-    ['PUT', '/api/medical-claims/staff/any/limit', { amountSen: 0 }],
+    // A person's own limit: read for the staff record's Edit, changed with the record's one Save (ADR 0061).
+    ['GET', '/api/medical-claims/staff/any/limit'],
+    ['PUT', '/api/planner/teachers/any', { medicalOwnLimitSen: 0 }],
     ['PATCH', '/api/settings/medical_claim_limit', { value: { amountSen: 20000, period: 'QUARTER' } }],
+    // Training & qualification (1.268.0): the settings are HR with pay; a person's training and tier are changed by HR with
+    // pay on their team — never a colleague, never through the general settings save.
+    ['GET', '/api/pay-incentives/settings'],
+    ['PUT', '/api/pay-incentives/settings/training', { allowanceSen: 0, minOptional: 0, courses: [] }],
+    ['PUT', '/api/pay-incentives/settings/tiers', { tiers: [] }],
+    ['GET', `/api/teachers/${COLLEAGUE}/pay-incentives`],
+    ['PUT', `/api/teachers/${COLLEAGUE}/pay-incentives/training`, { semester: '2026-S2', courseIds: [] }],
+    ['PUT', `/api/teachers/${COLLEAGUE}/pay-incentives/tier`, { tierId: null }],
+    ['PATCH', '/api/settings/required_training', { value: [] }],
+    ['PATCH', '/api/settings/qualification_tiers', { value: [] }],
     // Feature requests are read and reviewed by admins.
     ['GET', '/api/feature-requests'],
     ['POST', '/api/feature-requests/any/review'],

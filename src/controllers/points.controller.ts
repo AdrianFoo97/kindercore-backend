@@ -123,6 +123,8 @@ const rewardSchema = z.object({
   stock: z.enum(['in', 'limited', 'out']).optional(),
   category: z.string().min(1).max(20).optional(),
   active: z.boolean().optional(),
+  /** Days a received one may be used within, from delivery; null = no limit. */
+  useWithinDays: z.number().int().min(1, 'Use within is 1 to 3,650 days.').max(3650, 'Use within is 1 to 3,650 days.').nullable().optional(),
 });
 // The RM value as typed ("15", "15.5") or a number: kept as typed, refused when it isn't RM 0.00 or more with 2 decimals at most.
 const rmValueField = z.union([z.string(), z.number()]).transform(v => String(v).trim())
@@ -148,6 +150,7 @@ export async function createReward(req: Request, res: Response): Promise<void> {
     rmValue: parsed.data.rmValue,
     stock: parsed.data.stock ?? 'in',
     category: parsed.data.category ?? 'other',
+    useWithinDays: parsed.data.useWithinDays ?? null,
     active: parsed.data.active ?? true,
     createdAt: now,
     updatedAt: now,
@@ -174,6 +177,7 @@ export async function updateReward(req: Request, res: Response): Promise<void> {
     ...(parsed.data.stock !== undefined ? { stock: parsed.data.stock } : {}),
     ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
     ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
+    ...(parsed.data.useWithinDays !== undefined ? { useWithinDays: parsed.data.useWithinDays } : {}),
     updatedAt: new Date(),
   }).where(eq(pointsRewardItems.id, id));
   const [updated] = await managedRewards(id);
@@ -205,7 +209,7 @@ export async function deleteReward(req: Request, res: Response): Promise<void> {
 
 // ── The Leaderboard (points-rewards.md §6.5; ADR 0037) ───────────────────────
 // This Malaysian month or all time, as the person at :teacherId sees it. The rules live in pointsStandings.logic; only
-// the top 5, the person’s own place and rises are sent. A drop shows only when the person themselves is looking.
+// the top 4, the person’s own place and rises are sent. A drop shows only when the person themselves is looking.
 export async function getStandings(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
   if (!(await ensureTeacher(teacherId, res))) return;

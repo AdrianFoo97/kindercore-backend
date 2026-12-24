@@ -4,7 +4,7 @@ import {
 } from '../../services/pointsStandings.logic.js';
 
 // The Leaderboard's rules on their own (points-rewards.md §6.5, BR-PTS-42 to 46, 49, 54; AC-PTS-36 to 38, 40, 48, 49; ADR 0037).
-// The board never shames: only the top 5 with points, the viewer's own place, rises and "New" — never anyone else's 0 or
+// The board never shames: only the top 4 with points (user, 2026-12-24), the viewer's own place, rises and "New" — never anyone else's 0 or
 // drop. All time (no earlier board to compare with) has no movement, "New", climbers or team total (BR-PTS-131).
 
 const person = (teacherId: string, displayName = teacherId, isNew = false, realName = `${teacherId} Real`): BoardPerson =>
@@ -18,16 +18,16 @@ const NINE = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay', 'Gus', 'Hal', 'Ivy'].map
 const NINE_PTS = pts({ Ann: 50, Ben: 40, Cal: 40, Dee: 30, Eve: 20, Fay: 20, Gus: 10, Hal: 0 });
 
 describe('Leaderboard — ranks', () => {
-  it('lists six rows ranked 1st, 2nd, 2nd, 4th, 5th, 5th from 50, 40, 40, 30, 20, 20 — not the 10-point or 0-point staff (AC-PTS-36)', () => {
+  it('lists only 1st to 4th — four rows ranked 1st, 2nd, 2nd, 4th from 50, 40, 40, 30 — not the 20-point 5ths, the 10-point or the 0-point staff (AC-PTS-36; user, 2026-12-24: “show only 1, 2, 3 and 4th place”)', () => {
     const s = buildStandings(NINE, NINE_PTS, [], pts({}), 'Ann', true);
-    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30', '5 Eve 20', '5 Fay 20']);
-    expect(BOARD_TOP).toBe(5);
+    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30']);
+    expect(BOARD_TOP).toBe(4);
   });
 
-  it('lists everyone tied at 5th, however many, and puts people sharing a rank in name order', () => {
-    const people = ['Zed', 'Amy', 'Bob', 'Cy', 'Di', 'Ed', 'Flo'].map(n => person(n));
-    const s = buildStandings(people, pts({ Zed: 90, Amy: 80, Bob: 70, Cy: 60, Flo: 10, Ed: 10, Di: 10 }), [], pts({}), 'Zed', true);
-    expect(listed(s.rows)).toEqual(['1 Zed 90', '2 Amy 80', '3 Bob 70', '4 Cy 60', '5 Di 10', '5 Ed 10', '5 Flo 10']);
+  it('lists everyone tied at 4th, however many, and puts people sharing a rank in name order', () => {
+    const people = ['Zed', 'Amy', 'Bob', 'Di', 'Ed', 'Flo', 'Gil'].map(n => person(n));
+    const s = buildStandings(people, pts({ Zed: 90, Amy: 80, Bob: 70, Flo: 10, Ed: 10, Di: 10, Gil: 5 }), [], pts({}), 'Zed', true);
+    expect(listed(s.rows)).toEqual(['1 Zed 90', '2 Amy 80', '3 Bob 70', '4 Di 10', '4 Ed 10', '4 Flo 10']);
   });
 
   it('gives no rank to someone with 0 points, and skips the next rank after a tie', () => {
@@ -158,9 +158,9 @@ describe('Leaderboard — All time (nothing to compare with)', () => {
     expect(s.rows.map(r => r.teacherId)).toEqual(['Cal', 'Ben', 'Ann']);
   });
 
-  it('lists six of nine staff with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points all time — the 10-point one is 7th in their own place, a 0-point one has no rank (AC-PTS-49)', () => {
+  it('lists four of nine staff with 50, 40, 40, 30, 20, 20, 10, 0 and 0 points all time — the 10-point one is 7th in their own place, a 0-point one has no rank (AC-PTS-49)', () => {
     const s = buildStandings(NINE, NINE_PTS, null, pts({}), 'Gus', true);
-    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30', '5 Eve 20', '5 Fay 20']);
+    expect(listed(s.rows)).toEqual(['1 Ann 50', '2 Ben 40', '2 Cal 40', '4 Dee 30']);
     expect(s.me).toMatchObject({ teacherId: 'Gus', rank: 7, pts: 10, movement: null });
     const zero = buildStandings(NINE, NINE_PTS, null, pts({}), 'Hal', true);
     expect(zero.me).toMatchObject({ teacherId: 'Hal', rank: 0, pts: 0, movement: null, isNew: false });
@@ -179,6 +179,33 @@ describe('Leaderboard — All time (nothing to compare with)', () => {
     const s = buildStandings(THREE, EVER, [], pts({}), 'Ann', true);
     expect(s.rows.find(r => r.teacherId === 'Ben')?.isNew).toBe(true);
     expect(s.team).toEqual({ totalPts: 1200, vsPrevious: 1200 });
+  });
+});
+
+describe('Leaderboard — how many points to move up a place (user, 2026-12-24)', () => {
+  it('tells the viewer the points to pass the nearest place above — 1 more than the gap — and which place that is', () => {
+    // Gus has 10 (7th); the nearest above is the 20-point pair tied at 5th: 11 more puts him ahead of both.
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'Gus', true).toNext).toEqual({ pts: 11, rank: 5 });
+    // Cal, 2nd on 40 in the list itself: 11 more passes Ann, 1st on 50.
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'Cal', true).toNext).toEqual({ pts: 11, rank: 1 });
+  });
+
+  it('counts from the people tied above, not someone tied with the viewer — 4ths on 200 and the viewer on 130 (6th) is 71 to 4th', () => {
+    const people = ['Ali', 'Bea', 'Cho', 'Dan', 'Eli', 'Me'].map(n => person(n));
+    const s = buildStandings(people, pts({ Ali: 300, Bea: 250, Cho: 220, Dan: 200, Eli: 200, Me: 130 }), [], pts({}), 'Me', true);
+    expect(s.me).toMatchObject({ rank: 6, pts: 130 });
+    expect(s.toNext).toEqual({ pts: 71, rank: 4 });
+    // Fay, tied 5th with Eve on 20: the place above is Dee's 4th on 30, not Eve.
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'Fay', true).toNext).toEqual({ pts: 11, rank: 4 });
+  });
+
+  it('sends nothing to move up for the viewer in 1st, one on 0 points, or someone not on the board', () => {
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'Ann', true).toNext).toBeNull();
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'Hal', true).toNext).toBeNull();
+    expect(buildStandings(NINE, NINE_PTS, [], pts({}), 'not-on-board', true).toNext).toBeNull();
+    // Two tied at 1st: neither has a place above.
+    const tied = [person('Ann'), person('Ben')];
+    expect(buildStandings(tied, pts({ Ann: 40, Ben: 40 }), [], pts({}), 'Ben', true).toNext).toBeNull();
   });
 });
 

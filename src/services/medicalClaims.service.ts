@@ -3,8 +3,6 @@ import { and, asc, eq, gte, inArray, lte, ne } from 'drizzle-orm';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import { medicalClaimFiles, medicalClaimHistory, medicalClaims, teachers } from '../db/schema.js';
 import { lastWorkingDayOf, malaysiaDate } from './staffAccess.service.js';
-import { notifyOwner } from './notifications.service.js';
-import { medicalClaimPaidMessage, medicalClaimRecordedMessage } from './notifications.logic.js';
 import { ownLimitOf, readSchoolLimit, type Actor, type Tx } from './medicalClaimLimits.service.js';
 import { receiptRows, removeStoredReceipts } from './medicalClaimFiles.service.js';
 import { rmText } from '../utils/bellText.js';
@@ -16,7 +14,7 @@ import {
 // Recording, editing, deleting and paying medical claims (BR-MED-8 to 19; ADR 0059). Every write runs in lockedTransaction
 // with the person's Teacher row locked FOR UPDATE first, then the claim: two holders saving for one person at the same
 // moment are worked out one after the other, so they never both use the same room (BR-MED-14). What a claim approves is
-// worked out here, once, when it's saved (BR-MED-13) — never on read. Bells go after the commit, to the person only.
+// worked out here, once, when it's saved (BR-MED-13) — never on read. No write sends a bell: claims are for HR only.
 
 /** A write's outcome: done, or refused with the status and reason the screen shows. */
 /** `claimId`: the claim the refusal is about, sent back with it (a retry that differs from what was recorded). */
@@ -84,16 +82,16 @@ async function approvedNow(tx: Tx, teacherId: string, c: ClaimInput, exceptClaim
 const cleanInput = (c: ClaimInput): ClaimInput => ({ ...c, clinic: c.clinic.trim(), note: c.note.trim() });
 
 /**
- * Records a claim (UC-MED-3). The person is told after the commit (BR-MED-25). `createKey` is the browser's key for one
- * pop-up (BR-MED-33): a retry after a lost answer finds the claim it already saved and answers with it — no second claim,
- * history line or bell. A new pop-up has a new key, so a claim filled in again on purpose is a second claim.
+ * Records a claim (UC-MED-3). `createKey` is the browser's key for one
+ * pop-up (BR-MED-33): a retry after a lost answer finds the claim it already saved and answers with it — no second claim
+ * or history line. A new pop-up has a new key, so a claim filled in again on purpose is a second claim.
  */
 export async function recordClaim(
   actor: Actor, teacherId: string, input: ClaimInput & { createKey?: string | null }, files: readonly Express.Multer.File[], now = new Date(),
 ): Promise<WriteResult> {
   const c = cleanInput(input);
   const createKey = input.createKey || null;
-  const result = await lockedTransaction(async (tx): Promise<WriteResult & { approvedSen?: number }> => {
+  return lockedTransaction(async (tx): Promise<WriteResult> => {
     const facts = await lockPerson(tx, teacherId, now);
     if (!facts) return refused({ status: 404, message: 'This staff member is no longer there.' });
     // After the person's lock, so two sends of the same key can't both get past this.
@@ -128,18 +126,12 @@ export async function recordClaim(
     });
     if (files.length) await tx.insert(medicalClaimFiles).values(receiptRows(id, files, 0, now));
     await historyLine(tx, { kind: 'RECORDED', teacherId, claimId: id, after: snapshotOf({ ...c, approvedSen }) }, actor, now);
-    return { ok: true, id, approvedSen };
+    return { ok: true, id };
   }).catch((e: { code?: string; cause?: { code?: string } }) => {
     // Two sends of one key for two people at once: the second insert hits the key's UNIQUE index.
-    if (createKey && (e?.code === DUPLICATE_KEY || e?.cause?.code === DUPLICATE_KEY)) return refused(KEY_USED) as WriteResult & { approvedSen?: number };
+    if (createKey && (e?.code === DUPLICATE_KEY || e?.cause?.code === DUPLICATE_KEY)) return refused(KEY_USED);
     throw e;
   });
-  if (result.ok && !result.replayed && result.approvedSen !== undefined) {
-    const approvedSen = result.approvedSen;
-    void notifyOwner(tid => medicalClaimRecordedMessage({ teacherId: tid, visitDate: c.visitDate, amountSen: c.amountSen, approvedSen }),
-      { teacherId }, { actorUserId: actor.userId });
-  }
-  return result.ok ? { ok: true, id: result.id, ...(result.replayed ? { replayed: true as const } : {}) } : result;
 }
 
 export interface EditInput extends ClaimInput { version: number; keepFileIds: string[] }
@@ -200,11 +192,11 @@ export async function deleteClaim(actor: Actor, teacherId: string, claimId: stri
   return result.ok ? { ok: true, id: claimId } : result;
 }
 
-/** Marks a To pay claim paid, outside payroll (BR-MED-16); the person is told after the commit (BR-MED-25). */
+/** Marks a To pay claim paid, outside payroll (BR-MED-16). */
 export async function markClaimPaid(
   actor: Actor, teacherId: string, claimId: string, p: { paidOn: string; reference: string; version: number }, now = new Date(),
 ): Promise<WriteResult> {
-  const result = await lockedTransaction(async (tx): Promise<WriteResult & { claim?: ClaimRow }> => {
+  return lockedTransaction(async (tx): Promise<WriteResult> => {
     if (!(await lockPerson(tx, teacherId, now))) return refused(NOT_FOUND);
     const claim = await lockClaim(tx, teacherId, claimId);
     if (!claim) return refused(NOT_FOUND);
@@ -217,16 +209,11 @@ export async function markClaimPaid(
       updatedAt: now, version: claim.version + 1,
     }).where(eq(medicalClaims.id, claimId));
     await historyLine(tx, { kind: 'PAID', teacherId, claimId, after: { paidOn: p.paidOn, reference } }, actor, now);
-    return { ok: true, id: claimId, claim };
+    return { ok: true, id: claimId };
   });
-  if (result.ok && result.claim) {
-    const { approvedSen, visitDate } = result.claim;
-    void notifyOwner(tid => medicalClaimPaidMessage({ teacherId: tid, approvedSen, visitDate }), { teacherId }, { actorUserId: actor.userId });
-  }
-  return result.ok ? { ok: true, id: claimId } : result;
 }
 
-/** Undoes Paid, with a reason (BR-MED-17): To pay again. Nobody is told. */
+/** Undoes Paid, with a reason (BR-MED-17): To pay again. */
 export async function markClaimNotPaid(
   actor: Actor, teacherId: string, claimId: string, p: { reason: string; version: number }, now = new Date(),
 ): Promise<WriteResult> {

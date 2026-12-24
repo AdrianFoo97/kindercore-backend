@@ -2,7 +2,7 @@
 
 - **Status:** Accepted (the user asked on 2026-12-23: "if there's a 'confirmed' enquiry, show it in the notice board as
   well", then answered: booked visits; "Date & time only". Design by the architect, 2026-12-23; requirement
-  `requirements/staff-noticeboard.md` §18, BR-NB-88 to 96, FB-138. Built on `dev` 2026-12-24, not committed). Extends 0018 (a
+  `requirements/staff-noticeboard.md` §18, BR-NB-88 to 96, FB-138. Built on `dev` 2026-12-24, committed in 1.267.0). Extends 0018 (a
   fourth board item type). Does **not** extend 0020: no stored built-in category (decided 2026-12-24 on review).
 - **Recorded:** 2026-12-23; updated to the built shape 2026-12-24
 

@@ -16,6 +16,7 @@ import { REPLACED_ROLE_NAMES } from './constants/accessRoles.js';
 import path from 'path';
 import { BADGES_DIR, PRIVATE_UPLOAD_ROOT, UPLOAD_ROOT } from './routes/upload.routes.js';
 import { purgeOldNotifications } from './services/notifications.service.js';
+import { RETIRED_NOTIFICATION_KINDS } from './services/notifications.logic.js';
 import { purgeOldNewsSeen } from './services/staffNoticesWrite.service.js';
 import { ensureDefaultImportRules } from './services/pnlImport.service.js';
 import { copyBadgeFilesIntoDb } from './services/storedImage.service.js';
@@ -412,7 +413,9 @@ async function runMigrations() {
       \`allowanceTypeId\` VARCHAR(36) NOT NULL,
       \`amount\` FLOAT NOT NULL DEFAULT 0,
       \`updatedAt\` DATETIME(3) NOT NULL,
-      PRIMARY KEY (\`id\`)
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`uq_teacher_type\` (\`teacherId\`, \`allowanceTypeId\`),
+      KEY \`idx_teacher\` (\`teacherId\`)
     )`,
     `CREATE TABLE IF NOT EXISTS \`CareerRecord\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -771,6 +774,7 @@ async function runMigrations() {
       \`rmValue\` DECIMAL(10,2) NULL,
       \`stock\` ENUM('in','limited','out') NOT NULL DEFAULT 'in',
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
+      \`useWithinDays\` INT NULL,
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
@@ -815,8 +819,8 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`PointsTransactionChange_teacher_idx\` (\`teacherId\`, \`changedAt\`)
     )`,
-    // Redeemed (in wallet) → Pending → Delivered, or Cancelled from the first two; Delivered and Cancelled are final
-    // (BR-PTS-14, 25). Who delivered or cancelled it, and when, are kept with it.
+    // Redeemed (in wallet) → Pending → Delivered, or Cancelled from the first two; Cancelled is final (BR-PTS-14, 25). A
+    // delivered one is used: Asked to use → Used (HR approves), or back to Delivered. Who did each, and when, kept with it.
     `CREATE TABLE IF NOT EXISTS \`RewardRedemption\` (
       \`id\` VARCHAR(36) NOT NULL,
       \`teacherId\` VARCHAR(36) NOT NULL,
@@ -825,7 +829,7 @@ async function runMigrations() {
       \`icon\` VARCHAR(40) NOT NULL,
       \`pointsSpent\` INT NOT NULL,
       \`rmValue\` DECIMAL(10,2) NULL,
-      \`status\` ENUM('redeemed','pending','delivered','cancelled') NOT NULL DEFAULT 'redeemed',
+      \`status\` ENUM('redeemed','pending','delivered','use_requested','used','cancelled') NOT NULL DEFAULT 'redeemed',
       \`voucherCode\` VARCHAR(60) NULL,
       \`redemptionCode\` VARCHAR(40) NOT NULL,
       \`instructions\` TEXT NULL,
@@ -839,6 +843,14 @@ async function runMigrations() {
       \`deliveredAt\` DATETIME(3) NULL,
       \`deliveredByName\` VARCHAR(191) NULL,
       \`deliveredByUserId\` VARCHAR(36) NULL,
+      \`expiresOn\` VARCHAR(10) NULL,
+      \`useOn\` VARCHAR(10) NULL,
+      \`useNote\` VARCHAR(500) NULL,
+      \`useRequestedAt\` DATETIME(3) NULL,
+      \`useDeclineReason\` VARCHAR(500) NULL,
+      \`usedAt\` DATETIME(3) NULL,
+      \`usedByName\` VARCHAR(191) NULL,
+      \`usedByUserId\` VARCHAR(36) NULL,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_rr_teacher\` (\`teacherId\`),
       INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`),
@@ -1486,6 +1498,23 @@ async function runMigrations() {
       INDEX \`MedicalClaimHistory_claim_idx\` (\`claimId\`),
       INDEX \`MedicalClaimHistory_teacher_idx\` (\`teacherId\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // Pay incentives: HR's record of required training done per semester, and each person's qualification tier.
+    `CREATE TABLE IF NOT EXISTS \`TrainingCompletion\` (
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`courseId\` VARCHAR(36) NOT NULL,
+      \`semester\` VARCHAR(7) NOT NULL,
+      \`recordedBy\` VARCHAR(36) NOT NULL,
+      \`recordedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`teacherId\`, \`courseId\`, \`semester\`),
+      INDEX \`TrainingCompletion_teacher_semester_idx\` (\`teacherId\`, \`semester\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`TeacherQualificationTier\` (
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`tierId\` VARCHAR(36) NOT NULL,
+      \`updatedBy\` VARCHAR(36) NOT NULL,
+      \`updatedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`teacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
 
   const addColumns = [
@@ -1805,6 +1834,16 @@ async function runMigrations() {
     // A subject's allowed time (FB-135, ADR 0058): one window, minutes from midnight; none at first (any time).
     `ALTER TABLE \`Subject\` ADD COLUMN \`allowedStartMinute\` INT NULL`,
     `ALTER TABLE \`Subject\` ADD COLUMN \`allowedEndMinute\` INT NULL`,
+    // Using a received reward (HR approves) and its expiry: the reward's 'use within N days', copied as a date on delivery.
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`useWithinDays\` INT NULL AFTER \`category\``,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`expiresOn\` VARCHAR(10) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`useOn\` VARCHAR(10) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`useNote\` VARCHAR(500) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`useRequestedAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`useDeclineReason\` VARCHAR(500) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedAt\` DATETIME(3) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedByName\` VARCHAR(191) NULL`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedByUserId\` VARCHAR(36) NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -2094,7 +2133,9 @@ async function runMigrations() {
       ['StaffNoticeCategory', 'builtIn', 'EVENTS', "ENUM('DEFAULT','SCHOOL_NEWS','EVENTS') NULL"],
       ['StaffNoticeSeen', 'itemKind', 'EVENT', "ENUM('NOTICE','SCHOOL_NEWS','EVENT') NOT NULL"],
       // A reward can be cancelled (BR-PTS-25).
-      ['RewardRedemption', 'status', 'cancelled', "ENUM('redeemed','pending','delivered','cancelled') NOT NULL DEFAULT 'redeemed'"],
+      ['RewardRedemption', 'status', 'cancelled', "ENUM('redeemed','pending','delivered','use_requested','used','cancelled') NOT NULL DEFAULT 'redeemed'"],
+      // A received reward is used: asked to use, then used (HR approves).
+      ['RewardRedemption', 'status', 'used', "ENUM('redeemed','pending','delivered','use_requested','used','cancelled') NOT NULL DEFAULT 'redeemed'"],
     ] as const) {
       const [rows] = await conn.execute<any[]>(
         'SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [table, column]);
@@ -2122,12 +2163,12 @@ async function runMigrations() {
 
       // The app used to make up a voucher code ("COFFEE-1A2B3C4") and a stock "Submitted for approval…" line on every
       // redemption (BR-PTS-40). On ones not yet delivered, clear both — only where they're exactly what the app made,
-      // never a code or note HR typed. Delivered ones keep what the person was given.
+      // never a code or note HR typed. Delivered ones (asked to use or used since too) keep what the person was given.
       const [cleared] = await conn.execute<any>(
-        "UPDATE `RewardRedemption` SET `voucherCode` = NULL WHERE `status` <> 'delivered' AND `voucherCode` = " +
+        "UPDATE `RewardRedemption` SET `voucherCode` = NULL WHERE `status` IN ('redeemed', 'pending', 'cancelled') AND `voucherCode` = " +
         "CONCAT(UPPER(SUBSTRING_INDEX(`label`, ' ', 1)), '-', UPPER(RIGHT(REPLACE(`id`, '-', ''), 7)))");
       const [unsaid] = await conn.execute<any>(
-        "UPDATE `RewardRedemption` SET `instructions` = NULL WHERE `status` <> 'delivered' AND `instructions` = " +
+        "UPDATE `RewardRedemption` SET `instructions` = NULL WHERE `status` IN ('redeemed', 'pending', 'cancelled') AND `instructions` = " +
         "'Submitted for approval. HR will follow up to issue or schedule this reward — check your email for next steps.'");
       if (cleared?.affectedRows || unsaid?.affectedRows) {
         console.log(`[migrate] made-up voucher codes cleared on ${cleared?.affectedRows ?? 0} redemption(s), stock instructions on ${unsaid?.affectedRows ?? 0}`);
@@ -2646,6 +2687,25 @@ async function runMigrations() {
       }
     } catch (e: any) {
       if (e?.code !== 'ER_NO_SUCH_TABLE') console.warn('[migrate] AppraisalScore key change skipped:', e.message);
+    }
+
+    // One allowance row per person and type (a qualification tier writes that person's Qualification Allowance): the
+    // key older databases may lack. Duplicates are pay rows, so they're never deleted here — reported for HR to fix.
+    try {
+      const [idx] = await conn.query(`SHOW INDEX FROM \`TeacherAllowance\` WHERE Key_name = 'uq_teacher_type'`) as any;
+      if (!(idx as unknown[]).length) {
+        const [dups] = await conn.query(
+          `SELECT \`teacherId\`, \`allowanceTypeId\`, COUNT(*) AS n FROM \`TeacherAllowance\` GROUP BY \`teacherId\`, \`allowanceTypeId\` HAVING n > 1`,
+        ) as any;
+        if ((dups as unknown[]).length) {
+          console.warn(`[migrate] TeacherAllowance key uq_teacher_type NOT added: ${(dups as unknown[]).length} person/type pair(s) have more than one row. Fix them in the staff records, then restart.`);
+        } else {
+          await conn.execute(`ALTER TABLE \`TeacherAllowance\` ADD UNIQUE KEY \`uq_teacher_type\` (\`teacherId\`, \`allowanceTypeId\`)`);
+          console.log('[migrate] Added TeacherAllowance key uq_teacher_type');
+        }
+      }
+    } catch (e: any) {
+      if (e?.code !== 'ER_NO_SUCH_TABLE') console.warn('[migrate] TeacherAllowance key skipped:', e.message);
     }
 
     // Phase 2e3: a starting rating scale, so step 3 of "Add criterion" always has one to pick.
@@ -3590,6 +3650,17 @@ async function runMigrations() {
       if (rows.length) console.log(`[migrate] Moved ${rows.length} person(s)' access role into UserAuthRole`);
     } catch (e: any) {
       console.warn('[migrate] UserAuthRole copy skipped:', e.message);
+    }
+
+    // Notifications no longer sent (medical claims are for HR only): the ones already in bells, and anyone's "off"
+    // choice for them, go. Harmless to rerun — nothing matches the second time.
+    try {
+      const kinds = RETIRED_NOTIFICATION_KINDS.map(() => '?').join(', ');
+      const [gone] = await conn.execute<any>(`DELETE FROM \`Notification\` WHERE \`kind\` IN (${kinds})`, RETIRED_NOTIFICATION_KINDS);
+      await conn.execute(`DELETE FROM \`NotificationMute\` WHERE \`kind\` IN (${kinds})`, RETIRED_NOTIFICATION_KINDS);
+      if (gone?.affectedRows) console.log(`[migrate] Removed ${gone.affectedRows} medical claim notification(s) from staff bells`);
+    } catch (e: any) {
+      console.warn('[migrate] Retired notification clean-up skipped:', e.message);
     }
   } finally {
     conn.release();

@@ -1,25 +1,24 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { discardUploads, filesOf, formData, keepFilesOnlyIfSaved, sendPrivateFile } from '../services/privateUploads.service.js';
-import { nameOf } from '../services/userNames.service.js';
 import { MEDICAL_CLAIM_FILES_DIR, receiptOf } from '../services/medicalClaimFiles.service.js';
-import { saveOwnLimit, saveSchoolLimit, schoolLimitSetting, type Actor } from '../services/medicalClaimLimits.service.js';
+import { limitsFor, medicalActorOf, readSchoolLimit, saveSchoolLimit, schoolLimitSetting } from '../services/medicalClaimLimits.service.js';
 import {
   deleteClaim, editClaim, markClaimNotPaid, markClaimPaid, recordClaim, type WriteResult,
 } from '../services/medicalClaims.service.js';
 import {
-  LIST_STATUSES, claimHistory, claimRoom, claimStaffOptions, hrClaim, isClaimOf, listMedicalClaims, personMedicalClaims,
-  staffMedicalClaims, type ListStatus,
+  LIST_STATUSES, claimHistory, claimRoom, claimStaffOptions, hrClaim, isClaimOf, listMedicalClaims, myMedicalBenefit, personMedicalClaims,
+  type ListStatus,
 } from '../services/medicalClaimsRead.service.js';
 import {
-  MAX_RECEIPTS, NOT_PAID_REASON_MAX, PERIODS, REFERENCE_MAX, isRealDay, limitProblem, ownClaimRefusal,
-  ownLimitProblem, type Period,
+  MAX_RECEIPTS, NOT_PAID_REASON_MAX, PERIODS, REFERENCE_MAX, isRealDay, limitProblem, ownClaimRefusal, type Period,
 } from '../services/medicalClaims.logic.js';
 
 // Medical claims (medical-claims.md; ADR 0059). HR routes are /medical-claims…: the list, the school's limit and the staff
 // options behind hrWithPay(); everything about one person under /medical-claims/staff/:teacherId behind teamPay(), so the
-// holder's staff scope decides. Nobody acts on their own claim or limit — checked first in every write (ownClaimRefusal),
-// before the body is read. Staff read their own at /teachers/:teacherId/medical-claims (ownTeacher()).
+// holder's staff scope decides. Nobody acts on their own claim — checked first in every write (ownClaimRefusal), before
+// the body is read. A person's own limit is changed on their staff record (updateTeacher; ADR 0061). Staff never read
+// claims, not even their own: they are for HR only.
 
 const LOOSE_TEXT = 1000;
 
@@ -46,16 +45,13 @@ const paidSchema = z.object({
 });
 const notPaidSchema = z.object({ reason: z.string({ error: 'Add the reason.' }).max(NOT_PAID_REASON_MAX * 2), version: z.number().int() });
 const schoolLimitSchema = z.object({ amountSen: z.number({ error: 'Enter the limit.' }), period: z.enum(PERIODS, { error: 'Choose a period.' }) });
-const ownLimitSchema = z.object({ amountSen: z.number().nullable() });
 
 /** zod's first reason, in words a person can act on. */
 const badRequest = (res: Response, error: z.ZodError) => res.status(400).json({ message: error.issues[0]?.message ?? 'Check the form and try again.' });
 
-async function actorOf(req: Request): Promise<Actor> {
-  return { userId: req.user!.id, name: (await nameOf(req.user!.id, '')) || 'Unnamed account', teacherId: req.user!.teacherId ?? null };
-}
+const actorOf = (req: Request) => medicalActorOf(req.user!);
 
-/** 403 when it's the caller's own claim or limit (BR-MED-20) — the first check of every write, admins included. */
+/** 403 when it's the caller's own claim (BR-MED-20) — the first check of every write, admins included. */
 function refusedAsOwn(req: Request, res: Response): boolean {
   const refusal = ownClaimRefusal(req.user!.teacherId, req.params.teacherId);
   if (!refusal) return false;
@@ -77,6 +73,20 @@ async function answer(req: Request, res: Response, r: WriteResult, status = 200)
 
 export async function getSchoolLimit(_req: Request, res: Response): Promise<void> {
   res.json(await schoolLimitSetting());
+}
+
+/**
+ * The staff app's Medical benefit card (BR-MED-31; ADR 0063): the school's limit and period only, null when none is saved.
+ * Never an own limit, a claim, what's used or left, or whether any claim is recorded.
+ */
+/** The school's limit as a policy figure (ADR 0063) — for the admin view of someone's pay page. */
+export async function getBenefit(_req: Request, res: Response): Promise<void> {
+  res.json({ limit: await readSchoolLimit() });
+}
+
+/** The person's own Medical benefit card: their limit, used and left this period (ADR 0065). */
+export async function getMyBenefit(req: Request, res: Response): Promise<void> {
+  res.json({ benefit: await myMedicalBenefit(req.params.teacherId) });
 }
 
 export async function putSchoolLimit(req: Request, res: Response): Promise<void> {
@@ -126,17 +136,11 @@ export async function getClaimRoom(req: Request, res: Response): Promise<void> {
   res.json(await claimRoom(req.params.teacherId, visitDate, pick(req.query.claimId)));
 }
 
-export async function putOwnLimit(req: Request, res: Response): Promise<void> {
-  if (refusedAsOwn(req, res)) return;
-  const parsed = ownLimitSchema.safeParse(req.body);
-  if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const problem = ownLimitProblem(parsed.data.amountSen);
-  if (problem) { res.status(400).json({ message: problem }); return; }
-  if (!(await saveOwnLimit(await actorOf(req), req.params.teacherId, parsed.data.amountSen))) {
-    res.status(404).json({ message: 'Teacher not found' });
-    return;
-  }
-  res.json({ ownLimitSen: parsed.data.amountSen });
+/** The school's limit and this person's own, for the staff record's Edit (ADR 0061) — changed through the record's PUT. */
+export async function getOwnLimit(req: Request, res: Response): Promise<void> {
+  const limits = await limitsFor(req.params.teacherId);
+  if (!limits) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  res.json(limits);
 }
 
 /** Multipart (the form as `data`, receipts under `files`) or plain JSON; a refused save throws its uploads away. */
@@ -195,16 +199,10 @@ export async function getClaimHistory(req: Request, res: Response): Promise<void
   res.json(await claimHistory(req.params.teacherId, req.params.claimId));
 }
 
-/** A receipt, for a holder (the route's teamPay) or the person (ownTeacher): only one of this person's claims. */
+/** A receipt, for a holder (the route's teamPay): only one of this person's claims. */
 export async function getReceipt(req: Request, res: Response): Promise<void> {
   const file = (await isClaimOf(req.params.teacherId, req.params.claimId)) ? await receiptOf(req.params.claimId, req.params.fileId) : null;
   if (!file) { res.status(404).json({ message: 'File not found' }); return; }
   // The stored name comes from the table, never from the address, so it can't point outside the folder.
   sendPrivateFile(res, MEDICAL_CLAIM_FILES_DIR, file.fileName, file.mime);
-}
-
-// ── The staff member's own (ownTeacher) ─────────────────────────────────────────────────────────────────────────────
-
-export async function getMyClaims(req: Request, res: Response): Promise<void> {
-  res.json(await staffMedicalClaims(req.params.teacherId));
 }

@@ -158,8 +158,9 @@ describe('HR’s redemptions list — what each row says (B11)', () => {
     await seedViews();
     const open = (await view(by.hope, 'open')).rows;
     expect(Object.keys(open[0]).sort()).toEqual([
-      'cancelReason', 'cancelledAt', 'cancelledByName', 'createdAt', 'deliveredAt', 'deliveredByName', 'hasLeft', 'icon', 'id', 'instructions', 'isOwn', 'label',
-      'lastWorkingDay', 'pointsSpent', 'redeemedDate', 'redemptionCode', 'rewardId', 'rmValue', 'status', 'teacherId', 'teacherName', 'voucherCode',
+      'cancelReason', 'cancelledAt', 'cancelledByName', 'createdAt', 'deliveredAt', 'deliveredByName', 'expired', 'expiresOn', 'hasLeft', 'icon', 'id',
+      'instructions', 'isOwn', 'label', 'lastWorkingDay', 'pointsSpent', 'redeemedDate', 'redemptionCode', 'rewardId', 'rmValue', 'status', 'teacherId',
+      'teacherName', 'useDeclineReason', 'useNote', 'useOn', 'useRequestedAt', 'usedAt', 'usedByName', 'voucherCode',
     ]);
     const row = (id: string) => open.find(r => r.id === id);
     expect(row('o-a')).toMatchObject({ teacherName: 'Mia Member', rmValue: '15.50', lastWorkingDay: null, hasLeft: false, isOwn: false });
@@ -168,7 +169,7 @@ describe('HR’s redemptions list — what each row says (B11)', () => {
     expect(row('o-c')).toMatchObject({ teacherName: 'Lia Leaving', lastWorkingDay: '2099-12-31', hasLeft: false });
     expect(row('o-d')).toMatchObject({ teacherName: 'Lee Left', lastWorkingDay: '2026-11-30', hasLeft: true, status: 'pending' });
     expect(row('o-own')).toMatchObject({ isOwn: true });
-    for (const v of ['open', 'delivered', 'cancelled']) {
+    for (const v of ['open', 'delivered', 'cancelled', 'use']) {
       const text = JSON.stringify(await view(by.hope, v));
       expect(text, v).not.toContain('ByUserId');
       expect(text, v).not.toContain('u-hope');
@@ -209,7 +210,7 @@ describe('HR’s “To deliver” card (B11)', () => {
     await seedViews();
     const r = await by.hope.call('GET', '/api/redemptions/summary');
     // Lia (leaving) and Lee (left) have a day saved; Rex's record was removed without one, so isn't counted as a leaver.
-    expect(r).toEqual({ status: 200, body: { toDeliver: 5, oldestRedeemedDate: '2026-11-20', forLeavers: 2 } });
+    expect(r).toEqual({ status: 200, body: { toDeliver: 5, oldestRedeemedDate: '2026-11-20', forLeavers: 2, askedToUse: 0 } });
   });
 
   it('reads 0, no oldest day and 0 when nothing is left to deliver — delivered and cancelled rewards don’t count', async () => {
@@ -217,11 +218,11 @@ describe('HR’s “To deliver” card (B11)', () => {
       redemption('d-1', 't-lee', 'delivered', { deliveredAt: at('2026-12-10T05:00:00') }),
       redemption('c-1', 't-lia', 'cancelled', { cancelledAt: at('2026-12-10T05:00:00'), cancelReason: 'x' }),
     ]);
-    expect((await by.hope.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0 });
+    expect((await by.hope.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0 });
   });
 
   it('answers “summary” as the card, never as a redemption’s id — and refuses it to anyone but whole-school HR', async () => {
-    expect((await by.boss.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0 });
+    expect((await by.boss.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0 });
     for (const who of ['mia', 'lead'] as const) {
       expect(await by[who].call('GET', '/api/redemptions/summary'), who).toEqual({ status: 403, body: { message: 'That’s for whole-school HR.' } });
     }

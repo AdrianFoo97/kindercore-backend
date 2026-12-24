@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto';
-import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { notificationMutes, notifications, users } from '../db/schema.js';
 import {
-  NOTIFICATION_EVENTS, NOTIFICATION_KINDS, NOTIFICATION_LIST_LIMIT, NOTIFICATION_RETENTION_DAYS, type NotificationMessage,
-  mayReceive, notificationSettings,
+  NOTIFICATION_EVENTS, NOTIFICATION_KINDS, NOTIFICATION_LIST_LIMIT, NOTIFICATION_RETENTION_DAYS, RETIRED_NOTIFICATION_KINDS,
+  type NotificationMessage, mayReceive, notificationSettings,
 } from './notifications.logic.js';
 import { rolesHeldBy } from './accessRoles.service.js';
 
@@ -133,13 +133,16 @@ export async function notifyOwner(
   }
 }
 
+/** Never shown, even before start-up has deleted them (RETIRED_NOTIFICATION_KINDS). */
+const notRetired = notInArray(notifications.kind, RETIRED_NOTIFICATION_KINDS);
+
 /** Someone's latest notifications and how many they haven't read. */
 export async function notificationsFor(userId: string) {
   const [items, [{ unread }]] = await Promise.all([
-    db.select().from(notifications).where(eq(notifications.userId, userId))
+    db.select().from(notifications).where(and(eq(notifications.userId, userId), notRetired))
       .orderBy(desc(notifications.createdAt)).limit(NOTIFICATION_LIST_LIMIT),
     db.select({ unread: sql<number>`COUNT(*)` }).from(notifications)
-      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt))),
+      .where(and(eq(notifications.userId, userId), isNull(notifications.readAt), notRetired)),
   ]);
   return { items, unread: Number(unread) };
 }

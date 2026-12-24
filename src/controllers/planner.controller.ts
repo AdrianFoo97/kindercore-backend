@@ -10,7 +10,10 @@ import { z } from 'zod';
 import { and, eq, desc, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { OUTSIDE_TEAM } from '../services/performanceScope.service.js';
-import { isWholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
+import { isWholeSchoolHr, payChangeRefusal } from '../middlewares/teamAccess.middleware.js';
+import { lockedTransaction } from '../db/lockedTransaction.js';
+import { medicalActorOf, writeOwnLimit } from '../services/medicalClaimLimits.service.js';
+import { ownClaimRefusal, ownLimitProblem } from '../services/medicalClaims.logic.js';
 import { teachers, classrooms, subjects, plannerTasks, plannerTaskCategories, scheduleBlocks, savedTimetables, careerRecords, positions, departments } from '../db/schema.js';
 import { FALLBACK_TASK_COLOR } from '../services/planner/taskCategories.service.js';
 import { blocksOf, deletedTasksIn } from '../services/planner/plannedWhere.logic.js';
@@ -207,6 +210,8 @@ const updateTeacherSchema = z.object({
   confirmedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'Choose a date.').nullable().optional(),
   reportsToTeacherId: z.string().max(36).nullable().optional(),
   onLeaderboard: z.boolean().optional(),
+  // Their own medical claim limit in sen, null = the school's (ADR 0061). Not a Teacher column: saved by writeOwnLimit.
+  medicalOwnLimitSen: z.number().nullable().optional(),
 });
 
 /** Why a reader may not change whether someone is on the Leaderboard (BR-PTS-125; ADR 0042): their own record, or not whole-school HR. */
@@ -227,15 +232,24 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   }
   const [existing] = await db.select().from(teachers).where(eq(teachers.id, id));
   if (!existing) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  // The medical own limit isn't a Teacher column: taken out first, so the field lists and `comparable` never see it.
+  const { medicalOwnLimitSen, ...fields } = parsed.data;
+  // Sent at all: refused unless a pay holder for this person, whatever the value — an equal value must not test a guess.
+  if (medicalOwnLimitSen !== undefined) {
+    const refusal = ownClaimRefusal(req.user?.teacherId, id) ?? await payChangeRefusal(req, id);
+    if (refusal) { res.status(403).json({ message: refusal }); return; }
+    const problem = ownLimitProblem(medicalOwnLimitSen);
+    if (problem) { res.status(400).json({ message: problem }); return; }
+  }
 
   // The route admits HR or a planner. Personal fields: HR, for their team. Pay:
   // also "See pay & salaries". A planner who isn't their HR changes only the planning fields (BR-PLAN-48).
   // Unchanged values re-sent by a form are fine.
   const view = await staffViewOf(req);
   // A split sent as null is one break (the column's 1), so re-sending null for 1 isn't a change.
-  if (parsed.data.lunchParts === null) parsed.data.lunchParts = 1;
-  const changed = (fields: readonly string[]) => fields.filter(f =>
-    f in parsed.data && comparable((parsed.data as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
+  if (fields.lunchParts === null) fields.lunchParts = 1;
+  const changed = (names: readonly string[]) => names.filter(f =>
+    f in fields && comparable((fields as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
   // The teaching set-up is Operation's: only a planner changes it, whatever their HR scope (BR-PLAN-91; ADR 0051).
   if (changed(PLANNER_EDIT_FIELDS).length && !view.planner) {
     res.status(403).json({ message: 'Only someone who plans the timetable can change what a teacher may teach or how their lunch is split.' });
@@ -250,7 +264,7 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   }
   if (!hrFor(view, id)) {
     // Not their HR: only a planner, and only the planning fields (BR-PLAN-48). HR for another team changes nothing here.
-    const anything = changed(Object.keys(parsed.data));
+    const anything = changed(Object.keys(fields));
     const notPlanning = anything.filter(f => !PLANNER_EDIT_FIELDS.includes(f));
     if (anything.length && !view.planner) { res.status(403).json({ message: OUTSIDE_TEAM }); return; }
     if (notPlanning.length) { res.status(403).json({ message: `Only HR can change: ${notPlanning.join(', ')}` }); return; }
@@ -268,41 +282,53 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   // The lunch split must fit the length as it will be — HR may have changed it while the pop-up was open (ADR 0053).
   // Checked only when the split changes, so another save never fails on a split that HR's new length no longer fits.
   if (changed(['lunchParts']).length) {
-    const minutes = ('lunchBreakMinutes' in parsed.data ? parsed.data.lunchBreakMinutes : existing.lunchBreakMinutes) ?? await defaultLunchMinutes();
-    const problem = lunchPartsProblem(minutes, parsed.data.lunchParts ?? 1);
+    const minutes = ('lunchBreakMinutes' in fields ? fields.lunchBreakMinutes : existing.lunchBreakMinutes) ?? await defaultLunchMinutes();
+    const problem = lunchPartsProblem(minutes, fields.lunchParts ?? 1);
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
 
   // Reports to (staff-records.md Part B; ADR 0027) — the one rule, whenever it's sent, against their position as it will be.
-  if ('reportsToTeacherId' in parsed.data) {
-    const problem = await checkReportsTo(db, { id, positionId: parsed.data.positionId ?? existing.positionId ?? null }, parsed.data.reportsToTeacherId ?? null);
+  if ('reportsToTeacherId' in fields) {
+    const problem = await checkReportsTo(db, { id, positionId: fields.positionId ?? existing.positionId ?? null }, fields.reportsToTeacherId ?? null);
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
 
   // The confirmation date sits between the join date and the last working day, never in the future (BR-STAFF-21, 22) —
   // checked whenever any of the three is sent, against the others as saved, so a join date moved past it is refused too.
-  if ('confirmedAt' in parsed.data || 'createdAt' in parsed.data || 'resignedAt' in parsed.data) {
-    const pick = (k: 'confirmedAt' | 'createdAt' | 'resignedAt') => (k in parsed.data ? dayOf(parsed.data[k] ?? null) : dayOf(existing[k]));
+  if ('confirmedAt' in fields || 'createdAt' in fields || 'resignedAt' in fields) {
+    const pick = (k: 'confirmedAt' | 'createdAt' | 'resignedAt') => (k in fields ? dayOf(fields[k] ?? null) : dayOf(existing[k]));
     const problem = confirmationProblem(pick('confirmedAt'), pick('createdAt'), pick('resignedAt'), malaysiaDate(new Date()));
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
 
-  const { resignedAt, createdAt, dob, confirmedAt, ...rest } = parsed.data;
+  const { resignedAt, createdAt, dob, confirmedAt, ...rest } = fields;
   const setData: any = { ...rest, updatedAt: new Date() };
   // New branches: their subjects follow them by name to the same subject at each branch (ADR 0051) — HR no longer sees them.
   if (changed(['branchIds']).length) {
-    const allowed = (('allowedSubjectIds' in parsed.data ? parsed.data.allowedSubjectIds : parseJson(existing.allowedSubjectIds)) ?? []) as string[];
+    const allowed = (('allowedSubjectIds' in fields ? fields.allowedSubjectIds : parseJson(existing.allowedSubjectIds)) ?? []) as string[];
     if (allowed.length) {
       const all = await db.select({ id: subjects.id, name: subjects.name, branchId: subjects.branchId }).from(subjects);
-      setData.allowedSubjectIds = rematchSubjects(allowed, all, parsed.data.branchIds ?? []);
+      setData.allowedSubjectIds = rematchSubjects(allowed, all, fields.branchIds ?? []);
     }
   }
   if (confirmedAt !== undefined) setData.confirmedAt = confirmedAt ? new Date(confirmedAt.slice(0, 10)) : null;
   if (resignedAt !== undefined) setData.resignedAt = resignedAt ? new Date(resignedAt) : null;
   if (createdAt !== undefined && createdAt) setData.createdAt = new Date(createdAt);
   if (dob !== undefined) setData.dob = dob ? new Date(dob) : null;
-  await db.update(teachers).set(setData).where(eq(teachers.id, id));
+  if (medicalOwnLimitSen === undefined) await db.update(teachers).set(setData).where(eq(teachers.id, id));
+  else {
+    // One save, all or nothing (ADR 0061). The limit first: it takes the person's row lock, the one claims are saved under.
+    const actor = await medicalActorOf(req.user!);
+    // Removed since the read above: writeOwnLimit found no row to lock and wrote nothing, so nothing is saved.
+    const found = await lockedTransaction(async tx => {
+      if (!(await writeOwnLimit(tx, actor, id, medicalOwnLimitSen))) return false;
+      await tx.update(teachers).set(setData).where(eq(teachers.id, id));
+      return true;
+    });
+    if (!found) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  }
   const [updated] = await db.select().from(teachers).where(eq(teachers.id, id));
+  if (!updated) { res.status(404).json({ message: 'Teacher not found' }); return; }
   // Back as they may see it — never pay or personal data they couldn't read (a planner, a Team Lead without pay).
   res.json(asSeenBy(view, normalizeTeacher(updated), req.user?.teacherId));
 }

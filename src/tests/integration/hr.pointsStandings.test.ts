@@ -175,11 +175,23 @@ describe('The Leaderboard — All time', () => {
 describe('The Leaderboard — what each person is sent', () => {
   it('sends only the listed rows, the person’s own place and the climbers — no one else’s 0 points or drop', async () => {
     const r = await board(as.ann, 't-ann');
-    expect(Object.keys(r.body).sort()).toEqual(['climbers', 'me', 'onBoard', 'period', 'rows', 'team']);
+    expect(Object.keys(r.body).sort()).toEqual(['climbers', 'me', 'onBoard', 'period', 'rows', 'team', 'toNext']);
     expect(JSON.stringify(r.body)).not.toContain('t-dee'); // on the board with 0 points: never sent to anyone else
     expect(r.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBeNull(); // Ben dropped from 1st
     expect(r.body.me).toBeNull(); // Annie is in the list
     expect(r.body.climbers).toEqual([]);
+  });
+
+  it('tells each person how many more points move them up a place, and which place — nothing for 1st, for 0 points or off the board (user, 2026-12-24)', async () => {
+    // This month: Annie 50, Ben 40, Cal 30, Dee 0.
+    expect((await board(as.ann, 't-ann')).body.toNext).toBeNull();
+    expect((await board(as.ben, 't-ben')).body.toNext).toEqual({ pts: 11, rank: 1 });
+    expect((await board(as.dee, 't-dee')).body.toNext).toBeNull();
+    expect((await board(as.sue, 't-sup')).body.toNext).toBeNull();
+    // Only the gap is sent: nobody's points outside the list, and no one else's name with it.
+    expect(Object.keys((await board(as.ben, 't-ben')).body.toNext).sort()).toEqual(['pts', 'rank']);
+    // Their manager looking at Ben's board sees Ben's gap, not their own.
+    expect((await board(as.lead, 't-ben')).body.toNext).toEqual({ pts: 11, rank: 1 });
   });
 
   it('shows someone on the board with 0 points their own place, with no rank or movement', async () => {

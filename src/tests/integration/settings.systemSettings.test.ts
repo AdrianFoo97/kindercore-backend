@@ -53,6 +53,39 @@ describe('Settings — onboarding checklists', () => {
     expect((await save('onboarding_tasks', [{ task: 'Parent app', linkUrl: 'https://kindertech.example/app' }])).statusCode).toBe(400);
     expect((await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Go', linkUrl: 'javascript:alert(1)' }])).statusCode).toBe(400);
   });
+
+  // Flexible due times (FB-141; staff-onboarding.md BR-ONB-49 to 51, 58; ADR 0062): the server reads a When the one way.
+  it('saves a staff task’s When as a unit and a number — Week 06 as Week 6, Day 45 as 45, an old First day as it was — and reads it back the same (AC-ONB-39, 41)', async () => {
+    const r = await save('staff_self_onboarding_tasks', [
+      { task: 'A', when: 'week6' }, { task: 'B', when: 'month9' }, { task: 'C', when: 'week06' }, { task: 'D', when: 'day45' },
+      { task: 'E', when: 'firstDay' }, { task: 'F', when: 'month12' }, { task: 'G' },
+    ]);
+    expect(r.statusCode).toBe(200);
+    expect((await readAll()).staff_self_onboarding_tasks).toEqual([
+      { task: 'A', when: 'week6' }, { task: 'B', when: 'month9' }, { task: 'C', when: 'week6' }, { task: 'D', when: 45 },
+      { task: 'E', when: 'firstDay' }, { task: 'F', when: 'month12' }, { task: 'G' },
+    ]);
+    expect((await save('staff_onboarding_tasks', [{ task: 'Collect IC', when: 'beforeStart' }, { task: 'Sign', when: 'day1' }])).statusCode).toBe(200);
+    expect((await readAll()).staff_onboarding_tasks).toEqual([{ task: 'Collect IC', when: 'beforeStart' }, { task: 'Sign', when: 1 }]);
+  });
+
+  it('refuses a When with no number, out of range or not whole — and Before start on the joiner’s own list — with the reason the form shows, saving nothing (AC-ONB-40)', async () => {
+    await save('staff_self_onboarding_tasks', [{ task: 'Kept', when: 'week2' }]);
+    const cases: [unknown, string][] = [
+      ['week', 'Enter a number.'], ['month', 'Enter a number.'], ['week0', 'Use a whole number from 1 to 52.'],
+      ['week53', 'Use a whole number from 1 to 52.'], ['week1.5', 'Use a whole number from 1 to 52.'], ['week-2', 'Use a whole number from 1 to 52.'],
+      ['weeksix', 'Use a whole number from 1 to 52.'], ['month13', 'Use a whole number from 1 to 12.'], ['day366', 'Use a whole number from 1 to 365.'],
+      [366, 'Use a whole number from 1 to 365.'], [1.5, 'Use a whole number from 1 to 365.'], ['soon', 'Choose when this task is due.'],
+      ['beforeStart', 'Before start is only for HR’s tasks.'],
+    ];
+    for (const [when, reason] of cases) {
+      const r = await save('staff_self_onboarding_tasks', [{ task: 'Meet buddy', when }]);
+      expect([r.statusCode, r.body.message], String(when)).toEqual([400, `“Meet buddy”: ${reason}`]);
+    }
+    for (const when of ['week1', 'week52', 'month1', 'month12', 'day1', 'day365']) {
+      expect((await save('staff_self_onboarding_tasks', [{ task: 'Meet buddy', when }])).statusCode, when).toBe(200);
+    }
+  });
 });
 
 describe('Settings — lead "lost reasons" list', () => {

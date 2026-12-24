@@ -245,7 +245,8 @@ describe('Earning rules and Rewards — deleting one that was used', () => {
 describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS-217; AC-PTS-240)', () => {
   // Which kinds of nomination it allows, never their limits (ADR 0055).
   const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'staffCanRequestSelf', 'updatedAt'];
-  const STAFF_REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'stock', 'sub', 'updatedAt'];
+  // useWithinDays: how many days a received one can be used within (1.268.0) — a setting of the reward, about nobody.
+  const STAFF_REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'stock', 'sub', 'updatedAt', 'useWithinDays'];
   beforeEach(async () => {
     await grants('rule-1', ['2026-12-01'], { note: 'Private note', createdByName: 'Hope HR' });
     await db.insert(rewardRedemptions).values(redemption('r-coffee', 'redeemed', '2026-12-01'));

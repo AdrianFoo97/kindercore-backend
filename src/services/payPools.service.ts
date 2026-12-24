@@ -1,11 +1,14 @@
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { profitSharePublications, systemSettings, teachers } from '../db/schema.js';
+import { profitSharePublications, systemSettings, teacherAppraisals, teachers } from '../db/schema.js';
+import { periodAverages } from './appraisal.service.js';
+import { malaysiaDate } from './staffAccess.service.js';
 import { publishedMonths, type PublishedMonth } from './profitSharePublish.logic.js';
 import { computeTeacherWeightsByMonth } from './payroll.service.js';
 import {
   DEFAULT_ANNUAL_BONUS_PERCENT, DEFAULT_EXPENSE_RATIO_TARGET, DEFAULT_PROFIT_SHARE_PERCENT,
   poolWeight, settingNum, type WeightMonth,
+  ANNUAL_BONUS_MIN_APPRAISAL_SETTING, PROFIT_SHARE_MIN_APPRAISAL_SETTING, appraisalCheck, storedMinAppraisal,
 } from './poolMath.service.js';
 
 // A teacher's profit-share and annual-bonus progress, worked out on the
@@ -106,11 +109,22 @@ export async function poolSettings() {
 
 /** This quarter's team pool and this year's annual bonus, as one teacher sees them. */
 export async function teacherPayPools(teacherId: string, year: number, quarterIdx: number) {
-  const [weights, publications, [me]] = await Promise.all([
+  const [weights, publications, [me], scores, minRows] = await Promise.all([
     computeTeacherWeightsByMonth(year),
     db.select().from(profitSharePublications).where(eq(profitSharePublications.year, year)),
     db.select({ excluded: teachers.excludeFromProfitShare }).from(teachers).where(eq(teachers.id, teacherId)),
+    db.select({ year: teacherAppraisals.year, month: teacherAppraisals.month, score: teacherAppraisals.score })
+      .from(teacherAppraisals).where(and(eq(teacherAppraisals.teacherId, teacherId), eq(teacherAppraisals.year, year))),
+    db.select().from(systemSettings)
+      .where(inArray(systemSettings.key, [PROFIT_SHARE_MIN_APPRAISAL_SETTING, ANNUAL_BONUS_MIN_APPRAISAL_SETTING])),
   ]);
+  const minOf = (key: string) => storedMinAppraisal(parseSetting(minRows.find(r => r.key === key)?.value));
+  // Each period's average runs to its last month, or this Malaysian month if that's earlier (ADR 0066).
+  const today = malaysiaDate(new Date());
+  const lastMonth = (periodEnd: number) =>
+    Number(today.slice(0, 4)) === year ? Math.min(periodEnd, Number(today.slice(5, 7)) - 1) : periodEnd;
+  const quarterAvg = periodAverages(scores, { year, month: lastMonth(quarterIdx * MONTHS_IN_QUARTER + MONTHS_IN_QUARTER - 1) }).quarter;
+  const yearAvg = periodAverages(scores, { year, month: lastMonth(11) }).year;
   const team = weights.teachers.map(t => ({ teacherId: t.teacherId, months: t.months }));
   const viewer: PoolViewer = { teacherId, excluded: !!me?.excluded };
   const published = publishedMonths(publications, year);
@@ -118,8 +132,43 @@ export async function teacherPayPools(teacherId: string, year: number, quarterId
     year,
     quarterIdx,
     // Only what Finance has published (Analysis → Profit Sharing) — never a live estimate.
-    teamPool: publishedPoolProgress(published, team, quarterMonths(quarterIdx), viewer),
-    annualBonus: publishedPoolProgress(
-      new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.annualBonusAmount, hit: p.hit }])), team, YEAR_MONTHS, viewer),
+    teamPool: {
+      ...publishedPoolProgress(published, team, quarterMonths(quarterIdx), viewer),
+      appraisal: appraisalCheck(minOf(PROFIT_SHARE_MIN_APPRAISAL_SETTING), roundScore(quarterAvg)),
+    },
+    annualBonus: {
+      ...publishedPoolProgress(
+        new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.annualBonusAmount, hit: p.hit }])), team, YEAR_MONTHS, viewer),
+      appraisal: appraisalCheck(minOf(ANNUAL_BONUS_MIN_APPRAISAL_SETTING), roundScore(yearAvg)),
+    },
   };
 }
+
+const QUARTERS_SHOWN = 4;
+
+/** The last four quarters ending with this one, oldest first (what staff may pick on the Profit Sharing Pool page). */
+export function lastQuarters(year: number, quarterIdx: number): { year: number; quarterIdx: number }[] {
+  const out: { year: number; quarterIdx: number }[] = [];
+  for (let back = QUARTERS_SHOWN - 1; back >= 0; back--) {
+    const n = year * 4 + quarterIdx - back;
+    out.push({ year: Math.floor(n / 4), quarterIdx: n % 4 });
+  }
+  return out;
+}
+
+/** The latest of these quarters that has at least one month Finance has published, or undefined. */
+export async function latestPublishedQuarter(quarters: { year: number; quarterIdx: number }[]) {
+  const years = [...new Set(quarters.map(q => q.year))];
+  const rows = await db.select().from(profitSharePublications).where(inArray(profitSharePublications.year, years));
+  const byYear = new Map(years.map(y => [y, publishedMonths(rows, y)]));
+  return [...quarters].reverse().find(q => quarterMonths(q.quarterIdx).some(m => byYear.get(q.year)!.has(m)));
+}
+
+/** A stored setting value: JSON when it parses, else as stored. */
+function parseSetting(v: unknown): unknown {
+  if (typeof v !== 'string') return v;
+  try { return JSON.parse(v); } catch { return v; }
+}
+
+/** An appraisal average as a whole score, as HRMS → Appraisals shows it. */
+const roundScore = (avg: number | null) => (avg === null ? null : Math.round(avg));

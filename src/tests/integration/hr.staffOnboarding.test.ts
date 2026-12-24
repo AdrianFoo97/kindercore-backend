@@ -98,7 +98,8 @@ describe('HR — staff onboarding list and pages', () => {
       ['hr', 'Collect IC copy', false], ['own', 'Read the How-To Guides', false], ['own', 'Read the staff handbook', false],
       ['hr', 'Register EPF', false], ['hr', 'Sign contract', false],
     ]);
-    expect(hr.groups.map(g => g.key)).toEqual(expect.arrayContaining(['beforeStart', 'firstDay', 'week1', 'any']));
+    // First day is grouped as Day 1 (FB-141, BR-ONB-52), its stored value kept.
+    expect(hr.groups.map(g => g.key)).toEqual(expect.arrayContaining(['beforeStart', 'day1', 'week1', 'any']));
     const own = await mine(id);
     expect(own.name).toBe('Aisyah Rahman');
     expect(tasksOf(own)).toEqual([['own', 'Read the How-To Guides', false], ['own', 'Read the staff handbook', false]]);
@@ -153,6 +154,18 @@ describe('HR — ticking one task at a time (BR-ONB-23, 24)', () => {
     // With the latest key, the same press saves the task it was pressed on.
     expect((await tick('own', id, 0)).statusCode).toBe(200);
     expect((await row(id)).selfOnboardingProgress).toEqual([{ task: 'Meet your buddy', when: 'firstDay', done: true }, ...unticked(OWN_TASKS)]);
+  });
+
+  it('saves a tick sent with the steps key a page worked out before flexible due times — First day and all — and keeps the stored Whens (AC-ONB-47)', async () => {
+    const id = await hire();
+    // The keys the release before gave these two lists (its own code, run on 2026-12-24).
+    const before = { hr: '9b0fb00b4e7137c3828bd656468b09d3', own: 'c408f6782cee66e6a17696d9847c2a06' };
+    expect((await page(id)).stepsKey).toEqual(before);
+    expect((await tick('hr', id, 1, true, before.hr)).body).toEqual({ ok: true });
+    expect((await tick('own', id, 0, true, before.own)).body).toEqual({ ok: true });
+    expect((await row(id)).onboardingProgress).toEqual([{ ...TASKS[0], done: false }, { ...TASKS[1], done: true }, { ...TASKS[2], done: false }]);
+    // Nothing about the release alone offers an update.
+    expect((await page(id)).update).toEqual({ hr: null, own: null });
   });
 
   it('refuses a tick past the end of the list as a changed list, and a body without a steps key', async () => {

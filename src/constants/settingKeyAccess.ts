@@ -38,7 +38,7 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
     ...bothLanguages(['interview_wa_template', 'interview_confirm_wa_template', 'offer_wa_template']),
   ], WHOLE_SCHOOL_HR),
   // Money → Finance targets — for whoever runs the pool reports. (The High Performer / Performer marks are the score bands now.)
-  ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent'], ANALYSIS),
+  ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent', 'profit_share_min_appraisal', 'annual_bonus_min_appraisal'], ANALYSIS),
   // The school's default lunch break — HR's, like each person's own (ADR 0053). Everyone still reads it.
   ...byKey(['planner_lunch_minutes'], WHOLE_SCHOOL_HR),
   // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29).

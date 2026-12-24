@@ -1978,6 +1978,25 @@ export const ARCHITECTURE: Architecture = {
       "endpoints": [
         {
           "method": "GET",
+          "path": "/api/medical-claims/benefit",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getBenefit",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/medical-benefit",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "getMyBenefit",
+          "controller": "medicalClaims.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/medical-claims",
           "middleware": [
             "authMiddleware",
@@ -2040,13 +2059,14 @@ export const ARCHITECTURE: Architecture = {
           "controller": "medicalClaims.controller"
         },
         {
-          "method": "PUT",
+          "method": "GET",
           "path": "/api/medical-claims/staff/:teacherId/limit",
           "middleware": [
             "authMiddleware",
-            "teamPay()"
+            "teamPay()",
+            "logSensitiveAccess('MEDICAL')"
           ],
-          "handler": "putOwnLimit",
+          "handler": "getOwnLimit",
           "controller": "medicalClaims.controller"
         },
         {
@@ -2119,26 +2139,6 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
-          ],
-          "handler": "getReceipt",
-          "controller": "medicalClaims.controller"
-        },
-        {
-          "method": "GET",
-          "path": "/api/teachers/:teacherId/medical-claims",
-          "middleware": [
-            "authMiddleware",
-            "ownTeacher()"
-          ],
-          "handler": "getMyClaims",
-          "controller": "medicalClaims.controller"
-        },
-        {
-          "method": "GET",
-          "path": "/api/teachers/:teacherId/medical-claims/:claimId/files/:fileId",
-          "middleware": [
-            "authMiddleware",
-            "ownTeacher()"
           ],
           "handler": "getReceipt",
           "controller": "medicalClaims.controller"
@@ -2589,6 +2589,73 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "getTeacherPayPools",
           "controller": "finance.controller"
+        }
+      ]
+    },
+    {
+      "id": "payIncentives.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/pay-incentives/settings",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "getSettings",
+          "controller": "payIncentives.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/pay-incentives/settings/training",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "putTraining",
+          "controller": "payIncentives.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/pay-incentives/settings/tiers",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "putTiers",
+          "controller": "payIncentives.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/pay-incentives",
+          "middleware": [
+            "authMiddleware",
+            "selfOrTeamPay()",
+            "logSensitiveAccess('STAFF_PAY')"
+          ],
+          "handler": "getPerson",
+          "controller": "payIncentives.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/teachers/:teacherId/pay-incentives/training",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "putCompletions",
+          "controller": "payIncentives.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/teachers/:teacherId/pay-incentives/tier",
+          "middleware": [
+            "authMiddleware",
+            "teamPay()"
+          ],
+          "handler": "putTier",
+          "controller": "payIncentives.controller"
         }
       ]
     },
@@ -3497,6 +3564,26 @@ export const ARCHITECTURE: Architecture = {
           "controller": "redemptions.controller"
         },
         {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/rewards/:id/use",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "askToUseReward",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/rewards/:id/withdraw-use",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "withdrawUseRequest",
+          "controller": "redemptions.controller"
+        },
+        {
           "method": "GET",
           "path": "/api/redemptions",
           "middleware": [
@@ -3543,6 +3630,26 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "cancelRedemption",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/redemptions/:id/approve-use",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "approveRewardUse",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/redemptions/:id/decline-use",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "declineRewardUse",
           "controller": "redemptions.controller"
         }
       ]
@@ -5452,7 +5559,9 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "allowance.controller",
-      "services": [],
+      "services": [
+        "payIncentives.service"
+      ],
       "controllers": [],
       "tables": [
         "AllowanceType",
@@ -5789,8 +5898,7 @@ export const ARCHITECTURE: Architecture = {
         "medicalClaims.logic",
         "medicalClaims.service",
         "medicalClaimsRead.service",
-        "privateUploads.service",
-        "userNames.service"
+        "privateUploads.service"
       ],
       "controllers": [],
       "tables": []
@@ -5866,6 +5974,15 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "payIncentives.controller",
+      "services": [
+        "payIncentives.logic",
+        "payIncentives.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "personal-tasks.controller",
       "services": [
         "personalTasks.service"
@@ -5926,6 +6043,8 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "branches.service",
         "lunchParts.logic",
+        "medicalClaimLimits.service",
+        "medicalClaims.logic",
         "orgStructure.logic",
         "performanceScope.service",
         "plannedWhere.logic",
@@ -6073,6 +6192,7 @@ export const ARCHITECTURE: Architecture = {
         "notifications.logic",
         "notifications.service",
         "pointsLedger.service",
+        "rewardUse.logic",
         "staffAccess.service",
         "userNames.service"
       ],
@@ -6170,6 +6290,7 @@ export const ARCHITECTURE: Architecture = {
         "coreValues.service",
         "medicalClaims.logic",
         "messageTemplates.logic",
+        "poolMath.service",
         "schoolEventStages.logic",
         "schoolNews.logic",
         "staffNotices.logic",
@@ -6754,13 +6875,33 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "payIncentives.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "payIncentives.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "AllowanceType",
+        "SystemSetting",
+        "Teacher",
+        "TeacherAllowance",
+        "TeacherQualificationTier",
+        "TrainingCompletion"
+      ]
+    },
+    {
       "id": "payPools.service",
       "services": [],
       "controllers": [],
       "tables": [
         "ProfitSharePublication",
         "SystemSetting",
-        "Teacher"
+        "Teacher",
+        "TeacherAppraisal"
       ]
     },
     {
@@ -7129,6 +7270,12 @@ export const ARCHITECTURE: Architecture = {
         "Student",
         "StudentEnrollment"
       ]
+    },
+    {
+      "id": "rewardUse.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "rollover.service",
@@ -7536,6 +7683,8 @@ export const ARCHITECTURE: Architecture = {
     "TeacherAllowance",
     "TeacherAppraisal",
     "TeacherMissionProgress",
+    "TeacherQualificationTier",
+    "TrainingCompletion",
     "User",
     "UserAuthRole"
   ]

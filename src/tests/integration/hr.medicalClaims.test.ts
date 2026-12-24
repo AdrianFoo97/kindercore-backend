@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
   authRoleModules, authRoleViews, authRoles, medicalClaimFiles, medicalClaimHistory, medicalClaimLimits, medicalClaims, notifications,
@@ -13,14 +13,16 @@ import { MEDICAL_CLAIM_LIMIT_SETTING } from '../../services/medicalClaims.logic.
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.service.js';
 import { resetTables } from './testDb.js';
+import { waitingOrDone } from './lockWaits.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
-// Medical claims over real HTTP (medical-claims.md BR-MED-1 to 33, AC-MED-1 to 24; ADR 0059). HR with "See pay & salaries"
-// records a staff member's claims; what a claim approves (the amount, or only what's left of the limit in its visit date's
-// period) is fixed when it's saved. Nobody records or changes their own claim or limit — admins included. HR's reads are
-// in the access log; the staff member sees only their own, without the reference, who recorded it or the history; a bell
-// never names the clinic; a retry of the same Record send finds the claim it saved.
+// Medical claims over real HTTP (medical-claims.md BR-MED-1 to 37, AC-MED-1 to 28; ADR 0059, 0061, 0063). HR with "See pay
+// & salaries" records a staff member's claims; what a claim approves (the amount, or only what's left of the limit in its
+// visit date's period) is fixed when it's saved. Nobody records or changes their own claim or limit — admins included.
+// HR's reads are in the access log; claims are for HR only: the staff app reads none of them, nobody is notified, and the
+// Benefits card gets only the school's limit. A person's own limit is saved with their staff record (PUT
+// /api/planner/teachers/:id) by a pay holder for them. A retry of the same Record send finds the claim it saved.
 //
 // Hana: whole-school HR with pay (her own record t-hana). Nora: whole-school HR without pay. Lena: HR with pay for her team
 // only (Ann reports to her). Fiona: Finance. Sam: Bob's supervisor, no HR. Ada: an admin with her own staff record.
@@ -100,6 +102,12 @@ async function recordWithFiles(who: Caller, teacherId: string, body: Record<stri
   return { status: res.status, body: await res.json() as Record<string, any> };
 }
 const openFile = (who: Caller, url: string) => fetch(`${server.base}${url}`, { headers: { cookie: who.cookie! } });
+/** The staff record's one Save (ADR 0061): its fields, with or without the own medical limit. */
+const saveRecord = (who: Caller, teacherId: string, body: Record<string, unknown>) => who.call('PUT', `/api/planner/teachers/${teacherId}`, body);
+const setOwn = (who: Caller, teacherId: string, medicalOwnLimitSen: number | null) => saveRecord(who, teacherId, { medicalOwnLimitSen });
+const ownLimits = () => db.select({ teacherId: medicalClaimLimits.teacherId, amountSen: medicalClaimLimits.amountSen }).from(medicalClaimLimits);
+const ownLimitLines = (teacherId: string) => db.select().from(medicalClaimHistory).where(eq(medicalClaimHistory.teacherId, teacherId));
+const phoneOf = async (id: string) => (await db.select({ phone: teachers.phone }).from(teachers).where(eq(teachers.id, id)))[0]?.phone;
 const claimRow = async (id: string) => (await db.select().from(medicalClaims).where(eq(medicalClaims.id, id)))[0];
 const bells = () => db.select({ userId: notifications.userId, kind: notifications.kind, title: notifications.title, body: notifications.body, link: notifications.link }).from(notifications);
 const filesOnDisk = () => (fs.existsSync(MEDICAL_CLAIM_FILES_DIR) ? fs.readdirSync(MEDICAL_CLAIM_FILES_DIR).length : 0);
@@ -136,14 +144,14 @@ describe('Medical claims — the limit and what a claim approves (BR-MED-1 to 13
 
   it('uses a person’s own limit over the school’s — RM 0 included — and says how much is left for the visit date', async () => {
     await setLimit(20000, 'YEAR');
-    expect((await hana.call('PUT', '/api/medical-claims/staff/t-ann/limit', { amountSen: 5000 })).body).toEqual({ ownLimitSen: 5000 });
+    expect((await setOwn(hana, 't-ann', 5000)).status).toBe(200);
     expect((await record(hana, 't-ann', { amountSen: 8000 })).body.approvedSen).toBe(5000);
     const room = await hana.call('GET', `/api/medical-claims/staff/t-ann/room?visitDate=${day('08-01')}`);
     expect(room.body).toEqual({ setUp: true, label: LAST_YEAR, limitSen: 5000, usedSen: 5000, leftSen: 0 });
-    await hana.call('PUT', '/api/medical-claims/staff/t-bob/limit', { amountSen: 0 });
+    await setOwn(hana, 't-bob', 0);
     expect((await record(hana, 't-bob')).body.approvedSen).toBe(0);
     // Back to the school's limit with none.
-    await hana.call('PUT', '/api/medical-claims/staff/t-ann/limit', { amountSen: null });
+    await setOwn(hana, 't-ann', null);
     expect((await hana.call('GET', `/api/medical-claims/staff/t-ann/room?visitDate=${day('08-01')}`)).body.limitSen).toBe(20000);
     expect((await hana.call('GET', '/api/medical-claims/staff/t-ann/room?visitDate=not-a-day')).status).toBe(400);
   });
@@ -180,12 +188,16 @@ describe('Medical claims — nobody acts on their own claim or limit, admins inc
         who.call('DELETE', `/api/medical-claims/staff/${me}/claims/any?version=1`),
         who.call('POST', `/api/medical-claims/staff/${me}/claims/any/paid`, { paidOn: TODAY, reference: '', version: 1 }),
         who.call('POST', `/api/medical-claims/staff/${me}/claims/any/not-paid`, { reason: 'x', version: 1 }),
-        who.call('PUT', `/api/medical-claims/staff/${me}/limit`, { amountSen: 99999 }),
+        setOwn(who, me, 99999),
+        // With other fields of their record too: nothing of the save goes through.
+        saveRecord(who, me, { phone: '012-000 0000', medicalOwnLimitSen: 99999 }),
       ];
       for (const r of await Promise.all(writes)) expect([r.status, r.body.message], me).toEqual([403, OWN_REFUSAL]);
     }
     expect(await db.select().from(medicalClaims)).toEqual([]);
     expect(await db.select().from(medicalClaimLimits)).toEqual([]);
+    expect(await db.select().from(medicalClaimHistory)).toHaveLength(1); // the school's limit only
+    expect([await phoneOf('t-hana'), await phoneOf('t-ada')]).toEqual([null, null]);
   });
 
   it('lets each record the other’s claim, and throws away the receipts of a refused own claim', async () => {
@@ -236,13 +248,11 @@ describe('Medical claims — who may see and change them (BR-MED-21 to 24; AC-ME
     expect((await hana.call('PATCH', `/api/medical-claims/staff/t-bob/claims/${c.body.id}`, { ...claimBody(), version: 1 })).status).toBe(404);
     expect((await hana.call('DELETE', `/api/medical-claims/staff/t-bob/claims/${c.body.id}?version=1`)).status).toBe(404);
     expect((await hana.call('POST', `/api/medical-claims/staff/t-bob/claims/${c.body.id}/paid`, { paidOn: TODAY, reference: '', version: 1 })).status).toBe(404);
-    expect((await openFile(bob, `/api/teachers/t-bob/medical-claims/${c.body.id}/files/${fileId}`)).status).toBe(404);
-    // Ann's own staff-app route opens it; nobody else's does — not even HR's or an admin's.
-    expect((await openFile(ann, `/api/teachers/t-ann/medical-claims/${c.body.id}/files/${fileId}`)).status).toBe(200);
-    for (const who of [hana, ada, bob]) expect((await openFile(who, `/api/teachers/t-ann/medical-claims/${c.body.id}/files/${fileId}`)).status).toBe(403);
+    // Under Ann it opens for HR.
+    expect((await openFile(hana, `/api/medical-claims/staff/t-ann/claims/${c.body.id}/files/${fileId}`)).status).toBe(200);
   });
 
-  it('writes HR’s reads of the list, a record, the room, the history and a receipt to the access log as Medical claims', async () => {
+  it('writes HR’s reads of the list, a record, the own limit, the history and a receipt to the access log as Medical claims', async () => {
     await setLimit(20000, 'YEAR');
     const c = await recordWithFiles(hana, 't-ann', {}, [RECEIPT]);
     resetAccessDedupe();
@@ -250,48 +260,186 @@ describe('Medical claims — who may see and change them (BR-MED-21 to 24; AC-ME
     await hana.call('GET', '/api/medical-claims/staff/t-ann');
     await hana.call('GET', `/api/medical-claims/staff/t-ann/claims/${c.body.id}/history`);
     await openFile(hana, `/api/medical-claims/staff/t-ann/claims/${c.body.id}/files/${c.body.receipts[0].id}`);
-    await ann.call('GET', '/api/teachers/t-ann/medical-claims');
     await vi.waitFor(async () => {
       const rows = await db.select().from(sensitiveAccessLogs);
       expect(rows.length).toBeGreaterThanOrEqual(4);
       expect(rows.every(r => r.area === 'MEDICAL' && r.userId === 'u-hana')).toBe(true);
       expect(rows.filter(r => r.subjectTeacherId === 't-ann').length).toBeGreaterThanOrEqual(3);
     });
+    // The own limit's read, for the staff record's Edit, is logged too — Ada's, about Bob.
+    await ada.call('GET', '/api/medical-claims/staff/t-bob/limit');
+    await vi.waitFor(async () => {
+      const rows = await db.select().from(sensitiveAccessLogs).where(eq(sensitiveAccessLogs.userId, 'u-ada'));
+      expect(rows.map(r => [r.area, r.subjectTeacherId])).toEqual([['MEDICAL', 't-bob']]);
+    });
   });
 });
 
-describe('Medical claims — what the staff member sees (BR-MED-22, 25; AC-MED-12, 13)', () => {
-  it('shows Ann her own claims with exactly the fields she may see — no reference, recorder, version, history or own-limit flag', async () => {
+describe('Medical claims — for HR only: the staff app gets nothing of them (BR-MED-31, 34 to 36; AC-MED-15, 20, 25, 26, 28)', () => {
+  it('answers the old staff-app addresses for one’s own claims and receipts “not found” — for Ann, HR and an admin alike — and sends nothing of them', async () => {
     await setLimit(20000, 'YEAR');
-    await hana.call('PUT', '/api/medical-claims/staff/t-ann/limit', { amountSen: 15000 });
-    const c = await recordWithFiles(hana, 't-ann', { amountSen: 9000, note: 'Fever' }, [RECEIPT]);
-    await hana.call('POST', `/api/medical-claims/staff/t-ann/claims/${c.body.id}/paid`, { paidOn: TODAY, reference: 'TRX-SECRET-9', version: 1 });
-    const mine = await ann.call('GET', '/api/teachers/t-ann/medical-claims');
-    expect(mine.status).toBe(200);
-    expect(Object.keys(mine.body).sort()).toEqual(['claims', 'current']);
-    expect(Object.keys(mine.body.claims[0]).sort()).toEqual(['amountSen', 'approval', 'approvedSen', 'clinic', 'id', 'note', 'paidOn', 'periodKey', 'periodLabel', 'receipts', 'status', 'visitDate']);
-    expect(Object.keys(mine.body.claims[0].receipts[0]).sort()).toEqual(['id', 'kind', 'name', 'size']);
-    expect(Object.keys(mine.body.current).sort()).toEqual(['key', 'label', 'leftSen', 'limitSen', 'period', 'usedSen']);
-    expect(JSON.stringify(mine.body)).not.toMatch(/TRX-SECRET-9|Hana|recordedBy|version|ownLimit/);
-    // Only Ann: HR and the admin read it through HR's routes, never hers.
-    for (const who of [hana, ada, bob]) expect((await who.call('GET', '/api/teachers/t-ann/medical-claims')).status).toBe(403);
+    const c = await recordWithFiles(hana, 't-ann', { clinic: 'Klinik Pakar Kulit' }, [RECEIPT]);
+    for (const who of [ann, hana, ada]) {
+      const mine = await who.call('GET', '/api/teachers/t-ann/medical-claims');
+      expect(mine.status).toBe(404);
+      expect(JSON.stringify(mine.body)).not.toContain('Kulit');
+      expect((await openFile(who, `/api/teachers/t-ann/medical-claims/${c.body.id}/files/${c.body.receipts[0].id}`)).status).toBe(404);
+    }
+    // Nor HR's routes about herself: her claims, her own limit, what is left.
+    for (const url of ['/api/medical-claims/staff/t-ann', '/api/medical-claims/staff/t-ann/limit', `/api/medical-claims/staff/t-ann/room?visitDate=${day('08-01')}`]) {
+      expect((await ann.call('GET', url)).status, url).toBe(403);
+    }
   });
 
-  it('tells Ann when a claim is recorded and when it’s paid — the amounts and the visit day, never the clinic', async () => {
+  it('tells nobody when a claim is recorded, edited, paid, marked not paid or deleted — Ann included (AC-MED-3, 11, 26)', async () => {
     await setLimit(10000, 'YEAR');
-    const c = await record(hana, 't-ann', { amountSen: 12000, clinic: 'Klinik Pakar Kulit' });
-    await vi.waitFor(async () => expect(await bells()).toHaveLength(1));
-    await hana.call('POST', `/api/medical-claims/staff/t-ann/claims/${c.body.id}/paid`, { paidOn: TODAY, reference: '', version: 1 });
-    await vi.waitFor(async () => expect(await bells()).toHaveLength(2));
-    const all = await bells();
-    expect(all.map(b => [b.userId, b.kind, b.title, b.link]).sort((a, b) => b[1].localeCompare(a[1]))).toEqual([
-      ['u-ann', 'MEDICAL_CLAIM_RECORDED', 'Medical claim recorded: RM 100.00 of RM 120.00 approved.', '/teachers/t-ann/my-compensation/medical'],
-      ['u-ann', 'MEDICAL_CLAIM_PAID', 'Medical claim paid: RM 100.00.', '/teachers/t-ann/my-compensation/medical'],
-    ]);
-    expect(all.map(b => b.body)).toEqual([`Visit on 10 Mar ${LAST_YEAR}`, `Visit on 10 Mar ${LAST_YEAR}`]);
-    // Only Ann is told — never whoever recorded or paid it.
-    expect(all.every(b => b.userId === 'u-ann')).toBe(true);
-    expect(JSON.stringify(all)).not.toContain('Kulit');
+    const c = await record(hana, 't-ann', { amountSen: 12000 });
+    const url = `/api/medical-claims/staff/t-ann/claims/${c.body.id}`;
+    expect((await hana.call('PATCH', url, { ...claimBody({ amountSen: 9000 }), version: 1 })).status).toBe(200);
+    expect((await hana.call('POST', `${url}/paid`, { paidOn: TODAY, reference: 'TRX123', version: 2 })).status).toBe(200);
+    expect((await hana.call('POST', `${url}/not-paid`, { reason: 'Wrong account', version: 3 })).status).toBe(200);
+    expect((await hana.call('DELETE', `${url}?version=4`)).status).toBe(200);
+    // Bells used to go after the commit: give one the time it took.
+    await new Promise(r => setTimeout(r, 300));
+    expect(await bells()).toEqual([]);
+  });
+
+  it('hides “claim recorded” and “claim paid” bells still stored from Ann’s list and unread count, and lists neither in her notification settings (BR-MED-36; AC-MED-25)', async () => {
+    const at = new Date();
+    await db.insert(notifications).values([
+      { id: 'n-rec', userId: 'u-ann', kind: 'MEDICAL_CLAIM_RECORDED', title: 'Medical claim recorded', body: null, link: '/teachers/t-ann', createdAt: at, readAt: null },
+      { id: 'n-paid', userId: 'u-ann', kind: 'MEDICAL_CLAIM_PAID', title: 'Medical claim paid', body: null, link: '/teachers/t-ann', createdAt: at, readAt: at },
+      { id: 'n-pts', userId: 'u-ann', kind: 'MY_POINTS', title: 'Points', body: null, link: '/teachers/t-ann', createdAt: at, readAt: null },
+    ] as never);
+    const list = await ann.call('GET', '/api/notifications');
+    expect([list.body.items.map((n: { id: string }) => n.id), list.body.unread]).toEqual([['n-pts'], 1]);
+    const settings = await ann.call('GET', '/api/notifications/settings');
+    expect(settings.status).toBe(200);
+    expect(JSON.stringify(settings.body)).not.toMatch(/MEDICAL/);
+  });
+
+  it('gives every signed-in person the school’s limit for the Benefits card — no amount while none is saved, a change at once, signed out refused (AC-MED-20)', async () => {
+    expect((await ann.call('GET', '/api/medical-claims/benefit')).body).toEqual({ limit: null });
+    await setLimit(20000, 'QUARTER');
+    for (const who of [ann, sam, fiona, nora, hana]) {
+      expect((await who.call('GET', '/api/medical-claims/benefit')).body).toEqual({ limit: { amountSen: 20000, period: 'QUARTER' } });
+    }
+    await setLimit(100000, 'YEAR');
+    expect((await ann.call('GET', '/api/medical-claims/benefit')).body).toEqual({ limit: { amountSen: 100000, period: 'YEAR' } });
+    expect((await anonymous(server.base).call('GET', '/api/medical-claims/benefit')).status).toBe(401);
+  });
+
+  it('shows Bob and Ann the school’s limit on the Benefits card even with own limits of RM 500 and RM 0 — never their own, a claim or what is left (AC-MED-28)', async () => {
+    await setLimit(20000, 'QUARTER');
+    expect((await setOwn(hana, 't-bob', 50000)).status).toBe(200);
+    expect((await setOwn(hana, 't-ann', 0)).status).toBe(200);
+    await record(hana, 't-ann', { amountSen: 4000 });
+    for (const who of [bob, ann]) {
+      const card = await who.call('GET', '/api/medical-claims/benefit');
+      expect(card.body).toEqual({ limit: { amountSen: 20000, period: 'QUARTER' } });
+    }
+    // HR takes Bob's own limit away: his card doesn't change.
+    await setOwn(hana, 't-bob', null);
+    expect((await bob.call('GET', '/api/medical-claims/benefit')).body).toEqual({ limit: { amountSen: 20000, period: 'QUARTER' } });
+  });
+});
+
+describe('Medical claims — the person’s own Medical benefit card: their limit, used and left (ADR 0065)', () => {
+  const card = (who: Caller, teacherId = 't-ann') => who.call('GET', `/api/teachers/${teacherId}/medical-benefit`);
+  const YEAR = TODAY.slice(0, 4);
+
+  it('gives Ann her limit, what she has used and what is left this period — her own limit once set, else the school’s — and nothing while no limit is saved', async () => {
+    expect((await card(ann)).body).toEqual({ benefit: null });
+    await setLimit(20000, 'YEAR');
+    await record(hana, 't-ann', { visitDate: TODAY, amountSen: 4000 });
+    await record(hana, 't-ann', { visitDate: day('03-10'), amountSen: 9000 }); // last year: another period
+    await record(hana, 't-bob', { visitDate: TODAY, amountSen: 7000 }); // someone else's
+    expect((await card(ann)).body.benefit).toMatchObject({ period: 'YEAR', from: `${YEAR}-01-01`, to: `${YEAR}-12-31`, limitSen: 20000, usedSen: 4000, leftSen: 16000 });
+    expect(await setOwn(hana, 't-ann', 50000)).toMatchObject({ status: 200 });
+    expect((await card(ann)).body.benefit).toMatchObject({ limitSen: 50000, usedSen: 4000, leftSen: 46000 });
+    // Totals only: no claim, clinic or note goes to the phone.
+    expect(JSON.stringify((await card(ann)).body)).not.toMatch(/Klinik|clinic|note|claimId/i);
+  });
+
+  it('refuses Ann’s card to anyone but Ann — her team lead, HR with pay, an admin, a colleague — with 403, and 401 signed out', async () => {
+    await setLimit(20000, 'YEAR');
+    for (const [name, who] of [['lena', lena], ['hana', hana], ['ada', ada], ['bob', bob], ['nora', nora]] as const) {
+      const r = await card(who);
+      expect([name, r.status]).toEqual([name, 403]);
+      expect(r.body).not.toHaveProperty('benefit');
+    }
+    expect((await anonymous(server.base).call('GET', '/api/teachers/t-ann/medical-benefit')).status).toBe(401);
+    expect((await card(ann)).status).toBe(200);
+  });
+});
+
+describe('Medical claims — the own limit is saved with the staff record (BR-MED-37; AC-MED-27; ADR 0061)', () => {
+  it('saves a holder’s own limit for Ann with the rest of her record in one save, with one history line — an unchanged limit writes none', async () => {
+    await setLimit(20000, 'YEAR');
+    expect((await hana.call('GET', '/api/medical-claims/staff/t-ann/limit')).body).toEqual({ schoolLimit: { amountSen: 20000, period: 'YEAR' }, ownLimitSen: null });
+    const saved = await saveRecord(hana, 't-ann', { phone: '012-345 6789', medicalOwnLimitSen: 15000 });
+    expect(saved.status).toBe(200);
+    expect(await phoneOf('t-ann')).toBe('012-345 6789');
+    expect(await ownLimits()).toEqual([{ teacherId: 't-ann', amountSen: 15000 }]);
+    expect((await hana.call('GET', '/api/medical-claims/staff/t-ann/limit')).body).toEqual({ schoolLimit: { amountSen: 20000, period: 'YEAR' }, ownLimitSen: 15000 });
+    const [line] = await ownLimitLines('t-ann');
+    expect(line).toMatchObject({ kind: 'OWN_LIMIT', before: null, after: { amountSen: 15000 }, byName: 'Hana Hassan' });
+    // The same limit sent again with the page's next save: no second line.
+    expect((await saveRecord(hana, 't-ann', { phone: '012-345 6789', medicalOwnLimitSen: 15000 })).status).toBe(200);
+    expect(await ownLimitLines('t-ann')).toHaveLength(1);
+    // Cleared: back to the school's, one more line.
+    expect((await setOwn(hana, 't-ann', null)).status).toBe(200);
+    expect(await ownLimits()).toEqual([]);
+    expect((await ownLimitLines('t-ann')).map(l => [l.before, l.after])).toContainEqual([{ amountSen: 15000 }, null]);
+    // A team lead with pay sets it for her own team.
+    expect((await setOwn(lena, 't-ann', 3000)).status).toBe(200);
+    expect(await ownLimits()).toEqual([{ teacherId: 't-ann', amountSen: 3000 }]);
+    // Never sent: nothing about the limit changes.
+    expect((await saveRecord(hana, 't-ann', { phone: '012-345 0000' })).status).toBe(200);
+    expect(await ownLimits()).toEqual([{ teacherId: 't-ann', amountSen: 3000 }]);
+  });
+
+  it('refuses the own limit from HR without pay and from a team lead outside her team — even re-sending what is saved — and writes nothing of the save (AC-MED-27)', async () => {
+    await setLimit(20000, 'YEAR');
+    const before = await phoneOf('t-ann');
+    for (const value of [15000, null]) {
+      const r = await saveRecord(nora, 't-ann', { phone: '019-999 9999', medicalOwnLimitSen: value });
+      expect([r.status, r.body.message], String(value)).toEqual([403, 'Pay isn’t part of your access.']);
+    }
+    expect((await saveRecord(lena, 't-bob', { medicalOwnLimitSen: 15000 })).status).toBe(403);
+    expect((await saveRecord(fiona, 't-ann', { medicalOwnLimitSen: 15000 })).status).toBe(403);
+    expect(await phoneOf('t-ann')).toBe(before);
+    expect(await ownLimits()).toEqual([]);
+    expect((await db.select().from(medicalClaimHistory)).map(h => h.kind)).toEqual(['SCHOOL_LIMIT']);
+    // Without the field, the rest of her page saves.
+    expect((await saveRecord(nora, 't-ann', { phone: '019-999 9999' })).status).toBe(200);
+    expect(await phoneOf('t-ann')).toBe('019-999 9999');
+  });
+
+  it('refuses an own limit below RM 0, above RM 99,999.99 or not in whole sen — with the reason — and saves nothing of the record', async () => {
+    const before = await phoneOf('t-bob');
+    for (const value of [-1, 10_000_000, 15.5]) {
+      const r = await saveRecord(hana, 't-bob', { phone: '011-000 0000', medicalOwnLimitSen: value });
+      expect([r.status, r.body.message], String(value)).toEqual([400, 'Enter a limit between RM 0.00 and RM 99,999.99.']);
+    }
+    expect(await phoneOf('t-bob')).toBe(before);
+    expect(await ownLimits()).toEqual([]);
+  });
+
+  it('answers “Teacher not found” and writes no limit or history line when the person is removed while the save waits', async () => {
+    await db.insert(teachers).values(person('t-gone', 'Gina Gone') as never);
+    let saving!: Promise<{ status: number; body: any }>;
+    await db.transaction(async tx => {
+      // Someone removing her record holds her row; the save waits for it, then finds no one.
+      await tx.execute(sql`SELECT \`id\` FROM \`Teacher\` WHERE \`id\` = 't-gone' FOR UPDATE`);
+      saving = setOwn(hana, 't-gone', 5000);
+      await waitingOrDone(saving);
+      await tx.delete(teachers).where(eq(teachers.id, 't-gone'));
+    });
+    const r = await saving;
+    expect([r.status, r.body.message]).toEqual([404, 'Teacher not found']);
+    expect(await ownLimits()).toEqual([]);
+    expect(await ownLimitLines('t-gone')).toEqual([]);
   });
 });
 
@@ -354,17 +502,16 @@ describe('Medical claims — paying, changing and deleting (BR-MED-16 to 19; AC-
 describe('Medical claims — a retry of the same Record send (BR-MED-33; AC-MED-24)', () => {
   const KEY = 'key-0001-abcdef';
 
-  it('answers a retry with the same details and receipts with the claim it saved — no second claim, history line, bell or file', async () => {
+  it('answers a retry with the same details and receipts with the claim it saved — no second claim, history line or file, and nobody told', async () => {
     await setLimit(20000, 'YEAR');
     const first = await recordWithFiles(hana, 't-ann', { createKey: KEY }, [RECEIPT]);
     expect(first.status).toBe(201);
-    await vi.waitFor(async () => expect(await bells()).toHaveLength(1));
     const files = filesOnDisk();
     const retry = await recordWithFiles(hana, 't-ann', { createKey: KEY }, [RECEIPT]);
     expect([retry.status, retry.body.id]).toEqual([200, first.body.id]);
     expect(await db.select().from(medicalClaims)).toHaveLength(1);
     expect(await db.select().from(medicalClaimHistory).where(eq(medicalClaimHistory.claimId, first.body.id))).toHaveLength(1);
-    expect(await bells()).toHaveLength(1);
+    expect(await bells()).toEqual([]);
     await vi.waitFor(() => expect(filesOnDisk()).toBe(files));
   });
 

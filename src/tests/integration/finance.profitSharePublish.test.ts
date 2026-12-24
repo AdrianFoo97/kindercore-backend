@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import { careerRecords, notifications, positions, profitSharePublications, sensitiveAccessLogs, teachers, userAuthRoles, users } from '../../db/schema.js';
@@ -12,6 +12,9 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const PAST_YEAR = 2025; // every month finished
+// Staff may look at the last four quarters only (ADR 0064): the clock starts in December 2025, so Q1 2025 is one of them.
+// It keeps running (shouldAdvanceTime): a publish and its take-back must get different times, or which came last is a guess.
+const TODAY = new Date('2025-12-15T02:00:00Z');
 const FUTURE_YEAR = 2099; // no month finished
 const TINA_TEACHER = 't-tina';
 
@@ -21,6 +24,8 @@ let pat: Caller; // Principal
 let tina: Caller; // Teacher
 
 beforeAll(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+  vi.setSystemTime(TODAY);
   await resetTables(notifications, profitSharePublications, sensitiveAccessLogs, userAuthRoles, users, careerRecords, teachers, positions);
   await db.insert(positions).values({ positionId: 'P-T', name: 'Teacher', createdAt: NOW, updatedAt: NOW } as never);
   await db.insert(teachers).values({ id: TINA_TEACHER, name: 'Tina Teacher', color: '#7c3aed', positionId: 'P-T', createdAt: NOW, updatedAt: NOW } as never);
@@ -37,7 +42,7 @@ beforeAll(async () => {
   server = await startLiveServer();
   [fiona, pat, tina] = await Promise.all(['fiona', 'pat', 'tina'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
 }, 120_000);
-afterAll(async () => { await server?.close(); await pool.end(); });
+afterAll(async () => { vi.useRealTimers(); await server?.close(); await pool.end(); });
 
 const publish = (who: Caller, year: number, month: number) => who.call('POST', `/api/profit-sharing/publications/${year}/${month}/publish`);
 const unpublish = (who: Caller, year: number, month: number, reason: string) => who.call('POST', `/api/profit-sharing/publications/${year}/${month}/unpublish`, { reason });
