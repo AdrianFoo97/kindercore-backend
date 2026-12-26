@@ -144,10 +144,11 @@ describe('Start-up — points ledger kinds (ADR 0037)', () => {
   }, STARTS);
 
   it('lets a reward be cancelled and keeps who and when, and dates a reward delivered before then by its last change — a reward not delivered gets no delivery day (AC-PTS-83)', async () => {
-    // The first start (above) ran on redemptions with three states and no stamps.
+    // The first start (above) ran on redemptions with three states and no stamps. It widens the status in one step to
+    // every state there is now — cancelled, and asked to use / used (a received reward is used, 1.268.0).
     const statusType = await rows<{ t: string }>(
       "SELECT `COLUMN_TYPE` AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'RewardRedemption' AND COLUMN_NAME = 'status'", [DB]);
-    expect(statusType[0].t).toBe("enum('redeemed','pending','delivered','cancelled')");
+    expect(statusType[0].t).toBe("enum('redeemed','pending','delivered','use_requested','used','cancelled')");
     const cols = (await rows<{ c: string }>(
       "SELECT `COLUMN_NAME` AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = 'RewardRedemption'", [DB])).map(r => r.c);
     expect(cols).toEqual(expect.arrayContaining(['cancelReason', 'cancelledAt', 'cancelledByName', 'cancelledByUserId', 'deliveredAt', 'deliveredByName', 'deliveredByUserId']));
