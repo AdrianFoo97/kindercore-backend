@@ -34,7 +34,7 @@ export const GROW_LIMITS = {
 /** The cards' words as they were written in My pay before this setting (frontend TeacherCompensationPage MoneyQuests). */
 export const GROW_DEFAULTS: GrowDefaults = {
   promotion: {
-    description: 'Step up to the next career stage to permanently lift your base salary. Earned by clearing the required missions, sustaining a strong appraisal, and supervisor approval.',
+    description: 'Step up to the next career stage to permanently lift your base salary. Earned by clearing the required missions and sustaining a strong appraisal.',
     note: 'Promotion is recorded by admin once all gates are met.',
   },
   level: {
@@ -65,7 +65,7 @@ const BASE: GrowCardBase = { enabled: true, description: null, note: null };
 
 /** Every card on, the default words, and the numbers My pay showed before (RM 20 a day, RM 60 a trip, 15–30%). */
 export const DEFAULT_GROW_CARDS: GrowCards = {
-  promotion: { ...BASE, appraisalRequired: 75, needsSupervisorApproval: true },
+  promotion: { ...BASE, appraisalRequired: 75, needsSupervisorApproval: false },
   level: { ...BASE },
   trainingDay: { ...BASE, perDaySen: 2000, driveBonusSen: 6000, conditions: null },
   enrolment: {

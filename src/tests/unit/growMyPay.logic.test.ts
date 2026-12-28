@@ -15,7 +15,7 @@ const DEFAULT_TIERS = tiers([1, 15], [2, 20], [3, 25], [4, 30]);
 describe('Grow my pay — reading the setting (BR-GMP-6, 18; AC-GMP-4, 13)', () => {
   it('gives every card on, the default words and the numbers My pay showed before, when nothing is stored', () => {
     for (const raw of [null, undefined, '', 'not json', 42, [], 'null']) expect(growCardsOf(raw), String(raw)).toEqual(DEFAULT_GROW_CARDS);
-    expect(DEFAULT_GROW_CARDS.promotion).toEqual({ enabled: true, description: null, note: null, appraisalRequired: 75, needsSupervisorApproval: true });
+    expect(DEFAULT_GROW_CARDS.promotion).toEqual({ enabled: true, description: null, note: null, appraisalRequired: 75, needsSupervisorApproval: false });
     expect(DEFAULT_GROW_CARDS.trainingDay).toMatchObject({ perDaySen: 2000, driveBonusSen: 6000, conditions: null });
     expect(DEFAULT_GROW_CARDS.enrolment.tiers).toEqual(DEFAULT_TIERS);
     expect(GROW_CARD_KEYS).toEqual(['promotion', 'level', 'trainingDay', 'enrolment', 'requiredTraining', 'qualification']);
@@ -38,13 +38,13 @@ describe('Grow my pay — reading the setting (BR-GMP-6, 18; AC-GMP-4, 13)', () 
 
   it('fills each missing or broken field from the defaults, never guessing at it', () => {
     const cards = growCardsOf({
-      promotion: { enabled: 'yes', description: 7, note: ['x'], appraisalRequired: 7.5, needsSupervisorApproval: 'no' },
+      promotion: { enabled: 'yes', description: 7, note: ['x'], appraisalRequired: 7.5, needsSupervisorApproval: 'yes' },
       level: 'broken',
       trainingDay: { perDaySen: 0, driveBonusSen: -1, conditions: ['ok', 3] },
       enrolment: { conditions: 'one line' },
     });
     // Only an explicit false turns a card off.
-    expect(cards.promotion).toEqual({ enabled: true, description: null, note: null, appraisalRequired: 75, needsSupervisorApproval: true });
+    expect(cards.promotion).toEqual({ enabled: true, description: null, note: null, appraisalRequired: 75, needsSupervisorApproval: false });
     expect(cards.level).toEqual(DEFAULT_GROW_CARDS.level);
     expect(cards.trainingDay).toEqual(DEFAULT_GROW_CARDS.trainingDay);
     expect(cards.enrolment).toEqual(DEFAULT_GROW_CARDS.enrolment);

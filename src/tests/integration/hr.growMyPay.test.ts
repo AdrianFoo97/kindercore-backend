@@ -143,15 +143,15 @@ describe('Grow my pay — the promotion check uses the promotion card (BR-GMP-8,
     return r.body as { readiness: { appraisal: { required: number; met: boolean }; supervisorApproval: { required: boolean }; blockers: string[] }; nextPositionRequirements: string[] };
   };
 
-  it('asks for 75% and a supervisor’s approval before anything is saved', async () => {
+  it('asks for 75% and no supervisor’s approval before anything is saved', async () => {
     await appraise(72);
     const c = await career();
     expect(c.readiness.appraisal).toMatchObject({ required: 75, met: false });
-    expect(c.readiness.supervisorApproval.required).toBe(true);
+    expect(c.readiness.supervisorApproval.required).toBe(false);
     expect(c.readiness.blockers).toContain('Average appraisal below 75% (currently 72%)');
-    expect(c.readiness.blockers).toContain('Supervisor approval pending');
+    expect(c.readiness.blockers.filter(b => /Supervisor/i.test(b))).toEqual([]);
     expect(c.nextPositionRequirements).toContain('Appraisal score ≥ 75%');
-    expect(c.nextPositionRequirements).toContain('Supervisor approval');
+    expect(c.nextPositionRequirements).not.toContain('Supervisor approval');
   });
 
   it('uses the saved mark — 72% meets 70% — and drops the supervisor gate, its blocker and its line, when it’s switched off', async () => {
