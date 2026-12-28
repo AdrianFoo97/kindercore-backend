@@ -454,26 +454,42 @@ the designer's options); without pay access, two columns. The look is the design
 | AC-STAFF-42 | Given HR changes a staff member's phone number and Reports to on the Edit page, when they press Save once, then both are saved and still there after reloading. Given one field can't be saved, then Save is off with the reason by that field; given the server refuses one change, then nothing is saved and both changes are still on screen. | 51, 52 |
 | AC-STAFF-43 | Given HR without "See pay & salaries" opens the Edit page, then the pay fields and the medical claim own limit aren't there, and Save saves the rest. Given a "Needs a manager" row, or an old address naming Operations, then the Edit page opens, at Reports to for the first. | 51, 53 |
 
-## 18. View Staff App (as built 2026-12-28, on dev, not released)
-The user, 2026-12-28: "for developer/admin, i need a menu which will open the view of the staff … i want to see it". So an
-admin can see exactly what a staff member sees on their phone, e.g. to check a screen or help someone, without borrowing
-their phone or signing in as them.
+## 18. View Staff App (as built; committed on dev in v1.268.2, not released)
+The user, 2026-12-28: "for developer/admin, i need a menu which will open the view of the staff … i want to see it"; then
+"i want to see what they can see". So an admin sees exactly what a staff member sees on their phone, e.g. to check a
+screen or help someone, without borrowing their phone or signing in as them. How it works: ADR 0067 (Accepted).
 
 | ID | Rule | Source |
 |---|---|---|
-| BR-STAFF-54 | **Who gets it:** only people with the **admin role**. HRMS → Staff → a person's **⋯** menu shows **"View Staff App"** for them; for anyone else it isn't there, whatever their HR access. | User 2026-12-28 ("for developer/admin"); admin role only: as built |
-| BR-STAFF-55 | **What it opens:** that person's staff app, at its Home, in a **phone-sized window** beside the admin screen. Opening it again for the same person brings back the same window. | User 2026-12-28 (the user's example); as built |
-| BR-STAFF-56 | **No new access.** It uses the view an admin already has of a staff member's app pages: the admin sees what those pages already show an admin, and nothing more. Personal tasks stay hidden from an admin who isn't above the person in the reporting line (personal-tasks.md BR-PTASK-26). What only the person may do stays theirs alone: e.g. adding or changing their personal tasks (`personal-tasks.md` BR-PTASK-4) and spending their points (`points-rewards.md`), which an admin sees view-only. It doesn't sign the admin in as the person. | As built 2026-12-28 |
+| BR-STAFF-54 | **Who gets it:** only people with the **admin role**. HRMS → Staff → a person's **⋯** menu shows **"View Staff App"** for them; for anyone else it isn't there, whatever their HR access. Anyone else who tries it anyway is refused ("Only an admin can view someone's staff app."). | User 2026-12-28 ("for developer/admin"); refusal: as built (ADR 0067) |
+| BR-STAFF-55 | **What it opens:** that person's staff app, at its Home, in a **phone-sized window** beside the admin screen. Opening it again for the same person brings back the same window. The admin stays signed in as themselves. | User 2026-12-28 (the user's example); as built |
+| BR-STAFF-56 | *Changed 2026-12-28 (the user's answers, ADR 0067).* **It shows exactly what the person sees**, as if it were them: their own data, their access roles (never the admin's), their notifications in the bell, their personal tasks and their Medical benefit card included. The admin's own powers don't apply in the window. ~~No new access; personal tasks stay hidden (BR-PTASK-26).~~ This window is the one exception to "only the person and those above them see personal tasks" (`personal-tasks.md` BR-PTASK-26) and to the Medical benefit card being the person's own (`medical-claims.md` BR-MED-41). | User 2026-12-28 ("i want to see what they can see"; the bell shows their notifications; personal tasks and the Medical benefit card shown, logged) |
+| BR-STAFF-57 | **Read-only, always.** Nothing can be changed from the window: every change is refused with **"View only — nothing can be changed here."** Nothing happens by itself either: no notification or notice is marked read or seen, no onboarding step is ticked. A floating **"View only · nothing can be changed here"** pill shows on every page, in place of notes on each page. | As built (ADR 0067) |
+| BR-STAFF-58 | **Every view is logged.** Each page read in the window is recorded in the **Access Log** under the admin, as **"Viewed a staff app"**, with the person as the subject (about one entry per page). | User 2026-12-28 ("shown, logged"); as built (ADR 0067) |
+| BR-STAFF-59 | **Who can't be viewed:** someone who has left (`Has left`: the day after their Last Working Day) and anyone whose account has the admin role. The menu item still shows on their row; the window says **"This staff app can't be viewed."** | As built (ADR 0067: viewing an admin would hand one admin another's access) |
+| BR-STAFF-60 | **Staff without an app account** (none yet, or not activated) still open. Pages read from their staff record show (e.g. their timetable); notices, notifications and school events come back empty, as they would before the person first signs in, less any access role their position gives them then. | User 2026-12-28 ("staff with no activated account still open"); what shows: as built |
+| BR-STAFF-61 | **Signing out.** Log out inside the window just closes the window; the admin stays signed in. If the admin signs out in the main window, the View Staff App window shows **"Signed out — close this window"**, never a sign-in page. | As built (ADR 0067) |
 
 | ID | Given / When / Then | Rules |
 |---|---|---|
-| AC-STAFF-44 | Given an admin on HRMS → Staff, when they open a person's ⋯ menu, then it shows "View Staff App"; pressed, a phone-sized window opens on that person's staff app Home. Given someone with the HR module but not the admin role, then the ⋯ menu has no "View Staff App". | 54, 55 |
-| AC-STAFF-45 | Given an admin viewing a staff member's app this way, then the Timetable shows that person's lessons with no Add task and without their personal tasks (unless the admin is above them in the reporting line, personal-tasks.md BR-PTASK-26), and Rewards shows view-only with no Redeem; asking the server to add a personal task or redeem for that person is refused, as before. | 56 |
+| AC-STAFF-44 | Given an admin on HRMS → Staff, when they open a person's ⋯ menu, then it shows "View Staff App"; pressed, a phone-sized window opens on that person's staff app Home. Given someone with the HR module but not the admin role, then the ⋯ menu has no "View Staff App", and asking the server for another person's app this way is refused. | 54, 55 |
+| AC-STAFF-45 | *Changed 2026-12-28.* Given an admin views B's app, then they see B's Home, B's timetable with B's personal tasks, B's Medical benefit card and B's notifications in the bell, with the "View only" pill; B's unread notifications stay unread. When the admin presses anything that would save (add a task, redeem, confirm a notice), then it's refused with "View only — nothing can be changed here." and nothing changes. | 56, 57 |
+| AC-STAFF-46 | Given an admin opens B's Home and then B's Pay in the window, then the Access Log shows entries "Viewed a staff app" under the admin with B as the subject. | 58 |
+| AC-STAFF-47 | Given C, whose Last Working Day has passed, or D, whose account has the admin role, when an admin opens View Staff App for them, then the window says "This staff app can't be viewed." and shows none of their data. Given E has a staff record but no activated account, then E's app opens with E's record-based pages, and empty notices, notifications and school events. | 59, 60 |
+| AC-STAFF-48 | Given the window is open, when the admin presses Log out in it, then the window closes and the admin is still signed in in the main window. When the admin signs out in the main window, then the window shows "Signed out — close this window". | 61 |
 
-**Risk (privacy, ⚠ PDPA 2010, to confirm with JPDP guidance):** the window shows one person's pay, points and medical-claim use
-to the admin (not their personal tasks, BR-PTASK-26). Admins can already reach these, so nothing new is opened, but **these views aren't
-logged**. If admins other than the owner or a developer are ever given the role, a log of "viewed ⟨person⟩'s app" is
-worth adding (not asked; a suggestion).
+**Privacy (⚠ PDPA 2010, to confirm with JPDP guidance):** the window shows an admin a person's pay, points, medical-claim
+use, notifications and personal tasks, some of which the admin couldn't open as themselves. That is the point of the
+feature (the user's choice). Each read is logged under the admin (BR-STAFF-58). The staff privacy notice should say that
+admins may view a staff member's app for support, with each view logged. A personal task's title, as BR-PTASK-22 warns,
+can hold personal matters: the add form's line "Your managers can see your tasks." doesn't mention admins (a question
+below).
+
+**Open question for the user:**
+
+| # | Question | Options | Recommendation | Answer |
+|---|---|---|---|---|
+| V1 | **Should the personal-task form also say admins may see tasks?** (BA, 2026-12-28.) It says "Your managers can see your tasks." or "Only you can see your tasks." (`personal-tasks.md` BR-PTASK-22); an admin can now see them too, through View Staff App. | a) Leave the line as it is; the staff privacy notice covers admins. b) Change it, e.g. "Your managers can see your tasks. Admins can too, when helping you." | **a**: the window is a support tool, every view is logged, and a longer line on every form adds noise; but "Only you can see your tasks." is then not quite true, so the privacy notice must say it | Open |
 
 ## Change log
 | Date | Change |
@@ -495,3 +511,4 @@ worth adding (not asked; a suggestion).
 | 2026-12-20 | Statuses corrected: the two bugs fixed on 2026-12-08 (§16 items 2 and 3) are in production (v1.234.0). No rule changed. |
 | 2026-12-24 | **§17 added, agreed, not built:** Personal and Operations become one Edit page with one Save, holding the medical claim own limit (user: "i think the edit and operations can be merged into 1 edit"; "this settings should be in the edit"). BR-STAFF-51 to 53, AC-STAFF-42, 43. §14.7's "Personal tab" now means the Edit page. |
 | 2026-12-28 | **§18 added, as built (on dev, not released):** "View Staff App" in HRMS → Staff → ⋯, for the admin role only, opening the person's staff app Home in a phone-sized window, with no new access (BR-STAFF-54 to 56, AC-STAFF-44, 45). User: "for developer/admin, i need a menu which will open the view of the staaff". |
+| 2026-12-28 | **§18 brought in line with v1.268.2 (committed on dev; ADR 0067, Accepted).** The window shows exactly what the person sees, read-only: their notifications (nothing marked read), personal tasks and Medical benefit card (BR-STAFF-56 changed). New: every change refused, "View only" pill (BR-STAFF-57); every read logged as "Viewed a staff app" (58); leavers and admins can't be viewed (59); staff without an app account still open (60); signing out (61). AC-STAFF-44 and 45 changed; AC-STAFF-46 to 48 added. The "views aren't logged" risk is gone; open question V1 (does the task form mention admins?). |

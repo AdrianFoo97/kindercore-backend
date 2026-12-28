@@ -87,15 +87,34 @@ describe('Core values — the list to store for a save', () => {
 describe('Core values — icons (ADR 0056; BR-PTS-270 to 278)', () => {
   const stored = [INTEGRITY, KINDNESS];
 
-  it('offers exactly the designer’s 20 icons, in the picker’s order, and none that already means rank, a badge or a status (AC-PTS-305)', () => {
+  it('offers exactly the 62 icons, in the picker’s order of its 9 groups, and none that already means rank, a badge, a status or something else in the app (AC-PTS-305)', () => {
     expect(CORE_VALUE_ICONS).toEqual([
-      'heart', 'hand-heart', 'child', 'helping-hand', 'dove',
-      'people', 'handshake', 'speech', 'ear', 'globe',
-      'gem', 'scales', 'anchor', 'compass', 'target',
-      'seedling', 'book', 'bulb', 'palette', 'smile',
+      'heart', 'hand-heart', 'helping-hand', 'open-hands', 'warm-drink',
+      'child', 'children', 'child-reaching', 'baby', 'pram', 'family',
+      'people', 'handshake', 'carry', 'clapping', 'puzzle', 'speech', 'ear',
+      'scales', 'anchor', 'fingerprint', 'raised-hand',
+      'seedling', 'stairs', 'book', 'reader', 'pencil', 'graduation-cap', 'brain', 'flask', 'bulb',
+      'gem', 'target', 'compass', 'peak', 'rocket', 'flame', 'stopwatch',
+      'smile', 'laughing-face', 'sun', 'rainbow', 'palette', 'paintbrush', 'music', 'shapes', 'blocks',
+      'dove', 'lotus', 'leaf', 'heartbeat', 'apple', 'water-drop', 'umbrella', 'first-aid',
+      'globe', 'hands-circle', 'universal-access', 'languages', 'bridge', 'tree', 'recycle',
     ]);
-    for (const banned of ['shield', 'star', 'medal', 'award', 'trophy', 'crown', 'lock', 'ring', 'check', 'tick']) {
+    expect(new Set(CORE_VALUE_ICONS).size).toBe(62);
+    for (const banned of [
+      'shield', 'star', 'medal', 'award', 'trophy', 'crown', 'lock', 'ring', 'check', 'tick',
+      'magnifying-glass', 'search', 'hourglass', 'flag', 'eye', 'house', 'home', 'bullhorn', 'link', 'gift', 'key',
+    ]) {
       expect(isCoreValueIcon(banned), banned).toBe(false);
+    }
+  });
+
+  it('keeps every key of the first set of 20, so a value saved with any of them shows the same icon after the change (AC-PTS-305)', () => {
+    for (const key of [
+      'heart', 'hand-heart', 'child', 'helping-hand', 'dove', 'people', 'handshake', 'speech', 'ear', 'globe',
+      'gem', 'scales', 'anchor', 'compass', 'target', 'seedling', 'book', 'bulb', 'palette', 'smile',
+    ]) {
+      expect(isCoreValueIcon(key), key).toBe(true);
+      expect(iconOf(key)).toBe(key);
     }
   });
 

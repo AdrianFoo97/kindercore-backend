@@ -20,9 +20,9 @@ const browserKeys = () => {
 };
 
 describe.skipIf(!existsSync(ICONS))('Core value icons — the picker’s set is the server’s', () => {
-  it('lists the same 20 keys as the server, in the same order', () => {
+  it('lists the same 62 keys as the server, in the same order', () => {
     expect(browserKeys()).toEqual([...CORE_VALUE_ICONS]);
-    expect(browserKeys()).toHaveLength(20);
+    expect(browserKeys()).toHaveLength(62);
   });
 
   it('falls back to the same icon as the server for a missing or unknown key: the heart', () => {

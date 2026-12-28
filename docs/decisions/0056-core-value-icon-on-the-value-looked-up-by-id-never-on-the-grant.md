@@ -19,6 +19,12 @@ different: one current icon everywhere, past grants included (BR-PTS-276).
   Font Awesome icon and label. A parity test pins the two key lists, in order, as `requestForm.ts` is pinned (0054).
   The keys are the designer's 20. *Open on 2026-12-23:* BR-PTS-271 and AC-PTS-305 still list 24 different icons (with star,
   award ribbon, shield and double tick, which the designer rules out); the business analyst aligns them.
+  - *Amended 2026-12-28 (user approved):* the set grows from 20 to 62 keys. It grows only by adding keys to both lists:
+    frontend `constants/coreValueIcons.ts` and backend `CORE_VALUE_ICONS` in `services/coreValues.logic.ts`. The two
+    lists are in the same order and kept equal by `src/tests/unit/coreValueIcons.parity.test.ts`. **An existing key is
+    never renamed or removed,** so a stored icon always keeps its meaning. A new value's icon is suggested from its name
+    by `suggestIcon(name, shown)` in the frontend `constants/coreValueIcons.ts`. When the name suggests nothing, it is
+    the first icon no value shows yet. The admin can still pick any other.
 - **Never on a grant.** `valuesOrNone` (what a grant keeps) writes `{ id, name }` only, even when the company list it was given
   carries icons. Otherwise a past grant would freeze an old icon, against BR-PTS-276. A test pins the stored shape.
 - **Looked up by id on read**, from today's list, by one helper in `coreValues.logic.ts` (for example
@@ -41,7 +47,7 @@ different: one current icon everywhere, past grants included (BR-PTS-276).
 ## Consequences
 - Changing an icon changes every screen at once, old grants included. Nothing is rewritten.
 - Adding an icon to the set is a change to both lists, kept together by the parity test. Removing one shows the heart wherever
-  it was used until an admin picks again.
+  it was used until an admin picks again. Since 2026-12-28 keys are never removed or renamed (see Decision).
 - Every reader of values must go through the helper. A screen drawing `faHeart` by itself is a bug.
 
 ## Alternatives rejected

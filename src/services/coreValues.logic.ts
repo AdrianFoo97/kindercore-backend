@@ -7,10 +7,15 @@ import { nameKey } from './branches.logic.js';
 
 /** The icons a core value can have, in the picker's order (UI-CONVENTIONS §5 "Core value icons"). The only server copy. */
 export const CORE_VALUE_ICONS = [
-  'heart', 'hand-heart', 'child', 'helping-hand', 'dove',
-  'people', 'handshake', 'speech', 'ear', 'globe',
-  'gem', 'scales', 'anchor', 'compass', 'target',
-  'seedling', 'book', 'bulb', 'palette', 'smile',
+  'heart', 'hand-heart', 'helping-hand', 'open-hands', 'warm-drink',
+  'child', 'children', 'child-reaching', 'baby', 'pram', 'family',
+  'people', 'handshake', 'carry', 'clapping', 'puzzle', 'speech', 'ear',
+  'scales', 'anchor', 'fingerprint', 'raised-hand',
+  'seedling', 'stairs', 'book', 'reader', 'pencil', 'graduation-cap', 'brain', 'flask', 'bulb',
+  'gem', 'target', 'compass', 'peak', 'rocket', 'flame', 'stopwatch',
+  'smile', 'laughing-face', 'sun', 'rainbow', 'palette', 'paintbrush', 'music', 'shapes', 'blocks',
+  'dove', 'lotus', 'leaf', 'heartbeat', 'apple', 'water-drop', 'umbrella', 'first-aid',
+  'globe', 'hands-circle', 'universal-access', 'languages', 'bridge', 'tree', 'recycle',
 ] as const;
 export type CoreValueIcon = (typeof CORE_VALUE_ICONS)[number];
 /** What every value has until an admin picks another, and what one shows when its icon is missing or unknown (BR-PTS-272, 278). */
