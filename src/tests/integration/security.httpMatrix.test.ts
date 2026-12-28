@@ -241,6 +241,28 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     });
   });
 
+  it('lets only HR with “See pay & salaries” and admins save a Grow my pay card — a teacher, HR without pay and everyone else are refused (403), signed out 401', async () => {
+    // HR with the whole school but not pay.
+    const stamp = { createdAt: new Date(), updatedAt: new Date() };
+    await db.insert(authRoles).values({ id: 'role-matrix-hr-nopay', name: 'HR, no pay', ...stamp });
+    await db.insert(authRoleModules).values({ id: 'arm-matrix-hr-nopay', authRoleId: 'role-matrix-hr-nopay', module: 'HR', createdAt: new Date() });
+    await db.insert(authRoleViews).values({ id: 'arv-matrix-hr-nopay', authRoleId: 'role-matrix-hr-nopay', view: 'HR_SEE_ALL_STAFF', createdAt: new Date() });
+    await db.insert(users).values({ id: 'p-matrix-hr-nopay', email: 'nora.nopay@kindertech.test', name: 'Nora', passwordHash: await bcrypt.hash(PERSONA_PASSWORD, 4), role: 'USER', activated: true, authRoleId: 'role-matrix-hr-nopay', ...stamp });
+    const noPay = await signIn(server.base, 'nora.nopay@kindertech.test', PERSONA_PASSWORD);
+    const saved = () => db.select().from(systemSettings).where(eq(systemSettings.key, 'grow_my_pay'));
+    const before = await saved();
+    // A card that isn't there: those let in are told so (404), and nothing is saved.
+    const body = { enabled: false, description: null, note: null };
+    const answers: Record<string, number> = {};
+    for (const who of EVERYONE) answers[who] = (await callers[who].call('PUT', '/api/grow-my-pay/matrix-no-such-card', body)).status;
+    answers.hrWithoutPay = (await noPay.call('PUT', '/api/grow-my-pay/matrix-no-such-card', body)).status;
+    // A real card too, for those refused: still refused before anything is read.
+    expect((await callers.teacher.call('PUT', '/api/grow-my-pay/promotion', body)).status).toBe(403);
+    expect((await noPay.call('PUT', '/api/grow-my-pay/promotion', body)).status).toBe(403);
+    expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 404, finance: 403, analysis: 403, admin: 404, hrWithoutPay: 403 });
+    expect(await saved()).toEqual(before);
+  });
+
   it('shows a teacher their colleagues by name only — never pay, phone or date of birth', async () => {
     const asTeacher = (await callers.teacher.call('GET', '/api/planner/teachers')).body as Record<string, unknown>[];
     const olive = asTeacher.find(t => t.id === OWNER)!;

@@ -1601,6 +1601,31 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "growMyPay.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/grow-my-pay",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getGrowMyPay",
+          "controller": "growMyPay.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/grow-my-pay/:card",
+          "middleware": [
+            "authMiddleware",
+            "hrWithPay()"
+          ],
+          "handler": "putGrowCard",
+          "controller": "growMyPay.controller"
+        }
+      ]
+    },
+    {
       "id": "incidents.routes",
       "mount": "/api",
       "endpoints": [
@@ -5730,7 +5755,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "career-missions.controller",
       "services": [
-        "appraisal.service",
+        "growMyPay.service",
         "orgStructure.logic"
       ],
       "controllers": [
@@ -5816,6 +5841,15 @@ export const ARCHITECTURE: Architecture = {
         "GoogleConnection",
         "SystemSetting"
       ]
+    },
+    {
+      "id": "growMyPay.controller",
+      "services": [
+        "growMyPay.logic",
+        "growMyPay.service"
+      ],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "guidePoster.controller",
@@ -6288,6 +6322,7 @@ export const ARCHITECTURE: Architecture = {
         "checklist.logic",
         "coreValues.logic",
         "coreValues.service",
+        "growMyPay.logic",
         "medicalClaims.logic",
         "messageTemplates.logic",
         "poolMath.service",
@@ -6762,6 +6797,20 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "growMyPay.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "growMyPay.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SystemSetting"
+      ]
     },
     {
       "id": "guideStepImages.service",

@@ -8,7 +8,7 @@ import {
 } from '../db/schema.js';
 import { careerLadder, nextOnLadder } from '../services/orgStructure.logic.js';
 import { computeAverageAppraisal } from './teacher-appraisals.controller.js';
-import { APPRAISAL_PASS_THRESHOLD } from '../services/appraisal.service.js';
+import { promotionRules } from '../services/growMyPay.service.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
 import { patchOf } from '../validators/patchOf.js';
@@ -277,7 +277,10 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
 
   // Mocked criteria — these are not yet wired to source modules. Each ships
   // with a clear `mock: true` flag so the frontend can badge them.
-  const APPRAISAL_REQUIRED = APPRAISAL_PASS_THRESHOLD;
+  // The average appraisal a promotion needs, and whether a supervisor must approve: Settings → Grow my pay (one source with
+  // the Promotion card staff see).
+  const promotion = await promotionRules();
+  const APPRAISAL_REQUIRED = promotion.appraisalRequired;
   const SAFETY_REQUIRED = 80;
   const missionsMet = totalRequired > 0 && completedRequired === totalRequired;
 
@@ -303,7 +306,7 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
         ? 'Appraisal not yet evaluated'
         : `Average appraisal below ${APPRAISAL_REQUIRED}% (currently ${appraisalSummary.average}%)`);
     }
-    blockers.push('Supervisor approval pending');
+    if (promotion.needsSupervisorApproval) blockers.push('Supervisor approval pending');
   }
 
   // The "what does it take to reach NextPosition" list — used by the
@@ -316,7 +319,7 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
       `Appraisal score ≥ ${APPRAISAL_REQUIRED}%`,
       `Safety score ≥ ${SAFETY_REQUIRED}%`,
       'How-To Guide adherence: passed',
-      'Supervisor approval',
+      ...(promotion.needsSupervisorApproval ? ['Supervisor approval'] : []),
     ]
     : [];
 
@@ -337,7 +340,7 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
     },
     safety: { value: null as number | null, required: SAFETY_REQUIRED, met: false, mock: true },
     sopCompliance: { passed: false, mock: true },
-    supervisorApproval: { approved: false, mock: true },
+    supervisorApproval: { approved: false, required: promotion.needsSupervisorApproval, mock: true },
     blockers,
     overallReady: false,
     isFinalStage: !!currentPosition && isCurrentInLadder && !nextPosition,

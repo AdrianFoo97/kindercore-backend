@@ -13,7 +13,7 @@ import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 const scopeOf = (req: Request) => staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId: req.user!.teacherId ?? null });
 
 // A teacher's average over the 12 months up to this month. Drives the
-// "Average appraisal > 75%" promotion gate (getTeacherCareer) and the
+// "average appraisal needed" promotion gate (Settings → Grow my pay) (getTeacherCareer) and the
 // averages shown on the staff record and the teacher's own Appraisal page.
 export async function computeAverageAppraisal(teacherId: string, end: YearMonth = currentMalaysiaMonth()): Promise<AppraisalAverage> {
   const rows = await db.select().from(teacherAppraisals).where(eq(teacherAppraisals.teacherId, teacherId));

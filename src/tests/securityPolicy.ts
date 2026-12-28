@@ -32,6 +32,7 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/me/permissions': 'Your own permissions — scoped to the caller.',
   'GET /api/notifications': 'Your own notifications only — filtered to the caller.',
   'GET /api/medical-claims/benefit': 'The school’s medical claim limit and period for the Benefits & Perks card (BR-MED-31; ADR 0063) — a policy figure about nobody, the same for everyone; never anyone’s own limit, a claim, or what is used or left.',
+  'GET /api/grow-my-pay': 'The school’s pay policy that the “Ways your earnings can grow” cards in My pay show (grow-my-pay.md BR-GMP-1 to 19): which cards are on, their words, the promotion mark and supervisor switch, the allowance a training day and drive bonus, and the commission tiers — the same for everyone, nothing in it about one person (no salary, level, appraisal or pay record).',
   'GET /api/school-news': 'School news on everyone\'s Home — only the celebratory text (a new child\'s class and start date) and the New students category\'s id, name, colour and icon (as every staff member sees on the board), never the child\'s name or record.',
   'GET /api/auth/me/photo': 'Your own profile photo — always the caller\'s, no user id in the address.',
   'PUT /api/auth/me/photo': 'Sets your own profile photo — always the caller\'s.',

@@ -75,6 +75,7 @@
 | **Daily limit** | The most times a subject may appear in one class's day ("most per day"). |
 | **Next up** | The staff Home card showing what the person is doing now, or else what's next, from their published timetable. No "Then …" line from 2026-12-28 (BR-PLAN-29). |
 | **Appraisal** | A periodic, form-based review of a staff member, scored by section and criterion, signed off and confirmed. |
+| **Grow my pay** | *Agreed 2026-12-28, being built.* The staff app's "Ways your earnings can grow" cards on Pay (get promoted, level up, approved training, enrolling a student, required training, qualification), and the Settings page (Compensation & Benefits → Grow my pay) where HR shows or hides each and sets its words and the numbers that live nowhere else (`grow-my-pay.md`). Display only: it changes nobody's pay. |
 | **High Performer** | A staff member whose latest appraised score is in the top score band (Settings → Score bands). |
 | **Completed appraisal** | An appraisal with every step done: scored, signed off and, where the form asks for it, acknowledged by the staff member. Only these count in Appraisal analysis and the Talent matrix. |
 | **Appraisal form: live / draft / retired** | *Live:* the version used for new appraisals (at most one per form). *Draft:* a version being edited, not used yet. *Retired:* no longer used; past appraisals keep it. Editing a live form opens a draft of its next version (`appraisal-forms.md` BR-AF-11). |

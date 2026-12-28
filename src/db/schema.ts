@@ -1492,7 +1492,7 @@ export const sopObservationStepResults = mysqlTable('SopObservationStepResult', 
 });
 
 // Monthly appraisal score per teacher. Average of recent months drives the
-// "Average appraisal > 75%" promotion gate on the Teacher Career Page.
+// "average appraisal needed" promotion gate (Settings → Grow my pay) on the Teacher Career Page.
 // One row per (teacherId, year, month) pair; month is 0–11 to match JS.
 export const teacherAppraisals = mysqlTable('TeacherAppraisal', {
   id: varchar('id', { length: 36 }).primaryKey(),

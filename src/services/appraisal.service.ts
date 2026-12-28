@@ -1,13 +1,12 @@
 // Appraisal averages — one definition used everywhere: the staff record's
 // Appraisals tab, HR → Appraisals, the teacher's own Appraisal page and the
-// "average appraisal > 75%" promotion gate.
+// "average appraisal needed" promotion gate (Settings → Grow my pay).
 //
 // The average covers the 12 calendar months up to and including the
 // reference month (normally this month, Malaysia time). Months with no
 // appraisal are simply not counted — they don't drag the average to zero.
 
 export const APPRAISAL_AVG_WINDOW = 12;
-export const APPRAISAL_PASS_THRESHOLD = 75;
 const MALAYSIA_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 /** A calendar month; `month` is 0–11 to match the TeacherAppraisal table and JS dates. */
