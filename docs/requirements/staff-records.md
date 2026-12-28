@@ -8,7 +8,7 @@
   and 47 (with FB-8). No open questions. **§17 (one Edit page, Personal and Operations together): agreed 2026-12-24, not
   built.**
 - **Owner (business):** HR
-- **Last updated:** 2026-12-24
+- **Last updated:** 2026-12-28
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -454,6 +454,27 @@ the designer's options); without pay access, two columns. The look is the design
 | AC-STAFF-42 | Given HR changes a staff member's phone number and Reports to on the Edit page, when they press Save once, then both are saved and still there after reloading. Given one field can't be saved, then Save is off with the reason by that field; given the server refuses one change, then nothing is saved and both changes are still on screen. | 51, 52 |
 | AC-STAFF-43 | Given HR without "See pay & salaries" opens the Edit page, then the pay fields and the medical claim own limit aren't there, and Save saves the rest. Given a "Needs a manager" row, or an old address naming Operations, then the Edit page opens, at Reports to for the first. | 51, 53 |
 
+## 18. View Staff App (as built 2026-12-28, on dev, not released)
+The user, 2026-12-28: "for developer/admin, i need a menu which will open the view of the staff … i want to see it". So an
+admin can see exactly what a staff member sees on their phone, e.g. to check a screen or help someone, without borrowing
+their phone or signing in as them.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-STAFF-54 | **Who gets it:** only people with the **admin role**. HRMS → Staff → a person's **⋯** menu shows **"View Staff App"** for them; for anyone else it isn't there, whatever their HR access. | User 2026-12-28 ("for developer/admin"); admin role only: as built |
+| BR-STAFF-55 | **What it opens:** that person's staff app, at its Home, in a **phone-sized window** beside the admin screen. Opening it again for the same person brings back the same window. | User 2026-12-28 (the user's example); as built |
+| BR-STAFF-56 | **No new access.** It uses the view an admin already has of a staff member's app pages: the admin sees what those pages already show an admin, and nothing more. Personal tasks stay hidden from an admin who isn't above the person in the reporting line (personal-tasks.md BR-PTASK-26). What only the person may do stays theirs alone: e.g. adding or changing their personal tasks (`personal-tasks.md` BR-PTASK-4) and spending their points (`points-rewards.md`), which an admin sees view-only. It doesn't sign the admin in as the person. | As built 2026-12-28 |
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-STAFF-44 | Given an admin on HRMS → Staff, when they open a person's ⋯ menu, then it shows "View Staff App"; pressed, a phone-sized window opens on that person's staff app Home. Given someone with the HR module but not the admin role, then the ⋯ menu has no "View Staff App". | 54, 55 |
+| AC-STAFF-45 | Given an admin viewing a staff member's app this way, then the Timetable shows that person's lessons with no Add task and without their personal tasks (unless the admin is above them in the reporting line, personal-tasks.md BR-PTASK-26), and Rewards shows view-only with no Redeem; asking the server to add a personal task or redeem for that person is refused, as before. | 56 |
+
+**Risk (privacy, ⚠ PDPA 2010, to confirm with JPDP guidance):** the window shows one person's pay, points and medical-claim use
+to the admin (not their personal tasks, BR-PTASK-26). Admins can already reach these, so nothing new is opened, but **these views aren't
+logged**. If admins other than the owner or a developer are ever given the role, a log of "viewed ⟨person⟩'s app" is
+worth adding (not asked; a suggestion).
+
 ## Change log
 | Date | Change |
 |---|---|
@@ -473,3 +494,4 @@ the designer's options); without pay access, two columns. The look is the design
 | 2026-12-18 | **Bug fixed (not yet committed): "Add staff member" (`/teachers/new`) crashed** with "Rendered fewer hooks than expected" since v1.206.0, so the New staff form couldn't be used (BR-STAFF-4 to 9 depend on it). Fixed in the frontend, found during the FB-102 build. No rule changed. **Also new on the staff record (2026-12-18, built, not yet committed):** a "Points & rewards" card on the Personal tab with the **"Show on the Leaderboard"** switch, on new staff records too; only whole-school HR and admins change it, never on their own record; the server sends who may change it with each full staff row (`points-rewards.md` BR-PTS-124 to 128). |
 | 2026-12-20 | Statuses corrected: the two bugs fixed on 2026-12-08 (§16 items 2 and 3) are in production (v1.234.0). No rule changed. |
 | 2026-12-24 | **§17 added, agreed, not built:** Personal and Operations become one Edit page with one Save, holding the medical claim own limit (user: "i think the edit and operations can be merged into 1 edit"; "this settings should be in the edit"). BR-STAFF-51 to 53, AC-STAFF-42, 43. §14.7's "Personal tab" now means the Edit page. |
+| 2026-12-28 | **§18 added, as built (on dev, not released):** "View Staff App" in HRMS → Staff → ⋯, for the admin role only, opening the person's staff app Home in a phone-sized window, with no new access (BR-STAFF-54 to 56, AC-STAFF-44, 45). User: "for developer/admin, i need a menu which will open the view of the staaff". |

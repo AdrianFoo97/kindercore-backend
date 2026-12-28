@@ -12,8 +12,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // clock is faked (dates only), and Ann signs in again when it moves. The link's own rules: boardPhotoLink.logic.
 //
 // December's points, and who has a photo:
-//   Ann 50 (photo) · Ben 40 (photo) · Cal 30 (none) · Lea 20 (photo; her last working day is 10 December) · Eve 20 (photo) — tied 4th with Lea, up one place from November
-//   Lou 5 (photo) — 6th, up one place from November: shown among the climbers, and 1st on All time
+//   Ann 50 (photo) · Ben 40 (photo) · Cal 30 (none) · Lea 20 (photo; her last working day is 10 December) · Eve 20 (photo) — tied 4th with Lea, as in November
+//   Lou 5 (photo) — 6th, up one place from November: the one climber shown (off the list), and 1st on All time
 //   Zed 2 (photo) — 7th on This month, 6th on All time: never shown to anyone else
 //   Lee Lead (Team Lead, above Ann) and Ada (admin): off the board.
 
@@ -53,7 +53,7 @@ beforeAll(async () => {
     ({ id: `tx-${++n}`, teacherId: `t-${who}`, kind: 'earned' as const, label: 'Grant', delta, balanceAfter: 0, date, createdAt: NOW });
   await db.insert(pointsTransactions).values([
     ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 20, lou: 5, zed: 2 }).map(([who, pts]) => grant(who, '2026-12-02', pts)),
-    ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 15, zed: 10, lou: 1 }).map(([who, pts]) => grant(who, '2026-11-02', pts)),
+    ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 20, zed: 10, lou: 1 }).map(([who, pts]) => grant(who, '2026-11-02', pts)),
     grant('lou', '2026-10-02', 100),
   ]);
   await db.insert(storedImages).values(WITH_PHOTO.map(who =>
@@ -95,7 +95,7 @@ describe('Leaderboard photos — whose photo the board gives', () => {
     const month = await boardOf(as.ann, 't-ann');
     // Only 1st to 4th are listed (user, 2026-12-24): Eve and Lea share 4th.
     expect(photoIds(month.rows)).toEqual([['t-ann', 'photo-ann'], ['t-ben', 'photo-ben'], ['t-cal', null], ['t-eve', 'photo-eve'], ['t-lea', null]]);
-    expect(photoIds(month.climbers)).toEqual([['t-eve', 'photo-eve'], ['t-lou', 'photo-lou']]);
+    expect(photoIds(month.climbers)).toEqual([['t-lou', 'photo-lou']]);
     const all = await boardOf(as.ann, 't-ann', 'all');
     expect(photoIds(all.rows)).toEqual([['t-lou', 'photo-lou'], ['t-ann', 'photo-ann'], ['t-ben', 'photo-ben'], ['t-cal', null]]);
     for (const period of ['current', 'all']) expect((await boardOf(as.zed, 't-zed', period)).me, period).toMatchObject({ teacherId: 't-zed', photo: { id: 'photo-zed' } });

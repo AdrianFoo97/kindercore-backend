@@ -5,6 +5,7 @@ import { ARCHITECTURE } from '../../architecture/architecture.generated.js';
 import { APPROVED_ANY_SIGNED_IN, APPROVED_PUBLIC } from '../securityPolicy.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
+import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.service.js';
 import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows } from '../fixtures/personas.js';
 
 // Deny by default, proven over real HTTP. Every API route in the backend
@@ -64,6 +65,27 @@ describe('Security — every route refuses the wrong person (live HTTP)', () => 
     expect(routes.length).toBeGreaterThan(MIN_ROUTES);
     const wrong = await sweep(teacher, routes, 403);
     expect(wrong, 'These let a teacher with no access through (or failed in another way)').toEqual([]);
+  }, 120_000);
+
+  it('refuses every change on every route from a View Staff App window — even an admin’s, even a public form — before the route runs (ADR 0067)', async () => {
+    const admin = await signIn(server.base, PERSONAS.admin.email, PERSONA_PASSWORD);
+    // Every route the map lists that isn't a GET (it lists no HEAD routes).
+    const changes = endpoints.filter(e => e.method !== 'GET');
+    expect(changes.length).toBeGreaterThan(MIN_ROUTES / 2);
+    const wrong: string[] = [];
+    for (const e of changes) {
+      for (const [who, headers] of [
+        ['admin', { cookie: admin.cookie!, [APP_REQUEST_HEADER]: APP_REQUEST_VALUE }],
+        ['nobody', {}],
+      ] as [string, Record<string, string>][]) {
+        const r = await fetch(`${server.base}${fill(e.path)}`, {
+          method: e.method, headers: { 'Content-Type': 'application/json', 'X-View-As': OWNER_TEACHER_ID, ...headers }, body: '{}',
+        });
+        const body = await r.json().catch(() => null) as { code?: string } | null;
+        if (r.status !== 403 || body?.code !== 'VIEW_AS_READ_ONLY') wrong.push(`${key(e)} as ${who} → ${r.status} ${body?.code ?? ''}`);
+      }
+    }
+    expect(wrong, 'These let a change from a View Staff App window through').toEqual([]);
   }, 120_000);
 
   it('refuses the live new-lead stream to anyone outside Marketing', async () => {

@@ -7581,6 +7581,12 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "User"
       ]
+    },
+    {
+      "id": "viewAs.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     }
   ],
   "tables": [

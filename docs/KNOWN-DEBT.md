@@ -325,6 +325,16 @@ actionLabel`). Screen readers say nothing useful and the button changes width. T
 ("Removing…", "Cancelling…"). **Fix direction:** a `busyLabel` prop (default from `actionLabel`, e.g. "Delete" →
 "Deleting…"), keeping the button's width.
 
+### A `GET` that writes would write as the person in View Staff App (security, not audited)
+In an admin's View Staff App window (ADR 0067), `authMiddleware` swaps `req.user` to the person and only refuses
+methods other than `GET` / `HEAD`. A `GET` handler that writes on the side would therefore write as the person, with
+nothing to show an admin caused it. Examples would be a row made "the first time it's read", a seen or last-opened stamp,
+or a lazily created default. For staff with no activated account it would write the stand-in id
+`view-as-no-account:<teacherId>`, which is no real `User` id. Nobody has checked the `GET` routes for this yet.
+**Fix direction:** go through every `GET` route under `authMiddleware` for inserts / updates (the `ensure*` helpers, any
+"create if missing"). Move each write to a `POST` the screen calls, or skip it when `req.viewAs` is set. The reviewer
+treats a new write on a `GET` as a bug.
+
 ## Makes selling harder later (ADR 0035, parked)
 Each entry below is fine while the app serves one school, but each one makes ADR 0035 dearer to build. The rules that stop
 new cases are in "Keep it sellable" (`ARCHITECTURE.md`). The other single-school shapes are planned for in ADR 0035 §1 step 4

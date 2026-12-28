@@ -11,6 +11,7 @@ import { sseClients } from './sse.js';
 import { UPLOAD_ROOT } from './routes/upload.routes.js';
 import { router } from './routes/index.js';
 import { smallJsonBody } from './middlewares/bodyLimit.middleware.js';
+import { VIEW_AS_HEADER, VIEW_AS_MESSAGES, VIEW_AS_READ_ONLY, isViewAsWrite } from './services/viewAs.logic.js';
 
 import { BADGE_KIND, findImage, idFromFileName } from './services/storedImage.service.js';
 
@@ -214,6 +215,11 @@ export function createApp({ logRequests = true, limitLogins = true }: AppOptions
   app.use('/api', noStoreApi);
   // Changing requests made with the session cookie must come from the app itself.
   app.use('/api', requireAppRequest);
+  // View Staff App only reads (ADR 0067): anything else sent from it is refused here, on every route.
+  app.use('/api', (req, res, next) => {
+    if (!isViewAsWrite(req.method, req.headers[VIEW_AS_HEADER])) { next(); return; }
+    res.status(403).json({ message: VIEW_AS_MESSAGES[VIEW_AS_READ_ONLY], code: VIEW_AS_READ_ONLY });
+  });
 
   // ── Routes ──
   app.use('/api', router);

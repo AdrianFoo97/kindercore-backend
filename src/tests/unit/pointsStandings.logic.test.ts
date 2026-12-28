@@ -92,17 +92,18 @@ describe('Leaderboard — movement', () => {
     expect(s.climbers).toEqual([]);
   });
 
-  it('compares with last month’s own board: when last month’s 1st has since left, the one who was 2nd and leads now is “up 1” and a climber', () => {
+  it('compares with last month’s own board: when last month’s 1st has since left, the one who was 2nd and leads now is “up 1” and the biggest climber', () => {
     const lastBoard = [person('Gone'), person('Ben'), person('Cal')];
     const thisBoard = [person('Ben'), person('Cal')];
     const s = buildStandings(thisBoard, pts({ Ben: 40, Cal: 30 }), lastBoard, pts({ Gone: 99, Ben: 80, Cal: 70 }), 'Cal', true);
     expect(s.rows.find(r => r.teacherId === 'Ben')).toMatchObject({ rank: 1, movement: 1 });
-    expect(s.climbers.map(c => [c.teacherId, c.movement])).toEqual([['Ben', 1], ['Cal', 1]]);
+    // Ben and Cal both rose one place: only one climber is shown, Ben by name order.
+    expect(s.climbers.map(c => [c.teacherId, c.movement])).toEqual([['Ben', 1]]);
   });
 });
 
 describe('Leaderboard — climbers and the team total', () => {
-  it('shows at most three climbers, rises only, the biggest first and name order on a tie, each with their colour and real name', () => {
+  it('shows only the one biggest climber — the biggest rise, name order on a tie — with their colour and real name (user, 2026-12-28)', () => {
     const people = ['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay'].map(n => person(n));
     // Last month: Fay 1st … Ann 6th. This month reversed, so Ann +5, Ben +3, Cal +1, Dee −1, Eve −3, Fay −5.
     const last = pts({ Fay: 60, Eve: 50, Dee: 40, Cal: 30, Ben: 20, Ann: 10 });
@@ -110,15 +111,13 @@ describe('Leaderboard — climbers and the team total', () => {
     const s = buildStandings(people, now, people, last, 'Fay', true);
     expect(s.climbers).toEqual([
       { teacherId: 'Ann', displayName: 'Ann', realName: 'Ann Real', color: '#Ann000', movement: 5 },
-      { teacherId: 'Ben', displayName: 'Ben', realName: 'Ben Real', color: '#Ben000', movement: 3 },
-      { teacherId: 'Cal', displayName: 'Cal', realName: 'Cal Real', color: '#Cal000', movement: 1 },
     ]);
-    expect(BOARD_CLIMBERS).toBe(3);
+    expect(BOARD_CLIMBERS).toBe(1);
 
     // Two rising by the same amount: name order.
     const tie = [person('Zoe'), person('Abe'), person('Top')];
     const t = buildStandings(tie, pts({ Zoe: 50, Abe: 50, Top: 10 }), tie, pts({ Top: 90, Zoe: 20, Abe: 20 }), 'Top', true);
-    expect(t.climbers.map(c => c.teacherId)).toEqual(['Abe', 'Zoe']);
+    expect(t.climbers.map(c => c.teacherId)).toEqual(['Abe']);
   });
 
   it('counts the team total over the people on the board only, against the month before (AC-PTS-40)', () => {

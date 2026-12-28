@@ -37,7 +37,7 @@
     admins), `plannerOrHr()` (only `PUT /api/planner/teachers/:id`: "Plan the timetable" or the HR module, the fields each may change
     decided in the controller; ADR 0034, 0051), `selfOrModule(…)`,
     and for what's private to a person (personal tasks, ADR 0033) `ownTeacher()` (writes: the person only — no admin) and
-    `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut);
+    `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut, except an admin's read-only View Staff App window, ADR 0067);
     changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
     never one's own or a leaver's; whole-school HR doesn't widen it — and `pointsCorrector()`, a pre-gate on the function
     whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`);
@@ -164,6 +164,20 @@
   one. The standings response gives a link for each person it shows; `services/boardPhotoLink.logic.ts` makes and checks it
   with `signedLink.logic.ts`. It is bound to the signed-in account, the person and that one photo, and lasts 60 to 120
   minutes. The route still answers 404 once the person has left or the photo was changed or removed.
+- **View Staff App: an admin looking as a person** (ADR 0067). The window sends the `X-View-As: <teacherId>` header.
+  - **Read-only.** Any `/api` request carrying it that isn't `GET` / `HEAD` is refused with 403 `VIEW_AS_READ_ONLY` before
+    routing (`app.ts`).
+  - **Admins only.** A non-admin sending it gets 403 `VIEW_AS_FORBIDDEN`.
+  - **The swap.** For an admin, `authMiddleware` swaps the whole `req.user` to the person and keeps the admin on
+    `req.viewAs`, so every gate answers with the person's rights, never the admin's. The rules are in
+    `services/viewAs.logic.ts` (`decideViewAs`).
+  - **Who can be viewed.** An unknown id, someone who has left, or an admin account gives 404 `VIEW_AS_UNAVAILABLE`.
+    Someone with no activated account gets a stand-in user `view-as-no-account:<teacherId>`, which never matches a real
+    `User` id.
+  - **Nothing private is held back,** e.g. personal tasks and the Medical benefit card. Every view-as read is logged under
+    the admin (`VIEW_AS`), and `logSensitiveAccess` records `req.viewAs` as the actor.
+  - **Rules for new code:** work out "who am I" only from `req.user`, never write on a `GET`, and in the frontend never
+    write `localStorage.user` from that window.
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
   production; new wipe / seed endpoints must use `testEnvOnly` and be added to the pinned list in
   `src/tests/unit/security.testTools.test.ts` (see `TESTING.md`).

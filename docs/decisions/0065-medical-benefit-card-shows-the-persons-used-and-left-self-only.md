@@ -4,6 +4,8 @@
   much"; asked what staff should see, "Used + left, their limit". Design by the architect, not built; builds after 1.268.0).
   **Supersedes 0063 in part:** the card's "school's limit only" and its any-signed-in read. 0063's HR only stays for
   everything else: no claims page, no claim rows, no bells. Follows 0059 (one way to work out used and left), 0007.
+  **Superseded in part by 0067** (2026-12-28): an admin's View Staff App window reads the person's card, read-only and
+  logged, despite "no admin shortcut". Everywhere else the self-only read stands.
 - **Recorded:** 2026-12-24
 
 ## Context

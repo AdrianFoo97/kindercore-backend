@@ -6,6 +6,8 @@ import { users, teachers } from '../db/schema.js';
 import { hasLeft, STAFF_LEFT_MESSAGE, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
 import { sessionToken } from '../services/session.service.js';
 import { rolesHeldBy } from '../services/accessRoles.service.js';
+import { recordAccess } from '../services/accessLog.service.js';
+import { VIEW_AS_HEADER, VIEW_AS_MESSAGES, decideViewAs, viewAsTarget, type ViewAsPerson } from '../services/viewAs.logic.js';
 
 export interface AuthUser {
   id: string;
@@ -18,6 +20,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: AuthUser;
+      /** Set in a View Staff App window (ADR 0067): the admin really calling, while `user` is the person shown. */
+      viewAs?: { userId: string; email: string };
     }
   }
 }
@@ -94,10 +98,55 @@ export async function authMiddleware(
     }
     await markSeen(account.id, account.lastSeenAt);
     req.user = { id: account.id, email: account.email, role: account.role, teacherId: account.teacherId };
+    const viewed = viewAsTarget(req.headers[VIEW_AS_HEADER]);
+    if (viewed && !(await viewAsSwapped(req, res, viewed))) return;
     next();
   } catch (err) {
     next(err);
   }
+}
+
+/** The person a View Staff App window shows, with their app account if they have one. */
+async function viewAsPerson(teacherId: string): Promise<ViewAsPerson | null> {
+  const [row] = await db
+    .select({
+      teacherId: teachers.id, resignedAt: teachers.resignedAt,
+      accountId: users.id, email: users.email, role: users.role, activated: users.activated,
+    })
+    .from(teachers)
+    .leftJoin(users, eq(users.teacherId, teachers.id))
+    .where(eq(teachers.id, teacherId))
+    .limit(1);
+  if (!row) return null;
+  const account = row.accountId
+    ? { id: row.accountId, email: row.email ?? '', role: row.role ?? 'USER', activated: !!row.activated }
+    : null;
+  return { teacherId: row.teacherId, resignedAt: row.resignedAt, account };
+}
+
+/**
+ * View Staff App (ADR 0067): an admin's read answers as the person shown. The whole caller is swapped, so every gate
+ * and every "my …" read is theirs; the admin stays on req.viewAs and each read is logged under them. Non-admins are
+ * refused before anyone is looked up. False when refused (the answer has been sent).
+ */
+async function viewAsSwapped(req: Request, res: Response, teacherId: string): Promise<boolean> {
+  const admin = req.user!;
+  const answer = decideViewAs(admin.role, isAdminRole(admin.role) ? await viewAsPerson(teacherId) : null, hasLeft);
+  if (answer.kind === 'refuse') {
+    res.status(answer.status).json({ message: VIEW_AS_MESSAGES[answer.code], code: answer.code });
+    return false;
+  }
+  req.viewAs = { userId: admin.id, email: admin.email };
+  req.user = answer.user;
+  // Logged once the read has been answered, and only when it succeeded — a read the route refuses showed nothing.
+  const action = `${req.method} ${req.originalUrl.split('?')[0]}`.slice(0, 191);
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    void recordAccess({
+      userId: admin.id, userEmail: admin.email, area: 'VIEW_AS', action, subjectTeacherId: teacherId, ip: req.ip ?? null,
+    });
+  });
+  return true;
 }
 
 // ── AuthRole resolution ──────────────────────────────────────────────────────

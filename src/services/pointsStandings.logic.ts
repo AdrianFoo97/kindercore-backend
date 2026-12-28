@@ -4,8 +4,8 @@
 
 /** How many places the list shows (more when people tie at the last one). */
 export const BOARD_TOP = 4; // 1st to 4th (user, 2026-12-24)
-/** How many biggest climbers the page shows. */
-export const BOARD_CLIMBERS = 3;
+/** How many biggest climbers the page shows: just the one (user, 2026-12-28). */
+export const BOARD_CLIMBERS = 1;
 
 export interface BoardPerson {
   teacherId: string;
