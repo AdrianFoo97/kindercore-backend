@@ -140,6 +140,13 @@ describe('Grow my pay — what’s stored (BR-GMP-4, 6; AC-GMP-4)', () => {
     expect(storedGrowCard('requiredTraining', { enabled: true, description: null, note: '' }).note).toBeNull();
   });
 
+  it('gives the promotion card no note by default, so a blank promotion note is stored as the default', () => {
+    expect(GROW_DEFAULTS.promotion.note).toBe('');
+    const promotion = DEFAULT_GROW_CARDS.promotion;
+    expect(storedGrowCard('promotion', { ...promotion, note: '' }).note).toBeNull();
+    expect(storedGrowCard('promotion', { ...promotion, note: ' Ask HR. ' }).note).toBe('Ask HR.');
+  });
+
   it('keeps no condition lines as none, stores the default lines as null, and keeps other lines trimmed in their order', () => {
     const training = DEFAULT_GROW_CARDS.trainingDay;
     expect(storedGrowCard('trainingDay', { ...training, conditions: [] }).conditions).toEqual([]);

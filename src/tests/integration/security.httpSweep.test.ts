@@ -61,7 +61,11 @@ describe('Security — every route refuses the wrong person (live HTTP)', () => 
 
   it('refuses every role-restricted route — including a colleague\'s pay, appraisals and records — to a teacher with no modules', async () => {
     const teacher = await signIn(server.base, PERSONAS.teacher.email, PERSONA_PASSWORD);
-    const routes = endpoints.filter(e => !(key(e) in APPROVED_PUBLIC) && !(key(e) in APPROVED_ANY_SIGNED_IN));
+    // Your favourite guides are for every staff member by design (guidesReader; ADR 0068) — this teacher has a staff record,
+    // so they're let in. security.httpMatrix proves who gets in there; security.accessRules that only those three use the rule.
+    const everyStaffMember = (e: { middleware: string[] }) => e.middleware.includes('guidesReader()');
+    expect(endpoints.filter(everyStaffMember).map(key).sort()).toEqual(['DELETE /api/sop-favorites/:sopTemplateId', 'GET /api/sop-favorites', 'PUT /api/sop-favorites/:sopTemplateId']);
+    const routes = endpoints.filter(e => !(key(e) in APPROVED_PUBLIC) && !(key(e) in APPROVED_ANY_SIGNED_IN) && !everyStaffMember(e));
     expect(routes.length).toBeGreaterThan(MIN_ROUTES);
     const wrong = await sweep(teacher, routes, 403);
     expect(wrong, 'These let a teacher with no access through (or failed in another way)').toEqual([]);

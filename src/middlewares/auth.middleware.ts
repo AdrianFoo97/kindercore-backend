@@ -8,6 +8,7 @@ import { sessionToken } from '../services/session.service.js';
 import { rolesHeldBy } from '../services/accessRoles.service.js';
 import { recordAccess } from '../services/accessLog.service.js';
 import { VIEW_AS_HEADER, VIEW_AS_MESSAGES, decideViewAs, viewAsTarget, type ViewAsPerson } from '../services/viewAs.logic.js';
+import { MODULES } from '../constants/authModules.js';
 
 export interface AuthUser {
   id: string;
@@ -188,6 +189,23 @@ export function requireModule(module: string) {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!grants.modules.has(module)) {
+      res.status(403).json({ message: 'Forbidden: module not permitted' });
+      return;
+    }
+    next();
+  };
+}
+
+/**
+ * Guides in the staff app: every staff member reads the guides and keeps their own favourites, whatever their role
+ * (same tabs for everyone; user, 2026-12-29). Someone with no staff record still needs the Operation module; writing,
+ * editing and approving guides keep their own gates.
+ */
+export function guidesReader() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (req.user?.teacherId || isAdminRole(req.user?.role)) { next(); return; }
+    const grants = await resolveGrants(req.user!.id);
+    if (!grants.modules.has(MODULES.OPERATION)) {
       res.status(403).json({ message: 'Forbidden: module not permitted' });
       return;
     }

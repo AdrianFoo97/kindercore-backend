@@ -282,7 +282,8 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
   const promotion = await promotionRules();
   const APPRAISAL_REQUIRED = promotion.appraisalRequired;
   const SAFETY_REQUIRED = 80;
-  const missionsMet = totalRequired > 0 && completedRequired === totalRequired;
+  // No required missions set up for the position = nothing to clear, so the gate is met (user, 2026-12-29).
+  const missionsMet = completedRequired === totalRequired;
 
   // Average appraisal — real data, not mocked. Computed from the most
   // recent monthly appraisal records. Null until any have been recorded.
@@ -297,8 +298,7 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
   else if (!isCurrentInLadder) blockers.push(`${currentPosition.name} isn't part of the career progression ladder.`);
   else if (!nextPosition) {} // final stage — handled below, not a blocker
   else {
-    if (totalRequired === 0) blockers.push('No required missions configured for this position yet.');
-    else if (incompleteRequired > 0) {
+    if (incompleteRequired > 0) {
       blockers.push(`${incompleteRequired} required mission${incompleteRequired === 1 ? '' : 's'} incomplete`);
     }
     if (!appraisalMet) {
@@ -313,9 +313,7 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
   // Journey Map's hover/expand state and the Promotion Readiness panel.
   const nextPositionRequirements: string[] = nextPosition && currentPosition && isCurrentInLadder
     ? [
-      totalRequired > 0
-        ? `Complete all ${totalRequired} required ${currentPosition.name} mission${totalRequired === 1 ? '' : 's'}`
-        : `Complete all required ${currentPosition.name} missions`,
+      ...(totalRequired > 0 ? [`Complete all ${totalRequired} required ${currentPosition.name} mission${totalRequired === 1 ? '' : 's'}`] : []),
       `Appraisal score ≥ ${APPRAISAL_REQUIRED}%`,
       `Safety score ≥ ${SAFETY_REQUIRED}%`,
       'How-To Guide adherence: passed',

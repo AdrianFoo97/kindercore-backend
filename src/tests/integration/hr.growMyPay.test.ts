@@ -175,3 +175,46 @@ describe('Grow my pay — the promotion check uses the promotion card (BR-GMP-8,
     expect(c.nextPositionRequirements).toContain('Supervisor approval');
   });
 });
+
+describe('Promotion check — required missions (user, 2026-12-29)', () => {
+  const LATER = new Date('2020-01-02T00:00:00Z');
+  const appraise = (score: number) => {
+    const { year, month } = currentMalaysiaMonth();
+    return db.insert(teacherAppraisals).values({ id: `ta-m-${score}`, teacherId: 't-ann', year, month, score, createdAt: NOW, updatedAt: NOW });
+  };
+  const mission = (id: string, required: boolean, positionId = 'p-jr') =>
+    ({ id, positionId, title: `Mission ${id}`, category: 'TEACHING', required, createdAt: NOW, updatedAt: NOW });
+  const done = (missionId: string) =>
+    ({ id: `tmp-${missionId}`, teacherId: 't-ann', missionId, status: 'COMPLETED' as const, createdAt: NOW, updatedAt: LATER });
+  const career = async () => {
+    const r = await ann.call('GET', '/api/teachers/t-ann/career-page');
+    expect(r.status).toBe(200);
+    return r.body as { readiness: { missions: { completed: number; total: number; met: boolean }; blockers: string[] }; nextPositionRequirements: string[] };
+  };
+
+  it('counts the missions as met, with no blocker and no missions line, when the position has no required missions', async () => {
+    await appraise(80);
+    // Optional ones, and required ones for another rank, don't count.
+    await db.insert(careerMissions).values([mission('m-opt', false), mission('m-sr', true, 'p-sr')] as never);
+    const c = await career();
+    expect(c.readiness.missions).toMatchObject({ completed: 0, total: 0, met: true });
+    expect(c.readiness.blockers.filter(b => /mission/i.test(b))).toEqual([]);
+    expect(c.nextPositionRequirements.some(l => /mission/i.test(l))).toBe(false);
+    expect(c.nextPositionRequirements[0]).toBe('Appraisal score ≥ 75%');
+  });
+
+  it('still needs every required mission once the position has some — 1 of 2 done isn’t met, 2 of 2 is', async () => {
+    await appraise(80);
+    await db.insert(careerMissions).values([mission('m-1', true), mission('m-2', true), mission('m-opt', false)] as never);
+    await db.insert(teacherMissionProgress).values([done('m-1'), done('m-opt')] as never);
+    const half = await career();
+    expect(half.readiness.missions).toMatchObject({ completed: 1, total: 2, met: false });
+    expect(half.readiness.blockers).toContain('1 required mission incomplete');
+    expect(half.nextPositionRequirements).toContain('Complete all 2 required Junior EI missions');
+    await db.insert(teacherMissionProgress).values([done('m-2')] as never);
+    const all = await career();
+    expect(all.readiness.missions).toMatchObject({ completed: 2, total: 2, met: true });
+    expect(all.readiness.blockers.filter(b => /mission/i.test(b))).toEqual([]);
+    expect(all.nextPositionRequirements).toContain('Complete all 2 required Junior EI missions');
+  });
+});

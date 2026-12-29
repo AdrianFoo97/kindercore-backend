@@ -4393,7 +4393,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/sop-favorites",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.OPERATION)"
+            "guidesReader()"
           ],
           "handler": "listMyFavorites",
           "controller": "sop-favorites.controller"
@@ -4403,7 +4403,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/sop-favorites/:sopTemplateId",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.OPERATION)"
+            "guidesReader()"
           ],
           "handler": "addFavorite",
           "controller": "sop-favorites.controller"
@@ -4413,7 +4413,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/sop-favorites/:sopTemplateId",
           "middleware": [
             "authMiddleware",
-            "requireModule(MODULES.OPERATION)"
+            "guidesReader()"
           ],
           "handler": "removeFavorite",
           "controller": "sop-favorites.controller"

@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, pointsRequestFiles, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
+  authRoleModules, authRoles, authRoleViews, pointsRequestFiles, sopFavorites, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
   staffNotices, storedImages, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
@@ -261,6 +261,27 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     expect((await noPay.call('PUT', '/api/grow-my-pay/promotion', body)).status).toBe(403);
     expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 404, finance: 403, analysis: 403, admin: 404, hrWithoutPay: 403 });
     expect(await saved()).toEqual(before);
+  });
+
+  it('lets every staff member read and star their favourite guides whatever their access role; an office login without a staff record needs the Operation module (ADR 0068)', async () => {
+    // An office login with no staff record but the Operation module.
+    const stamp = { createdAt: new Date(), updatedAt: new Date() };
+    await db.insert(authRoles).values({ id: 'role-matrix-ops', name: 'Operation only', ...stamp });
+    await db.insert(authRoleModules).values({ id: 'arm-matrix-ops', authRoleId: 'role-matrix-ops', module: 'OPERATION', createdAt: new Date() });
+    await db.insert(users).values({ id: 'p-matrix-ops', email: 'otto.ops@kindertech.test', name: 'Otto', passwordHash: await bcrypt.hash(PERSONA_PASSWORD, 4), role: 'USER', activated: true, authRoleId: 'role-matrix-ops', ...stamp });
+    const ops = await signIn(server.base, 'otto.ops@kindertech.test', PERSONA_PASSWORD);
+    const read: Record<string, number> = {};
+    const star: Record<string, number> = {};
+    for (const who of EVERYONE) {
+      read[who] = (await callers[who].call('GET', '/api/sop-favorites')).status;
+      // A guide that isn't there: those let in are told so (404); the rest are refused before anything is looked up.
+      star[who] = (await callers[who].call('PUT', '/api/sop-favorites/matrix-no-such-guide')).status;
+    }
+    read.operationNoRecord = (await ops.call('GET', '/api/sop-favorites')).status;
+    star.operationNoRecord = (await ops.call('PUT', '/api/sop-favorites/matrix-no-such-guide')).status;
+    expect(read).toEqual({ nobody: 401, teacher: 200, owner: 200, hr: 403, finance: 403, analysis: 403, admin: 200, operationNoRecord: 200 });
+    expect(star).toEqual({ nobody: 401, teacher: 404, owner: 404, hr: 403, finance: 403, analysis: 403, admin: 404, operationNoRecord: 404 });
+    expect(await db.select().from(sopFavorites).where(eq(sopFavorites.sopTemplateId, 'matrix-no-such-guide'))).toEqual([]);
   });
 
   it('shows a teacher their colleagues by name only — never pay, phone or date of birth', async () => {

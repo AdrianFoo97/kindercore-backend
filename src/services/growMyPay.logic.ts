@@ -35,7 +35,7 @@ export const GROW_LIMITS = {
 export const GROW_DEFAULTS: GrowDefaults = {
   promotion: {
     description: 'Step up to the next career stage to permanently lift your base salary. Earned by clearing the required missions and sustaining a strong appraisal.',
-    note: 'Promotion is recorded by admin once all gates are met.',
+    note: '',
   },
   level: {
     description: 'Within your current position your level allowance can move at each review cycle based on your average appraisal score. Strong scores earn 1 or 2 levels up; the RM amount depends on your current level.',

@@ -31,6 +31,8 @@
   - `requireModule(MODULES.X)` / `requireAnyModule(…)` — the module that owns the screen (match the Navbar). Check which
     frontend pages call the endpoint first — cross-module reads (e.g. Analysis reading leads) need `requireAnyModule`;
   - `requireView(…)` — a function inside a module;
+  - `guidesReader()` — reading guides and your own favourites: any staff record or admin, else the Operation module
+    (ADR 0068). Writing and authoring guides keep `requireModule(MODULES.OPERATION)`;
   - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
     reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
     views of a team member, e.g. their timetable — self, anyone above in the line, "Plan the timetable", whole-school HR,

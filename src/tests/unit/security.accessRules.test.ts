@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -88,6 +88,12 @@ describe('Security — every sensitive area is limited to the right role', () =>
       // Recorded only after the gate has let the request through.
       expect(mw.indexOf(`logSensitiveAccess('${area}')`), `${m} ${p}`).toBe(mw.length - 1);
     }
+  });
+
+  it('your favourite guides are for every staff member, or an office login with the Operation module — and nothing else uses that rule (ADR 0068)', () => {
+    const favourites = ['GET /api/sop-favorites', 'PUT /api/sop-favorites/:sopTemplateId', 'DELETE /api/sop-favorites/:sopTemplateId'];
+    for (const k of favourites) { const [m, path] = k.split(' '); expect(gateOf(m, path), k).toEqual(['guidesReader()']); }
+    expect(endpoints.filter(e => e.middleware.includes('guidesReader()')).map(key).sort()).toEqual([...favourites].sort());
   });
 
   it('only Admins can invite users, see the user list or delete users', () => {

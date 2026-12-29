@@ -174,7 +174,7 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 | Students — records, enrolment, onboarding, attendance (RFID) | `students`, `attendance` | `StudentsPage`, `OnboardingPage` |
 | HRMS — staff records, recruitment, appraisals, training, points, payroll, medical claims | `teachers`, `candidates`, `appraisal-*`, `sop-observations`, `points`, `salary`, `medical-claims` | `pages/appraisals`, `pages/hr` (points, rewards to deliver), `pages/medicalClaims`, `TeachersPage`, `CandidatesPage` |
 | Finance / Analysis — operating cost, P&L import, revenue, profit sharing | `finance`, `operating-cost`, `profit-sharing` | `pages/analysis` |
-| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner, school events | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`, `school-events` | `pages/operations`, `pages/planner`, `pages/facilities`, `pages/schoolEvents` |
+| Operation — how-to guides, incidents, facilities, shopping list, Operations Planner, school events (every staff member reads guides, ADR 0068) | `sop-*`, `incidents`, `facility-issues`, `purchase-requests`, `planner`, `school-events` | `pages/operations`, `pages/planner`, `pages/facilities`, `pages/schoolEvents` |
 | Staff app — home, career, pay, rewards, timetable | (the above, scoped to self / team) | `Teacher*Page`, `pages/timetable` |
 
 ## 7. Testing
