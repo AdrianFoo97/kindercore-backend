@@ -4,7 +4,7 @@ import { db } from '../db/client.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import { pointsEarningRules, systemSettings } from '../db/schema.js';
 import {
-  CORE_VALUES_SETTING, coreValuesOf, isUnreadable, nextCoreValues, removalFromRules, withCoreValueIds,
+  CORE_VALUES_SETTING, coreValueZhNamesProblem, coreValuesOf, isUnreadable, nextCoreValues, removalFromRules, withCoreValueIds,
   type BeforeValue, type CoreValue, type CoreValueInUse, type SentValue,
 } from './coreValues.logic.js';
 
@@ -41,8 +41,11 @@ export async function ensureCoreValueIds(now = new Date()): Promise<number> {
   });
 }
 
-/** Saved; or nothing saved, because the list had changed or rules still use a removed value the admin hasn't confirmed. */
-export type CoreValuesSave = { saved: CoreValue[] } | { changed: true } | { inUse: CoreValueInUse[] };
+/**
+ * Saved; or nothing saved, because the list had changed, rules still use a removed value the admin hasn't confirmed, or
+ * the Chinese names (as they'd be, a kept one included) clash or run long (`problem`).
+ */
+export type CoreValuesSave = { saved: CoreValue[] } | { changed: true } | { inUse: CoreValueInUse[] } | { problem: string };
 
 /**
  * Save the whole list, unless it isn't the list the screen loaded. Names and icons are already checked. A removed value that rules
@@ -64,6 +67,8 @@ export async function saveCoreValues(
     const stored = coreValuesOf(raw);
     const next = nextCoreValues(stored, before, values, randomUUID);
     if (!next) return { changed: true };
+    const zhProblem = coreValueZhNamesProblem(next);
+    if (zhProblem) return { problem: zhProblem };
     const kept = new Set(next.map(v => v.id));
     const inUse = await takeOffRemoved(tx, stored.filter(v => !kept.has(v.id)), takeOffRules, now);
     if (inUse.length) return { inUse };

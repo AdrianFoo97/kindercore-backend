@@ -22,7 +22,7 @@ const KL = 'b-kl';
 const PJ = 'b-pj';
 // Each value with its icon — the heart for one saved before icons (ADR 0056); for a colleague only, each kind's limit (ADR 0055).
 const LOVE = {
-  id: 'rule-love', icon: 'heart', label: 'Love children', amount: 20, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart' }],
+  id: 'rule-love', icon: 'heart', label: 'Love children', amount: 20, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart', nameZh: null }],
   forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1,
 };
 // Its id sorts after Love's, its name before: the form lists by name.

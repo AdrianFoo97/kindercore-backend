@@ -20,8 +20,11 @@ const INTEGRITY = { id: 'cv-1', name: 'Integrity' };
 const KINDNESS = { id: 'cv-2', name: 'Kindness' };
 const RESPECT = { id: 'cv-3', name: 'Respect' };
 const VALUES = [INTEGRITY, KINDNESS, RESPECT];
-/** As a reply shows a value: with its icon, looked up by id — the heart for values saved before icons (ADR 0056). */
-const withIcon = (values: { id: string; name: string }[]) => values.map(v => ({ ...v, icon: 'heart' }));
+/**
+ * As a reply shows a value: with its icon, looked up by id — the heart for values saved before icons (ADR 0056) — and its
+ * Chinese name, none here (ADR 0070).
+ */
+const withIcon = (values: { id: string; name: string }[]) => values.map(v => ({ ...v, icon: 'heart', nameZh: null }));
 
 let server: LiveServer;
 let who: People;
@@ -176,6 +179,28 @@ describe('What a grant keeps', () => {
     expect(await shown(), 'corrected').toEqual(withIcon(KEPT));
     // The granter's account stays too: it isn't the corrector's.
     expect(await row(id)).toMatchObject({ delta: 15, label: 'Helped for half a day', coreValues: KEPT, createdByUserId: 'u-lead' });
+  });
+
+  it('shows a grant’s Chinese name only while the value still has the English name it was given under, and never keeps it on the grant (BR-PTS-285; AC-PTS-324)', async () => {
+    const zh = [INTEGRITY, { ...KINDNESS, nameZh: '仁爱' }, RESPECT];
+    await saveValues(zh, VALUES);
+    const first = await grant();
+    const kindness = { ...KINDNESS, icon: 'heart', nameZh: '仁爱' };
+    const respect = { ...RESPECT, icon: 'heart', nameZh: null };
+    expect(first.body.coreValues, 'the grant').toEqual([kindness, respect]);
+    const shown = async () => (await who.mia.call('GET', HISTORY)).body.find((x: { id: string }) => x.id === first.body.id).coreValues;
+    expect(await shown(), 'in the history').toEqual([kindness, respect]);
+    expect((await row(first.body.id)).coreValues, 'as kept').toEqual([KINDNESS, RESPECT]);
+
+    // Renamed Care, with a Chinese name of its own: the old grant says Kindness, with no Chinese; a new one says Care, 关怀.
+    const care = [INTEGRITY, { id: 'cv-2', name: 'Care', nameZh: '关怀' }, RESPECT];
+    await saveValues(care, zh);
+    expect(await shown(), 'after the rename').toEqual([{ ...kindness, nameZh: null }, respect]);
+    expect((await grant()).body.coreValues, 'the next grant').toEqual([{ id: 'cv-2', name: 'Care', icon: 'heart', nameZh: '关怀' }, respect]);
+
+    // Named Kindness again: the old grant's name is the value's name once more, so its Chinese shows.
+    await saveValues([INTEGRITY, { id: 'cv-2', name: 'Kindness' }, RESPECT], care);
+    expect(await shown(), 'renamed back').toEqual([{ ...kindness, nameZh: '关怀' }, respect]);
   });
 
   it('keeps no value for another reason, a deduction, a rule with none, or points from before this, whatever the screen sent (AC-PTS-180)', async () => {

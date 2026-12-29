@@ -335,6 +335,14 @@ or a lazily created default. For staff with no activated account it would write 
 "create if missing"). Move each write to a `POST` the screen calls, or skip it when `req.viewAs` is set. The reviewer
 treats a new write on a `GET` as a bug.
 
+### Saving the company missions is last write wins
+`company_missions` (and `company_vision`) are saved through the generic `PATCH /api/settings/:key` (ADR 0070), which
+has no "changed meanwhile" check. If two admins edit the missions at once, the later save silently replaces the earlier
+one. Core values don't have this problem: their own `PUT` answers 409 `CORE_VALUES_CHANGED`. This was accepted for now
+(2026-12-29) because only admins edit missions and they rarely change. **Fix direction:** send the list the screen
+loaded as `before`, compare it under a row lock like `nextCoreValues`, and answer 409 when it differs. Alternatively,
+give missions their own `PUT` beside the core values one.
+
 ## Makes selling harder later (ADR 0035, parked)
 Each entry below is fine while the app serves one school, but each one makes ADR 0035 dearer to build. The rules that stop
 new cases are in "Keep it sellable" (`ARCHITECTURE.md`). The other single-school shapes are planned for in ADR 0035 §1 step 4

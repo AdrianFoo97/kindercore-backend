@@ -75,7 +75,7 @@ export async function momentsFor(teacherId: string, canRemoveFiles: boolean): Pr
 }
 
 /** The Leaderboard's "Known for": the top value's name and icon only — no count or level (BR-PTS-196). */
-export type KnownFor = Pick<Strength, 'name' | 'icon'>;
+export type KnownFor = Pick<Strength, 'name' | 'icon' | 'nameZh'>;
 
 /**
  * Each person's top value's name and icon, for the Leaderboard badge (BR-PTS-196; ADR 0056); absent when they have none —
@@ -95,7 +95,7 @@ export async function knownForOf(teacherIds: string[], now = new Date()): Promis
   const out = new Map<string, KnownFor>();
   for (const [id, mine] of byPerson) {
     const top = topValueOf(strengthsOf(mine, company));
-    if (top) out.set(id, { name: top.name, icon: top.icon });
+    if (top) out.set(id, { name: top.name, icon: top.icon, nameZh: top.nameZh });
   }
   return out;
 }

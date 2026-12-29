@@ -54,6 +54,8 @@ export interface Strength {
   name: string;
   /** Its icon in the company list now; a removed value shows the heart (ADR 0056). */
   icon: CoreValueIcon;
+  /** Its Chinese name in the company list now (ADR 0070); null when it has none or was removed. */
+  nameZh: string | null;
   count: number;
   level: StrengthLevel | null;
   next: { level: StrengthLevel; more: number } | null;
@@ -112,7 +114,7 @@ export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] 
     .map(([id, s]) => {
       const now = company.find(v => v.id === id);
       return {
-        id, name: now?.name ?? s.lastName, icon: iconOf(now?.icon), count: s.count, level: levelOf(s.count), next: nextOf(s.count), removed: !now,
+        id, name: now?.name ?? s.lastName, icon: iconOf(now?.icon), nameZh: now?.nameZh ?? null, count: s.count, level: levelOf(s.count), next: nextOf(s.count), removed: !now,
       };
     });
 }
@@ -121,8 +123,11 @@ export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] 
 export const topValueOf = (strengths: Strength[]): Strength | null =>
   strengths.find(s => !s.removed && s.count >= TOP_VALUE_FROM) ?? null;
 
-/** A value a moment names: as it's called now, with its icon now (a removed one: its name then, and the heart). */
-export interface MomentValue { name: string; icon: CoreValueIcon }
+/**
+ * A value a moment names: as it's called now, with its icon and Chinese name now (a removed one: its name then, the heart
+ * and no Chinese name).
+ */
+export interface MomentValue { name: string; icon: CoreValueIcon; nameZh: string | null }
 
 export interface Moment {
   id: string;
@@ -138,14 +143,17 @@ export interface Moment {
 
 /** One row per grant that carried a value, newest first, naming its values as they're called now (BR-PTS-184, 193). */
 export function momentsOf(rows: GrantRow[], company: CoreValue[]): Moment[] {
-  const nameNow = new Map(company.map(v => [v.id, v.name]));
+  const valueNow = new Map(company.map(v => [v.id, v]));
   return rows
     .map(row => ({ row, values: valuesOn(row) }))
     .filter(({ values }) => values.length > 0)
     .sort((a, b) => stamp(b.row).localeCompare(stamp(a.row)))
     .map(({ row, values }) => ({
       id: row.id, date: row.date, at: new Date(row.createdAt).toISOString(), rule: row.label,
-      values: withIcons(values, company).map(v => ({ name: nameNow.get(v.id) ?? v.name, icon: v.icon })),
+      values: withIcons(values, company).map(v => {
+        const now = valueNow.get(v.id);
+        return { name: now?.name ?? v.name, icon: v.icon, nameZh: now?.nameZh ?? null };
+      }),
       suggestedByName: row.suggestedByName, selfRequested: row.selfRequested,
     }));
 }

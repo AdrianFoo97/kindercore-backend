@@ -6320,6 +6320,7 @@ export const ARCHITECTURE: Architecture = {
         "branches.logic",
         "branches.service",
         "checklist.logic",
+        "companyProfile.logic",
         "coreValues.logic",
         "coreValues.service",
         "growMyPay.logic",
@@ -6755,6 +6756,12 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "checklist.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "companyProfile.logic",
       "services": [],
       "controllers": [],
       "tables": []

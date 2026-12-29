@@ -71,11 +71,13 @@ describe('Core values — who may change them', () => {
 
 describe('Core values — an admin’s save', () => {
   it('renames and moves a value without changing its id, adds one with an id of its own, and sends back what was stored (BR-PTS-156)', async () => {
-    const r = await put({ values: [{ id: 'cv-2', name: ' Care ' }, { id: 'cv-1', name: 'Integrity' }, { name: 'Love' }], before: STORED });
+    const r = await put({ values: [{ id: 'cv-2', name: ' Care ' }, { id: 'cv-1', name: 'Integrity' }, { name: 'Love', icon: 'dove' }], before: STORED });
     expect(r.status).toBe(200);
-    // Each value is stored with its icon from now on — the heart for these, saved before icons, and for the new one (ADR 0056).
+    // Each value is stored with its icon from now on — the heart for these, saved before icons (ADR 0056); a new one brings
+    // its own (ADR 0070). No Chinese name was given, so none is stored.
     expect(r.body).toEqual({ key: KEY, value: [
-      { id: 'cv-2', name: 'Care', icon: 'heart' }, { ...INTEGRITY, icon: 'heart' }, { id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Love', icon: 'heart' },
+      { id: 'cv-2', name: 'Care', icon: 'heart', nameZh: null }, { ...INTEGRITY, icon: 'heart', nameZh: null },
+      { id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'Love', icon: 'dove', nameZh: null },
     ] });
     expect((await row()).value).toEqual(r.body.value);
     // Saved again on the list it sent back: one value removed.
@@ -85,14 +87,14 @@ describe('Core values — an admin’s save', () => {
 
   it('saves the first core values of a school that never had any', async () => {
     await resetTables(systemSettings);
-    const r = await put({ values: [{ name: 'Integrity' }], before: [] });
-    expect([r.status, r.body.value]).toEqual([200, [{ id: expect.any(String), name: 'Integrity', icon: 'heart' }]]);
+    const r = await put({ values: [{ name: 'Integrity', icon: 'scales' }], before: [] });
+    expect([r.status, r.body.value]).toEqual([200, [{ id: expect.any(String), name: 'Integrity', icon: 'scales', nameZh: null }]]);
     expect((await row()).value).toEqual(r.body.value);
   });
 
   it('refuses a save made on an older list, with an unknown id or with an id twice (409) — and stores nothing (BR-PTS-162)', async () => {
     for (const [what, body] of Object.entries({
-      'an older name': { values: [{ name: 'Love' }], before: [INTEGRITY, { id: 'cv-2', name: 'Care' }] },
+      'an older name': { values: [{ name: 'Love', icon: 'dove' }], before: [INTEGRITY, { id: 'cv-2', name: 'Care' }] },
       'an older order': { values: STORED, before: [KINDNESS, INTEGRITY] },
       'a value added since': { values: [INTEGRITY], before: [INTEGRITY] },
       'an unknown id': { values: [...STORED, { id: 'cv-9', name: 'Love' }], before: STORED },
@@ -138,20 +140,20 @@ describe('Core values — an admin’s save', () => {
   it('never replaces a stored value that isn’t a list: the save is refused (409)', async () => {
     const odd = { note: 'typed in by hand' };
     await storeRaw(odd);
-    const r = await put({ values: [{ name: 'Integrity' }], before: [] });
+    const r = await put({ values: [{ name: 'Integrity', icon: 'scales' }], before: [] });
     expect([r.status, r.body]).toEqual([409, OUT_OF_DATE]);
     await expectUntouched('the odd value', odd);
   });
 
   it('gives plain names left by an older version their ids when a save finds them, and refuses that save (409) so the page reloads them', async () => {
     await storeRaw(['Integrity', 'Kindness']);
-    const r = await put({ values: [{ name: 'Love' }], before: [] });
+    const r = await put({ values: [{ name: 'Love', icon: 'dove' }], before: [] });
     expect([r.status, r.body]).toEqual([409, OUT_OF_DATE]);
     const now = (await row()).value as { id: string; name: string }[];
     expect(now).toEqual([{ id: expect.any(String), name: 'Integrity' }, { id: expect.any(String), name: 'Kindness' }]);
     expect(now[0].id).not.toBe(now[1].id);
     // On the reloaded list the same change is taken.
-    expect((await put({ values: [...now, { name: 'Love' }], before: now })).status).toBe(200);
+    expect((await put({ values: [...now, { name: 'Love', icon: 'dove' }], before: now })).status).toBe(200);
   });
 });
 
@@ -163,7 +165,7 @@ describe('Core values — each value’s icon', () => {
   it('saves the icon an admin picks for each value, a new value included, and sends it back as stored (AC-PTS-300, 301)', async () => {
     const r = await put({ values: [{ ...INTEGRITY, icon: 'gem' }, KINDNESS, { name: 'Growth', icon: 'seedling' }], before: STORED });
     expect([r.status, r.body.value]).toEqual([200, [
-      { ...INTEGRITY, icon: 'gem' }, { ...KINDNESS, icon: 'heart' }, { id: expect.any(String), name: 'Growth', icon: 'seedling' },
+      { ...INTEGRITY, icon: 'gem', nameZh: null }, { ...KINDNESS, icon: 'heart', nameZh: null }, { id: expect.any(String), name: 'Growth', icon: 'seedling', nameZh: null },
     ]]);
     expect((await row()).value).toEqual(r.body.value);
   });
@@ -184,7 +186,7 @@ describe('Core values — each value’s icon', () => {
     await expectUntouched('after an out-of-date icon', WITH_ICONS);
     // On the list as it is, the same change goes through.
     expect((await put({ values: [{ ...INTEGRITY, icon: 'compass' }, KINDNESS], before: WITH_ICONS })).body.value)
-      .toEqual([{ ...INTEGRITY, icon: 'compass' }, { ...KINDNESS, icon: 'hand-heart' }]);
+      .toEqual([{ ...INTEGRITY, icon: 'compass', nameZh: null }, { ...KINDNESS, icon: 'hand-heart', nameZh: null }]);
   });
 
   it('keeps an icon no longer in the set as stored when the value is saved for a rename, until a real pick replaces it (BR-PTS-278; AC-PTS-310)', async () => {
@@ -193,9 +195,62 @@ describe('Core values — each value’s icon', () => {
     // The screen shows it as the heart, and sends the heart back (or nothing).
     const before = [{ ...INTEGRITY, icon: 'retired-icon' }, { ...KINDNESS, icon: 'heart' }];
     const renamed = await put({ values: [{ id: 'cv-1', name: 'Honesty', icon: 'heart' }, KINDNESS], before });
-    expect([renamed.status, renamed.body.value]).toEqual([200, [{ id: 'cv-1', name: 'Honesty', icon: 'retired-icon' }, { ...KINDNESS, icon: 'heart' }]]);
+    expect([renamed.status, renamed.body.value]).toEqual([200, [{ id: 'cv-1', name: 'Honesty', icon: 'retired-icon', nameZh: null }, { ...KINDNESS, icon: 'heart', nameZh: null }]]);
     const picked = await put({ values: [{ id: 'cv-1', name: 'Honesty', icon: 'gem' }, KINDNESS], before: renamed.body.value });
-    expect(picked.body.value[0]).toEqual({ id: 'cv-1', name: 'Honesty', icon: 'gem' });
+    expect(picked.body.value[0]).toEqual({ id: 'cv-1', name: 'Honesty', icon: 'gem', nameZh: null });
+  });
+});
+
+// A new value needs an icon, and each value may have a Chinese name (ADR 0070; points-rewards.md BR-PTS-282, 283).
+describe('Core values — a new value’s icon and each value’s Chinese name', () => {
+  const ZH = [{ ...INTEGRITY, icon: 'scales', nameZh: '诚信' }, { ...KINDNESS, icon: 'hand-heart', nameZh: '仁爱' }];
+
+  it('refuses a new value with no icon chosen — “Choose an icon.” — and stores nothing, while a value already in the list still saves without one (AC-PTS-321)', async () => {
+    for (const added of [{ name: 'Teamwork' }, { name: 'Teamwork', nameZh: '团队' }]) {
+      const r = await put({ values: [...STORED, added], before: STORED });
+      expect([r.status, r.body], JSON.stringify(added)).toEqual([400, { message: 'Choose an icon.' }]);
+    }
+    await expectUntouched('after a new value with no icon');
+    const renamed = await put({ values: [{ id: 'cv-1', name: 'Honesty' }, KINDNESS], before: STORED });
+    expect([renamed.status, renamed.body.value[0]]).toEqual([200, { id: 'cv-1', name: 'Honesty', icon: 'heart', nameZh: null }]);
+  });
+
+  it('stores a Chinese name trimmed, keeps it when a save leaves it out, clears it when sent blank or empty, and shows it to staff', async () => {
+    const r = await put({ values: [{ ...INTEGRITY, nameZh: '  诚信 ' }, KINDNESS], before: STORED });
+    expect([r.status, r.body.value.map((v: { nameZh: unknown }) => v.nameZh)]).toEqual([200, ['诚信', null]]);
+    expect((await others.teacher.call('GET', '/api/settings')).body[KEY][0]).toEqual({ ...INTEGRITY, icon: 'heart', nameZh: '诚信' });
+    const kept = await put({ values: [{ id: 'cv-1', name: 'Integrity' }, KINDNESS], before: r.body.value });
+    expect(kept.body.value[0].nameZh).toBe('诚信');
+    for (const blank of ['   ', '', null]) {
+      await storeRaw(ZH);
+      const cleared = await put({ values: [{ ...ZH[0], nameZh: blank }, ZH[1]], before: ZH });
+      expect([cleared.status, cleared.body.value.map((v: { nameZh: unknown }) => v.nameZh)], String(blank)).toEqual([200, [null, '仁爱']]);
+    }
+  });
+
+  it('refuses a Chinese name another value has, compared as English names are — one kept from before included — and one over 191 characters, with the reason, storing nothing (AC-PTS-322)', async () => {
+    await storeRaw(ZH);
+    for (const [what, values, message] of [
+      ['a second value', [ZH[0], { ...ZH[1], nameZh: ' 诚信' }], '诚信 is already a core value.'],
+      ['a new value against a kept one', [{ id: 'cv-1', name: 'Integrity' }, ZH[1], { name: 'Love', icon: 'dove', nameZh: '仁爱' }], '仁爱 is already a core value.'],
+      ['letters, other capitals', [{ ...ZH[0], nameZh: 'Ren Ai' }, { ...ZH[1], nameZh: 'ren  AI' }], 'ren  AI is already a core value.'],
+      ['192 characters', [{ ...ZH[0], nameZh: '诚'.repeat(192) }, ZH[1]], 'Keep each Chinese name under 192 characters.'],
+    ] as const) {
+      const r = await put({ values, before: ZH });
+      expect([r.status, r.body], what).toEqual([400, { message }]);
+      await expectUntouched(what, ZH);
+    }
+    const longest = await put({ values: [{ ...ZH[0], nameZh: '诚'.repeat(191) }, ZH[1]], before: ZH });
+    expect(longest.status).toBe(200);
+  });
+
+  it('refuses a save made on a list whose Chinese names changed since, even when only a Chinese name changed (409) — and stores nothing', async () => {
+    await storeRaw(ZH);
+    for (const before of [[ZH[0], { ...ZH[1], nameZh: null }], [ZH[0], { ...ZH[1], nameZh: '慈爱' }], [ZH[0], KINDNESS]]) {
+      const r = await put({ values: [ZH[0], { ...ZH[1], name: 'Care' }], before });
+      expect([r.status, r.body], JSON.stringify(before[1])).toEqual([409, OUT_OF_DATE]);
+      await expectUntouched(JSON.stringify(before[1]), ZH);
+    }
   });
 });
 

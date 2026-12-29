@@ -19,6 +19,9 @@ different: one current icon everywhere, past grants included (BR-PTS-276).
   Font Awesome icon and label. A parity test pins the two key lists, in order, as `requestForm.ts` is pinned (0054).
   The keys are the designer's 20. *Open on 2026-12-23:* BR-PTS-271 and AC-PTS-305 still list 24 different icons (with star,
   award ribbon, shield and double tick, which the designer rules out); the business analyst aligns them.
+  - *Amended by 0070 (2026-12-29):* a new value must send an icon (400 without one). The heart stays only for stored
+    values with none. The lookup by id also gives the value's optional Chinese name (`nameZh`), never kept on a grant.
+    On a grant it shows only while the grant's stored name equals the value's current name.
   - *Amended 2026-12-28 (user approved):* the set grows from 20 to 62 keys. It grows only by adding keys to both lists:
     frontend `constants/coreValueIcons.ts` and backend `CORE_VALUE_ICONS` in `services/coreValues.logic.ts`. The two
     lists are in the same order and kept equal by `src/tests/unit/coreValueIcons.parity.test.ts`. **An existing key is

@@ -258,7 +258,7 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2']);
       for (const r of rules) {
         expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual(STAFF_RULE);
-        expect(r.coreValues, `${name} ${r.id}`).toEqual([{ ...INTEGRITY, icon: 'heart' }]); // with its icon (ADR 0056)
+        expect(r.coreValues, `${name} ${r.id}`).toEqual([{ ...INTEGRITY, icon: 'heart', nameZh: null }]); // with its icon (ADR 0056), and no Chinese name (ADR 0070)
       }
       const rewards = (await who[name].call('GET', '/api/points/rewards')).body as Row[];
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch']);

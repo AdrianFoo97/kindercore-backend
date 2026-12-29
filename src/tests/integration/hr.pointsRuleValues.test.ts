@@ -13,10 +13,10 @@ import { NOW, emptyPointsSettings, startPointsSettings, type People } from './po
 
 const KEY = 'company_core_values';
 const PUT = `/api/settings/${KEY}`;
-// Each with the icon an admin chose for it (ADR 0056), which every reply carries with the value.
-const INTEGRITY = { id: 'cv-1', name: 'Integrity', icon: 'gem' };
-const KINDNESS = { id: 'cv-2', name: 'Kindness', icon: 'hand-heart' };
-const LOVE = { id: 'cv-3', name: 'Love', icon: 'heart' };
+// Each with the icon an admin chose for it (ADR 0056) and no Chinese name (ADR 0070), which every reply carries with the value.
+const INTEGRITY = { id: 'cv-1', name: 'Integrity', icon: 'gem', nameZh: null };
+const KINDNESS = { id: 'cv-2', name: 'Kindness', icon: 'hand-heart', nameZh: null };
+const LOVE = { id: 'cv-3', name: 'Love', icon: 'heart', nameZh: null };
 const STORED = [INTEGRITY, KINDNESS, LOVE];
 const GONE_MESSAGE = 'A core value you chose was removed. Choose again. Nothing was saved.';
 const NEW = { icon: 'star', label: 'Helped a colleague', amount: 20 };
@@ -116,7 +116,7 @@ describe('Earning rules — a chosen core value that was removed meanwhile (BR-P
 describe('Earning rules — when an admin changes the core values', () => {
   it('shows a renamed and moved value under its new name and place on every rule linked to it, for HR and for staff (AC-PTS-175)', async () => {
     // Renamed with its icon kept: the save sends none for it.
-    const care = { id: 'cv-2', name: 'Care' };
+    const care = { id: 'cv-2', name: 'Care', nameZh: null };
     expect((await saveValues([care, INTEGRITY, LOVE])).status).toBe(200);
     expect(await valuesOf('rule-both')).toEqual([{ ...care, icon: 'hand-heart' }, INTEGRITY]);
     const staff = (await who.mia.call('GET', '/api/points/rules')).body as { id: string; coreValues: unknown }[];
@@ -166,10 +166,10 @@ describe('Earning rules — when an admin changes the core values', () => {
   });
 
   it('treats a removed name added again as a new value no rule is linked to (BR-PTS-157)', async () => {
-    const r = await saveValues([INTEGRITY, LOVE, { name: 'Kindness' }], ['cv-2']);
+    const r = await saveValues([INTEGRITY, LOVE, { name: 'Kindness', icon: 'heart' }], ['cv-2']);
     expect(r.status).toBe(200);
     // A new value, so the heart, not the old one's icon.
-    expect(r.body.value[2]).toEqual({ id: expect.not.stringMatching(/^cv-2$/), name: 'Kindness', icon: 'heart' });
+    expect(r.body.value[2]).toEqual({ id: expect.not.stringMatching(/^cv-2$/), name: 'Kindness', icon: 'heart', nameZh: null });
     expect(await valuesOf('rule-kind')).toEqual([]);
   });
 

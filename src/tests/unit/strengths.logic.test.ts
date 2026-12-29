@@ -85,8 +85,8 @@ describe('My strengths — moments', () => {
     ];
     const moments = momentsOf(rows, COMPANY);
     expect(moments.map(m => [m.date, m.rule, m.values, m.suggestedByName])).toEqual([
-      ['2026-12-05', 'Ran a workshop', [{ name: 'Growth', icon: 'seedling' }, { name: 'Teamwork', icon: 'people' }], 'Ali'],
-      ['2026-12-01', 'Calmed a child', [{ name: 'Care', icon: 'hand-heart' }], null],
+      ['2026-12-05', 'Ran a workshop', [{ name: 'Growth', icon: 'seedling', nameZh: null }, { name: 'Teamwork', icon: 'people', nameZh: null }], 'Ali'],
+      ['2026-12-01', 'Calmed a child', [{ name: 'Care', icon: 'hand-heart', nameZh: null }], null],
     ]);
     expect(Object.keys(moments[0]).sort()).toEqual(['at', 'date', 'id', 'rule', 'selfRequested', 'suggestedByName', 'values']);
   });
@@ -104,7 +104,7 @@ describe('My strengths — moments', () => {
 
   it('names a removed value as it was on the grant, with the heart (AC-PTS-308)', () => {
     const rows = [grant('2026-12-01', [{ id: 'v-gone', name: 'Kindness' }])];
-    expect(momentsOf(rows, COMPANY)[0].values).toEqual([{ name: 'Kindness', icon: 'heart' }]);
+    expect(momentsOf(rows, COMPANY)[0].values).toEqual([{ name: 'Kindness', icon: 'heart', nameZh: null }]);
   });
 
   it('counts only an earned grant that carried a core value as a moment', () => {
@@ -133,5 +133,26 @@ describe('My strengths — nominating themselves (ADR 0055; Q43 b)', () => {
       grant('2026-12-01', [CARE], { createdByUserId: 'u-hr', suggestedByUserId: 'u-colleague' }),
     ];
     expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 3]]);
+  });
+});
+
+describe('My strengths — Chinese names (ADR 0070; BR-PTS-282)', () => {
+  const CARE_ZH = { ...CARE, nameZh: '关怀' };
+  const ZH_COMPANY = [CARE_ZH, GROW, TEAM];
+
+  it('gives each strength the value’s Chinese name today, and none to a value with no Chinese name or one no longer in the list', () => {
+    const rows = [
+      grant('2026-12-01', [CARE, GROW, { id: 'v-gone', name: 'Kindness' }], { createdByUserId: 'u-a' }),
+      grant('2026-12-02', [CARE], { createdByUserId: 'u-a' }),
+    ];
+    expect(strengthsOf(rows, ZH_COMPANY).map(s => [s.name, s.nameZh])).toEqual([['Care', '关怀'], ['Growth', null], ['Kindness', null]]);
+  });
+
+  it('names a moment’s value with today’s name and today’s Chinese name — never the old English with the new Chinese', () => {
+    const rows = [grant('2026-12-01', [{ id: 'v-care', name: 'Caring' }, { id: 'v-gone', name: 'Kindness' }])];
+    expect(momentsOf(rows, ZH_COMPANY)[0].values).toEqual([
+      { name: 'Care', icon: 'hand-heart', nameZh: '关怀' },
+      { name: 'Kindness', icon: 'heart', nameZh: null },
+    ]);
   });
 });

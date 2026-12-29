@@ -31,18 +31,25 @@ export const iconOf = (key: unknown): CoreValueIcon => (isCoreValueIcon(key) ? k
  * A value as stored. `icon` is the key as saved: kept even once it's no longer in the set, as nothing changes it by itself
  * (BR-PTS-278) — show it through `iconOf`. A value saved before icons existed reads as the heart.
  */
-export interface CoreValue { id: string; name: string; icon: string }
+export interface CoreValue {
+  id: string; name: string; icon: string;
+  /** The Chinese name, shown under the English (ADR 0070); null or left out = none (coreValuesOf always fills it). */
+  nameZh?: string | null;
+}
 /** What a grant keeps of its values: the name as it was given (BR-PTS-159), never the icon (BR-PTS-276). */
 export type GrantValue = Pick<CoreValue, 'id' | 'name'>;
-/** A value as a reply sends it: its icon always one of the set. */
-export interface ShownValue extends GrantValue { icon: CoreValueIcon }
+/**
+ * A value as a reply sends it: its icon always one of the set, and its Chinese name — on a grant only while the name it
+ * was given in is still the value's name (BR-PTS-285), so an old English name is never paired with a new Chinese one.
+ */
+export interface ShownValue extends GrantValue { icon: CoreValueIcon; nameZh: string | null }
 
 export const CORE_VALUES_SETTING = 'company_core_values';
 export const MAX_CORE_VALUE_NAME = 191;
 /** The refusal when a save sends an icon that isn't in the set (BR-PTS-271). */
 export const CORE_VALUE_ICON_PROBLEM = 'Choose each core value’s icon from the list.';
 
-type StoredValue = GrantValue & { icon?: unknown };
+type StoredValue = GrantValue & { icon?: unknown; nameZh?: unknown };
 const isCoreValue = (v: unknown): v is StoredValue => {
   const { id, name } = (v ?? {}) as Partial<CoreValue>;
   return typeof id === 'string' && id !== '' && typeof name === 'string';
@@ -61,18 +68,26 @@ export function withCoreValueIds(raw: unknown, newId: () => string): StoredValue
 
 /** The stored core values, in the company's order, each with its icon key. Any still without an id (the start-up step failed) are left out. */
 export const coreValuesOf = (raw: unknown): CoreValue[] => storedList(raw).filter(isCoreValue)
-  .map(({ id, name, icon }) => ({ id, name, icon: typeof icon === 'string' && icon ? icon : DEFAULT_CORE_VALUE_ICON }));
+  .map(({ id, name, icon, nameZh }) => ({
+    id, name, icon: typeof icon === 'string' && icon ? icon : DEFAULT_CORE_VALUE_ICON,
+    nameZh: typeof nameZh === 'string' && nameZh.trim() ? nameZh : null,
+  }));
 
 /** The values a grant carries as stored (a list of {id, name}, or its text on MariaDB); anything unreadable is left out. */
 export const grantValuesOf = (raw: unknown): GrantValue[] => storedList(raw).filter(isCoreValue).map(({ id, name }) => ({ id, name }));
 
 /**
- * The one look-up of a value's icon by id, from today's list (ADR 0056): each value gets its icon now; one no longer in the
- * list gets the heart (BR-PTS-276).
+ * The one look-up of a value's icon and Chinese name by id, from today's list (ADR 0056, 0070): each value gets its icon
+ * now; one no longer in the list gets the heart (BR-PTS-276) and no Chinese name. A value carrying a `name` (a grant's,
+ * as it was given) gets the Chinese name only while that is still the value's name (BR-PTS-285).
  */
-export function withIcons<T extends { id: string }>(values: T[], company: CoreValue[]): (T & { icon: CoreValueIcon })[] {
-  const iconNow = new Map(company.map(v => [v.id, v.icon]));
-  return values.map(v => ({ ...v, icon: iconOf(iconNow.get(v.id)) }));
+export function withIcons<T extends { id: string; name?: string }>(values: T[], company: CoreValue[]): (T & { icon: CoreValueIcon; nameZh: string | null })[] {
+  const now = new Map(company.map(v => [v.id, v]));
+  return values.map(v => {
+    const current = now.get(v.id);
+    const sameName = !!current && (v.name === undefined || v.name === current.name);
+    return { ...v, icon: iconOf(current?.icon), nameZh: sameName ? current!.nameZh ?? null : null };
+  });
 }
 
 /** A grant's stored values (`PointsTransaction.coreValues`) as a reply sends them: each with its icon now; none stays null. */
@@ -102,10 +117,30 @@ export function coreValueNamesProblem(names: string[]): string | null {
   return null;
 }
 
-/** A value as the screen sends it to be saved: no id is a new one; `icon` already checked against the set. */
-export interface SentValue { id?: string; name: string; icon?: CoreValueIcon }
-/** A value as the screen loaded it: no icon is how a value saved before icons reads (the heart). */
-export interface BeforeValue { id: string; name: string; icon?: string }
+/**
+ * A value as the screen sends it to be saved: no id is a new one, which must bring its icon (ADR 0070); `icon` already
+ * checked against the set. `nameZh` left out keeps the stored Chinese name; null or blank clears it.
+ */
+export interface SentValue { id?: string; name: string; icon?: CoreValueIcon; nameZh?: string | null }
+/** A value as the screen loaded it: no icon is how a value saved before icons reads (the heart); no `nameZh`, none. */
+export interface BeforeValue { id: string; name: string; icon?: string; nameZh?: string | null }
+
+/** A new value needs its icon chosen — none is picked for it (ADR 0070). Values saved before still read as the heart. */
+export const newValueIconProblem = (values: SentValue[]): string | null =>
+  (values.some(v => v.id === undefined && v.icon === undefined) ? 'Choose an icon.' : null);
+
+/** Why these Chinese names can't be saved, or null: each under the same limit as the English, and no two alike (compared as the English are). */
+export function coreValueZhNamesProblem(values: Pick<CoreValue, 'nameZh'>[]): string | null {
+  const seen = new Set<string>();
+  for (const zh of values.map(v => v.nameZh?.trim() ?? '').filter(Boolean)) {
+    if (zh.length > MAX_CORE_VALUE_NAME) return `Keep each Chinese name under ${MAX_CORE_VALUE_NAME + 1} characters.`;
+    if (seen.has(nameKey(zh))) return `${zh} is already a core value.`;
+    seen.add(nameKey(zh));
+  }
+  return null;
+}
+
+const zhOrNull = (v: string | null | undefined): string | null => (v && v.trim() ? v.trim() : null);
 
 /**
  * The list to store for a save: a known id keeps it (a new name is a rename, a new icon a new look), no id is a new value.
@@ -114,17 +149,24 @@ export interface BeforeValue { id: string; name: string; icon?: string }
  */
 export function nextCoreValues(stored: CoreValue[], before: BeforeValue[], values: SentValue[], newId: () => string): CoreValue[] | null {
   const unchanged = stored.length === before.length && stored.every((v, i) =>
-    v.id === before[i].id && v.name === before[i].name && v.icon === (before[i].icon ?? DEFAULT_CORE_VALUE_ICON));
+    v.id === before[i].id && v.name === before[i].name && v.icon === (before[i].icon ?? DEFAULT_CORE_VALUE_ICON)
+    && (v.nameZh ?? null) === zhOrNull(before[i].nameZh));
   if (!unchanged) return null;
-  const iconOfKnown = new Map(stored.map(v => [v.id, v.icon]));
+  const known = new Map(stored.map(v => [v.id, v]));
   const next: CoreValue[] = [];
-  for (const { id, name, icon } of values) {
-    const own = id === undefined ? DEFAULT_CORE_VALUE_ICON : iconOfKnown.get(id);
+  for (const { id, name, icon, nameZh } of values) {
+    // A new value brings its icon (newValueIconProblem refuses one without, before this runs).
+    const was = id === undefined ? { icon: icon ?? DEFAULT_CORE_VALUE_ICON, nameZh: null } : known.get(id);
     // Each known id once: a repeated one would give two values the same links.
-    if (own === undefined) return null;
-    if (id !== undefined) iconOfKnown.delete(id);
-    // Sent back as it shows (or not sent): untouched, so a key since taken out of the set stays stored (BR-PTS-278).
-    next.push({ id: id ?? newId(), name: name.trim(), icon: icon === undefined || icon === iconOf(own) ? own : icon });
+    if (was === undefined) return null;
+    if (id !== undefined) known.delete(id);
+    const own = was.icon;
+    next.push({
+      id: id ?? newId(), name: name.trim(),
+      // Sent back as it shows (or not sent): untouched, so a key since taken out of the set stays stored (BR-PTS-278).
+      icon: icon === undefined || icon === iconOf(own) ? own : icon,
+      nameZh: nameZh === undefined ? was.nameZh ?? null : zhOrNull(nameZh),
+    });
   }
   return next;
 }
@@ -132,7 +174,7 @@ export function nextCoreValues(stored: CoreValue[], before: BeforeValue[], value
 /** The values a rule is linked to, in the company's order, each with its icon; a link to a value not in the list is left out. */
 export function linkedCoreValues(values: CoreValue[], ids: unknown): ShownValue[] {
   const linked = new Set(parseList(ids));
-  return values.filter(v => linked.has(v.id)).map(v => ({ id: v.id, name: v.name, icon: iconOf(v.icon) }));
+  return values.filter(v => linked.has(v.id)).map(v => ({ id: v.id, name: v.name, icon: iconOf(v.icon), nameZh: v.nameZh ?? null }));
 }
 
 export interface RuleLinks { id: string; coreValueIds: unknown }

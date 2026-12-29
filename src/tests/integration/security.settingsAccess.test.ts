@@ -60,6 +60,13 @@ describe('Settings — each area changes only its own settings', () => {
     expect((await save('teacher', 'appointment_duration_minutes', 45)).status).toBe(403);
   });
 
+  it('refuses the vision with its Chinese text and the missions in their new shape from everyone who isn’t an admin (AC-CO-1)', async () => {
+    for (const who of Object.keys(ROLES)) {
+      expect((await save(who, 'company_vision', { text: 'Mine', zh: '我的' })).status, who).toBe(403);
+      expect((await save(who, 'company_missions', [{ text: 'Mine', title: 'Me', icon: 'people' }])).status, who).toBe(403);
+    }
+  });
+
   it('lets each area change its own catalogs: Marketing the programmes, HR the career missions, Finance the cost groups', async () => {
     expect((await as.marketing.call('PUT', '/api/packages/programmes', { programmes: [] })).status).not.toBe(403);
     expect((await as.hrm.call('POST', '/api/career-missions', {})).status).not.toBe(403);

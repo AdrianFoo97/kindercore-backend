@@ -101,7 +101,7 @@ describe('Colleagues’ requests — who sees which (BR-PTS-205)', () => {
     expect(await list(siti)).toEqual([{
       id: first, colleague: { teacherId: 't-ai', name: 'Nurul Aisyah', position: 'Teacher' }, requesterName: 'Mei Ling',
       ruleId: 'rule-love', ruleLabel: 'Love children', note: NOTE, createdAt: expect.any(String),
-      rule: { amount: 20, active: true, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart' }] },
+      rule: { amount: 20, active: true, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart', nameZh: null }] },
       othersWaiting: 0, self: false, approvedThisYear: { toThem: 0, fromThem: 0 }, ordinal: 1, sentMonth: thisMonth(), canDecide: true, why: null,
       // No files sent with it; only whole-school HR may take one down.
       files: [], canRemoveFiles: false,

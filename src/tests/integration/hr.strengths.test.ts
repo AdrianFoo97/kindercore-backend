@@ -103,11 +103,21 @@ describe('The Leaderboard’s “Known for” badge (BR-PTS-196 to 198)', () => 
     const r = await who.mia.call('GET', '/api/teachers/t-member/points/standings');
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     const byId = Object.fromEntries((r.body.rows as { teacherId: string; knownFor: { name: string; icon: string } | null }[]).map(p => [p.teacherId, p.knownFor]));
-    // The value's name and its icon (ADR 0056).
-    expect(byId['t-member']).toEqual({ name: 'Care', icon: 'heart' });
+    // The value's name, its icon (ADR 0056) and its Chinese name — none here (ADR 0070).
+    expect(byId['t-member']).toEqual({ name: 'Care', icon: 'heart', nameZh: null });
     expect(byId['t-lead']).toBeNull();
     expect('t-hana' in byId).toBe(true);
     expect(byId['t-hana']).toBeNull();
-    if (r.body.me) expect(r.body.me.knownFor).toEqual({ name: 'Care', icon: 'heart' });
+    if (r.body.me) expect(r.body.me.knownFor).toEqual({ name: 'Care', icon: 'heart', nameZh: null });
+  });
+
+  it('gives the badge, My strengths and the moments the value’s Chinese name as it is today (ADR 0070; BR-PTS-282)', async () => {
+    await db.update(systemSettings).set({ value: [{ ...CARE, icon: 'hand-heart', nameZh: '关怀' }, GROW] as never }).where(eq(systemSettings.key, 'company_core_values'));
+    const board = await who.mia.call('GET', '/api/teachers/t-member/points/standings');
+    const mine = (board.body.rows as { teacherId: string; knownFor: unknown }[]).find(p => p.teacherId === 't-member');
+    expect(mine?.knownFor).toEqual({ name: 'Care', icon: 'hand-heart', nameZh: '关怀' });
+    const mineNow = (await strengths('t-member')).body;
+    expect([mineNow.top.nameZh, mineNow.values.map((v: { nameZh: unknown }) => v.nameZh)]).toEqual(['关怀', ['关怀', null]]);
+    expect((await moments('t-member')).body[0].values).toEqual([{ name: 'Care', icon: 'hand-heart', nameZh: '关怀' }]);
   });
 });

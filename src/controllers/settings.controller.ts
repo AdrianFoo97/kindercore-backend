@@ -15,8 +15,13 @@ import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolN
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
-import { CORE_VALUE_ICONS, CORE_VALUE_ICON_PROBLEM, CORE_VALUES_SETTING, coreValueNamesProblem } from '../services/coreValues.logic.js';
+import {
+  CORE_VALUE_ICONS, CORE_VALUE_ICON_PROBLEM, CORE_VALUES_SETTING, coreValueNamesProblem, newValueIconProblem,
+} from '../services/coreValues.logic.js';
 import { saveCoreValues } from '../services/coreValues.service.js';
+import {
+  COMPANY_MISSIONS_SETTING, COMPANY_VISION_SETTING, missionsProblem, storedMissions, storedVision, visionProblem,
+} from '../services/companyProfile.logic.js';
 import { STAFF_ONBOARDING_SETTING } from '../services/staffOnboarding.service.js';
 import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
 import { MEDICAL_CLAIM_LIMIT_SETTING } from '../services/medicalClaims.logic.js';
@@ -24,7 +29,10 @@ import { GROW_MY_PAY_SETTING } from '../services/growMyPay.logic.js';
 import { ANNUAL_BONUS_MIN_APPRAISAL_SETTING, PROFIT_SHARE_MIN_APPRAISAL_SETTING, minAppraisalProblem } from '../services/poolMath.service.js';
 
 const updateSettingSchema = z.object({
-  value: z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown()))]),
+  // An object only for the company vision ({ text, zh }; ADR 0070) — refused for every other key below.
+  value: z.union([
+    z.string(), z.number(), z.boolean(), z.null(), z.array(z.string()), z.array(z.record(z.string(), z.unknown())), z.record(z.string(), z.unknown()),
+  ]),
 });
 
 // Enforce system-pinned lost reasons at the boundary: they always come first
@@ -99,6 +107,20 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
 
   const now = new Date();
   let val = parsed.data.value as any;
+  if (val !== null && typeof val === 'object' && !Array.isArray(val) && key !== COMPANY_VISION_SETTING) {
+    res.status(400).json({ message: 'Validation error' }); return;
+  }
+  // The company vision and missions (ADR 0070): checked, refused with the reason, stored in the new shape.
+  if (key === COMPANY_VISION_SETTING) {
+    const problem = visionProblem(val);
+    if (problem) { res.status(400).json({ message: problem }); return; }
+    val = storedVision(val);
+  }
+  if (key === COMPANY_MISSIONS_SETTING) {
+    const problem = missionsProblem(val);
+    if (problem) { res.status(400).json({ message: problem }); return; }
+    val = storedMissions(val);
+  }
   if (key === 'lost_reasons') {
     val = normalizeLostReasons(val);
   }
@@ -157,14 +179,19 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   res.json({ key, value: val });
 }
 
+/** Room for a name typed long, so the check can say what's wrong instead of zod's words. */
+const LOOSE_NAME = 2000;
+
 const coreValuesSchema = z.object({
   values: z.array(z.object({
     id: z.string().optional(), name: z.string(),
-    /** One of the set (BR-PTS-271); left out keeps the value's own (a new value: the heart). */
+    /** One of the set (BR-PTS-271); left out keeps the value's own. A new value must send one (ADR 0070). */
     icon: z.enum(CORE_VALUE_ICONS, { error: CORE_VALUE_ICON_PROBLEM }).optional(),
+    /** The Chinese name (ADR 0070): left out keeps the stored one; null or blank clears it. Long ones are refused in words. */
+    nameZh: z.string().max(LOOSE_NAME).nullable().optional(),
   })).max(100),
-  /** The list as the screen loaded it, icons included, so a save never undoes someone else's change. */
-  before: z.array(z.object({ id: z.string(), name: z.string(), icon: z.string().max(64).optional() })),
+  /** The list as the screen loaded it, icons and Chinese names included, so a save never undoes someone else's change. */
+  before: z.array(z.object({ id: z.string(), name: z.string(), icon: z.string().max(64).optional(), nameZh: z.string().max(LOOSE_NAME).nullable().optional() })),
   /** Removed values the admin agreed to take off the earning rules that use them. */
   takeOffRules: z.array(z.string()).max(100).optional(),
 });
@@ -181,9 +208,10 @@ export async function putCoreValues(req: Request, res: Response): Promise<void> 
     res.status(400).json({ message: iconRefused ? CORE_VALUE_ICON_PROBLEM : 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const problem = coreValueNamesProblem(parsed.data.values.map(v => v.name));
+  const problem = coreValueNamesProblem(parsed.data.values.map(v => v.name)) ?? newValueIconProblem(parsed.data.values);
   if (problem) { res.status(400).json({ message: problem }); return; }
   const result = await saveCoreValues(parsed.data);
+  if ('problem' in result) { res.status(400).json({ message: result.problem }); return; }
   if ('inUse' in result) {
     const names = result.inUse.map(v => `“${v.name}”`).join(', ');
     res.status(409).json({ code: 'CORE_VALUES_IN_USE', inUse: result.inUse, message: `Earning rules still use ${names}. Nothing was saved.` });

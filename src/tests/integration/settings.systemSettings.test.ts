@@ -88,6 +88,82 @@ describe('Settings — onboarding checklists', () => {
   });
 });
 
+// The company vision and missions (ADR 0070; company-profile.md BR-CO-3 to 6): checked by the general save, refused with
+// the reason, stored in the new shape.
+describe('Settings — the company vision and missions', () => {
+  const stored = async (key: string) => (await db.select().from(systemSettings)).find(r => r.key === key);
+
+  it('saves the vision with its Chinese text, trimmed, a blank Chinese text as none, and an old plain-text vision in the new shape (AC-CO-2)', async () => {
+    const r = await save('company_vision', { text: ' To nurture every child ', zh: ' 培育每一个孩子 ' });
+    expect([r.statusCode, r.body]).toEqual([200, { key: 'company_vision', value: { text: 'To nurture every child', zh: '培育每一个孩子' } }]);
+    expect((await readAll()).company_vision).toEqual({ text: 'To nurture every child', zh: '培育每一个孩子' });
+    await save('company_vision', { text: 'To nurture every child', zh: '  ' });
+    expect((await readAll()).company_vision).toEqual({ text: 'To nurture every child', zh: null });
+    await save('company_vision', 'To nurture');
+    expect((await readAll()).company_vision).toEqual({ text: 'To nurture', zh: null });
+  });
+
+  it('refuses a vision of 1,001 characters in either language, or that isn’t text, with the reason — and keeps the one stored (AC-CO-2)', async () => {
+    await save('company_vision', { text: 'To nurture', zh: null });
+    for (const [value, message] of [
+      [{ text: 'x'.repeat(1001), zh: null }, 'Keep the vision to 1000 characters.'],
+      [{ text: 'To grow', zh: '育'.repeat(1001) }, 'Keep the Chinese vision to 1000 characters.'],
+      [{ text: 5 }, 'Check the vision and try again.'],
+    ] as const) {
+      const r = await save('company_vision', value);
+      expect([r.statusCode, r.body], message).toEqual([400, { message }]);
+    }
+    expect((await stored('company_vision'))?.value).toEqual({ text: 'To nurture', zh: null });
+    expect((await save('company_vision', { text: 'x'.repeat(1000), zh: '育'.repeat(1000) })).statusCode).toBe(200);
+  });
+
+  it('takes an object only for the vision: the same object for the missions, or any other setting, is refused and nothing stored', async () => {
+    for (const key of ['company_missions', 'epf_rate_below', 'whatsapp_template']) {
+      const r = await save(key, { text: 'To nurture', zh: null });
+      expect([r.statusCode, r.body.message], key).toEqual([400, 'Validation error']);
+    }
+    expect(await db.select().from(systemSettings)).toEqual([]);
+  });
+
+  it('saves missions with a title, an icon and Chinese text, trimmed and blank extras as none, keeping their order — and an old list of plain text in the new shape (AC-CO-3)', async () => {
+    const r = await save('company_missions', [
+      { text: ' Grow as teachers ', zh: ' 成长 ', title: ' Teachers ', icon: 'people' },
+      { text: 'Partner with families' },
+      { text: 'Every child', zh: '', title: '  ', icon: null },
+    ]);
+    const expected = [
+      { text: 'Grow as teachers', zh: '成长', title: 'Teachers', icon: 'people' },
+      { text: 'Partner with families', zh: null, title: null, icon: null },
+      { text: 'Every child', zh: null, title: null, icon: null },
+    ];
+    expect([r.statusCode, r.body.value]).toEqual([200, expected]);
+    expect((await readAll()).company_missions).toEqual(expected);
+    const old = await save('company_missions', [' Teach with care ', 'Partner with families']);
+    expect(old.body.value).toEqual([
+      { text: 'Teach with care', zh: null, title: null, icon: null }, { text: 'Partner with families', zh: null, title: null, icon: null },
+    ]);
+  });
+
+  it('refuses an 11th mission, an empty one, one over a limit or with an icon outside the set, with the reason — and keeps the ones stored (AC-CO-4)', async () => {
+    await save('company_missions', ['Teach with care']);
+    const before = (await stored('company_missions'))?.value;
+    for (const [value, message] of [
+      [Array.from({ length: 11 }, (_, i) => `Mission ${i + 1}`), 'Up to 10 missions.'],
+      [[{ text: 'Teach' }, { text: '  ', title: 'Families' }], 'Enter mission 2, or remove it.'],
+      [[{ text: 'x'.repeat(501) }], 'Keep mission 1 to 500 characters.'],
+      [[{ text: 'Teach', zh: '教'.repeat(501) }], 'Keep mission 1’s Chinese text to 500 characters.'],
+      [[{ text: 'Teach', title: 't'.repeat(41) }], 'Keep mission 1’s title to 40 characters.'],
+      [[{ text: 'Teach', icon: 'trophy' }], 'Choose each mission’s icon from the list.'],
+    ] as const) {
+      const r = await save('company_missions', value);
+      expect([r.statusCode, r.body], message).toEqual([400, { message }]);
+    }
+    expect((await stored('company_missions'))?.value).toEqual(before);
+    const ten = Array.from({ length: 10 }, () => ({ text: 'x'.repeat(500), zh: '教'.repeat(500), title: 't'.repeat(40), icon: 'children' }));
+    expect((await save('company_missions', ten)).statusCode).toBe(200);
+  });
+});
+
 describe('Settings — lead "lost reasons" list', () => {
   it('always keeps the built-in reasons first, even if an admin removes them', async () => {
     const r = await save('lost_reasons', ['Too far from home']);
