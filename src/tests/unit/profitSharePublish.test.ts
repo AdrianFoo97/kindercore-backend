@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { publishProblem, publishedMonths, toSen, unpublishProblem, type PublicationRow } from '../../services/profitSharePublish.logic.js';
+import {
+  MAX_PUBLISH_AMOUNT, amountProblem, chosenProblem, publishOverrideProblem, publishProblem, publishedMonths, suggestionOf, toSen, unpublishProblem,
+  type PublicationRow,
+} from '../../services/profitSharePublish.logic.js';
 import { publishedPoolProgress } from '../../services/payPools.service.js';
 
 // Profit sharing — publishing a month: the rules on their own (no database).
@@ -47,5 +50,68 @@ describe('Profit sharing — publishing a month', () => {
     expect(publishedPoolProgress(new Map(), team, [0, 1, 2], t1)).toEqual({
       months: p.months.map(m => ({ ...m, hit: false, isForecast: true, published: false })), poolAmount: 0, hitsCount: 0, elapsedCount: 0, eligibility: 'eligible',
     });
+  });
+});
+
+describe('Profit sharing — publishing with a chosen target and amounts (ADR 0069; BR-POOL-34 to 41)', () => {
+  const SUGGESTION = { hit: true, pool: 1500, bonus: 300 };
+
+  it('needs no reason for publishing exactly the suggestion — to the sen — but keeps one given anyway', () => {
+    expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, null)).toBeNull();
+    expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, undefined)).toBeNull();
+    expect(publishOverrideProblem({ hit: true, pool: 1500.001, bonus: 300 }, SUGGESTION, null)).toBe('Enter an amount like 1500.00.');
+    expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, 'Checked with the owner')).toBeNull();
+  });
+
+  it('refuses a different target, pool or bonus without a reason — “Give a reason for the change.” — and takes it with one', () => {
+    const missed = { hit: false, pool: 0, bonus: 0 };
+    for (const [chosen, suggestion] of [
+      [{ hit: true, pool: 1500, bonus: 300 }, missed], // a missed month published as hit
+      [{ ...SUGGESTION, pool: 1400 }, SUGGESTION],
+      [{ ...SUGGESTION, bonus: 300.01 }, SUGGESTION],
+      [missed, SUGGESTION], // a hit month published as missed
+    ] as const) {
+      expect(publishOverrideProblem(chosen, suggestion, null), JSON.stringify(chosen)).toBe('Give a reason for the change.');
+      expect(publishOverrideProblem(chosen, suggestion, '   '), JSON.stringify(chosen)).toBe('Give a reason for the change.');
+      expect(publishOverrideProblem(chosen, suggestion, 'Late invoice counted'), JSON.stringify(chosen)).toBeNull();
+    }
+  });
+
+  it('keeps a reason to 500 characters — 501 is refused, even when the figures match', () => {
+    const changed = { ...SUGGESTION, pool: 1000 };
+    expect(publishOverrideProblem(changed, SUGGESTION, 'x'.repeat(500))).toBeNull();
+    expect(publishOverrideProblem(changed, SUGGESTION, 'x'.repeat(501))).toBe('Keep the reason to 500 characters.');
+    expect(publishOverrideProblem(SUGGESTION, SUGGESTION, 'x'.repeat(501))).toBe('Keep the reason to 500 characters.');
+  });
+
+  it('takes amounts from RM 0 to RM 1,000,000.00 with up to two decimals — refusing negative, three decimals, not a number, and more', () => {
+    for (const ok of [0, 0.01, 1500.5, 1500.25, MAX_PUBLISH_AMOUNT]) expect(amountProblem(ok), String(ok)).toBeNull();
+    for (const bad of [-0.01, -5, 1500.001, Number.NaN, Number.POSITIVE_INFINITY]) expect(amountProblem(bad), String(bad)).toBe('Enter an amount like 1500.00.');
+    expect(amountProblem(MAX_PUBLISH_AMOUNT + 0.01)).toBe('Up to RM 1,000,000.00.');
+    expect(amountProblem(10_000_000)).toBe('Up to RM 1,000,000.00.');
+  });
+
+  it('refuses a missed month with anything in the pool or the bonus — never set to 0 quietly — and checks both amounts', () => {
+    expect(chosenProblem({ hit: false, pool: 0, bonus: 0 })).toBeNull();
+    expect(chosenProblem({ hit: false, pool: 50, bonus: 0 })).toBe('A missed month puts nothing in the pool.');
+    expect(chosenProblem({ hit: false, pool: 0, bonus: 10 })).toBe('A missed month puts nothing in the pool.');
+    expect(chosenProblem({ hit: true, pool: 0, bonus: -1 })).toBe('Enter an amount like 1500.00.');
+    expect(publishOverrideProblem({ hit: false, pool: 50, bonus: 0 }, SUGGESTION, 'Owner said so')).toBe('A missed month puts nothing in the pool.');
+  });
+
+  it('reads an old row’s suggestion as what it published, and a new row’s as stored — marking it changed only when they differ', () => {
+    const base = { year: 2026, month: 3, action: 'PUBLISHED' as const, byName: 'Fiona', createdAt: new Date('2026-05-02'), reason: null };
+    const old: PublicationRow = { ...base, poolAmount: '1200.00', annualBonusAmount: '240.00', hit: true };
+    expect(suggestionOf(old)).toEqual({ hit: true, pool: 1200, bonus: 240 });
+    expect(publishedMonths([old], 2026).get(3)).toMatchObject({ suggested: { hit: true, pool: 1200, bonus: 240 }, overridden: false });
+    const chosen: PublicationRow = {
+      ...base, poolAmount: '1500.00', annualBonusAmount: '300.00', hit: true, reason: 'Late invoice counted',
+      suggestedHit: false, suggestedPoolAmount: '0.00', suggestedAnnualBonusAmount: '0.00',
+    };
+    expect(publishedMonths([chosen], 2026).get(3)).toMatchObject({
+      poolAmount: 1500, hit: true, suggested: { hit: false, pool: 0, bonus: 0 }, overridden: true, reason: 'Late invoice counted',
+    });
+    // A take-back has no suggestion.
+    expect(suggestionOf({ ...base, action: 'UNPUBLISHED', poolAmount: null, annualBonusAmount: null, hit: null })).toBeNull();
   });
 });

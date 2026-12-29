@@ -1,6 +1,8 @@
 # 0007. Pay screens show real money only, worked out on the server
 
-- **Status:** Accepted. One exception proposed: 0031 (the promotion set-aside in My Pay)
+- **Status:** Accepted. One exception proposed: 0031 (the promotion set-aside in My Pay). Amended by 0069 (2026-12-29):
+  Finance may publish a month's pool and bonus different from the server's suggestion, with a reason. Staff still see
+  only the published amounts.
 - **Recorded:** 2026-11-29
 
 ## Context

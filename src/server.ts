@@ -1188,6 +1188,9 @@ async function runMigrations() {
       \`poolAmount\` DECIMAL(12,2) NULL,
       \`annualBonusAmount\` DECIMAL(12,2) NULL,
       \`hit\` TINYINT(1) NULL,
+      \`suggestedHit\` TINYINT(1) NULL,
+      \`suggestedPoolAmount\` DECIMAL(12,2) NULL,
+      \`suggestedAnnualBonusAmount\` DECIMAL(12,2) NULL,
       \`reason\` VARCHAR(500) NULL,
       \`byUserId\` VARCHAR(36) NOT NULL,
       \`byName\` VARCHAR(191) NOT NULL,
@@ -1567,6 +1570,11 @@ async function runMigrations() {
     `ALTER TABLE \`Subject\` ADD COLUMN \`branchId\` VARCHAR(36) NULL`,
     // ProfitSharePublication — publishing a month freezes its annual-bonus contribution too.
     `ALTER TABLE \`ProfitSharePublication\` ADD COLUMN \`annualBonusAmount\` DECIMAL(12,2) NULL AFTER \`poolAmount\``,
+    // ProfitSharePublication — the suggestion shown when it was published, beside what Finance chose (ADR 0069). Each after
+    // the one before, so a database missing all three gets them in this order.
+    `ALTER TABLE \`ProfitSharePublication\` ADD COLUMN \`suggestedHit\` TINYINT(1) NULL AFTER \`hit\``,
+    `ALTER TABLE \`ProfitSharePublication\` ADD COLUMN \`suggestedPoolAmount\` DECIMAL(12,2) NULL AFTER \`suggestedHit\``,
+    `ALTER TABLE \`ProfitSharePublication\` ADD COLUMN \`suggestedAnnualBonusAmount\` DECIMAL(12,2) NULL AFTER \`suggestedPoolAmount\``,
     // User — their own profile photo (StoredImage id). Must come BEFORE displayName, which is placed after it
     // (on a database that had neither, the other order failed: "Unknown column 'photoImageId'").
     `ALTER TABLE \`User\` ADD COLUMN \`photoImageId\` VARCHAR(36) NULL AFTER \`authRoleId\``,

@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { PublishError, publicationOverview, publishMonth, unpublishMonth } from '../services/profitSharePublish.service.js';
-import { MAX_UNPUBLISH_REASON, MONTHS_IN_YEAR } from '../services/profitSharePublish.logic.js';
+import { MAX_REASON, MONTHS_IN_YEAR } from '../services/profitSharePublish.logic.js';
 
 // Analysis → Profit Sharing → publish a month's pool for staff (Finance Manager).
 
@@ -22,19 +22,41 @@ export async function getPublications(req: Request, res: Response): Promise<void
   res.json(await publicationOverview(year));
 }
 
+/** Room for a reason typed long, so the service can say "Keep the reason to 500 characters." instead of zod's words. */
+const LOOSE_REASON = 5000;
+const AMOUNT = 'Enter an amount like 1500.00.';
+const figures = {
+  hit: z.boolean({ error: 'Pick whether the target was hit or missed.' }),
+  pool: z.number({ error: AMOUNT }),
+  bonus: z.number({ error: AMOUNT }),
+};
+/** What Finance chose, and the suggestion their panel showed (`seen`) — checked in the service (ADR 0069). */
+const publishSchema = z.object({
+  ...figures,
+  reason: z.string().max(LOOSE_REASON).nullable().optional(),
+  seen: z.object(figures, { error: 'The page is out of date. Reload it and try again.' }),
+});
+
+/** A refusal from the service: its status, and the code when the suggestion moved. */
+function refuse(res: Response, e: PublishError): void {
+  res.status(e.status).json(e.code ? { code: e.code, message: e.message } : { message: e.message });
+}
+
 export async function postPublish(req: Request, res: Response): Promise<void> {
   const at = monthFrom(req);
   if (!at) { res.status(400).json({ message: 'Pick a valid month.' }); return; }
+  const parsed = publishSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: parsed.error.issues[0]?.message ?? AMOUNT }); return; }
   try {
-    await publishMonth(at.year, at.month, req.user!);
+    await publishMonth(at.year, at.month, parsed.data, req.user!);
   } catch (e) {
-    if (e instanceof PublishError) { res.status(409).json({ message: e.message }); return; }
+    if (e instanceof PublishError) { refuse(res, e); return; }
     throw e;
   }
   res.json(await publicationOverview(at.year));
 }
 
-const unpublishSchema = z.object({ reason: z.string().max(MAX_UNPUBLISH_REASON) });
+const unpublishSchema = z.object({ reason: z.string().max(MAX_REASON) });
 
 export async function postUnpublish(req: Request, res: Response): Promise<void> {
   const at = monthFrom(req);
@@ -44,7 +66,7 @@ export async function postUnpublish(req: Request, res: Response): Promise<void> 
   try {
     await unpublishMonth(at.year, at.month, parsed.data.reason, req.user!);
   } catch (e) {
-    if (e instanceof PublishError) { res.status(409).json({ message: e.message }); return; }
+    if (e instanceof PublishError) { refuse(res, e); return; }
     throw e;
   }
   res.json(await publicationOverview(at.year));

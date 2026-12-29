@@ -911,13 +911,18 @@ export const profitSharePublications = mysqlTable('ProfitSharePublication', {
   /** 0 = January. */
   month: int('month').notNull(),
   action: mysqlEnum('action', ['PUBLISHED', 'UNPUBLISHED']).notNull(),
-  /** The month's profit-sharing pool as worked out when published (RM); null on an unpublish. */
+  /** The month's profit-sharing pool as published (RM): the suggestion, or what Finance chose instead; null on an unpublish. */
   poolAmount: decimal('poolAmount', { precision: 12, scale: 2 }),
   /** The month's annual-bonus contribution, frozen in the same publish (RM); null on an unpublish. */
   annualBonusAmount: decimal('annualBonusAmount', { precision: 12, scale: 2 }),
-  /** Whether the month met the expense target (its pool is RM 0 when it didn't). */
+  /** Whether the month met the expense target, as published (its pool is RM 0 when it didn't). */
   hit: boolean('hit'),
-  /** Why it was taken back — required on an unpublish. */
+  /** The suggestion shown when it was published (ADR 0069): the target result, and the pool and annual-bonus amounts it
+   *  gave for it. Null on an unpublish and on rows from before. The three columns above are what Finance chose. */
+  suggestedHit: boolean('suggestedHit'),
+  suggestedPoolAmount: decimal('suggestedPoolAmount', { precision: 12, scale: 2 }),
+  suggestedAnnualBonusAmount: decimal('suggestedAnnualBonusAmount', { precision: 12, scale: 2 }),
+  /** On an unpublish, why it was taken back (required). On a publish, why Finance changed the suggestion (required when anything differs; kept if given anyway). */
   reason: varchar('reason', { length: 500 }),
   byUserId: varchar('byUserId', { length: 36 }).notNull(),
   byName: varchar('byName', { length: 191 }).notNull(),

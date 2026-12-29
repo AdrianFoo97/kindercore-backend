@@ -3,7 +3,7 @@
 - **Status:** **Built, on the test site since 2026-12-23 (v1.266.1), not in production** (FB-101; checked against the test and production branches 2026-12-24). Agreed 2026-12-23. **Before
   production:** Finance publishes every ended 2026 month (§11). **Switching quarter on the Profit Sharing Pool page (§6.1,
   FB-144): agreed 2026-12-24.** **A minimum average appraisal on the pool pages, display only (§6.2, FB-145; ADR 0066):
-  agreed 2026-12-24, not built.** Q1 has a working answer.
+  agreed 2026-12-24, not built.** **Publishing with a target choice and Finance's own amounts (§6.3): agreed 2026-12-29, not built.** Q1 has a working answer; Q2 to Q5 open.
 - **Owner (business):** Finance (whoever holds "Publish profit sharing"), with the owner / Principal for the payout policy
 - **Last updated:** 2026-12-24
 
@@ -89,7 +89,7 @@ Alternative flows:
 ### UC-POOL-2 Finance publishes a month (as built)
 Actor: holder of "Publish profit sharing". A month can be published only once it has ended. Every active staff account is
 notified, and the notice opens the Profit Sharing Pool page. Finance may take a month back, with a reason. It then stops
-counting on staff screens at once.
+counting on staff screens at once. *Changed 2026-12-29 (§6.3, not built):* Finance picks **Target hit** or **Target missed** and may change the suggested pool and annual-bonus amounts, giving a reason when anything differs from the suggestion.
 
 ## 6. Business rules
 | ID | Rule | Source |
@@ -144,6 +144,22 @@ quarter". Answers: a new minimum average appraisal; "should be able to set iiin 
 | BR-POOL-32 | **Someone HR left out of profit sharing** still sees "Not part of profit sharing" / "Not part of the annual bonus" (BR-POOL-9) instead of the appraisal line. | Default, taken by the main session (2026-12-24) |
 | BR-POOL-33 | **Privacy.** Their average is theirs: sent only in their own pool reply (and to HR with pay access, as BR-POOL-15), never anyone else's. The info sheet (BR-POOL-13) is unchanged. | As BR-POOL-15, 16 |
 
+### 6.3 Publishing: the target, the amounts and a reason (agreed 2026-12-29, not built)
+The user, 2026-12-29, on Analysis → Profit Sharing → "Published to staff": "the publish function is incorrect, there should
+show a suggested amount, but user can enter their own amount, and select target hit or miss to put into the pool". Then:
+both amounts editable; "Target missed" means RM 0, locked; a reason is required when anything differs from the suggestion.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-POOL-34 | **The suggestion.** For a month that has ended, the publish step shows the **suggested** target result and amounts, worked out as today: target **hit** when (staff cost + operating cost) ÷ revenue is at or under the expense target (Settings → Finance); the **team pool** = revenue × the profit-sharing %, and the **annual-bonus contribution** = revenue × the annual-bonus %, when hit; RM 0 when missed. | As built (`poolMath.service.ts`); shown as the suggestion: user 2026-12-29 |
+| BR-POOL-35 | **Finance picks Target hit or Target missed.** It starts on the suggested result. | User 2026-12-29 ("select target hit or miss") |
+| BR-POOL-36 | **Target hit: both amounts are editable**, each prefilled with its suggested figure (for a month whose figures missed the target, the amount it would add if it had hit: revenue × the %). Each is in RM, 0 or more, to the sen. Anything else is kept as typed and flagged, with Publish off and the reason; never changed by itself. | User 2026-12-29 (Q: "Pool and bonus, both editable"); limits: house rules |
+| BR-POOL-37 | **Target missed: both amounts are RM 0, locked.** Switching back to Target hit brings back the suggested figures (or what Finance typed before, until the step is closed). | User 2026-12-29 (Q: "RM 0, locked"); switching back: BA default, not asked |
+| BR-POOL-38 | **A reason when anything differs from the suggestion:** the target result, the pool or the bonus. Required, up to 500 characters (as for taking a month back); Publish stays off until it's given. No reason is asked when everything matches the suggestion. | User 2026-12-29 (Q: "Yes, required") |
+| BR-POOL-39 | **Kept in the publish history:** the published result and amounts, the suggested ones, the reason, who and when. Finance sees it on Analysis → Profit Sharing. The reason is never shown to staff. | User 2026-12-29 ("kept in the publish history with who and when"); suggested figures kept, reason not on staff screens: BA default, not asked |
+| BR-POOL-40 | **Staff see only what was published:** the published amounts and the published hit or miss, on every pool screen and count (BR-POOL-3, 5, 10). Never the suggestion, the reason, or that an amount was changed. | User 2026-12-29; ADR 0007 (honest money) |
+| BR-POOL-41 | **Taking back and publishing again** follows the same rules: the publish step starts again on the suggestion of that moment. | BA default, not asked |
+
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
 |---|---|---|
@@ -182,10 +198,16 @@ quarter". Answers: a new minimum average appraisal; "should be able to set iiin 
 | AC-POOL-23 | **Given** someone below the minimum, **then** Analysis → Profit Sharing / Annual Bonus, the published pools and their share are exactly as before, and no staff screen says they won't be paid. | 31, 7 |
 | AC-POOL-24 | **Given** someone HR left out of profit sharing, **then** the pages show "Not part of profit sharing" / "Not part of the annual bonus" and no appraisal line. | 32 |
 | AC-POOL-25 | **Given** a staff member, **then** the pool reply holds only their own average; **given** HR with "See pay & salaries" for them, **then** they may read it (logged); anyone else is refused. | 33, 15 |
+| AC-POOL-26 | **Given** October 2026 ended, revenue RM 100,000, costs RM 78,000, an 80% target, 4% profit sharing and 2% annual bonus, **when** Finance opens Publish, **then** it shows Target hit, pool RM 4,000.00 and bonus RM 2,000.00. **Given** costs of RM 85,000, **then** it shows Target missed, RM 0 and RM 0. | 34, 35 |
+| AC-POOL-27 | **Given** the suggestion of AC-POOL-26 (hit), **when** Finance changes the pool to RM 3,500.00, **then** a reason is required and Publish is off until it's typed; once published, staff see RM 3,500.00 and "hit", and the history shows RM 4,000.00 suggested, RM 3,500.00 published, the reason, who and when. Given they type "-5" or "3.505", then Publish is off with the reason. | 36, 38, 39, 40 |
+| AC-POOL-28 | **Given** any month, **when** Finance picks Target missed, **then** both amounts read RM 0.00 and can't be changed; if the suggestion was hit, a reason is required. **When** they switch back to Target hit, **then** the amounts they had come back. | 37, 38 |
+| AC-POOL-29 | **Given** a suggestion of missed (costs RM 85,000), **when** Finance picks Target hit, **then** the amounts prefill RM 4,000.00 and RM 2,000.00 (what it would add if hit), a reason is required, and once published staff see a hit at those amounts. | 36, 38, 40 |
+| AC-POOL-30 | **Given** Finance publishes exactly the suggestion, **then** no reason is asked. | 38 |
+| AC-POOL-31 | **Given** a published month whose amount Finance changed, **when** a staff member opens the pool pages or the reply from the server, **then** they get only the published amounts and hit or miss: no suggested figure, no reason. | 40 |
 
 ## 8. Data, privacy and audit
 - Kept: one row per publish or take-back (month, frozen pool and annual-bonus amounts, hit or missed, who, when, the reason
-  for a take-back). That is the history Finance sees.
+  for a take-back; *from §6.3:* the suggested result and amounts, and the reason for publishing something different). That is the history Finance sees.
 - Staff see only school-level pool totals, which the school chose to share by publishing, and a line about themselves. A
   person's weight and share are pay data. Only Finance / Analysis see them, and HR with pay access for their team. Reads are logged.
 - Keep the publish history as long as payroll records ⚠ (7 years is usual practice under the Employment Act 1955 and LHDN
@@ -209,6 +231,10 @@ quarter". Answers: a new minimum average appraisal; "should be able to set iiin 
 | # | Question | Options | Recommendation | Answer |
 |---|---|---|---|---|
 | 1 | **Excluded in a past quarter (FB-144).** The "left out of profit sharing" setting on the staff record has no history. If HR excludes someone today, every past quarter also reads "Not part of profit sharing", even one they were paid for. Analysis → Profit Sharing splits past quarters the same way. | (a) Use today's setting for every quarter, as Analysis does. (b) Keep a dated history of the setting, so each quarter uses the setting as it was then (Analysis too). | **(a) for now.** It's rare, staff see only the line (never an amount), and it matches what Finance sees. Choose (b) if HR changes this setting more than once in a while | Open. **Working answer: (a)** → BR-POOL-23 |
+| 2 | **Publishing a hit against the expense target (§6.3).** Staff pages explain the pool as "operating cost below X%" (the expense target). If Finance publishes a hit for a month that missed it, staff see a hit the target line says didn't happen. | a) Allow it, with the reason (as agreed). b) Allow only "missed → lower amounts", never a hit against the figures | **a**, as the user chose; but the staff info wording should then say the target is "set by the school each month" rather than promise the formula | Open (the user) |
+| 3 | **A ceiling on Finance's amounts?** Nothing stops a typo (RM 40,000 for RM 4,000). | a) No ceiling. b) A warning above, e.g., 2× the suggestion, still allowed. c) A hard cap | **b**: catches typos without overruling Finance | Open (the user) |
+| 4 | **The annual-bonus contribution on a missed month.** "Target missed" makes the bonus RM 0 too. Some schools fund the year-end bonus regardless of a month's target. | a) Both RM 0 (as agreed). b) Missed locks only the pool; the bonus stays editable | **a** as agreed; confirm it matches how the year-end bonus is promised to staff | Open (the user) |
+| 5 | **Malaysian practice, when these amounts are paid** ⚠. A bonus or profit share paid to staff is generally wages for EPF (KWSP) and taxable with PCB (LHDN); SOCSO / EIS usually don't apply to bonuses. Publishing a figure staff can see may also be read as a promise (Employment Act 1955: discretionary vs contractual bonus). | Confirm with KWSP / LHDN guidance and the school's employment contracts before the first payout | Keep publishing "display only" until payroll reads the published amounts; word the staff pages as a pool, not a guaranteed payout (as today, BR-POOL-6) | Open, to confirm (sources: KWSP, LHDN, PERKESO, EA 1955) |
 
 Answered by the user 2026-12-23:
 - What staff see: **"Team pool only"**. No personal share in RM or %.
@@ -242,3 +268,4 @@ Answered by the user 2026-12-23:
 | 2026-12-24 | **Release status:** built, on the test site since 2026-12-23 (v1.266.1), not in production (checked against the test and production branches). No rule changed. |
 | 2026-12-24 | **Switching quarter, agreed (FB-144).** User: "should allow user to switch between pool", "quarter i mean"; asked which quarters, "last 4 quarter (meaning total will show 4 q)". New §6.1, BR-POOL-19 to 26, UC-POOL-3, AC-POOL-13 to 19, Q1 (working answer (a)). BA defaults: opens on this quarter (the notification on its month's quarter); eligibility by the split's weight test, named by quarter; before joining, "Not eligible in ⟨quarter⟩"; the server refuses other quarters; no 4-quarter total; the Annual Bonus page and the Pay Breakdown card unchanged. Scope and user stories updated. |
 | 2026-12-24 | **Minimum average appraisal on the pool pages, display only (FB-145; ADR 0066).** The user's answers recorded in §6.2: BR-POOL-27 to 33, AC-POOL-20 to 25. The Non-negotiables, BR-POOL-8, 9, 22 and AC-POOL-5, 6, 9, 15 marked as changed; the split stays weight only. |
+| 2026-12-29 | **§6.3 agreed, not built:** publishing shows the suggested target result and amounts; Finance picks hit or missed and may change the pool and bonus (missed = RM 0, locked); a reason is required when anything differs, kept in the history with the suggestion, who and when; staff see only what was published. BR-POOL-34 to 41, AC-POOL-26 to 31; UC-POOL-2 and §8 updated. Open: Q2 (a hit against the expense target), Q3 (a ceiling), Q4 (bonus on a missed month), Q5 (EPF / PCB / Employment Act, to confirm). |
