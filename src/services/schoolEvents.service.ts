@@ -5,7 +5,7 @@ import { IN_CHARGE_MOVES_STAGE_SETTING, inChargeMovesStage } from './schoolEvent
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { hasLeft, malaysiaDate } from './staffAccess.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
-import { categoryLookup } from './staffNoticeCategories.service.js';
+import { NOTICE_KINDS } from './noticeKinds.logic.js';
 import { inAudience, type NoticeAudience } from './staffNotices.logic.js';
 import {
   actionProblem, clashesOf, comingUp, copyPlanTicked, hasEnded, isOn, monthNextYear, monthOf, moveStageRefusal, notConfirmedInTime, onAStage, onBoard, phaseOf,
@@ -85,7 +85,7 @@ export const onAStageSql = (today: string) => or(
 
 /** What a staff member sees of an event (BR-EV-13, 16, 18; ADR 0022): the told dates, the latest "Was …", the reason. */
 export async function eventForStaff(e: EventRow, me: StaffMember, now = new Date()) {
-  const [categories, inCharge, seen, stages, switchOn] = await Promise.all([categoryLookup(), inChargeOf(e, now), seenBy([e.id], me.id), stageList(), inChargeMayMoveStage()]);
+  const [inCharge, seen, stages, switchOn] = await Promise.all([inChargeOf(e, now), seenBy([e.id], me.id), stageList(), inChargeMayMoveStage()]);
   const told = toldOf(e);
   const today = todayOf(now);
   const stageName = stages.find(s => s.id === e.stageId)?.name ?? null;
@@ -98,7 +98,7 @@ export async function eventForStaff(e: EventRow, me: StaffMember, now = new Date
   return {
     id: e.id, status: e.status, phase: phaseOf({ ...e, ...told }, today), title: e.title, body: e.body ?? '',
     ...wireTold(told), changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null, reason: e.status === 'CANCELLED' ? e.reason : null,
-    inChargeName: inCharge?.name ?? null, category: categories.events(), seen: seen.has(e.id), version: e.version,
+    inChargeName: inCharge?.name ?? null, category: NOTICE_KINDS.EVENTS, seen: seen.has(e.id), version: e.version,
     stage: stageShown(e, stageName, today),
     // "Stage 2 of 4" while live (BR-EV-42); the options only for the person in charge allowed to move it.
     stagePosition: at >= 0 && onAStage(e, today) ? { at: at + 1, of: stages.length } : null,
@@ -127,7 +127,7 @@ const clashRow = (c: Pick<EventRow, 'id' | 'title' | 'status' | 'firstDay' | 'la
  */
 export async function eventForManager(e: EventRow, access: EventsAccess, now = new Date()) {
   const today = todayOf(now);
-  const [staff, everyLive, inCharge, categories, stageName] = await Promise.all([currentStaff(now), liveEvents(today), inChargeOf(e, now), categoryLookup(), stageNameOf(e.stageId)]);
+  const [staff, everyLive, inCharge, stageName] = await Promise.all([currentStaff(now), liveEvents(today), inChargeOf(e, now), stageNameOf(e.stageId)]);
   const live = everyLive.filter(c => visibleTo(access, c));
   const audience = audienceOf(e);
   const firstDayLocked = e.status === 'CONFIRMED' && isOn(e, today);
@@ -137,7 +137,7 @@ export async function eventForManager(e: EventRow, access: EventsAccess, now = n
     clashes: clashesOf(clashCandidate(e), live.map(clashCandidate), staff, today).map(clashRow),
     inCharge, reason: e.reason, changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null, announced: e.announced ? wireTold(e.announced) : null,
     confirmedAt: e.confirmedAt, cancelledAt: e.cancelledAt, updatedAt: e.updatedAt, updatedByName: e.updatedByName,
-    version: e.version, firstDayLocked, category: categories.events(), ...actionsOf(e, today, access),
+    version: e.version, firstDayLocked, category: NOTICE_KINDS.EVENTS, ...actionsOf(e, today, access),
     // Managers' notes (BR-EV-46) — this manager view only, never a staff payload.
     notes: e.notes ?? '', notesUpdatedAt: e.notesUpdatedAt, notesUpdatedByName: e.notesUpdatedByName,
     stageId: e.stageId, stage: stageShown(e, stageName, today), overdue: notConfirmedInTime(e, today),
@@ -250,11 +250,15 @@ export async function eventHistory(eventId: string) {
   return { events: rows.map(r => ({ id: r.id, kind: r.kind, byName: r.byName, at: r.at, detail: r.detail ?? null })) };
 }
 
-/** An event as a Notices-board item (BR-EV-22): what staff were told, its status and their own seen state. */
-function boardItemOf(e: BoardRow, seen: boolean, today: string, category: ReturnType<Awaited<ReturnType<typeof categoryLookup>>['events']>) {
+/**
+ * An event as a Notices-board item (BR-EV-22): what staff were told, its status and their own seen state. `upcomingRank`:
+ * its place among the pinned next events (BR-NB-97), when it's one of them.
+ */
+function boardItemOf(e: BoardRow, seen: boolean, today: string, upcomingRank?: number) {
   const told = toldOf(e);
   return {
-    type: 'EVENT' as const, id: e.id, title: e.title, at: e.lastToldAt ?? e.updatedAt, category, pinned: false as const, waiting: false as const,
+    type: 'EVENT' as const, id: e.id, title: e.title, at: e.lastToldAt ?? e.updatedAt, category: NOTICE_KINDS.EVENTS,
+    pinned: upcomingRank !== undefined, ...(upcomingRank !== undefined ? { upcomingRank } : {}), waiting: false as const,
     seen, status: e.status, phase: phaseOf({ ...e, ...told }, today), ...wireTold(told), changed: !!e.changedFrom,
     changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null,
     reason: e.status === 'CANCELLED' ? e.reason : null,
@@ -277,50 +281,32 @@ const PAST_EVENTS_SCAN = 500;
 const endedOnSql = sql<string>`CASE WHEN ${schoolEvents.status} = 'CANCELLED' THEN COALESCE(${schoolEvents.boardUntil}, ${schoolEvents.lastDay}) ELSE ${schoolEvents.lastDay} END`;
 
 /**
- * The events on a staff member's board (BR-EV-22): Confirmed and not ended, and Cancelled until its board day ends — each with their own seen state. Bounded in SQL to what can still show. They're never pinned or waiting, so they
- * sit in Latest by when staff were told.
+ * The events on a staff member's board (BR-EV-22): Confirmed and not ended, and Cancelled until its board day ends — each
+ * with their own seen state. Bounded in SQL to what can still show. With `pinUpcoming` (the Upcoming events switch, ADR
+ * 0075) the nearest 2 upcoming are pinned at the top (comingUp, the one copy); the rest sit in Latest by when staff were told.
  */
-export async function boardEventsFor(me: StaffMember, now = new Date()) {
+export async function boardEventsFor(me: StaffMember, now = new Date(), { pinUpcoming = true }: { pinUpcoming?: boolean } = {}) {
   const today = todayOf(now);
-  const [rows, categories] = await Promise.all([
-    db.select(BOARD_COLUMNS).from(schoolEvents).where(or(
-      and(eq(schoolEvents.status, 'CONFIRMED'), gte(schoolEvents.lastDay, today)),
-      and(eq(schoolEvents.status, 'CANCELLED'), gte(schoolEvents.boardUntil, today)),
-    )),
-    categoryLookup(),
-  ]);
+  const rows = await db.select(BOARD_COLUMNS).from(schoolEvents).where(or(
+    and(eq(schoolEvents.status, 'CONFIRMED'), gte(schoolEvents.lastDay, today)),
+    and(eq(schoolEvents.status, 'CANCELLED'), gte(schoolEvents.boardUntil, today)),
+  ));
   const shown = rows.filter(e => inAudience(me, audienceOf(e)) && onBoard(e, today));
+  const rankOf = new Map(pinUpcoming
+    ? comingUp(shown.map(e => ({ ...e, audience: audienceOf(e) })), me, today).map((e, i) => [e.id, i] as const)
+    : []);
   const seen = await seenBy(shown.map(e => e.id), me.id);
-  return shown.map(e => boardItemOf(e, seen.has(e.id), today, categories.events()));
+  return shown.map(e => boardItemOf(e, seen.has(e.id), today, rankOf.get(e.id)));
 }
 
 /** Past and cancelled events for Past notices (BR-EV-19, 21), the most recently ended first, with the day each ended. */
 export async function pastEventsFor(me: StaffMember, now = new Date()) {
   const today = todayOf(now);
-  const [rows, categories] = await Promise.all([
-    db.select({ ...BOARD_COLUMNS, endedOn: endedOnSql }).from(schoolEvents).where(or(
-      and(eq(schoolEvents.status, 'CONFIRMED'), lt(schoolEvents.lastDay, today)),
-      and(eq(schoolEvents.status, 'CANCELLED'), lt(endedOnSql, today)),
-    )).orderBy(desc(endedOnSql)).limit(PAST_EVENTS_SCAN),
-    categoryLookup(),
-  ]);
+  const rows = await db.select({ ...BOARD_COLUMNS, endedOn: endedOnSql }).from(schoolEvents).where(or(
+    and(eq(schoolEvents.status, 'CONFIRMED'), lt(schoolEvents.lastDay, today)),
+    and(eq(schoolEvents.status, 'CANCELLED'), lt(endedOnSql, today)),
+  )).orderBy(desc(endedOnSql)).limit(PAST_EVENTS_SCAN);
   const past = rows.filter(e => inAudience(me, audienceOf(e)));
   const seen = await seenBy(past.map(e => e.id), me.id);
-  return past.map(e => ({ ...boardItemOf(e, seen.has(e.id), today, categories.events()), endedOn: String(e.endedOn) }));
-}
-
-/** Home's Coming up (BR-EV-26): the caller's nearest 3 Confirmed events that haven't ended. One light read. */
-export async function comingUpFor(me: StaffMember | null, now = new Date()) {
-  const today = todayOf(now);
-  const categories = await categoryLookup();
-  const eventsCategoryId = categories.events()?.id ?? null;
-  if (!me) return { eventsCategoryId, items: [] };
-  const rows = await db.select().from(schoolEvents).where(and(eq(schoolEvents.status, 'CONFIRMED'), gte(schoolEvents.lastDay, today)));
-  const nearest = comingUp(rows.map(e => ({ ...e, audience: audienceOf(e) })), me, today);
-  return {
-    eventsCategoryId,
-    items: nearest.map(e => ({
-      id: e.id, title: e.title, firstDay: e.firstDay, lastDay: e.lastDay, startMinute: e.startMinute, changed: !!e.changedFrom,
-    })),
-  };
+  return past.map(e => ({ ...boardItemOf(e, seen.has(e.id), today), endedOn: String(e.endedOn) }));
 }

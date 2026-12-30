@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { fileStem, sendPrivateFile } from '../services/privateUploads.service.js';
 import { staffMemberFor } from '../services/staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../services/staffNoticeAttachments.service.js';
+import { filterKinds } from '../services/noticeKinds.logic.js';
+import { boardSwitches } from '../services/noticeKinds.service.js';
 import {
   boardFor, confirmNotice, draftCount, loadNotice, markNewsSeen, markNoticeSeen, mayPost, mayRead, noticeFor, pastFor, summaryFor,
 } from '../services/staffNotices.service.js';
@@ -12,6 +14,11 @@ import {
 // state. Someone with no staff record (e.g. an admin login) sees an empty board. Posters' actions: staffNoticesManage.
 
 export const NOT_AVAILABLE = 'This notice isn’t available.';
+
+/** GET /staff-notice-categories — the board filter's kinds: Announcement and Events always, the others while switched on. */
+export async function getNoticeKinds(_req: Request, res: Response): Promise<void> {
+  res.json({ categories: filterKinds(await boardSwitches()) });
+}
 
 const caller = async (req: Request) => {
   const [me, poster] = await Promise.all([staffMemberFor(req.user!.id), mayPost(req.user!)]);

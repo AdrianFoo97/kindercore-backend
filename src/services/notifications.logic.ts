@@ -2,12 +2,13 @@
 // may receive it. One function per event, so the wording and the link live in
 // one place.
 import { MODULES } from '../constants/authModules.js';
+import { happinessPointsText } from '../utils/bellText.js';
 
 export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'SHADOW_ADDED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
 
 /**
  * Kinds no longer sent. Medical claims are for HR only, so nothing about them reaches the staff app: rows already
@@ -71,7 +72,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'NEW_STAFF_JOIN', category: 'Recruitment & HR', label: 'New staff joining', description: 'A new joiner sends the New staff form and waits for approval.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'ONBOARDING_SELF_DONE', category: 'Recruitment & HR', label: 'New staff finished their checklist', description: 'A new joiner ticks off their own onboarding checklist — ready for HR to complete.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'REWARD_REDEEMED', category: 'Recruitment & HR', label: 'Reward redeemed', description: 'A staff member redeems a reward for you to deliver.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
-  { kind: 'POINTS_REQUESTED', category: 'Recruitment & HR', label: 'Points suggested for a colleague', description: 'A staff member suggests points for someone you can grant points to.', audience: { anyOf: [{ module: MODULES.HR, fn: 'HR_POINTS_GRANT' }], targeted: true } },
+  { kind: 'POINTS_REQUESTED', category: 'Recruitment & HR', label: 'Happiness points suggested for a colleague', description: 'A staff member suggests happiness points for someone you can grant them to.', audience: { anyOf: [{ module: MODULES.HR, fn: 'HR_POINTS_GRANT' }], targeted: true } },
   { kind: 'APPRAISAL_SIGN_OFF', category: 'Recruitment & HR', label: 'Appraisal ready for sign-off', description: 'An appraisal you sign off has been scored and is waiting for you.', audience: SIGN_OFF_AUDIENCE },
   { kind: 'INCIDENT_REPORTED', category: 'Operation', label: 'Incident reported', description: 'A staff member reports an incident involving a child.', audience: only(MODULES.OPERATION, 'OPERATION_INCIDENT_MANAGE') },
   { kind: 'FACILITY_REPORTED', category: 'Operation', label: 'Facility issue reported', description: 'Something broken or unsafe is reported (door, furniture, plumbing…).', audience: only(MODULES.OPERATION, 'OPERATION_FACILITY_MANAGE') },
@@ -84,14 +85,15 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'MY_REQUEST_UPDATE', category: 'About you', label: 'Your item requests', description: 'Something you asked to be bought is approved, bought or turned down.', audience: PERSONAL },
   { kind: 'MY_REPORT_UPDATE', category: 'About you', label: 'Your reports', description: 'An incident or facility issue you reported changes status.', audience: PERSONAL },
   { kind: 'MY_APPRAISAL_READY', category: 'About you', label: 'Your appraisal', description: 'Your appraisal is signed off and waiting for you to confirm.', audience: PERSONAL },
-  { kind: 'MY_POINTS', category: 'About you', label: 'Your points', description: 'You’re granted points, points are taken off, or one of these is corrected.', audience: PERSONAL },
-  { kind: 'MY_POINTS_REQUEST', category: 'About you', label: 'Points you suggested', description: 'Points you suggested for a colleague are approved or declined, or the request is closed because they left.', audience: PERSONAL },
+  { kind: 'MY_POINTS', category: 'About you', label: 'Your happiness points', description: 'You’re granted happiness points, some are taken off, or one of these is corrected.', audience: PERSONAL },
+  { kind: 'MY_POINTS_REQUEST', category: 'About you', label: 'Happiness points you suggested', description: 'Happiness points you suggested for a colleague are approved or declined, or the request is closed because they left.', audience: PERSONAL },
   { kind: 'SCHOOL_NEWS', category: 'School', label: 'School news', description: 'A new child is joining the school — celebrate with everyone.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'STAFF_NOTICE', category: 'School', label: 'Staff notices', description: 'A notice is posted for you, changed so it asks you again, or you’re reminded to confirm one.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
+  { kind: 'SHADOW_ADDED', category: 'About you', label: 'Shadowing a colleague', description: 'You’re set to shadow a colleague — their lessons now show on your Timetable.', audience: PERSONAL },
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
-  { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved or cancelled.', audience: PERSONAL },
+  { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved, paid or cancelled.', audience: PERSONAL },
 ];
 export const NOTIFICATION_KINDS = NOTIFICATION_EVENTS.map(e => e.kind);
 
@@ -239,7 +241,7 @@ export function myPointsMessage(p: {
   const from = p.selfRequested ? '. Your nomination.' : p.suggestedBy ? `. Nominated by ${p.suggestedBy}.` : '';
   return {
     kind: 'MY_POINTS',
-    title: `You received ${p.amount} point${p.amount === 1 ? '' : 's'}`,
+    title: `You received ${happinessPointsText(p.amount)}`,
     // What for, the core values it shows (BR-PTS-160), and who nominated them, a colleague (BR-PTS-171) or they
     // themselves (BR-PTS-253).
     body: clip([p.label, ...(p.coreValues ?? [])].join(' · ') + from, 300),
@@ -273,7 +275,7 @@ export function myPointsRequestMessage(r: {
 }): NotificationMessage {
   const body = r.outcome === 'declined' ? `Why: ${r.reason ?? ''}`
     : r.outcome === 'closed' ? `${r.colleague} has left.`
-    : `${r.ruleLabel} · ${r.amount ?? 0} point${r.amount === 1 ? '' : 's'}`;
+    : `${r.ruleLabel} · ${happinessPointsText(r.amount ?? 0)}`;
   return {
     kind: 'MY_POINTS_REQUEST',
     title: clip(`Nomination ${r.outcome}: ${r.self ? 'yourself' : r.colleague}`, 191),
@@ -286,7 +288,7 @@ export function myPointsRequestMessage(r: {
 export function myPointsDeductedMessage(p: { teacherId: string; amount: number; label: string }): NotificationMessage {
   return {
     kind: 'MY_POINTS',
-    title: `${p.amount} point${p.amount === 1 ? '' : 's'} taken off`,
+    title: `${happinessPointsText(p.amount)} taken off`,
     body: clip(p.label, 300),
     link: POINT_HISTORY(p.teacherId),
   };
@@ -300,7 +302,7 @@ export function myPointsCorrectedMessage(p: {
   teacherId: string; label: string; before: number; after: number | null; reason: string;
 }): NotificationMessage {
   const what = p.before < 0 ? 'deduction' : 'grant';
-  const pts = (n: number) => `${Math.abs(n)} point${Math.abs(n) === 1 ? '' : 's'}`;
+  const pts = (n: number) => happinessPointsText(Math.abs(n));
   const title = p.after === null ? `A ${what} of ${pts(p.before)} was removed`
     // Only the reason shown to them changed — the amount didn't.
     : p.after === p.before ? `The reason for a ${what} of ${pts(p.before)} was corrected`
@@ -327,7 +329,7 @@ export function myRewardMessage(r: { teacherId: string; redemptionId: string; la
 export function myRewardCancelledMessage(r: { teacherId: string; redemptionId: string; label: string; points: number; reason: string }): NotificationMessage {
   return {
     kind: 'MY_REWARD_DELIVERED',
-    title: clip(`Reward cancelled: ${r.label} — ${r.points} point${r.points === 1 ? '' : 's'} back`, 191),
+    title: clip(`Reward cancelled: ${r.label} — ${happinessPointsText(r.points)} back`, 191),
     body: clip(r.reason, 300),
     link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
   };
@@ -351,27 +353,56 @@ export function rewardRedeemedMessage(r: {
   return {
     kind: 'REWARD_REDEEMED',
     title: clip(`Reward redeemed: ${r.label} — ${r.name}`, 191),
-    body: `${r.points} point${r.points === 1 ? '' : 's'} spent · ${when}`,
+    body: `${happinessPointsText(r.points)} spent · ${when}`,
     link: `${HR_REWARDS_PAGE}?r=${encodeURIComponent(r.redemptionId)}`,
   };
 }
 
-/** Someone asked to use a received reward: whole-school HR is told, to approve or decline it. Same setting as a redeemed one. */
-export function rewardUseRequestedMessage(r: { redemptionId: string; name: string; label: string; useOn: string | null }): NotificationMessage {
+/**
+ * Someone asked to use a received reward: whole-school HR is told, to approve or decline it. Same setting as a redeemed one.
+ * With a receipt (ADR 0073): "⟨name⟩ sent a receipt to use ⟨reward⟩", never the amount.
+ */
+export function rewardUseRequestedMessage(r: { redemptionId: string; name: string; label: string; useOn: string | null; receipt?: boolean }): NotificationMessage {
   return {
     kind: 'REWARD_REDEEMED',
-    title: clip(`Asked to use: ${r.label} — ${r.name}`, 191),
+    title: clip(r.receipt ? `${r.name} sent a receipt to use ${r.label}` : `Asked to use: ${r.label} — ${r.name}`, 191),
     body: r.useOn ? `For ${dayMonth(r.useOn)}` : null,
     link: `${HR_REWARDS_PAGE}?view=use&r=${encodeURIComponent(r.redemptionId)}`,
   };
 }
 
-/** HR approved or declined the owner's ask to use a reward (with why, when declined). Same setting as a delivered one. */
-export function myRewardUseAnsweredMessage(r: { teacherId: string; redemptionId: string; label: string; approved: boolean; reason?: string }): NotificationMessage {
+/**
+ * HR approved or declined the owner's ask to use a reward (with why, when declined). Same setting as a delivered one. A
+ * receipt reward's approval says what will be paid (`payable`, e.g. "RM 12.00"; BR-PTS-324).
+ */
+export function myRewardUseAnsweredMessage(r: {
+  teacherId: string; redemptionId: string; label: string; approved: boolean; reason?: string; payable?: string;
+}): NotificationMessage {
   return {
     kind: 'MY_REWARD_DELIVERED',
-    title: clip(`Your ${r.label} use was ${r.approved ? 'approved' : 'declined'}`, 191),
+    title: clip(r.approved && r.payable ? `Your ${r.label} was approved: ${r.payable} to be paid`
+      : `Your ${r.label} use was ${r.approved ? 'approved' : 'declined'}`, 191),
     body: r.approved ? null : clip(r.reason ?? '', 300) || null,
+    link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
+  };
+}
+
+/** HR marked a receipt reward paid (BR-PTS-324): what, and the day. `amount` is e.g. "RM 12.00"; `paidOn` 'YYYY-MM-DD'. */
+export function myRewardPaidMessage(r: { teacherId: string; redemptionId: string; label: string; amount: string; paidOn: string }): NotificationMessage {
+  return {
+    kind: 'MY_REWARD_DELIVERED',
+    title: clip(`Paid: ${r.amount} for ${r.label}`, 191),
+    body: `Paid on ${dayMonth(r.paidOn)}`,
+    link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
+  };
+}
+
+/** HR marked a paid receipt reward not paid after all, with why (BR-PTS-321): the owner was told it was paid. */
+export function myRewardNotPaidMessage(r: { teacherId: string; redemptionId: string; label: string; amount: string; reason: string }): NotificationMessage {
+  return {
+    kind: 'MY_REWARD_DELIVERED',
+    title: clip(`Your ${r.amount} for ${r.label} is marked not paid`, 191),
+    body: clip(r.reason, 300),
     link: teacherPage(r.teacherId, `rewards/my/${encodeURIComponent(r.redemptionId)}`),
   };
 }
@@ -503,6 +534,19 @@ export function timetablePublishedMessage(t: { teacherId: string; branchName: st
     title: clip(`New timetable for ${t.branchName}`, 191),
     body: 'See your lessons and tasks for the week.',
     link: `/teachers/${encodeURIComponent(t.teacherId)}/timetable`,
+  };
+}
+
+/**
+ * A was set to shadow B (ADR 0079; BR-PLAN-141): told once, for each newly added colleague; tapping it opens A's Timetable
+ * with B chosen under Shadowing (UI-CONVENTIONS §5 "Shadowing": `?view=shadow&who=<B>`).
+ */
+export function shadowAddedMessage(t: { teacherId: string; shadowedTeacherId: string; shadowedName: string }): NotificationMessage {
+  return {
+    kind: 'SHADOW_ADDED',
+    title: clip(`You can now see ${t.shadowedName}’s lessons on your Timetable.`, 191),
+    body: null,
+    link: `/teachers/${encodeURIComponent(t.teacherId)}/timetable?view=shadow&who=${encodeURIComponent(t.shadowedTeacherId)}`,
   };
 }
 

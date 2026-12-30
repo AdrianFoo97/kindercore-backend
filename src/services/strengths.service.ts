@@ -4,11 +4,13 @@ import { pointsTransactions, teachers, users } from '../db/schema.js';
 import { isCurrentStaff } from './staffAccess.service.js';
 import { readCoreValues } from './coreValues.service.js';
 import { sentFile, type SentFile } from './pointsRequestFiles.logic.js';
-import { grantOwnedFiles } from './pointsRequestFiles.service.js';
-import { momentsOf, STRENGTH_LEVELS, strengthsOf, topValueOf, type CountRow, type GrantRow, type Moment, type Strength } from './strengths.logic.js';
+import { grantOwnedFiles, momentGrantOf, nominatedGrants } from './pointsRequestFiles.service.js';
+import {
+  mayReadMomentNote, momentOpens, momentsOf, STRENGTH_LEVELS, strengthsOf, topValueOf, type CountRow, type GrantRow, type Moment, type Strength,
+} from './strengths.logic.js';
 
 // My strengths (FB-116; ADR 0052): counted on read from the person's grants. Only the columns the count needs are read —
-// never the points, the note, or who granted it by name.
+// never the points, the note, or who granted it by name. The nominator's words come only with a moment's sheet (ADR 0080).
 
 const momentColumns = {
   teacherId: pointsTransactions.teacherId,
@@ -61,17 +63,54 @@ export async function strengthsFor(teacherId: string): Promise<StrengthsView> {
     levels: STRENGTH_LEVELS.map(l => ({ name: l.name, from: l.from })) };
 }
 
-/** A moment with the photos and videos that came with its request, if any (BR-PTS-241); Remove for whole-school HR (ADR 0054 C). */
-export type MomentWithFiles = Moment & { files?: SentFile[]; canRemoveFiles?: boolean };
+/**
+ * A moment as the list sends it (ADR 0080): whether a nomination made it and it opens, and only how many files it has —
+ * the words and the files come with the sheet's own read. Every reader of the list may open them, so nothing is left out.
+ */
+export type ListedMoment = Moment & { nominated: boolean; fileCount: number; onlyPdf: boolean; canOpen: boolean };
 
-export async function momentsFor(teacherId: string, canRemoveFiles: boolean): Promise<MomentWithFiles[]> {
+export async function momentsFor(teacherId: string): Promise<ListedMoment[]> {
   const [rows, company] = await Promise.all([grantRows([teacherId]), readCoreValues()]);
   const moments = momentsOf(rows, company);
-  const files = await grantOwnedFiles(moments.map(m => m.id));
+  const ids = moments.map(m => m.id);
+  const [files, nominated] = await Promise.all([grantOwnedFiles(ids), nominatedGrants(ids)]);
   return moments.map(m => {
-    const own = files.get(m.id);
-    return own?.length ? { ...m, files: own.map(file => sentFile(file, true)), canRemoveFiles } : m;
+    // Gone files count too, so the row's count matches the viewer's "1 of 3".
+    const own = files.get(m.id) ?? [];
+    const fromNomination = nominated.has(m.id);
+    return {
+      ...m, nominated: fromNomination, fileCount: own.length, onlyPdf: own.length > 0 && own.every(f => f.kind === 'pdf'),
+      canOpen: momentOpens({ nominated: fromNomination }),
+    };
   });
+}
+
+/** A moment's sheet (ADR 0080): what the nominator wrote, when this reader may read it, and the files. */
+export interface OpenedMoment {
+  id: string;
+  rule: string;
+  date: string;
+  suggestedByName: string | null;
+  selfRequested: boolean;
+  note: string | null;
+  files: SentFile[];
+  canRemoveFiles: boolean;
+}
+
+/**
+ * The sheet a moment opens, or null when it doesn't (not theirs, not a moment, or no approved nomination behind it). Never
+ * who approved it, the points, the grant's own note or an account id. Not logged: not an appraisal (BR-PTS-199).
+ */
+export async function momentFor(teacherId: string, momentId: string, reader: { isOwner: boolean; canRemoveFiles: boolean }): Promise<OpenedMoment | null> {
+  const moment = await momentGrantOf(teacherId, momentId);
+  if (!moment) return null;
+  const files = (await grantOwnedFiles([moment.id])).get(moment.id) ?? [];
+  const mayRead = mayReadMomentNote({ isOwner: reader.isOwner, selfRequested: moment.selfRequested, receiverSeesNote: moment.receiverSeesNote });
+  return {
+    id: moment.id, rule: moment.rule, date: moment.date, suggestedByName: moment.suggestedByName, selfRequested: moment.selfRequested,
+    note: mayRead && moment.note.trim() ? moment.note : null,
+    files: files.map(file => sentFile(file, true)), canRemoveFiles: reader.canRemoveFiles,
+  };
 }
 
 /** The Leaderboard's "Known for": the top value's name and icon only — no count or level (BR-PTS-196). */

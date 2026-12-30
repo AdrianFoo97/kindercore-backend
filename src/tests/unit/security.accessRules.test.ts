@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\(|selfOrWholeSchoolHr\(|shadowingSetter\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -31,15 +31,15 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(Object.keys(APPROVED_ANY_SIGNED_IN).filter(k => !actual.has(k))).toEqual([]);
   });
 
-  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), moving the stage of an event you’re in charge of (the server checks who), or your own profile photo and display name', () => {
+  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), moving the stage of an event you’re in charge of (the server checks who), or your own profile photo, display name and Home icon (ADR 0078)', () => {
     const writes = signedInOnly.filter(e => e.method !== 'GET').map(key).sort();
     expect(writes).toEqual([
       'DELETE /api/auth/me/photo', 'DELETE /api/purchase-requests/:id', 'PATCH /api/purchase-requests/:id',
       'POST /api/bug-reports', 'POST /api/facility-issues', 'POST /api/feature-requests', 'POST /api/incidents',
       'POST /api/notifications/:id/read', 'POST /api/notifications/read-all', 'POST /api/purchase-requests',
-      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-events/:id/seen', 'POST /api/school-events/:id/stage', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-steps/images',
+      'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-events/:id/seen', 'POST /api/school-events/:id/stage', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-revisions/:id/submit', 'POST /api/sop-steps/images',
       'POST /api/staff-notices/:id/confirm', 'POST /api/staff-notices/:id/seen', 'POST /api/upload/bug-report-photos',
-      'PUT /api/auth/me/display-name', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
+      'PUT /api/auth/me/display-name', 'PUT /api/auth/me/icon', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
     ]);
   });
 
@@ -81,6 +81,9 @@ describe('Security — every sensitive area is limited to the right role', () =>
       ['GET', '/api/teachers/:teacherId/appraisals', 'APPRAISALS'], ['GET', '/api/appraisals/overview', 'APPRAISALS'],
       ['GET', '/api/appraisal-schedules', 'APPRAISALS'], ['GET', '/api/appraisal-schedules/created', 'APPRAISALS'], ['GET', '/api/appraisal-runs/tasks', 'APPRAISALS'], ['GET', '/api/appraisal-runs/:id', 'APPRAISALS'],
       ['GET', '/api/candidates/:id/resume', 'APPLICANTS'],
+      // Reward receipts (ADR 0073): HR's lists carry spends and paid references; the payment record; a receipt's file.
+      ['GET', '/api/redemptions', 'REWARD_RECEIPTS'], ['GET', '/api/redemptions/:id/payments', 'REWARD_RECEIPTS'],
+      ['GET', '/api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId', 'REWARD_RECEIPTS'],
     ];
     for (const [m, p, area] of logged) {
       const mw = endpoints.find(e => e.method === m && e.path === p)?.middleware ?? [];
@@ -143,8 +146,16 @@ describe('Security — every sensitive area is limited to the right role', () =>
     // Approving or declining a colleague's request has the same first gate, "Grant points"; the line rule is the service's (ADR 0045).
     expect(gateOf('POST', '/api/points/requests/:id/approve')).toEqual(['pointsCorrector()']);
     expect(gateOf('POST', '/api/points/requests/:id/decline')).toEqual(['pointsCorrector()']);
-    expect(endpoints.filter(e => e.middleware.includes('pointsCorrector()')).map(key).sort())
-      .toEqual(['PATCH /api/transactions/:id', 'POST /api/points/requests/:id/approve', 'POST /api/points/requests/:id/decline', 'POST /api/transactions/:id/remove']);
+    // A rule’s limit per person received (ADR 0071): one person’s counts behind the same gate as granting them points; one
+    // rule’s counts for everyone behind “Grant points”, the service leaving out anyone outside the reader’s line.
+    expect(gateOf('GET', '/api/teachers/:teacherId/points/received-this-month')).toEqual(['pointsGranter()']);
+    expect(gateOf('GET', '/api/points/received-this-month')).toEqual(['pointsCorrector()']);
+    expect(endpoints.filter(e => e.middleware.includes('pointsCorrector()')).map(key).sort()).toEqual([
+      'GET /api/points/received-this-month', 'PATCH /api/transactions/:id', 'POST /api/points/requests/:id/approve',
+      'POST /api/points/requests/:id/decline', 'POST /api/transactions/:id/remove',
+    ]);
+    expect(endpoints.filter(e => e.middleware.includes('pointsGranter()')).map(key).sort())
+      .toEqual(['GET /api/teachers/:teacherId/points/received-this-month', 'POST /api/teachers/:teacherId/points/grant']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/rewards')).toEqual(['selfOrTeam()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/points/standings')).toEqual(['selfOrTeam()']);
@@ -178,11 +189,25 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(at('/api/redemptions/summary')).toBeLessThan(at('/api/redemptions/:id'));
   });
 
-  it('asking to use a received reward, and taking the ask back, are the person’s own; approving or declining it is whole-school HR’s (1.268.0)', () => {
-    expect(gateOf('POST', '/api/teachers/:teacherId/rewards/:id/use')).toEqual(['ownTeacher()']);
+  it('asking to use a received reward, and taking the ask back, are the person’s own — the receipt upload only after the owner check; approving or declining it is whole-school HR’s (1.268.0)', () => {
+    // A receipt's files (ADR 0073) are read only once the owner gate has passed, so nobody else's files reach the disk.
+    expect(gateOf('POST', '/api/teachers/:teacherId/rewards/:id/use')).toEqual(['ownTeacher()', 'rewardReceiptsUpload']);
     expect(gateOf('POST', '/api/teachers/:teacherId/rewards/:id/withdraw-use')).toEqual(['ownTeacher()']);
     expect(gateOf('POST', '/api/redemptions/:id/approve-use')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('POST', '/api/redemptions/:id/decline-use')).toEqual(['wholeSchoolHr()']);
+  });
+
+  it('paying a receipt reward back, undoing it and its payment record are whole-school HR’s; a receipt’s file opens only for its owner or whole-school HR; the switch-off count is HR’s, registered before one reward’s address (ADR 0073)', () => {
+    expect(gateOf('POST', '/api/redemptions/:id/mark-paid')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('POST', '/api/redemptions/:id/mark-not-paid')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('GET', '/api/redemptions/:id/payments')).toEqual(['wholeSchoolHr()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId')).toEqual(['selfOrWholeSchoolHr()']);
+    expect(gateOf('GET', '/api/points/rewards/:id/freed-by-use-approval-off')).toEqual(['wholeSchoolHr()']);
+    // Nothing else may use the owner-or-whole-school-HR rule unnoticed: a new user is a new decision.
+    expect(endpoints.filter(e => e.middleware.includes('selfOrWholeSchoolHr()')).map(key))
+      .toEqual(['GET /api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId']);
+    // The count’s address is a fixed word after :id, so it’s registered apart from PATCH / DELETE /points/rewards/:id — check it’s a GET of its own.
+    expect(endpoints.filter(e => e.path === '/api/points/rewards/:id/freed-by-use-approval-off').map(e => e.method)).toEqual(['GET']);
   });
 
   it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points, reading one’s own medical benefit, using a received reward and asking for points for a colleague share the owner-only rule (ADR 0037, 0045, 0065)', () => {
@@ -202,18 +227,29 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/points/requests/:id/files/:fileId')).toEqual([]);
     expect(gateOf('POST', '/api/points/request-files/:fileId/remove')).toEqual(['wholeSchoolHr()']);
     expect(gateOf('GET', '/api/teachers/:teacherId/strengths/moments/:momentId/files/:fileId')).toEqual(['strengthsReader()']);
+    // A moment's sheet carries the nominator's words (ADR 0080): the same readers as the moments.
+    expect(gateOf('GET', '/api/teachers/:teacherId/strengths/moments/:momentId')).toEqual(['strengthsReader()']);
     // Nothing else may use these two rules unnoticed: a new user is a new decision.
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
       'DELETE /api/teachers/:teacherId/personal-tasks/:taskId',
       'GET /api/teachers/:teacherId/medical-benefit', 'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
-      'GET /api/teachers/:teacherId/points/requests/options', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
+      'GET /api/teachers/:teacherId/points/requests/options', 'GET /api/teachers/:teacherId/timetable/shadowing', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
       'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/requests',
       'POST /api/teachers/:teacherId/points/requests/:id/withdraw', 'POST /api/teachers/:teacherId/points/seen',
       // Using a received reward (1.268.0): the owner only, no HR or admin shortcut.
       'POST /api/teachers/:teacherId/rewards/:id/use', 'POST /api/teachers/:teacherId/rewards/:id/withdraw-use',
       'POST /api/teachers/:teacherId/rewards/redeem',
     ]);
+  });
+
+  it('shadowing is set and listed through its one either-or gate, and read only by the person themselves — never selfOrLineManager (ADR 0079; BR-PLAN-131, 139)', () => {
+    expect(gateOf('GET', '/api/staff-shadowing')).toEqual(['shadowingSetter()']);
+    expect(gateOf('PUT', '/api/staff-shadowing/:teacherId')).toEqual(['shadowingSetter()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/timetable/shadowing')).toEqual(['ownTeacher()']);
+    // A gate named for this one case (ADR 0026 superseded here only): nothing else may use it unnoticed.
+    expect(endpoints.filter(e => e.middleware.includes('shadowingSetter()')).map(key).sort())
+      .toEqual(['GET /api/staff-shadowing', 'PUT /api/staff-shadowing/:teacherId']);
   });
 
   it('every Planner request needs “Plan the timetable” — never the Tools module; only saving a staff record is shared with HR, the class and subject lists are planners’ (BR-PLAN-47, 55, 91; ADR 0034, 0051)', () => {
@@ -272,17 +308,16 @@ describe('Security — every sensitive area is limited to the right role', () =>
     }
   });
 
-  it('only those who may post staff notices write, manage, remind, see who read a notice or keep the notice categories (Post staff notices)', () => {
+  it('only those who may post staff notices write, manage, remind or see who read a notice (Post staff notices) — and nobody can write the notice kinds, only read them (ADR 0075)', () => {
     for (const [m, p] of [
       ['GET', '/api/staff-notices/manage'], ['GET', '/api/staff-notices/drafts'], ['GET', '/api/staff-notices/audience-count'], ['POST', '/api/staff-notices'],
       ['PATCH', '/api/staff-notices/:id'], ['DELETE', '/api/staff-notices/:id'], ['POST', '/api/staff-notices/:id/post'],
       ['POST', '/api/staff-notices/:id/pin'], ['POST', '/api/staff-notices/:id/withdraw'], ['POST', '/api/staff-notices/:id/restore'],
       ['POST', '/api/staff-notices/:id/remind'], ['GET', '/api/staff-notices/:id/read-list'], ['GET', '/api/staff-notices/:id/history'],
-      ['POST', '/api/staff-notice-categories'], ['POST', '/api/staff-notice-categories/reorder'], ['PATCH', '/api/staff-notice-categories/:id'],
-      ['DELETE', '/api/staff-notice-categories/:id'],
     ] as const) {
       expect(gateOf(m, p)?.[0], `${m} ${p}`).toMatch(/^requireView\((POST_NOTICES|'HR_NOTICES_POST')\)$/);
     }
+    expect(endpoints.filter(e => e.path.startsWith('/api/staff-notice-categories')).map(key)).toEqual(['GET /api/staff-notice-categories']);
   });
 
   it('medical claims are HR with “See pay & salaries” on their own staff, the staff app reads none of them, the Benefits card the school’s limit and only the person themselves their own totals — and every HR read of a claim or own limit is written to the access log (BR-MED-27, 31, 34; ADR 0059, 0061, 0063, 0065)', () => {

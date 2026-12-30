@@ -70,6 +70,24 @@ export function myTimetable(teacherId: string, published: PublishedTimetable[], 
   return out.sort(byTime);
 }
 
+/** One of a shadowed colleague's lessons (BR-PLAN-136): what a lesson says, nothing else of their day. */
+export interface ShadowLesson {
+  dayOfWeek: number; startMinute: number; durationMinutes: number;
+  title: string; color: string; classId: string | null; className: string | null; branchName: string;
+}
+
+/**
+ * A colleague's published lessons for someone who shadows them (ADR 0079): their own timetable with every task left out
+ * (lunch is a task block too, ADR 0053), each field copied by name — never a spread — so nothing added to MyBlock later
+ * can reach the shadower. Personal tasks and working hours are never read here.
+ */
+export function shadowLessons(teacherId: string, published: PublishedTimetable[], l: Lookups): ShadowLesson[] {
+  return myTimetable(teacherId, published, l).filter(b => b.kind === 'lesson').map(b => ({
+    dayOfWeek: b.dayOfWeek, startMinute: b.startMinute, durationMinutes: b.durationMinutes,
+    title: b.title, color: b.color, classId: b.classId, className: b.className, branchName: b.branchName,
+  }));
+}
+
 /** One class's lessons in its branch's published timetable, with the real teachers' names. */
 export function classTimetable(classId: string, published: PublishedTimetable[], l: Lookups): ClassBlock[] {
   return published

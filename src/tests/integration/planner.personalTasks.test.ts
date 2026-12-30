@@ -135,7 +135,9 @@ describe('Personal tasks — the owner adds, changes and deletes their own (live
     await refused(fields({ title: 'x'.repeat(81) }), 'Keep the title to 80 characters — it\'s 81.');
     await refused(fields({ durationMinutes: 0 }), 'Ends when it starts.');
     await refused(fields({ durationMinutes: -15 }), 'Ends before it starts.');
-    await refused(fields({ durationMinutes: 4 }), 'Make it at least 5 minutes.');
+    await refused(fields({ durationMinutes: 4 }), 'Make it at least 15 minutes.');
+    await refused(fields({ durationMinutes: 10 }), 'Make it at least 15 minutes.');
+    await refused(fields({ durationMinutes: 14 }), 'Make it at least 15 minutes.');
     await refused(fields({ startMinute: at(14, 2) }), 'Use 5-minute steps, like 10:00 or 10:05.');
     await refused(fields({ dayOfWeek: 5 }), 'Choose a day, Monday to Friday.');
     // The shape is checked first: anything but the task's own four fields, a missing one or the wrong type is a 400 with one reason.
@@ -146,6 +148,15 @@ describe('Personal tasks — the owner adds, changes and deletes their own (live
       expect(typeof r.body.message).toBe('string');
     }
     expect(await idsInDb()).toEqual([]);
+  });
+
+  it('saves a 15-minute task, the shortest, after refusing the same task at 14 minutes (user, 2026-12-30)', async () => {
+    const short = await ben.call('POST', BASE, fields({ durationMinutes: 14 }));
+    expect([short.status, short.body]).toEqual([400, { message: 'Make it at least 15 minutes.' }]);
+    expect(await idsInDb()).toEqual([]);
+    const shortest = await ben.call('POST', BASE, fields({ durationMinutes: 15 }));
+    expect(shortest.status).toBe(204);
+    expect(await listOf(ben)).toEqual([{ id: expect.any(String), title: 'Prepare art materials', dayOfWeek: WED, startMinute: at(14), durationMinutes: 15 }]);
   });
 
   it('refuses a change to something invalid with 400 and leaves the task as it was', async () => {

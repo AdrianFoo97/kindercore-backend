@@ -8,7 +8,7 @@ import { dummyPointsMessage } from '../services/pointsDummy.logic.js';
 export async function seedDummyPoints(_req: Request, res: Response): Promise<void> {
   const r = await replaceDummyPoints();
   if (r === 'no-staff') {
-    res.status(400).json({ message: 'No current staff to give points to. Add staff first.' });
+    res.status(400).json({ message: 'No current staff to give happiness points to. Add staff first.' });
     return;
   }
   const { rewardsInCatalog, ...counts } = r;

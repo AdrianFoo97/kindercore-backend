@@ -25,7 +25,8 @@ const unread = async (who: Who) => (await call(who, 'GET', '/api/staff-notices/s
 const staffView = (who: Who, id: string) => call(who, 'GET', `${API}/${id}`);
 const managerView = async (id: string) => (await call('pat', 'GET', `${API}/${id}`)).body;
 const list = async () => (await call('pat', 'GET', `${API}?view=upcoming`)).body.events as any[];
-const comingUp = async (who: Who) => (await call(who, 'GET', `${API}/coming-up`)).body.items as any[];
+/** The board's Upcoming events: the 2 events it pins at the top, in the place Home's Coming up was (BR-NB-97; ADR 0075). */
+const comingUp = async (who: Who) => (await eventsOn(who)).filter(i => i.pinned);
 /** What a month-only event looks like on the wire (ADR 0024): its month, never its days or times. */
 const asMonth = (month: string, place: string | null = null) => ({ month, firstDay: null, lastDay: null, startMinute: null, endMinute: null, place });
 

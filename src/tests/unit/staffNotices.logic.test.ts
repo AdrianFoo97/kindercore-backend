@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   NOTICE_TEXT_MAX, NOTICE_TITLE_MAX, SHOW_DAYS_DEFAULT, audienceShapeProblem, boardOrder, canConfirm, canRemind, defaultShowUntil,
-  effectivePinned, inAudience, isCurrent, newlyInAudience, noticeTextProblem, readList, showDays, showDaysProblem,
-  remindable, showUntilProblem, unreadCount,
+  inAudience, inLatest, isCurrent, lastConfirmedAt, latestEndedOn, newlyInAudience, noticeEndedOn, poolRowEndedOn, stillOnBoard, stillShowing, noticeTextProblem, readList,
+  showDays, showDaysProblem, remindable, showUntilProblem, unreadCount,
 } from '../../services/staffNotices.logic.js';
 import { MAX_NOTICE_FILE_BYTES, noticeAttachmentProblem } from '../../services/staffNoticeAttachments.service.js';
 import { attachmentProblem } from '../../services/facilityAttachments.service.js';
@@ -114,13 +114,26 @@ describe('Staff notices — Show until and the default length', () => {
     expect(showDaysProblem('0x5')).toBe('Use a whole number of days.');
   });
 
-  it('reads the stored setting as days, and falls back to 30 when it is missing or unreadable', () => {
-    expect(SHOW_DAYS_DEFAULT).toBe(30);
-    expect(showDays(undefined)).toBe(30);
+  it('reads “Keep in Latest for” as days, and falls back to 7 when it is missing or unreadable — a saved 30 stays 30 (AC-NB-129)', () => {
+    expect(SHOW_DAYS_DEFAULT).toBe(7);
+    expect(showDays(undefined)).toBe(7);
+    expect(showDays(30)).toBe(30);
     expect(showDays(14)).toBe(14);
     expect(showDays('14')).toBe(14);
-    expect(showDays(0)).toBe(30);
-    expect(showDays('nonsense')).toBe(30);
+    expect(showDays(0)).toBe(7);
+    expect(showDays('nonsense')).toBe(7);
+    // A notice started on 1 December has Show until 8 December with nothing saved.
+    expect(defaultShowUntil(myt('2026-12-01 10:00'), showDays(undefined))).toBe('2026-12-08');
+  });
+
+  it('keeps an item in Latest for that many days × 24 hours from its time, and names the Malaysian day it leaves (ADR 0075)', () => {
+    const posted = myt('2026-12-01 15:00');
+    expect(inLatest(posted, myt('2026-12-08 15:00'), 7)).toBe(true);
+    expect(inLatest(posted, myt('2026-12-08 15:01'), 7)).toBe(false);
+    expect(inLatest(posted, myt('2026-12-02 15:01'), 1)).toBe(false);
+    expect(latestEndedOn(posted, 7)).toBe('2026-12-08');
+    // 11 PM in Malaysia plus a day is the next Malaysian day, though UTC is a day behind.
+    expect(latestEndedOn(myt('2026-12-31 23:00'), 1)).toBe('2027-01-01');
   });
 });
 
@@ -172,6 +185,85 @@ describe('Staff notices — the words and the attachments', () => {
 describe('Staff notices — the board, unread count, Remind and the read list', () => {
   const at = (d: string) => new Date(`${d}T09:00:00+08:00`);
 
+  it('orders the board: waiting for my confirmation, new students pinned, HR’s pinned, the next 2 events soonest first, then Latest — newest first in each other group (BR-NB-97; AC-NB-101)', () => {
+    const items = [
+      { id: 'latest-new', type: 'NOTICE' as const, at: at('2026-12-05'), pinned: false, waiting: false },
+      { id: 'event-later', type: 'EVENT' as const, at: at('2026-12-06'), pinned: true, waiting: false, upcomingRank: 1 },
+      { id: 'news-old', type: 'SCHOOL_NEWS' as const, at: at('2026-11-30'), pinned: false, waiting: false },
+      { id: 'hr-pinned', type: 'NOTICE' as const, at: at('2026-12-02'), pinned: true, waiting: false },
+      { id: 'event-soonest', type: 'EVENT' as const, at: at('2026-11-01'), pinned: true, waiting: false, upcomingRank: 0 },
+      { id: 'news-new', type: 'SCHOOL_NEWS' as const, at: at('2026-12-04'), pinned: true, waiting: false },
+      { id: 'to-confirm', type: 'NOTICE' as const, at: at('2026-11-20'), pinned: true, waiting: true },
+      { id: 'pool', type: 'TEAM_POOL' as const, at: at('2026-12-03'), pinned: false, waiting: false },
+    ];
+    expect(boardOrder(items).map(i => i.id)).toEqual(['to-confirm', 'news-new', 'hr-pinned', 'event-soonest', 'event-later', 'latest-new', 'pool', 'news-old']);
+  });
+
+  it('keeps on the board whatever waits for me or is pinned, at any age, every event (the board picks which show), and the rest only while in Latest (ADR 0075)', () => {
+    const now = myt('2026-12-20 09:00');
+    const old = myt('2026-11-01 09:00');
+    expect(stillOnBoard({ type: 'NOTICE', at: old, pinned: false, waiting: true }, now, 7)).toBe(true);
+    expect(stillOnBoard({ type: 'NOTICE', at: old, pinned: true, waiting: false }, now, 7)).toBe(true);
+    expect(stillOnBoard({ type: 'EVENT', at: old, pinned: false, waiting: false }, now, 7)).toBe(true);
+    for (const type of ['NOTICE', 'SCHOOL_NEWS', 'TEAM_POOL'] as const) {
+      expect(stillOnBoard({ type, at: old, pinned: false, waiting: false }, now, 7), type).toBe(false);
+      expect(stillOnBoard({ type, at: myt('2026-12-14 09:00'), pinned: false, waiting: false }, now, 7), type).toBe(true);
+    }
+  });
+
+  it('keeps a pinned notice, and one waiting for my confirmation, on the board past its Show until; an ordinary one leaves at its Show until even inside Latest (BR-NB-134, 137; AC-NB-130, 133)', () => {
+    const now = myt('2026-12-09 09:00');
+    const recent = myt('2026-12-05 09:00');
+    const ended = '2026-12-08';
+    expect(stillOnBoard({ type: 'NOTICE', at: recent, pinned: true, waiting: false, showUntil: ended }, now, 7)).toBe(true);
+    expect(stillOnBoard({ type: 'NOTICE', at: recent, pinned: false, waiting: true, showUntil: ended }, now, 7)).toBe(true);
+    expect(stillOnBoard({ type: 'NOTICE', at: recent, pinned: false, waiting: false, showUntil: ended }, now, 7)).toBe(false);
+    // On its last day it still shows, to the end of that Malaysian day.
+    expect(stillOnBoard({ type: 'NOTICE', at: recent, pinned: false, waiting: false, showUntil: ended }, myt('2026-12-08 23:59'), 7)).toBe(true);
+  });
+
+  it('dates a notice in Past notices by its Show until or the end of Latest, whichever came first — or the day I confirmed it, if later (BR-NB-137)', () => {
+    const posted = myt('2026-12-01 09:00');
+    expect(noticeEndedOn(posted, '2026-12-04', null, 7)).toBe('2026-12-04');
+    expect(noticeEndedOn(posted, '2026-12-31', null, 7)).toBe('2026-12-08');
+    expect(noticeEndedOn(posted, null, null, 7)).toBe('2026-12-08');
+    expect(noticeEndedOn(posted, '2026-12-04', myt('2026-12-20 10:00'), 7)).toBe('2026-12-20');
+    expect(noticeEndedOn(posted, '2026-12-04', myt('2026-12-02 10:00'), 7)).toBe('2026-12-04');
+  });
+
+  it('dates a notice asking to confirm, for its poster, by the last confirmation when that came after it left Latest (BR-NB-142)', () => {
+    const posted = myt('2026-12-01 10:00');
+    const rows = [{ confirmedAt: myt('2026-12-03 09:00') }, { confirmedAt: null }, { confirmedAt: myt('2026-12-20 16:30') }, { confirmedAt: myt('2026-12-05 08:00') }];
+    expect(lastConfirmedAt(rows)).toEqual(myt('2026-12-20 16:30'));
+    expect(lastConfirmedAt([{ confirmedAt: null }])).toBeNull();
+    expect(lastConfirmedAt([])).toBeNull();
+    // Posted 1 Dec, Show until 31 Dec, kept 7 days: the last person confirmed on 20 Dec, so it ended then — not on 8 Dec.
+    expect(noticeEndedOn(posted, '2026-12-31', lastConfirmedAt(rows), 7)).toBe('2026-12-20');
+    // Everyone confirmed inside Latest: it ended when it left Latest.
+    expect(noticeEndedOn(posted, '2026-12-31', lastConfirmedAt(rows.slice(0, 2)), 7)).toBe('2026-12-08');
+  });
+
+  it('counts a posted notice as still showing while its Show until lasts, while pinned, or while someone still has to confirm it (BR-NB-19, 134, 137)', () => {
+    const now = myt('2026-12-09 09:00');
+    const postedAt = myt('2026-12-08 10:00');
+    expect(stillShowing({ postedAt, showUntil: '2026-12-09', pinned: false, asksConfirm: false }, now, 0, 7)).toBe(true);
+    expect(stillShowing({ postedAt, showUntil: null, pinned: false, asksConfirm: false }, now, 0, 7)).toBe(true);
+    expect(stillShowing({ postedAt, showUntil: '2026-12-08', pinned: false, asksConfirm: false }, now, 0, 7)).toBe(false);
+    expect(stillShowing({ postedAt, showUntil: '2026-12-08', pinned: true, asksConfirm: false }, now, 0, 7)).toBe(true);
+    expect(stillShowing({ postedAt, showUntil: '2026-12-08', pinned: false, asksConfirm: true }, now, 3, 7)).toBe(true);
+    expect(stillShowing({ postedAt, showUntil: '2026-12-08', pinned: false, asksConfirm: true }, now, 0, 7)).toBe(false);
+  });
+
+  it('dates a Team pool row in Past notices by the end of Latest — or sooner, the day a later month was published; the day it was published if a later month was already out (BR-NB-136; AC-NB-132)', () => {
+    const sept = myt('2026-10-02 10:00');
+    expect(poolRowEndedOn(sept, [], 7)).toBe('2026-10-09');
+    expect(poolRowEndedOn(sept, [myt('2026-10-05 10:00')], 7)).toBe('2026-10-05');
+    expect(poolRowEndedOn(sept, [myt('2026-11-03 10:00')], 7)).toBe('2026-10-09');
+    expect(poolRowEndedOn(sept, [myt('2026-11-03 10:00'), myt('2026-10-04 10:00')], 7)).toBe('2026-10-04');
+    // Republished after October was out: it never showed, so it ended the day it was published.
+    expect(poolRowEndedOn(myt('2026-11-20 10:00'), [myt('2026-11-03 10:00')], 7)).toBe('2026-11-20');
+  });
+
   it('lists notices waiting for my confirmation first, then pinned, then the rest, newest first in each (AC-NB-13)', () => {
     const items = [
       { id: 'plain-new', type: 'NOTICE' as const, at: at('2026-12-05'), pinned: false, waiting: false },
@@ -184,15 +276,10 @@ describe('Staff notices — the board, unread count, Remind and the read list', 
     expect(boardOrder(items).map(i => i.id)).toEqual(['confirm-new', 'confirm-old', 'pinned', 'plain-new', 'news', 'plain-old']);
   });
 
-  it('stops a pin counting once the notice’s Show until has passed (AC-NB-18)', () => {
-    expect(effectivePinned({ pinned: true, showUntil: '2026-12-31' }, myt('2026-12-31 23:00'))).toBe(true);
-    expect(effectivePinned({ pinned: true, showUntil: '2026-12-31' }, myt('2027-01-01 00:01'))).toBe(false);
-    expect(effectivePinned({ pinned: true, showUntil: null }, myt('2030-01-01 00:00'))).toBe(true);
-    expect(effectivePinned({ pinned: false, showUntil: null }, myt('2026-12-01 00:00'))).toBe(false);
-  });
-
-  it('counts every unseen board item for the tab badge, school news included', () => {
-    expect(unreadCount([{ seen: false }, { seen: true }, { seen: false }])).toBe(2);
+  it('counts every unseen board item for the tab badge, school news included — but never an event outside the pinned 2 (ADR 0075)', () => {
+    const n = (seen: boolean, type: 'NOTICE' | 'SCHOOL_NEWS' | 'EVENT' | 'TEAM_POOL' = 'NOTICE', pinned = false) => ({ seen, type, pinned });
+    expect(unreadCount([n(false), n(true), n(false, 'SCHOOL_NEWS', true)])).toBe(2);
+    expect(unreadCount([n(false, 'EVENT', true), n(false, 'EVENT', false)])).toBe(1);
     expect(unreadCount([])).toBe(0);
   });
 
@@ -239,31 +326,32 @@ describe('Staff notices — who may post, by default', () => {
     expect(holders.every(id => BUILT_IN_ROLES.find(r => r.id === id)!.modules.includes('HR' as never))).toBe(true);
   });
 
-  it('lets only those with HR and “Post staff notices” change “Show new notices for” (AC-NB-28)', () => {
-    expect(SETTING_KEY_ACCESS.staff_notice_show_days).toEqual([{ module: 'HR', fn: 'HR_NOTICES_POST' }]);
+  it('lets only those with HR and “Post staff notices” change “Keep in Latest for”, “Pin new enrolments for” and the board switches — no longer the Students module (AC-NB-28, 112, 127)', () => {
+    for (const key of ['staff_notice_show_days', 'school_news_show_days', 'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_visits', 'notice_board_events']) {
+      expect(SETTING_KEY_ACCESS[key], key).toEqual([{ module: 'HR', fn: 'HR_NOTICES_POST' }]);
+    }
   });
 });
 
 describe('Staff notices — who may confirm, and when Remind is offered', () => {
   const now = myt('2026-12-10 09:00');
-  const posted = { status: 'POSTED' as const, asksConfirm: true, showUntil: '2026-12-31' };
+  const posted = { status: 'POSTED' as const, asksConfirm: true };
 
-  it('lets someone confirm only a posted, current notice that asks, while they are in its audience and haven’t yet', () => {
-    expect(canConfirm(posted, true, false, now)).toBe(true);
-    expect(canConfirm(posted, false, false, now)).toBe(false);
-    expect(canConfirm(posted, true, true, now)).toBe(false);
-    expect(canConfirm({ ...posted, asksConfirm: false }, true, false, now)).toBe(false);
-    expect(canConfirm({ ...posted, status: 'WITHDRAWN' }, true, false, now)).toBe(false);
-    expect(canConfirm({ ...posted, status: 'DRAFT' }, true, false, now)).toBe(false);
-    expect(canConfirm({ ...posted, showUntil: '2026-12-09' }, true, false, now)).toBe(false);
+  it('lets someone confirm only a posted notice that asks, while they are in its audience and haven’t yet — whatever its Show until (BR-NB-137)', () => {
+    expect(canConfirm(posted, true, false)).toBe(true);
+    expect(canConfirm(posted, false, false)).toBe(false);
+    expect(canConfirm(posted, true, true)).toBe(false);
+    expect(canConfirm({ ...posted, asksConfirm: false }, true, false)).toBe(false);
+    expect(canConfirm({ ...posted, status: 'WITHDRAWN' }, true, false)).toBe(false);
+    expect(canConfirm({ ...posted, status: 'DRAFT' }, true, false)).toBe(false);
   });
 
-  it('offers Remind only on a posted, current notice that asks and wasn’t reminded today (Malaysia time)', () => {
+  it('offers Remind only on a posted notice that asks and wasn’t reminded today (Malaysia time) — past its Show until too (BR-NB-137)', () => {
     expect(remindable({ ...posted, lastRemindedAt: null }, now)).toBe(true);
     expect(remindable({ ...posted, lastRemindedAt: myt('2026-12-10 00:10') }, now)).toBe(false);
     expect(remindable({ ...posted, lastRemindedAt: myt('2026-12-09 23:50') }, now)).toBe(true);
     expect(remindable({ ...posted, asksConfirm: false, lastRemindedAt: null }, now)).toBe(false);
     expect(remindable({ ...posted, status: 'WITHDRAWN', lastRemindedAt: null }, now)).toBe(false);
-    expect(remindable({ ...posted, showUntil: '2026-12-09', lastRemindedAt: null }, now)).toBe(false);
+
   });
 });

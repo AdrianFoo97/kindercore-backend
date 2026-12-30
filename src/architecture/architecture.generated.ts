@@ -916,7 +916,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/auth/me/photo",
           "middleware": [
             "authMiddleware",
-            "profilePhotoUpload"
+            "photoUpload"
           ],
           "handler": "putMyPhoto",
           "controller": "profilePhoto.controller"
@@ -928,6 +928,24 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "deleteMyPhoto",
+          "controller": "profilePhoto.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/auth/me/icon",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getMyIcon",
+          "controller": "profilePhoto.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/auth/me/icon",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "putMyIcon",
           "controller": "profilePhoto.controller"
         },
         {
@@ -3329,6 +3347,16 @@ export const ARCHITECTURE: Architecture = {
           "controller": "points.controller"
         },
         {
+          "method": "GET",
+          "path": "/api/points/rewards/:id/freed-by-use-approval-off",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "getFreedByUseApprovalOff",
+          "controller": "points.controller"
+        },
+        {
           "method": "PATCH",
           "path": "/api/points/rewards/:id",
           "middleware": [
@@ -3360,6 +3388,16 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/points/received-this-month",
+          "middleware": [
+            "authMiddleware",
+            "pointsCorrector()"
+          ],
+          "handler": "getReceivedOfRule",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/teachers/:teacherId/points",
           "middleware": [
             "authMiddleware",
@@ -3386,6 +3424,16 @@ export const ARCHITECTURE: Architecture = {
             "strengthsReader()"
           ],
           "handler": "getMoments",
+          "controller": "strengths.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/strengths/moments/:momentId",
+          "middleware": [
+            "authMiddleware",
+            "strengthsReader()"
+          ],
+          "handler": "getMoment",
           "controller": "strengths.controller"
         },
         {
@@ -3436,6 +3484,16 @@ export const ARCHITECTURE: Architecture = {
             "pointsGranter()"
           ],
           "handler": "grantPoints",
+          "controller": "points.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/points/received-this-month",
+          "middleware": [
+            "authMiddleware",
+            "pointsGranter()"
+          ],
+          "handler": "getReceivedThisMonth",
           "controller": "points.controller"
         },
         {
@@ -3593,7 +3651,8 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/:id/use",
           "middleware": [
             "authMiddleware",
-            "ownTeacher()"
+            "ownTeacher()",
+            "rewardReceiptsUpload"
           ],
           "handler": "askToUseReward",
           "controller": "redemptions.controller"
@@ -3610,10 +3669,22 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId",
+          "middleware": [
+            "authMiddleware",
+            "selfOrWholeSchoolHr()",
+            "logSensitiveAccess('REWARD_RECEIPTS')"
+          ],
+          "handler": "getReceiptFile",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/redemptions",
           "middleware": [
             "authMiddleware",
-            "wholeSchoolHr()"
+            "wholeSchoolHr()",
+            "logSensitiveAccess('REWARD_RECEIPTS')"
           ],
           "handler": "listAllRedemptions",
           "controller": "redemptions.controller"
@@ -3675,6 +3746,37 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "declineRewardUse",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/redemptions/:id/mark-paid",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "markRewardPaid",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/redemptions/:id/mark-not-paid",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "markRewardNotPaid",
+          "controller": "redemptions.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/redemptions/:id/payments",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()",
+            "logSensitiveAccess('REWARD_RECEIPTS')"
+          ],
+          "handler": "listRewardPayments",
           "controller": "redemptions.controller"
         }
       ]
@@ -4113,15 +4215,6 @@ export const ARCHITECTURE: Architecture = {
       "endpoints": [
         {
           "method": "GET",
-          "path": "/api/school-events/coming-up",
-          "middleware": [
-            "authMiddleware"
-          ],
-          "handler": "getComingUp",
-          "controller": "schoolEvents.controller"
-        },
-        {
-          "method": "GET",
           "path": "/api/school-events/check",
           "middleware": [
             "authMiddleware",
@@ -4318,6 +4411,36 @@ export const ARCHITECTURE: Architecture = {
           "controller": "settings.controller"
         },
         {
+          "method": "PUT",
+          "path": "/api/settings/vision-banner",
+          "middleware": [
+            "authMiddleware",
+            "settingKeyOwner(COMPANY_VISION_SETTING)",
+            "photoUpload"
+          ],
+          "handler": "putVisionBanner",
+          "controller": "visionBanner.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/settings/vision-banner",
+          "middleware": [
+            "authMiddleware",
+            "settingKeyOwner(COMPANY_VISION_SETTING)"
+          ],
+          "handler": "deleteVisionBanner",
+          "controller": "visionBanner.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/settings/vision-banner/:imageId",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getVisionBanner",
+          "controller": "visionBanner.controller"
+        },
+        {
           "method": "PATCH",
           "path": "/api/settings/:key",
           "middleware": [
@@ -4340,6 +4463,16 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "listCategories",
+          "controller": "sop-categories.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/sop-categories/positions",
+          "middleware": [
+            "authMiddleware",
+            "requireView('OPERATION_SOP_APPROVE')"
+          ],
+          "handler": "listCategoryPositions",
           "controller": "sop-categories.controller"
         },
         {
@@ -4605,6 +4738,15 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "resubmitRevision",
           "controller": "sop-revisions.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/sop-revisions/:id/submit",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "submitDraft",
+          "controller": "sop-revisions.controller"
         }
       ]
     },
@@ -4748,6 +4890,15 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "listTemplates",
+          "controller": "sop-templates.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/sop-templates/:id",
+          "middleware": [
+            "authMiddleware"
+          ],
+          "handler": "getTemplate",
           "controller": "sop-templates.controller"
         },
         {
@@ -5053,6 +5204,36 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/teachers/:teacherId/timetable/shadowing",
+          "middleware": [
+            "authMiddleware",
+            "ownTeacher()"
+          ],
+          "handler": "getMyShadowing",
+          "controller": "staff-shadowing.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/staff-shadowing",
+          "middleware": [
+            "authMiddleware",
+            "shadowingSetter()"
+          ],
+          "handler": "getStaffShadowing",
+          "controller": "staff-shadowing.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/staff-shadowing/:teacherId",
+          "middleware": [
+            "authMiddleware",
+            "shadowingSetter()"
+          ],
+          "handler": "putStaffShadowing",
+          "controller": "staff-shadowing.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/timetable/classes",
           "middleware": [
             "authMiddleware"
@@ -5081,48 +5262,8 @@ export const ARCHITECTURE: Architecture = {
           "middleware": [
             "authMiddleware"
           ],
-          "handler": "listNoticeCategories",
-          "controller": "staffNoticeCategories.controller"
-        },
-        {
-          "method": "POST",
-          "path": "/api/staff-notice-categories/reorder",
-          "middleware": [
-            "authMiddleware",
-            "requireView('HR_NOTICES_POST')"
-          ],
-          "handler": "reorderNoticeCategories",
-          "controller": "staffNoticeCategories.controller"
-        },
-        {
-          "method": "POST",
-          "path": "/api/staff-notice-categories",
-          "middleware": [
-            "authMiddleware",
-            "requireView('HR_NOTICES_POST')"
-          ],
-          "handler": "createNoticeCategory",
-          "controller": "staffNoticeCategories.controller"
-        },
-        {
-          "method": "PATCH",
-          "path": "/api/staff-notice-categories/:id",
-          "middleware": [
-            "authMiddleware",
-            "requireView('HR_NOTICES_POST')"
-          ],
-          "handler": "updateNoticeCategory",
-          "controller": "staffNoticeCategories.controller"
-        },
-        {
-          "method": "DELETE",
-          "path": "/api/staff-notice-categories/:id",
-          "middleware": [
-            "authMiddleware",
-            "requireView('HR_NOTICES_POST')"
-          ],
-          "handler": "deleteNoticeCategory",
-          "controller": "staffNoticeCategories.controller"
+          "handler": "getNoticeKinds",
+          "controller": "staffNotices.controller"
         },
         {
           "method": "GET",
@@ -5638,8 +5779,8 @@ export const ARCHITECTURE: Architecture = {
       "id": "appraisal-scoring-forms.controller",
       "services": [
         "appraisalScoringForms.service",
-        "appraisalTemplates.service",
-        "appraisalUsage.service"
+        "appraisalUsage.service",
+        "positions.service"
       ],
       "controllers": [],
       "tables": []
@@ -5647,7 +5788,8 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "appraisal-templates.controller",
       "services": [
-        "appraisalTemplates.service"
+        "appraisalTemplates.service",
+        "positions.service"
       ],
       "controllers": [],
       "tables": []
@@ -5854,6 +5996,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "guidePoster.controller",
       "services": [
+        "guideAccess.service",
         "index",
         "run",
         "storedImage.service",
@@ -6136,6 +6279,7 @@ export const ARCHITECTURE: Architecture = {
         "pointsSettings.service",
         "pointsStaff.service",
         "pointsStandings.service",
+        "rewardUse.service",
         "staffAccess.service",
         "strengths.service",
         "userNames.service"
@@ -6187,6 +6331,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "profilePhoto.controller",
       "services": [
+        "profileIcon.logic",
         "profilePhoto.service"
       ],
       "controllers": [],
@@ -6226,7 +6371,10 @@ export const ARCHITECTURE: Architecture = {
         "notifications.logic",
         "notifications.service",
         "pointsLedger.service",
+        "privateUploads.service",
+        "rewardReceipts.service",
         "rewardUse.logic",
+        "rewardUse.service",
         "staffAccess.service",
         "userNames.service"
       ],
@@ -6234,6 +6382,7 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "PointsRewardItem",
         "PointsTransaction",
+        "RewardReceipt",
         "RewardRedemption",
         "Teacher"
       ]
@@ -6256,6 +6405,7 @@ export const ARCHITECTURE: Architecture = {
         "Department",
         "LevelIncentive",
         "Position",
+        "SopCategoryPosition",
         "SystemSetting",
         "Teacher",
         "TeacherAllowance"
@@ -6326,12 +6476,14 @@ export const ARCHITECTURE: Architecture = {
         "growMyPay.logic",
         "medicalClaims.logic",
         "messageTemplates.logic",
+        "noticeKinds.logic",
         "poolMath.service",
         "schoolEventStages.logic",
         "schoolNews.logic",
         "staffNotices.logic",
         "staffOnboarding.service",
-        "talentMatrix.logic"
+        "talentMatrix.logic",
+        "visionBanner.service"
       ],
       "controllers": [],
       "tables": [
@@ -6340,15 +6492,24 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "sop-categories.controller",
-      "services": [],
+      "services": [
+        "guideAccess.logic",
+        "guideAccess.service",
+        "positions.service"
+      ],
       "controllers": [],
       "tables": [
-        "SopCategory"
+        "Department",
+        "Position",
+        "SopCategory",
+        "SopCategoryPosition"
       ]
     },
     {
       "id": "sop-favorites.controller",
-      "services": [],
+      "services": [
+        "guideAccess.service"
+      ],
       "controllers": [],
       "tables": [
         "SopFavorite",
@@ -6376,7 +6537,10 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "sop-revisions.controller",
       "services": [
+        "guideAccess.logic",
+        "guideAccess.service",
         "guideStepImages.service",
+        "guideVideo.logic",
         "notifications.logic",
         "notifications.service"
       ],
@@ -6400,6 +6564,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "sop-steps.controller",
       "services": [
+        "guideAccess.service",
         "guideStepImages.service",
         "storedImage.service"
       ],
@@ -6411,10 +6576,13 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "sop-templates.controller",
-      "services": [],
+      "services": [
+        "guideAccess.logic",
+        "guideAccess.service",
+        "guideVideo.logic"
+      ],
       "controllers": [],
       "tables": [
-        "SopCategory",
         "SopStep",
         "SopTemplate",
         "SopTemplateCategory"
@@ -6466,6 +6634,15 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staff-shadowing.controller",
+      "services": [
+        "shadowing.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "staff-timetable.controller",
       "services": [
         "staffTimetable.service"
@@ -6474,22 +6651,10 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
-      "id": "staffNoticeCategories.controller",
-      "services": [
-        "listOrder.logic",
-        "staffNoticeCategories.logic",
-        "staffNoticeCategories.service",
-        "staffNotices.service"
-      ],
-      "controllers": [],
-      "tables": [
-        "StaffNotice",
-        "StaffNoticeCategory"
-      ]
-    },
-    {
       "id": "staffNotices.controller",
       "services": [
+        "noticeKinds.logic",
+        "noticeKinds.service",
         "privateUploads.service",
         "staffAudience.service",
         "staffNoticeAttachments.service",
@@ -6579,6 +6744,14 @@ export const ARCHITECTURE: Architecture = {
       "id": "test-runner.controller",
       "services": [
         "testRunner.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "visionBanner.controller",
+      "services": [
+        "visionBanner.service"
       ],
       "controllers": [],
       "tables": []
@@ -6820,12 +6993,37 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "guideAccess.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "guideAccess.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SopCategory",
+        "SopCategoryPosition",
+        "SopObservation",
+        "SopTemplate",
+        "SopTemplateCategory",
+        "Teacher"
+      ]
+    },
+    {
       "id": "guideStepImages.service",
       "services": [],
       "controllers": [],
       "tables": [
         "StoredImage"
       ]
+    },
+    {
+      "id": "guideVideo.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "listOrder.logic",
@@ -6885,6 +7083,20 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "noticeKinds.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "noticeKinds.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SystemSetting"
+      ]
     },
     {
       "id": "notifications.logic",
@@ -7096,6 +7308,9 @@ export const ARCHITECTURE: Architecture = {
         "PointsRewardItem",
         "PointsTransaction",
         "PointsTransactionChange",
+        "RewardPayment",
+        "RewardReceipt",
+        "RewardReceiptFile",
         "RewardRedemption",
         "Teacher"
       ]
@@ -7106,7 +7321,9 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "PointsEarningRule",
-        "PointsTransaction"
+        "PointsTransaction",
+        "Teacher",
+        "User"
       ]
     },
     {
@@ -7225,7 +7442,21 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "positions.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Position"
+      ]
+    },
+    {
       "id": "privateUploads.service",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "profileIcon.logic",
       "services": [],
       "controllers": [],
       "tables": []
@@ -7328,10 +7559,49 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "rewardReceipts.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "rewardReceipts.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "RewardReceipt",
+        "RewardReceiptFile"
+      ]
+    },
+    {
+      "id": "rewardReceiptsJob.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "RewardPayment",
+        "RewardReceipt",
+        "RewardReceiptFile",
+        "RewardRedemption"
+      ]
+    },
+    {
       "id": "rewardUse.logic",
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "rewardUse.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "PointsRewardItem",
+        "RewardPayment",
+        "RewardReceipt",
+        "RewardReceiptFile",
+        "RewardRedemption",
+        "Teacher"
+      ]
     },
     {
       "id": "rollover.service",
@@ -7513,20 +7783,6 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
-      "id": "staffNoticeCategories.logic",
-      "services": [],
-      "controllers": [],
-      "tables": []
-    },
-    {
-      "id": "staffNoticeCategories.service",
-      "services": [],
-      "controllers": [],
-      "tables": [
-        "StaffNoticeCategory"
-      ]
-    },
-    {
       "id": "staffNotices.logic",
       "services": [],
       "controllers": [],
@@ -7552,7 +7808,6 @@ export const ARCHITECTURE: Architecture = {
       "controllers": [],
       "tables": [
         "StaffNotice",
-        "StaffNoticeCategory",
         "StaffNoticeDeletion",
         "StaffNoticeEvent",
         "StaffNoticeSeen"
@@ -7643,6 +7898,15 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "visionBanner.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "StoredImage",
+        "SystemSetting"
+      ]
     }
   ],
   "tables": [
@@ -7710,6 +7974,9 @@ export const ARCHITECTURE: Architecture = {
     "ProfitSharePublication",
     "PurchaseRequest",
     "PurchaseRequestLog",
+    "RewardPayment",
+    "RewardReceipt",
+    "RewardReceiptFile",
     "RewardRedemption",
     "SavedTimetable",
     "ScheduleBlock",
@@ -7720,6 +7987,7 @@ export const ARCHITECTURE: Architecture = {
     "SeniorityIncrement",
     "SensitiveAccessLog",
     "SopCategory",
+    "SopCategoryPosition",
     "SopFavorite",
     "SopObservation",
     "SopObservationStepResult",
@@ -7735,6 +8003,7 @@ export const ARCHITECTURE: Architecture = {
     "StaffNoticeDeletion",
     "StaffNoticeEvent",
     "StaffNoticeSeen",
+    "StaffShadow",
     "StoredImage",
     "Student",
     "StudentAttendance",

@@ -13,8 +13,8 @@ import { knownForOf } from '../services/strengths.service.js';
 import { readCoreValues } from '../services/coreValues.service.js';
 import { grantValuesWithIcons } from '../services/coreValues.logic.js';
 import {
-  createEarningRule, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
-  type MissingRmValue, type RuleSave,
+  createEarningRule, createRewardItem, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
+  updateRewardItem, type MissingRmValue, type RewardFields, type RuleSave,
 } from '../services/pointsSettings.service.js';
 import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
@@ -29,7 +29,8 @@ import {
   pointsRefusalOf, replayBalances,
 } from '../services/points.logic.js';
 import { REQUEST_ID, computeBalance, lockTeacherLedger, type Refusal } from '../services/pointsLedger.service.js';
-import { writeGrant } from '../services/pointsGrant.service.js';
+import { receivedOfRule, receivedThisMonth, writeGrant } from '../services/pointsGrant.service.js';
+import { freedCount } from '../services/rewardUse.service.js';
 import { ensureTeacher, reasonField } from './pointsShared.js';
 import { nameOf } from '../services/userNames.service.js';
 import { patchOf } from '../validators/patchOf.js';
@@ -66,6 +67,10 @@ const ruleSchema = z.object({
   // For themselves, with its own limit (ADR 0055).
   staffCanRequestSelf: z.boolean().optional(),
   selfRequestLimit: requestLimitField,
+  // The most times one person may be given it in a Malaysian month, however it happens (ADR 0071).
+  receiveLimit: requestLimitField,
+  // A nomination under it needs a file (ADR 0081).
+  evidenceRequired: z.boolean().optional(),
   active: z.boolean().optional(),
 });
 
@@ -125,13 +130,18 @@ const rewardSchema = z.object({
   active: z.boolean().optional(),
   /** Days a received one may be used within, from delivery; null = no limit. */
   useWithinDays: z.number().int().min(1, 'Use within is 1 to 3,650 days.').max(3650, 'Use within is 1 to 3,650 days.').nullable().optional(),
+  // The three switches (ADR 0073): HR's OK to use (on when left out on a new reward), ready at once, needs a receipt.
+  needsUseApproval: z.boolean().optional(),
+  readyAtOnce: z.boolean().optional(),
+  needsReceipt: z.boolean().optional(),
 });
 // The RM value as typed ("15", "15.5") or a number: kept as typed, refused when it isn't RM 0.00 or more with 2 decimals at most.
 const rmValueField = z.union([z.string(), z.number()]).transform(v => String(v).trim())
   .refine(isRmValue, 'Give the RM value as RM 0.00 or more, with at most 2 decimals.');
 // A new reward needs one; an edit may leave it out (a reward made before B9 saves without one) but never clears it.
 const newRewardSchema = rewardSchema.extend({ rmValue: rmValueField });
-const rewardPatchSchema = patchOf(rewardSchema).extend({ rmValue: rmValueField.optional() });
+// Switching HR's OK off carries the number of redeemed ones it frees, as confirmed (ADR 0073 §2).
+const rewardPatchSchema = patchOf(rewardSchema).extend({ rmValue: rmValueField.optional(), expectedFreed: z.number().int().min(0).max(1_000_000).optional() });
 
 export async function createReward(req: Request, res: Response): Promise<void> {
   const parsed = newRewardSchema.safeParse(req.body);
@@ -139,23 +149,10 @@ export async function createReward(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const now = new Date();
-  const id = randomUUID();
-  await db.insert(pointsRewardItems).values({
-    id,
-    icon: parsed.data.icon,
-    label: parsed.data.label,
-    sub: parsed.data.sub ?? null,
-    cost: parsed.data.cost,
-    rmValue: parsed.data.rmValue,
-    stock: parsed.data.stock ?? 'in',
-    category: parsed.data.category ?? 'other',
-    useWithinDays: parsed.data.useWithinDays ?? null,
-    active: parsed.data.active ?? true,
-    createdAt: now,
-    updatedAt: now,
-  });
-  const [created] = await managedRewards(id);
+  // Zod types a transformed field as optional while the project isn't in strict mode; the schema does require it.
+  const saved = await createRewardItem(parsed.data as RewardFields & { rmValue: string });
+  if ('message' in saved) { res.status(saved.status).json({ message: saved.message, ...saved.extra }); return; }
+  const [created] = await managedRewards(saved.id);
   res.status(201).json(created);
 }
 
@@ -166,20 +163,9 @@ export async function updateReward(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, id));
-  if (!existing) { res.status(404).json({ message: 'Reward not found' }); return; }
-  await db.update(pointsRewardItems).set({
-    ...(parsed.data.icon !== undefined ? { icon: parsed.data.icon } : {}),
-    ...(parsed.data.label !== undefined ? { label: parsed.data.label } : {}),
-    ...(parsed.data.sub !== undefined ? { sub: parsed.data.sub ?? null } : {}),
-    ...(parsed.data.cost !== undefined ? { cost: parsed.data.cost } : {}),
-    ...(parsed.data.rmValue !== undefined ? { rmValue: parsed.data.rmValue } : {}),
-    ...(parsed.data.stock !== undefined ? { stock: parsed.data.stock } : {}),
-    ...(parsed.data.category !== undefined ? { category: parsed.data.category } : {}),
-    ...(parsed.data.active !== undefined ? { active: parsed.data.active } : {}),
-    ...(parsed.data.useWithinDays !== undefined ? { useWithinDays: parsed.data.useWithinDays } : {}),
-    updatedAt: new Date(),
-  }).where(eq(pointsRewardItems.id, id));
+  const { expectedFreed, ...patch } = parsed.data;
+  const refused = await updateRewardItem(id, { ...patch, ...(patch.sub !== undefined ? { sub: patch.sub ?? null } : {}) } as Partial<RewardFields>, expectedFreed);
+  if (refused) { res.status(refused.status).json({ message: refused.message, ...refused.extra }); return; }
   const [updated] = await managedRewards(id);
   if (!updated) { res.status(404).json({ message: 'Reward not found' }); return; }
   res.json(updated);
@@ -199,6 +185,13 @@ export async function setRmValues(req: Request, res: Response): Promise<void> {
   }
   // Zod types a transformed field as optional while the project isn't in strict mode; the schema does require it.
   res.json(await setMissingRmValues(parsed.data.values as MissingRmValue[]));
+}
+
+/** How many redeemed ones switching this reward's HR's OK off would free now, for the confirm (ADR 0073 §2). */
+export async function getFreedByUseApprovalOff(req: Request, res: Response): Promise<void> {
+  const count = await freedCount(req.params.id);
+  if (count === null) { res.status(404).json({ message: 'Reward not found' }); return; }
+  res.json({ count });
 }
 
 export async function deleteReward(req: Request, res: Response): Promise<void> {
@@ -368,6 +361,28 @@ export async function grantPoints(req: Request, res: Response): Promise<void> {
   res.status(201).json(created);
 }
 
+/**
+ * How many times this person has been given each rule with a received limit this month, and the limit (ADR 0071): for
+ * the Grant points pop-up and an approver. The route lets through only those who may grant them points.
+ */
+export async function getReceivedThisMonth(req: Request, res: Response): Promise<void> {
+  res.json(await receivedThisMonth(req.params.teacherId));
+}
+
+const receivedQuery = z.object({ ruleId: z.string().min(1).max(36) });
+
+/**
+ * One rule's received limit and this month's counts for everyone the caller may grant points to (ADR 0071): the Grant
+ * points pop-up's one request. The route lets through only holders of "Grant points"; the line is checked per person.
+ */
+export async function getReceivedOfRule(req: Request, res: Response): Promise<void> {
+  const parsed = receivedQuery.safeParse(req.query);
+  if (!parsed.success) { res.status(400).json({ message: 'Validation error', errors: parsed.error.issues }); return; }
+  const result = await receivedOfRule(await pointsActorOf(req.user!), parsed.data.ruleId);
+  if (!result) { res.status(404).json({ message: 'Earning rule not found' }); return; }
+  res.json(result);
+}
+
 // ── Correcting a grant or deduction (BR-PTS-8, 36) ──────────────────────────
 // The same people as granting (BR-PTS-119; ADR 0042): pointsChangeRefusal on whose row it is. A reason is required; the
 // change, its log row and every running balance it moves are one transaction under the person's ledger lock, so a
@@ -408,7 +423,7 @@ async function changeAdjustment(req: Request, id: string, edit: Edit | 'remove',
     // The row's kind follows its sign, so an edit can't turn a grant into a deduction or back — remove it and add a new one.
     if (!removing && edit.amount !== undefined && kindForAdjustment(edit.amount) !== before.kind) {
       return { status: 400, message: before.kind === 'deducted'
-        ? 'A deduction stays a deduction. Remove it and grant points instead.'
+        ? 'A deduction stays a deduction. Remove it and grant happiness points instead.'
         : 'A grant stays a grant. Remove it and make a deduction instead.' };
     }
     const after: LedgerRow | null = removing ? null : {

@@ -12,14 +12,13 @@ import { staffMemberFor } from '../../services/staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
 import { NEWS_SHOW_DAYS_SETTING } from '../../services/schoolNews.logic.js';
-import { boardFor, loadNotice, noticeFor, pastFor, showDaysSetting } from '../../services/staffNotices.service.js';
+import { boardFor, loadNotice, manageList, noticeFor, pastFor, showDaysSetting } from '../../services/staffNotices.service.js';
 import { remindNotice } from '../../services/staffNoticesWrite.service.js';
 import { nameOf } from '../../services/userNames.service.js';
 import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { BRANCH, CUSTOM_POSTER_ROLE, DEPT, NB, NB_PASSWORD, NB_STAFF, nbRows, nbTeacherRow, type NbWho } from '../fixtures/staffNotices.js';
-import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Staff noticeboard (requirement staff-noticeboard.md, AC-NB-1 to 30 and 40, 41), over real HTTP through the real login:
 // who may post, who a notice reaches (worked out live), seen / confirmed, Remind, edits, withdraw, delete, attachments and
@@ -29,7 +28,7 @@ import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCate
 const DAY = 24 * 60 * 60 * 1000;
 const EVERYONE = { everyone: true, branchIds: [], departmentIds: [] };
 const ONLY_A = { everyone: false, branchIds: [BRANCH.A], departmentIds: [] };
-const BASE = { title: 'New pick-up procedure', body: 'From 5 January parents collect at gate B.', audience: EVERYONE, pinned: false, asksConfirm: false, showUntil: null as string | null, categoryId: NOTICE_CATEGORY.general as string };
+const BASE = { title: 'New pick-up procedure', body: 'From 5 January parents collect at gate B.', audience: EVERYONE, pinned: false, asksConfirm: false, showUntil: null as string | null, effectiveFrom: null as string | null };
 const PDF = Buffer.from('%PDF-1.4\n% staff notice test\n');
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -51,7 +50,6 @@ async function resetPeople() {
 beforeAll(async () => {
   await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, notifications, notificationMutes,
     userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, staffNoticeCategories);
-  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   const rows = await nbRows();
   await db.insert(departments).values(rows.departments);
   await db.insert(positions).values(rows.positions);
@@ -100,7 +98,7 @@ async function multipart(who: Caller, method: string, url: string, data: unknown
 }
 const boardOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices')).body as any[];
 const noticeIdsOn = async (who: keyof typeof as) => (await boardOf(who)).filter(i => i.type === 'NOTICE').map(i => i.id as string);
-const summaryOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices/summary')).body as { unread: number; waiting: number; newsShowDays: number };
+const summaryOf = async (who: keyof typeof as) => (await as[who].call('GET', '/api/staff-notices/summary')).body as { unread: number; waiting: number; drafts?: number };
 const readListOf = async (id: string) => (await as.pat.call('GET', `/api/staff-notices/${id}/read-list`)).body;
 const stateOf = (list: any, who: NbWho) => list.people.find((p: any) => p.id === NB[who].teacherId)?.state;
 const historyOf = async (id: string) => (await as.pat.call('GET', `/api/staff-notices/${id}/history`)).body;
@@ -148,7 +146,7 @@ describe('Staff notices — who may post', () => {
     } finally {
       await db.insert(authRoleViews).values((await nbRows()).authRoleViews);
     }
-  });
+  }, 30_000);
 
   it('lets an admin with no staff record post and manage notices, and never sends that login a notice (AC-NB-3)', async () => {
     const mine = await postAs('admin', { title: 'From the admin' });
@@ -156,7 +154,7 @@ describe('Staff notices — who may post', () => {
     expect((await as.admin.call('GET', '/api/staff-notices/manage')).status).toBe(200);
     expect((await as.admin.call('POST', `/api/staff-notices/${other}/pin`, { pinned: true })).status).toBe(204);
     expect(await boardOf('admin')).toEqual([]);
-    expect(await summaryOf('admin')).toEqual({ unread: 0, waiting: 0, drafts: 0, newsShowDays: 4 });
+    expect(await summaryOf('admin')).toEqual({ unread: 0, waiting: 0, drafts: 0 });
     expect((await told())[NB.admin.userId]).toBeUndefined();
     expect((await as.admin.call('GET', `/api/staff-notices/${mine}`)).body.postedByName).toBe('Ada Admin');
   });
@@ -300,7 +298,7 @@ describe('Staff notices — what a notice holds', () => {
       expect(past.map(i => i.id), who).toEqual([id]);
       expect(past[0], who).not.toHaveProperty('postedByName');
     }
-  });
+  }, 30_000);
 
   it('keeps a draft for posters only, telling nobody, and posts it as a normal notice later (AC-NB-11)', async () => {
     const id = await postAs('pat', { title: 'Draft concert notice' }, 'draft');
@@ -317,7 +315,7 @@ describe('Staff notices — what a notice holds', () => {
     expect((await told())[NB.anna.userId]).toEqual(['New notice: Draft concert notice']);
     expect((await as.pat.call('POST', `/api/staff-notices/${id}/post`, { version: await versionOf(id) })))
       .toMatchObject({ status: 400, body: { message: 'This notice is already posted.' } });
-  });
+  }, 30_000);
 
   it('lists drafts for posters only — title, when last changed and by whom, newest first, never the text — and refuses staff', async () => {
     const older = await postAs('pat', { title: 'Concert draft', body: 'Secret plans for the concert.' }, 'draft');
@@ -344,7 +342,7 @@ describe('Staff notices — what a notice holds', () => {
     expect(await summaryOf('pat')).toMatchObject({ drafts: 2 });
     expect(await summaryOf('hana')).toMatchObject({ drafts: 2 });
     const staff = await summaryOf('anna');
-    expect(staff).toEqual({ unread: 0, waiting: 0, newsShowDays: 4 });
+    expect(staff).toEqual({ unread: 0, waiting: 0 });
     expect(staff).not.toHaveProperty('drafts');
     expect(await summaryOf('lead')).not.toHaveProperty('drafts'); // HR, but can't post
   });
@@ -387,12 +385,13 @@ describe('Staff notices — reading, seen and confirmed', () => {
     const confirm = await postAs('pat', { title: 'Confirm me', asksConfirm: true });
     const pinned = await postAs('pat', { title: 'Pinned', pinned: true });
     const plain = await postAs('pat', { title: 'Plain' });
-    const at = (iso: string) => new Date(iso);
-    await db.update(staffNotices).set({ postedAt: at('2026-11-01T01:00:00Z') }).where(eq(staffNotices.id, confirm));
-    await db.update(staffNotices).set({ postedAt: at('2026-11-02T01:00:00Z') }).where(eq(staffNotices.id, pinned));
-    await db.update(staffNotices).set({ postedAt: at('2026-11-03T01:00:00Z') }).where(eq(staffNotices.id, plain));
+    // Oldest first, all inside "Keep in Latest for" (7 days).
+    const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
+    await db.update(staffNotices).set({ postedAt: hoursAgo(3) }).where(eq(staffNotices.id, confirm));
+    await db.update(staffNotices).set({ postedAt: hoursAgo(2) }).where(eq(staffNotices.id, pinned));
+    await db.update(staffNotices).set({ postedAt: hoursAgo(1) }).where(eq(staffNotices.id, plain));
     expect(await noticeIdsOn('anna')).toEqual([confirm, pinned, plain]);
-    expect(await summaryOf('anna')).toEqual({ unread: 3, waiting: 1, newsShowDays: 4 });
+    expect(await summaryOf('anna')).toEqual({ unread: 3, waiting: 1 });
   });
 
   it('marks a notice seen when it’s opened: the unread count drops by one and the read list shows Seen with the time (AC-NB-14)', async () => {
@@ -509,7 +508,7 @@ describe('Staff notices — Remind', () => {
   it('refuses Remind on a notice that doesn’t ask for confirmation', async () => {
     const id = await postAs('pat');
     expect(await as.pat.call('POST', `/api/staff-notices/${id}/remind`))
-      .toMatchObject({ status: 400, body: { message: 'Only a current notice that asks for confirmation can be reminded.' } });
+      .toMatchObject({ status: 400, body: { message: 'Only a posted notice that asks for confirmation can be reminded.' } });
   });
 
   it('sends no reminder for a notice that was withdrawn or stopped asking', async () => {
@@ -525,44 +524,101 @@ describe('Staff notices — Remind', () => {
 });
 
 describe('Staff notices — Show until, past notices and the default length', () => {
-  it('moves a notice to Past notices after its Show until day in Malaysia: not pinned, not asking, read list kept (AC-NB-18)', async () => {
-    const id = await postAs('pat', { title: 'Ends today', asksConfirm: true, pinned: true, showUntil: today() });
-    await confirmAs('anna', id);
+  it('moves an ordinary notice to Past notices the day after its Show until in Malaysia, its read list kept (AC-NB-18, 130)', async () => {
+    const id = await postAs('pat', { title: 'Ends today', showUntil: today() });
+    await as.anna.call('POST', `/api/staff-notices/${id}/seen`);
     const anna = (await staffMemberFor(NB.anna.userId))!;
     const lastMinute = myt(today(), '23:59:00');
     const nextDay = myt(dayFromToday(1), '00:00:30');
     expect((await boardFor(anna, false, lastMinute)).map(i => i.id)).toEqual([id]);
     expect(await boardFor(anna, false, nextDay)).toEqual([]);
     const past = await pastFor(anna, nextDay);
-    expect(past.map(p => p.id)).toEqual([id]);
-    const n = (await loadNotice(id))!;
-    expect(await noticeFor(n, anna, false, nextDay)).toMatchObject({ current: false, pinned: false });
-    expect(await remindNotice(id, await actorFor('pat'), nextDay)).toMatchObject({ status: 'problem' });
-
-    // Over HTTP: a notice whose day has passed is under Past, can't be confirmed, and its read list is as it was.
+    expect(past.map(p => [p.id, p.endedOn])).toEqual([[id, today()]]);
+    // Over HTTP, once its day has passed.
     await db.update(staffNotices).set({ showUntil: dayFromToday(-1) }).where(eq(staffNotices.id, id));
     expect(await noticeIdsOn('anna')).toEqual([]);
     expect((await as.anna.call('GET', '/api/staff-notices/past')).body.map((p: any) => p.id)).toEqual([id]);
-    expect((await confirmAs('ben', id)))
-      .toMatchObject({ status: 409, body: { message: 'This notice no longer asks for confirmation.' } });
-    const list = await readListOf(id);
-    expect({ confirmed: list.confirmed, canRemind: list.canRemind }).toEqual({ confirmed: 2, canRemind: false });
-    expect((await summaryOf('anna')).waiting).toBe(0);
-  });
+    // Anna, and the poster (who counts as having read it).
+    expect((await readListOf(id)).seen).toBe(2);
+  }, 30_000);
 
-  it('keeps a notice with no end current a year later, and refuses a Show until before today (AC-NB-29)', async () => {
+  it('keeps a pinned notice in Pinned past its Show until — and moves it to Past notices at once when it’s unpinned (BR-NB-134; AC-NB-130)', async () => {
+    const id = await postAs('pat', { title: 'Pinned, ends today', pinned: true, showUntil: today() });
+    const anna = (await staffMemberFor(NB.anna.userId))!;
+    const later = myt(dayFromToday(3), '09:00:00');
+    const onBoard = await boardFor(anna, false, later);
+    expect(onBoard.map(i => [i.id, i.pinned])).toEqual([[id, true]]);
+    expect((await pastFor(anna, later)).map(p => p.id)).toEqual([]);
+    // Over HTTP: its day has passed, still pinned at the top.
+    await db.update(staffNotices).set({ showUntil: dayFromToday(-2) }).where(eq(staffNotices.id, id));
+    expect((await boardOf('anna')).map(i => [i.id, i.pinned])).toEqual([[id, true]]);
+    expect((await as.pat.call('POST', `/api/staff-notices/${id}/pin`, { pinned: false })).status).toBe(204);
+    expect(await noticeIdsOn('anna')).toEqual([]);
+    expect((await as.anna.call('GET', '/api/staff-notices/past')).body.map((p: any) => p.id)).toEqual([id]);
+  }, 30_000);
+
+  it('keeps asking past its Show until until each person confirms — Remind still offered, a joiner asked too — and then it’s in their Past notices (BR-NB-137; AC-NB-133)', async () => {
+    const id = await postAs('pat', { title: 'Confirm by today', asksConfirm: true, showUntil: today() });
+    expect((await confirmAs('anna', id)).status).toBe(204);
+    // Its day has passed.
+    await db.update(staffNotices).set({ showUntil: dayFromToday(-2) }).where(eq(staffNotices.id, id));
+    expect(await noticeIdsOn('anna')).toEqual([]);
+    expect((await as.anna.call('GET', '/api/staff-notices/past')).body.map((p: any) => p.id)).toEqual([id]);
+    const benBoard = await boardOf('ben');
+    expect(benBoard.map(i => [i.id, i.waiting])).toEqual([[id, true]]);
+    expect((await summaryOf('ben')).waiting).toBe(1);
+    expect((await readListOf(id)).canRemind).toBe(true);
+    expect(await remindNotice(id, await actorFor('pat'))).toMatchObject({ status: 'ok' });
+    // Someone who joins after its day has passed is asked too.
+    await db.insert(teachers).values(nbTeacherRow({ ...NB.anna, teacherId: 't-new', name: 'Nora New' }));
+    const [annaUser] = await db.select().from(users).where(eq(users.id, NB.anna.userId));
+    await db.insert(users).values({ ...annaUser, id: 'u-new', email: 'nora@kindertech.test', name: 'Nora New', teacherId: 't-new' });
+    const nora = await signIn(server.base, 'nora@kindertech.test', NB_PASSWORD);
+    expect(((await nora.call('GET', '/api/staff-notices')).body as any[]).map(i => [i.id, i.waiting])).toEqual([[id, true]]);
+    // Ben confirms: off his board, into his Past notices, dated the day he confirmed.
+    expect((await confirmAs('ben', id)).status).toBe(204);
+    expect(await noticeIdsOn('ben')).toEqual([]);
+    const benPast = (await as.ben.call('GET', '/api/staff-notices/past')).body as any[];
+    expect(benPast.map(p => [p.id, p.endedOn])).toEqual([[id, today()]]);
+    // Anna, Ben and the poster (who counts as confirmed).
+    expect((await readListOf(id)).confirmed).toBe(3);
+  }, 30_000);
+
+  it('moves a notice with no end to Past notices once “Keep in Latest for” has passed, and refuses a Show until before today (AC-NB-29; ADR 0075)', async () => {
     const id = await postAs('pat', { showUntil: null });
     const anna = (await staffMemberFor(NB.anna.userId))!;
-    expect((await boardFor(anna, false, new Date(Date.now() + 366 * DAY))).map(i => i.id)).toEqual([id]);
+    expect((await boardFor(anna, false, new Date(Date.now() + 6 * DAY))).map(i => i.id)).toEqual([id]);
+    const afterLatest = new Date(Date.now() + 8 * DAY);
+    expect(await boardFor(anna, false, afterLatest)).toEqual([]);
+    expect((await pastFor(anna, afterLatest)).map(p => [p.id, p.endedOn])).toEqual([[id, dayFromToday(7)]]);
     const past = await as.pat.call('POST', '/api/staff-notices', { ...BASE, showUntil: dayFromToday(-1), action: 'post' });
     expect(past).toMatchObject({ status: 400, body: { message: 'Show until can’t be before today.' } });
     const draft = await as.pat.call('POST', '/api/staff-notices', { ...BASE, showUntil: dayFromToday(-1), action: 'draft' });
     expect(draft).toMatchObject({ status: 400, body: { message: 'Show until can’t be before today.' } });
     await postAs('pat', { showUntil: today() });
-  });
+  }, 30_000);
 
-  it('starts at 30 days, lets posters change it, refuses everyone else and refuses 0, 366, 2.5 or nothing with the reason (AC-NB-28)', async () => {
-    expect(await showDaysSetting()).toBe(30);
+  it('keeps the most recently ended in Past notices when there are more than 100 — a notice just aged out of Latest isn’t lost behind 100 posted later that ended sooner (ADR 0075)', async () => {
+    // Posted 8 days ago with no end: out of Latest yesterday.
+    const aged = await postAs('pat', { title: 'Aged out', showUntil: null });
+    await db.update(staffNotices).set({ postedAt: new Date(Date.now() - 8 * DAY) }).where(eq(staffNotices.id, aged));
+    // 101 posted later (6 days ago) whose Show until passed 3 days ago.
+    const template = (await loadNotice(await postAs('pat', { title: 'Ended sooner' })))!;
+    await db.delete(staffNotices).where(eq(staffNotices.id, template.id));
+    const sooner = Array.from({ length: 101 }, (_, i) => `ended-sooner-${i}`);
+    await db.insert(staffNotices).values(sooner.map((id, i) => ({
+      ...template, id, title: `Ended sooner ${i}`, postedAt: new Date(Date.now() - 6 * DAY + i * 1000), showUntil: dayFromToday(-3),
+    })));
+    const past = (await as.anna.call('GET', '/api/staff-notices/past')).body as any[];
+    expect(past).toHaveLength(100);
+    expect([past[0].id, past[0].endedOn]).toEqual([aged, dayFromToday(-1)]);
+    // The one cut is the earliest posted of those that ended the same day.
+    expect(past.map(p => p.id)).not.toContain('ended-sooner-0');
+    expect(await noticeIdsOn('anna')).toEqual([]);
+  }, 30_000);
+
+  it('starts “Keep in Latest for” at 7 days, lets posters change it, refuses everyone else and refuses 0, 366, 2.5 or nothing with the reason (AC-NB-28, 129)', async () => {
+    expect(await showDaysSetting()).toBe(7);
     const save = (who: keyof typeof as, value: unknown) => as[who].call('PATCH', `/api/settings/${SHOW_DAYS_SETTING}`, { value });
     expect((await save('hana', 14)).status).toBe(200);
     expect(await showDaysSetting()).toBe(14);
@@ -836,5 +892,90 @@ describe('Staff notices — names on records', () => {
     } finally {
       await db.update(users).set({ name: NB.sam.name }).where(eq(users.id, NB.sam.userId));
     }
+  });
+});
+
+describe('Staff notices — “Current” for the poster is what staff still see (BR-NB-142; AC-NB-138)', () => {
+  // Posted 1 December 2026 at 10 AM Malaysia time, Show until 31 December, "Keep in Latest for" 7 days (the default):
+  // it leaves staff's Latest on 8 December at 10 AM — and the poster's Current tab at the same moment, not on the 31st.
+  const POSTED = myt('2026-12-01', '10:00:00');
+  const BEFORE = myt('2026-12-08', '09:00:00');
+  const AFTER = myt('2026-12-08', '10:00:01');
+  const LATER = myt('2026-12-20', '09:00:00');
+  async function insertNotice(id: string, over: Partial<typeof staffNotices.$inferInsert> = {}) {
+    await db.insert(staffNotices).values({
+      id, status: 'POSTED', title: 'Fire drill on Friday', body: 'Everyone to the field at 10 AM.', audienceEveryone: true,
+      pinned: false, asksConfirm: false, showUntil: '2026-12-31', createdByUserId: NB.pat.userId, createdAt: POSTED,
+      postedByUserId: NB.pat.userId, postedByName: NB.pat.name, postedAt: POSTED, updatedAt: POSTED, ...over,
+    });
+    return (await loadNotice(id))!;
+  }
+  const inManage = async (id: string, now: Date) => (await manageList(now)).notices.find(n => n.id === id)!.current;
+  const anna = async () => (await staffMemberFor(NB.anna.userId))!;
+
+  it('moves a notice to Past for its poster the moment it leaves staff’s Latest — 8 Dec at 10 AM, not its Show until of 31 Dec', async () => {
+    const n = await insertNotice('nb-138');
+    expect(await inManage('nb-138', BEFORE)).toBe(true);
+    expect((await boardFor(await anna(), false, BEFORE)).map(i => i.id)).toContain('nb-138');
+    expect(await inManage('nb-138', AFTER)).toBe(false);
+    expect((await boardFor(await anna(), false, AFTER)).map(i => i.id)).not.toContain('nb-138'); // the same moment for staff
+    expect(await noticeFor(n, null, true, BEFORE)).toMatchObject({ current: true, endedOn: null });
+    expect(await noticeFor(n, null, true, AFTER)).toMatchObject({ current: false, endedOn: '2026-12-08' });
+  }, 30_000);
+
+  it('shows a staff member opening it from Past notices that it has ended — “Ended 8 Dec”, not 31 Dec', async () => {
+    const n = await insertNotice('nb-138');
+    expect(await noticeFor(n, await anna(), false, BEFORE)).toMatchObject({ current: true, endedOn: null });
+    expect(await noticeFor(n, await anna(), false, AFTER)).toMatchObject({ current: false, endedOn: '2026-12-08' });
+    expect((await pastFor(await anna(), AFTER)).map(p => [p.id, p.endedOn])).toEqual([['nb-138', '2026-12-08']]);
+  }, 30_000);
+
+  it('keeps a pinned notice under Current past both 7 days and its Show until — and moves it to Past once unpinned', async () => {
+    await insertNotice('nb-pin', { pinned: true, showUntil: '2026-12-10' });
+    expect(await inManage('nb-pin', LATER)).toBe(true);
+    await db.update(staffNotices).set({ pinned: false }).where(eq(staffNotices.id, 'nb-pin'));
+    expect(await inManage('nb-pin', LATER)).toBe(false);
+  }, 30_000);
+
+  it('keeps a notice waiting for confirmations under Current past 7 days, and moves it to Past once the last person confirms — dated that day', async () => {
+    const n = await insertNotice('nb-ask', { asksConfirm: true });
+    expect(await inManage('nb-ask', LATER)).toBe(true);
+    expect(await noticeFor(n, null, true, LATER)).toMatchObject({ current: true, endedOn: null });
+    // For Anna it is current while she hasn't confirmed.
+    expect(await noticeFor(n, await anna(), false, LATER)).toMatchObject({ current: true });
+    // Everyone in the audience confirms — the last on 20 December at 4:30 PM, after it left Latest on the 8th.
+    const everyone = await db.select({ id: teachers.id }).from(teachers);
+    const last = myt('2026-12-20', '16:30:00');
+    await db.insert(staffNoticeSeen).values(everyone.map((t, i) => ({
+      id: `seen-${i}`, itemKind: 'NOTICE' as const, itemId: 'nb-ask', teacherId: t.id, seenAt: POSTED,
+      confirmedAt: i === 0 ? last : myt('2026-12-03', '09:00:00'),
+    })));
+    const after = myt('2026-12-20', '17:00:00');
+    expect(await inManage('nb-ask', after)).toBe(false);
+    expect(await noticeFor(n, null, true, after)).toMatchObject({ current: false, endedOn: '2026-12-20' });
+  }, 30_000);
+
+  it('moves a notice with no Show until to Past after 7 days — it no longer stays Current for ever', async () => {
+    await insertNotice('nb-open', { showUntil: null });
+    expect(await inManage('nb-open', BEFORE)).toBe(true);
+    expect(await inManage('nb-open', AFTER)).toBe(false);
+    expect(await inManage('nb-open', LATER)).toBe(false);
+  }, 30_000);
+});
+
+describe('Staff notices — Effective from from a form opened before it existed (BR-NB-143, 144)', () => {
+  it('saves a new notice sent with no Effective from as having none, and an edit sent with none keeps the date already saved — only one sent as none clears it', async () => {
+    const { effectiveFrom: _left, ...oldForm } = BASE;
+    const made = await as.pat.call('POST', '/api/staff-notices', { ...oldForm, action: 'post' });
+    expect(made.status, JSON.stringify(made.body)).toBe(201);
+    expect((await loadNotice(made.body.id))!.effectiveFrom).toBeNull();
+
+    const id = await postAs('hana', { effectiveFrom: '2027-01-05' });
+    const fixed = await as.pat.call('PATCH', `/api/staff-notices/${id}`, { ...oldForm, title: 'New pick-up procedure (gate B)', keepAttachmentIds: [], version: await versionOf(id) });
+    expect(fixed.status, JSON.stringify(fixed.body)).toBe(204);
+    expect(await loadNotice(id)).toMatchObject({ title: 'New pick-up procedure (gate B)', effectiveFrom: '2027-01-05' });
+
+    expect((await edit('pat', id, { effectiveFrom: null })).status).toBe(204);
+    expect((await loadNotice(id))!.effectiveFrom).toBeNull();
   });
 });

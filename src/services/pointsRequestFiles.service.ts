@@ -97,16 +97,54 @@ export async function grantOwnedFiles(transactionIds: readonly string[]): Promis
   return byGrant;
 }
 
+/** A moment that opens, with the nomination it came from — the request's words, never the grant's own note (ADR 0080). */
+export interface MomentGrant {
+  id: string;
+  date: string;
+  rule: string;
+  suggestedByName: string | null;
+  selfRequested: boolean;
+  note: string;
+  /** Sent after the form told the nominator the receiver will read it. */
+  receiverSeesNote: boolean;
+}
+
+/**
+ * One of the person's moments that opens (ADR 0080), or null: the grant exists, is theirs, is a moment (the list's own
+ * test, isMoment), and an approved nomination made it — a direct grant doesn't open. The one look-up for the moment's
+ * sheet and its files, so the two routes can't drift; ids reach the same readers through the points history, so "exists
+ * and is theirs" isn't enough.
+ */
+export async function momentGrantOf(teacherId: string, momentId: string): Promise<MomentGrant | null> {
+  const [row] = await db.select({
+    id: pointsTransactions.id, kind: pointsTransactions.kind, coreValues: pointsTransactions.coreValues, date: pointsTransactions.date,
+    rule: pointsTransactions.label, suggestedByName: pointsTransactions.suggestedByName, selfRequested: pointsTransactions.selfRequested,
+    note: pointsRequests.note, receiverSeesNote: pointsRequests.receiverSeesNote,
+  }).from(pointsTransactions)
+    .innerJoin(pointsRequests, and(eq(pointsRequests.transactionId, pointsTransactions.id), eq(pointsRequests.status, 'APPROVED')))
+    .where(and(eq(pointsTransactions.id, momentId), eq(pointsTransactions.teacherId, teacherId)))
+    .limit(1);
+  if (!row || !isMoment(row)) return null;
+  return {
+    id: row.id, date: row.date, rule: row.rule, suggestedByName: row.suggestedByName, selfRequested: row.selfRequested,
+    note: row.note, receiverSeesNote: row.receiverSeesNote,
+  };
+}
+
+/** The grants among these that an approved nomination made (ADR 0080): found by the request's transactionId. */
+export async function nominatedGrants(transactionIds: readonly string[]): Promise<Set<string>> {
+  if (!transactionIds.length) return new Set();
+  const rows = await db.select({ transactionId: pointsRequests.transactionId }).from(pointsRequests)
+    .where(and(inArray(pointsRequests.transactionId, [...transactionIds]), eq(pointsRequests.status, 'APPROVED')));
+  return new Set(rows.map(r => r.transactionId!));
+}
+
 /**
  * A file a grant owns, for the person it was given to and those who may see their strengths — the route's
- * strengthsReader() is that gate (BR-PTS-241). Null unless the grant still exists, is this person's, is a moment, and the
- * file is still there.
+ * strengthsReader() is that gate (BR-PTS-241). Null unless the moment opens (momentGrantOf) and the file is still there.
  */
 export async function grantFileFor(teacherId: string, transactionId: string, fileId: string): Promise<FileRow | null> {
-  const [grant] = await db.select({ kind: pointsTransactions.kind, coreValues: pointsTransactions.coreValues }).from(pointsTransactions)
-    .where(and(eq(pointsTransactions.id, transactionId), eq(pointsTransactions.teacherId, teacherId)));
-  // Only a grant the moments list shows: its ids reach the same readers through the points history.
-  if (!grant || !isMoment(grant)) return null;
+  if (!(await momentGrantOf(teacherId, transactionId))) return null;
   const [file] = await db.select().from(pointsRequestFiles)
     .where(and(eq(pointsRequestFiles.transactionId, transactionId), eq(pointsRequestFiles.id, fileId), isNull(pointsRequestFiles.goneAt)));
   return file ?? null;

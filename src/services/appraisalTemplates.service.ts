@@ -205,15 +205,6 @@ export async function listTemplateFamilies() {
 
 // ── Writing ──────────────────────────────────────────────────────────────────
 
-/** Positions in the input that don't exist (so nothing points at a deleted position). */
-export async function unknownPositionIds(ids: string[]): Promise<string[]> {
-  const unique = [...new Set(ids)];
-  if (!unique.length) return [];
-  const found = await db.select({ id: positions.positionId }).from(positions).where(inArray(positions.positionId, unique));
-  const known = new Set(found.map(f => f.id));
-  return unique.filter(id => !known.has(id));
-}
-
 /** Replace a draft's sections, criteria and steps with the input's. */
 async function writeContents(tx: Tx, templateId: string, input: Pick<TemplateInput, 'sections' | 'stages'>) {
   const oldSections = await tx.select({ id: appraisalSections.id }).from(appraisalSections).where(eq(appraisalSections.templateId, templateId));

@@ -79,3 +79,37 @@ export function colleagueLabels(people: readonly Colleague[]): { teacherId: stri
     };
   });
 }
+
+// ── The received limit (ADR 0071; BR-PTS-286 to 294) ─────────────────────────
+// How many times one person may be given a rule in a Malaysian month, however it happens; null = no limit. Counted from
+// their grants under the rule dated that month, so a removed grant stops counting and a waiting nomination never does.
+
+/** Over or at the limit, why: the limit and the count, for the reply. Null: one more may be given. */
+export function receiveLimitProblem(limit: number | null, count: number): { limit: number; count: number } | null {
+  return limit == null || count < limit ? null : { limit, count };
+}
+
+/** The first and last day of a 'YYYY-MM' month as the ledger stores dates, for counting a month's grants. */
+export const monthDays = (month: string): [string, string] => [`${month}-01`, `${month}-31`];
+
+/** Whether the refusal is for a direct grant or for approving a nomination: only the last sentence differs. */
+export type ReceiveLimitFor = 'grant' | 'approve';
+
+/**
+ * For whoever grants or approves (BR-PTS-289, 291, 294 — they may see the count): `name` is the person's first name,
+ * `month` 'YYYY-MM'. Lowered below what they already have, it says so (BR-PTS-293).
+ */
+export function receiveLimitMessage(name: string, rule: string, limit: number, count: number, month: string, by: ReceiveLimitFor): string {
+  const [now, next] = monthNames(month);
+  const times = count === 1 ? '1 time' : `${count} times`;
+  const had = count > limit
+    ? `${name} has received “${rule}” ${times} in ${now}; this rule now allows ${limit}.`
+    : `${name} has received “${rule}” ${times} in ${now}, the most this rule allows.`;
+  return `${had} ${by === 'approve' ? `You can approve it from 1 ${next}.` : `You can grant it again in ${next}.`}`;
+}
+
+/** For someone sending a nomination: never the count nor who gave them (BR-PTS-290). `name` null: for yourself. */
+export function receiveFullMessage(name: string | null, rule: string, month: string): string {
+  const [now] = monthNames(month);
+  return `${name ?? 'You'} can’t receive “${rule}” again in ${now}.`;
+}

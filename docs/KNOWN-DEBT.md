@@ -239,23 +239,47 @@ an import cycle (it happened with the Leaderboard photos, ADR 0038 "As built"). 
 new one. **Fix direction:** move the folder paths into a small file with no app imports (e.g. `src/config/uploadPaths.ts`), and
 import them from there everywhere.
 
-### "Is this a real calendar day?" exists twice
-`services/schoolEvents.logic.ts` has `isRealDay`; `services/staffNotices.logic.ts` `showUntilProblem` repeats the same check
-inline (regex + `Date.parse` + ISO round-trip). **Fix direction:** when notices are next touched, make `showUntilProblem` use
-`isRealDay` (or move it next to `malaysiaDate`) and delete the inline copy.
+### "How many rows did that change?" is worked out in six places
+A guarded status change (ARCHITECTURE.md §4) needs the rows a statement changed. Each file has its own helper:
+`affected` in `controllers/sop-revisions.controller.ts`, `services/personalTasks.service.ts`,
+`services/schoolEventsWrite.service.ts`, `services/staffNoticesWrite.service.ts` (all a number) and
+`services/planner/publishing.service.ts` (a boolean); `controllers/operatingCost.controller.ts` (`deleteCategory`) reads
+`affectedRows` inline (checked 2026-12-31). **Fix direction:** one `rowsChanged(result): number` in `src/db/`, used by all
+of them, then name it in §4 in place of the local helpers.
+
+### The Rewards palette's `RC.sub` is the same colour as `RC.body`
+In the frontend's `pages/rewards/rewardsUi.tsx`, `RC.sub` and `RC.body` are both `STAFF.ink`, so `RC.sub` has 26 uses that
+mean nothing different (checked 2026-12-31). **Fix direction:** replace `RC.sub` with `RC.body` and remove it, or give it a
+real secondary tone if the design wants one (ui-ux-designer).
+
+### A guide's steps page reads the guide again after a hop to Propose or Poster
+`SopTemplateStepsPage` reads the guide and its steps under keys ending `'or-not-found'` (ARCHITECTURE.md §8). The Propose and
+Poster pages use the plain keys, so going there and back loads each guide read once more (reported in the 2026-12-31 code
+review, not measured). Harmless, a little slower. **Fix direction:** if it matters, seed one cache from the other on success,
+or have every guide page read the guide the same way.
 
 ### Malaysia time is worked out in more than one place
 The one copy of Malaysia time is `services/staffAccess.service.ts`: `MALAYSIA_OFFSET_MS`, `malaysiaDate` and, since
-2026-12-15, `malaysiaMonthStart` / `malaysiaMonthIndex` (the school news month total uses them). Other copies (checked
-2026-12-15):
+2026-12-15, `malaysiaMonthStart` / `malaysiaMonthIndex` (the school news month total uses them), and since ADR 0082 the
+plain-date `mondayOf` / `dayBefore`. Other copies (checked 2026-12-30):
 - `malaysiaHour` in `services/schoolEvents.logic.ts` adds 8 to the UTC hour.
 - `incidents.controller.ts` and `staff-joins.controller.ts` each work out today's date by adding `8 * 60 * 60 * 1000`
   (checked 2026-12-17; the points `todayISO`, now in `controllers/pointsShared.ts`, already uses `malaysiaDate`).
-- `appraisal.service.ts` and `appraisalSchedule.logic.ts` each have their own `MALAYSIA_UTC_OFFSET_MS`;
-  `purchaseWeek.service.ts` has its own `MALAYSIA_OFFSET_MS` (beside `malaysiaDate`).
+- `appraisal.service.ts` and `appraisalSchedule.logic.ts` each have their own `MALAYSIA_UTC_OFFSET_MS`.
 
 **Fix direction:** when each file is next touched, use `malaysiaDate` (and export `MALAYSIA_OFFSET_MS` instead of a copy).
 Move `malaysiaHour` into `staffAccess.service.ts`, built on `MALAYSIA_OFFSET_MS`.
+
+### Stored links are checked in more than one place
+The one copy is `validators/webLink.ts` on save (`webLink` / `isWebLink`, https only) and the frontend's
+`utils/externalLink.ts` on drawing (`isSafeExternalUrl`, https only). Other copies (checked 2026-12-30):
+- `validators/candidate.validator.ts` has its own `httpsUrl` (https only) for resume links.
+- Checklist links have their own rule, which also takes `http://` and an in-app path ("/…"): `checklistLinkProblem`
+  (`services/checklist.logic.ts`) on save, and the frontend's `isExternalLink` (`pages/checklistItems.ts`) on drawing
+  (`components/onboarding/ChecklistLinkButton.tsx`). No `javascript:` gets through, so this is a copy, not a hole.
+
+**Fix direction:** move `httpsUrl` onto `webLink` when candidates are next touched. For checklists, decide whether
+http links stay allowed; if not, check the web part with `isWebLink` and draw it with `isSafeExternalUrl`.
 
 ### RM figures are formatted in many places
 The one copy is the frontend's `utils/money.ts` `formatMoney` ("RM 1,116.56", always two decimals; moved there from
@@ -283,6 +307,13 @@ The board is one load, shown 15 rows at a time in the browser (v1.228.0). School
 (`services/staffNotices.service.ts`, `showUntil IS NULL OR >= today`). A school that never sets an end date grows the
 payload for good. **Fix direction:** if it bites, page Latest on the server (cursor on the board order) or nudge posters
 to end old notices; the frontend's `visibleBoard` would then show what the server sent.
+
+### Every notice that asks for confirmation is read on each board and badge load
+`boardPosted` (`services/staffNotices.service.ts`) keeps every posted notice with `asksConfirm` whatever its Show until,
+because whoever hasn't confirmed keeps it (BR-NB-137). So each board read and each unread-badge read loads every
+confirm-asking notice ever posted, then filters by audience and `stillOnBoard` in code. Fine now; it grows by about 36 a
+year and never shrinks. **Fix direction:** bound it in SQL, for example only confirm-asking notices the reader hasn't
+confirmed (a join on their seen rows), or those within an age limit the school sets.
 
 ### The school events managers' list reads every event, every time
 `managersList` (`services/schoolEvents.service.ts`) loads all events of all years for each view, then filters in code.

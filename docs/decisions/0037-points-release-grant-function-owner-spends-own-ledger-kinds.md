@@ -3,7 +3,9 @@
 - **Status:** Accepted (the user's decisions of 2026-12-16 for FB-102, relayed by the main session; `requirements/points-rewards.md`
   still Draft when recorded; **not built** when recorded — being built in pieces since, see the notes of 2026-12-17 and 2026-12-18). **Superseded in part by 0042**
   (2026-12-18: who grants, deducts, corrects and removes — only from above in the reporting line, or an admin; who is on
-  the Leaderboard — a per-person flag, not the first three career steps). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
+  the Leaderboard — a per-person flag, not the first three career steps). **Superseded in part by 0073** (2026-12-30: a
+  receipt reward shows "Up to RM X" to staff and pays back a real spend outside payroll, so "no money on the reward pages"
+  has that one exception; HR may also cancel a Received ready-at-once reward). **Supersedes 0006 in part** (who grants; a fourth redemption state). Follows
   **0002** (a function, never a job title), **0003** (team = reporting line), **0009** (start-up migrations), **0019** (an HR
   function opens HRMS for the holder's team).
 - **Recorded:** 2026-12-16

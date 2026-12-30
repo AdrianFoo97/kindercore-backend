@@ -2,6 +2,8 @@
 // what a claim approves, its status and every refusal's reason. Pure; the service runs it under the person's lock and the
 // screens mirror the limits (api/medicalClaims.ts, kept in step by a parity test).
 
+import { isRealDay } from '../utils/dateKey.js';
+
 /** Whole sen, so money is exact (no floating point): RM 99,999.99 is the most any amount may be (BR-MED-1, 3, 8). */
 export const MAX_SEN = 9_999_999;
 export const CLINIC_MAX = 120;
@@ -84,11 +86,6 @@ export function statusOf(c: { approvedSen: number; paidOn: string | null }): Cla
 export type Approval = 'FULL' | 'LIMIT_REACHED';
 export const approvalOf = (c: { amountSen: number; approvedSen: number }): Approval =>
   (c.approvedSen < c.amountSen ? 'LIMIT_REACHED' : 'FULL');
-
-/** A typed day is a real one only if it round-trips ('2027-02-31' doesn't). */
-export function isRealDay(d: unknown): d is string {
-  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
-}
 
 const isSen = (n: unknown, min: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= MAX_SEN;
 

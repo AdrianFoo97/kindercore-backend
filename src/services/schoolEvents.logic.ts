@@ -2,6 +2,7 @@
 // Malaysian 'YYYY-MM-DD' and every time is minutes after midnight, so callers pass `today` / `now` and nothing reads the clock.
 
 import { malaysiaDate } from './staffAccess.service.js';
+import { isRealDay } from '../utils/dateKey.js';
 import { audienceShapeProblem, inAudience, type AudiencePerson, type NoticeAudience } from './staffNotices.logic.js';
 import { COMPLETED_STAGE } from './schoolEventStages.logic.js';
 
@@ -11,8 +12,8 @@ export const EVENT_PLACE_MAX = 120;
 export const EVENT_REASON_MAX = 500;
 /** Reminders go out from this hour, Malaysia time (BR-EV-28). */
 export const REMINDER_HOUR = 7;
-/** Home's Coming up card shows this many (BR-EV-26). */
-export const COMING_UP_COUNT = 3;
+/** The board pins this many upcoming events at its top (BR-NB-97; ADR 0075). */
+export const BOARD_UPCOMING_COUNT = 2;
 
 /**
  * Planning (managers only, date may be a month) → Confirmed (staff told) → Completed (worked out once it ends), or
@@ -59,13 +60,6 @@ export function monthBounds(month: string): { firstDay: string; lastDay: string 
   return { firstDay: `${month}-01`, lastDay: `${month}-${String(last).padStart(2, '0')}` };
 }
 
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-/** A real calendar day 'YYYY-MM-DD' — it must round-trip, so '2027-02-31' isn't one. */
-export const isRealDay = (d: unknown): d is string => {
-  if (typeof d !== 'string' || !DAY_RE.test(d)) return false;
-  const t = new Date(`${d}T00:00:00Z`);
-  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
-};
 const isMinute = (m: unknown): m is number => Number.isInteger(m) && (m as number) >= 0 && (m as number) < 24 * 60;
 
 /** `day` moved by `n` calendar days. */
@@ -211,12 +205,12 @@ export function clashesOf<T extends ClashCandidate>(
 
 export interface ComingUpCandidate extends EventState { id: string; title: string; startMinute: number | null; audience: NoticeAudience }
 
-/** Home's Coming up (BR-EV-26): the person's nearest Confirmed events that haven't ended — by first day, start time (none first), title. */
+/** The board's Upcoming events (BR-NB-97): the person's nearest Confirmed events that haven't ended — by first day, start time (none first), title. */
 export function comingUp<T extends ComingUpCandidate>(events: T[], me: AudiencePerson, today: string): T[] {
   return events
     .filter(e => e.status === 'CONFIRMED' && !hasEnded(e, today) && inAudience(me, e.audience))
     .sort((a, b) => a.firstDay.localeCompare(b.firstDay) || (a.startMinute ?? -1) - (b.startMinute ?? -1) || a.title.localeCompare(b.title))
-    .slice(0, COMING_UP_COUNT);
+    .slice(0, BOARD_UPCOMING_COUNT);
 }
 
 export type ReminderKind = 'WEEK' | 'DAY';

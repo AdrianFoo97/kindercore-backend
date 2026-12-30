@@ -1,6 +1,8 @@
 // Branches (Settings → Company → Branches) and the classes / subjects that
 // belong to one. Pure rules, unit-tested — no database here.
 
+import { isWebLink } from '../validators/webLink.js';
+
 /** One branch as stored in the `company_branches` setting. `id` never changes, so renaming a branch keeps its classes. */
 export interface Branch {
   id?: string; name: string; address?: string; mapsUrl?: string;
@@ -19,6 +21,16 @@ export function branchHoursProblem(b: Branch): string | null {
   if (!Number.isInteger(openMinute) || !Number.isInteger(closeMinute) || openMinute < 0 || closeMinute > MINUTES_A_DAY) return `${b.name}: those times aren’t valid.`;
   if (closeMinute <= openMinute) return `${b.name}: closing time must be after opening time.`;
   return null;
+}
+
+/**
+ * What's wrong with a branch's map link (null = fine, or none): https only, as the page draws no other. Refused, never
+ * dropped. No length cap — the link is built from the address and kept in a JSON setting, so a long address is fine.
+ */
+export function branchMapsProblem(b: Branch): string | null {
+  const url = typeof b.mapsUrl === 'string' ? b.mapsUrl.trim() : '';
+  if (!url) return null;
+  return isWebLink(url) ? null : `${b.name}: use a map link that starts with https://`;
 }
 
 export const BRANCHES_SETTING = 'company_branches';

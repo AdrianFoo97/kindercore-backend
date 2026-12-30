@@ -15,6 +15,7 @@ export const ACCESS_AREAS = {
   APPRAISALS: 'Appraisals',
   APPLICANTS: 'Job applicants',
   MEDICAL: 'Medical claims',
+  REWARD_RECEIPTS: 'Reward receipts',
   VIEW_AS: 'Viewed a staff app',
 } as const;
 export type AccessArea = keyof typeof ACCESS_AREAS;

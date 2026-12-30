@@ -38,8 +38,8 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
     description: 'Salaries, allowances, pay settings, payroll and medical claims for the staff they can see. Without it, HRMS shows no pay at all.' },
   // User, 2026-12-16 (ADR 0037) and 2026-12-18 (ADR 0042; points-rewards BR-PTS-113): granting points is its own function,
   // for the people below you in the reporting line only — checked by pointsChangeRefusal().
-  { key: 'HR_POINTS_GRANT', module: MODULES.HR, label: 'Grant points',
-    description: 'Give points to, take points off, or correct points for the people below them in the reporting line — directly or further down. Never their own; Whole-school HR doesn’t widen it.' },
+  { key: 'HR_POINTS_GRANT', module: MODULES.HR, label: 'Grant happiness points',
+    description: 'Give happiness points to, take them off, or correct them for the people below them in the reporting line — directly or further down. Never their own; Whole-school HR doesn’t widen it.' },
   // An HR function (user, 2026-12-01; ADR 0019): it comes with the HR module, which also opens their team's staff records.
   { key: 'HR_NOTICES_POST', module: MODULES.HR, label: 'Post staff notices',
     description: 'Post notices to staff (everyone, or chosen branches / departments), ask them to confirm, see who has read them, and edit, withdraw or delete any notice. Comes with the HR module.' },

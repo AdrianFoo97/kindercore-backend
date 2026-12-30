@@ -1,23 +1,27 @@
 import { pointsRequestFilesUpload } from '../services/pointsRequestFiles.service.js';
+import { rewardReceiptsUpload } from '../services/rewardReceipts.service.js';
+import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { Router } from 'express';
 import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
-  listRewards, listAllRewards, createReward, updateReward, deleteReward, setRmValues,
-  getTeacherPoints, listTransactions, grantPoints, markPointsSeen,
+  listRewards, listAllRewards, createReward, updateReward, deleteReward, setRmValues, getFreedByUseApprovalOff,
+  getTeacherPoints, listTransactions, grantPoints, getReceivedOfRule, getReceivedThisMonth, markPointsSeen,
   updateTransaction, removeTransaction, listTransactionChanges, getStandings, getBoardPhoto, listStaffPoints,
 } from '../controllers/points.controller.js';
 import {
   listRedemptions, listAllRedemptions, getRedemption, redeemReward, updateRedemption, cancelRedemption, redemptionSummary,
-  askToUseReward, withdrawUseRequest, approveRewardUse, declineRewardUse,
+  askToUseReward, withdrawUseRequest, approveRewardUse, declineRewardUse, markRewardPaid, markRewardNotPaid, listRewardPayments,
+  getReceiptFile,
 } from '../controllers/redemptions.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
-  boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, strengthsReader, wholeSchoolHr,
+  boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, selfOrWholeSchoolHr, strengthsReader,
+  wholeSchoolHr,
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
-import { getMomentFile, getMoments, getStrengths } from '../controllers/strengths.controller.js';
+import { getMoment, getMomentFile, getMoments, getStrengths } from '../controllers/strengths.controller.js';
 import {
   approveRequest, declineRequest, getRequestFile, removeRequestFile, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
 } from '../controllers/pointsRequests.controller.js';
@@ -38,12 +42,17 @@ pointsRouter.delete('/points/rules/:id', authMiddleware, wholeSchoolHr(), asyncH
 
 pointsRouter.get('/points/rewards', authMiddleware, asyncHandler(listRewards));
 pointsRouter.post('/points/rewards', authMiddleware, wholeSchoolHr(), asyncHandler(createReward));
+// How many redeemed ones switching its HR's OK off would free, for the confirm (ADR 0073): before any /points/rewards/:id.
+pointsRouter.get('/points/rewards/:id/freed-by-use-approval-off', authMiddleware, wholeSchoolHr(), asyncHandler(getFreedByUseApprovalOff));
 pointsRouter.patch('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateReward));
 pointsRouter.delete('/points/rewards/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteReward));
 
 // HR's staff points list (B10): admins, or HR with "Grant points" or Whole-school HR — the staff they may see, never
 // themselves. `?left=1` lists those who have left.
 pointsRouter.get('/points/staff', authMiddleware, pointsReader(), asyncHandler(listStaffPoints));
+// One rule's received limit and this month's counts for everyone the caller may grant to (ADR 0071): holders of "Grant
+// points" (admins pass); each person is checked against their line.
+pointsRouter.get('/points/received-this-month', authMiddleware, pointsCorrector(), asyncHandler(getReceivedOfRule));
 
 // Teacher-scoped points. Reading: the person or HR for their team. Spending (redeem, seen): the person only —
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
@@ -51,12 +60,16 @@ pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), as
 pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
 // My strengths (FB-116; ADR 0052): the person, those above them in the line, whole-school HR, admins.
 pointsRouter.get('/teachers/:teacherId/strengths/moments', authMiddleware, strengthsReader(), asyncHandler(getMoments));
+// A moment's sheet (ADR 0080): the nominator's words and the files, for the same readers as the list.
+pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId', authMiddleware, strengthsReader(), asyncHandler(getMoment));
 pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId/files/:fileId', authMiddleware, strengthsReader(), asyncHandler(getMomentFile));
 pointsRouter.get('/teachers/:teacherId/strengths', authMiddleware, strengthsReader(), asyncHandler(getStrengths));
 // A photo on the Leaderboard: signed in, and only by the link the board gave this same account (BR-PTS-58; ADR 0038).
 pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, boardPhotoLink(), asyncHandler(getBoardPhoto));
 pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, selfOrTeam(), asyncHandler(listTransactions));
 pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
+// Where each rule with a received limit stands for them this month (ADR 0071): the same people as granting.
+pointsRouter.get('/teachers/:teacherId/points/received-this-month', authMiddleware, pointsGranter(), asyncHandler(getReceivedThisMonth));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.
 pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, ownTeacher(), asyncHandler(markPointsSeen));
 // Correct or remove a grant or deduction, with a reason, logged (BR-PTS-8, 36, 119): the same people as granting — the
@@ -89,11 +102,16 @@ pointsRouter.post('/points/request-files/:fileId/remove', authMiddleware, wholeS
 pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));
 pointsRouter.post('/teachers/:teacherId/rewards/redeem', authMiddleware, ownTeacher(), asyncHandler(redeemReward));
 // Using a received reward: the owner asks (a day and a note, both optional) or takes the ask back while it waits.
-pointsRouter.post('/teachers/:teacherId/rewards/:id/use', authMiddleware, ownTeacher(), asyncHandler(askToUseReward));
+// A receipt reward's ask is multipart: the form in `data`, 1 to 3 receipt files under `files` (ADR 0073).
+pointsRouter.post('/teachers/:teacherId/rewards/:id/use', authMiddleware, ownTeacher(), rewardReceiptsUpload, asyncHandler(askToUseReward));
 pointsRouter.post('/teachers/:teacherId/rewards/:id/withdraw-use', authMiddleware, ownTeacher(), asyncHandler(withdrawUseRequest));
+// A reward receipt's file: its owner, whole-school HR or an admin; logged unless it's the owner's own read (BR-PTS-325).
+pointsRouter.get('/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId', authMiddleware, selfOrWholeSchoolHr(),
+  logSensitiveAccess('REWARD_RECEIPTS'), asyncHandler(getReceiptFile));
 // Whole-school HR's redemptions list (B11): ?view=open|delivered|cancelled&offset= — and its "To deliver" summary,
 // registered before /redemptions/:id so "summary" isn't read as an id.
-pointsRouter.get('/redemptions', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRedemptions));
+// Logged: Asked to use and To pay carry what people spent (ADR 0073); the 10-minute dedupe keeps it to one line.
+pointsRouter.get('/redemptions', authMiddleware, wholeSchoolHr(), logSensitiveAccess('REWARD_RECEIPTS'), asyncHandler(listAllRedemptions));
 pointsRouter.get('/redemptions/summary', authMiddleware, wholeSchoolHr(), asyncHandler(redemptionSummary));
 // One redemption, by id or code: whoever may read the person's rewards (the controller checks, 404 for anyone else).
 pointsRouter.get('/redemptions/:id', authMiddleware, asyncHandler(getRedemption));
@@ -103,3 +121,7 @@ pointsRouter.post('/redemptions/:id/cancel', authMiddleware, wholeSchoolHr(), as
 // Answer an ask to use a received reward: approve (used, final) or decline with a reason (back to delivered). Never one's own.
 pointsRouter.post('/redemptions/:id/approve-use', authMiddleware, wholeSchoolHr(), asyncHandler(approveRewardUse));
 pointsRouter.post('/redemptions/:id/decline-use', authMiddleware, wholeSchoolHr(), asyncHandler(declineRewardUse));
+// A receipt reward, paid outside payroll: mark paid (date, reference), mark not paid (reason), and its record. Never one's own.
+pointsRouter.post('/redemptions/:id/mark-paid', authMiddleware, wholeSchoolHr(), asyncHandler(markRewardPaid));
+pointsRouter.post('/redemptions/:id/mark-not-paid', authMiddleware, wholeSchoolHr(), asyncHandler(markRewardNotPaid));
+pointsRouter.get('/redemptions/:id/payments', authMiddleware, wholeSchoolHr(), logSensitiveAccess('REWARD_RECEIPTS'), asyncHandler(listRewardPayments));

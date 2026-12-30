@@ -1,7 +1,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { scoringFormSectionsSchema } from './appraisalScoringSchemas.js';
-import { unknownPositionIds } from '../services/appraisalTemplates.service.js';
+import { unknownPositionIds } from '../services/positions.service.js';
 import {
   createScoringForm, deleteScoringForm, listScoringForms, loadScoringForm, setScoringFormActive, updateScoringForm, type ScoringFormInput,
 } from '../services/appraisalScoringForms.service.js';

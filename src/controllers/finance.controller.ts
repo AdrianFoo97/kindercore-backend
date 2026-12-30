@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { computeFinanceMonths, type FinanceMonth } from '../services/finance.service.js';
-import { teacherPayPools, lastQuarters, latestPublishedQuarter } from '../services/payPools.service.js';
+import { teacherPayPools, latestPublishedQuarter, quartersShownOn } from '../services/payPools.service.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
 
 export type { FinanceMonth };
@@ -13,8 +13,7 @@ export type { FinanceMonth };
  * the latest of them with a published month, else this quarter.
  */
 export async function getTeacherPayPools(req: Request, res: Response): Promise<void> {
-  const today = malaysiaDate(new Date());
-  const quarters = lastQuarters(Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3));
+  const quarters = quartersShownOn(malaysiaDate(new Date()));
   let pick: { year: number; quarterIdx: number } | undefined;
   if (req.query.year === undefined && req.query.quarter === undefined) {
     pick = await latestPublishedQuarter(quarters) ?? quarters[quarters.length - 1];

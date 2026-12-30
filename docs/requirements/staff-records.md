@@ -5,10 +5,12 @@
   date and Career History durations, BR-STAFF-19 to 28): built v1.232.0. §14.6 (increment due date): built v1.232.0
   **except the monthly due list (BR-STAFF-35) and the "how many staff" warning (BR-STAFF-33)**. Part D (§15, Seniority wages):
   built v1.232.0. **Not built:** the change log, so BR-STAFF-3, 18
-  and 47 (with FB-8). No open questions. **§17 (one Edit page, Personal and Operations together): agreed 2026-12-24, not
-  built.**
-- **Owner (business):** HR
-- **Last updated:** 2026-12-28
+  and 47 (with FB-8). No open questions. **§17 (one Edit page, Personal and Operations together): agreed 2026-12-24;
+  released in the 1.268.0 batch** (on the production branch, checked in git 2026-12-30; its rules not audited one by one); the
+  Shadowing field on it: built on dev 2026-12-30, not released. **§19 (My icon on the Home identity card, set by the person on My Profile): agreed 2026-12-30; built on dev 2026-12-30, not released
+  (FB-156).**
+- **Owner (business):** HR (§19, My icon: the staff member themselves)
+- **Last updated:** 2026-12-30
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -16,6 +18,7 @@
 >   (`org-structure.md` BR-ORG-11). A saved line is **never changed by itself**; a broken one is flagged and HR picks again.
 > - A person's **team** is everyone below them in the reporting line (`decisions/0003`). Choosing someone's manager decides
 >   who can see their staff records, appraisals, points, training and timetable.
+> - **My icon** (§19) is the person's own: only they set it, and only their own Home card shows it.
 
 ## 1. Business context and goal
 A staff record holds the person's contract terms: position and level, full- or part-time, working days and hours, and how
@@ -438,7 +441,7 @@ Checked against the released code (backend `bbd6b12`, frontend `799dd2f`). No ru
 **Question S1 (staff seeing "Seniority wages" by name): closed.** The user had already answered on 2026-12-06: show it
 (BR-STAFF-50).
 
-## 17. One Edit page: Personal and Operations together (agreed 2026-12-24, not built)
+## 17. One Edit page: Personal and Operations together (agreed 2026-12-24; released in the 1.268.0 batch)
 The user, 2026-12-24: "i think the edit and operations can be merged into 1 edit"; then "this settings should be in the
 edit" (the medical claim own limit). Layout on a computer for people with pay access: three columns (the user's choice on
 the designer's options); without pay access, two columns. The look is the designer's.
@@ -446,12 +449,14 @@ the designer's options); without pay access, two columns. The look is the design
 | ID | Rule | Source |
 |---|---|---|
 | BR-STAFF-51 | **One Edit page** on the staff record holds everything that was on Personal and on Operations, with **one Save**. The medical claim own limit is on it too (`medical-claims.md` BR-MED-37). Who may see and change each field doesn't change: HR-only fields, pay fields only with "See pay & salaries", working hours HR's only (`operations-planner.md` BR-PLAN-96 to 99), and the own limit for medical claims holders only. | User (2026-12-24) |
-| BR-STAFF-52 | **One Save saves every change on the page, or none.** Save is off, with the reason by the field, while anything typed can't be saved; if the server still refuses a change, nothing is saved and everything typed stays on screen. A field the person may not change is shown read-only or not at all, and never blocks their Save. | Default (house rules: disabled until valid; never lose what was typed) |
+| BR-STAFF-52 | **One Save saves every change on the page, or none.** Save is off, with the reason by the field, while anything typed can't be saved; if the server still refuses a change, nothing is saved and everything typed stays on screen. A field the person may not change is shown read-only or not at all, and never blocks their Save. **One exception, Shadowing** (*as built 2026-12-30, ADR 0079*): the record is saved first and Shadowing after it, so if the server refuses **only** the Shadowing change, the rest of the record stays saved and the page says "⟨Name⟩’s details were saved. Shadowing wasn’t: ⟨reason⟩" (e.g. "… Shadowing wasn’t: Aisyah already shadows 3 people. Remove one first."). | Default (house rules: disabled until valid; never lose what was typed); the Shadowing exception: as built, ADR 0079 |
 | BR-STAFF-53 | **Ways in that opened Operations open the Edit page** at the same field, e.g. a "Needs a manager" row opens it at Reports to. An old address naming Personal or Operations opens the Edit page. Add staff member works as before (it already had both together). | As built ("Needs a manager" → Reports to); old addresses: default |
+
+*Cross-reference (2026-12-30, agreed; built on dev 2026-12-30, not released, next push to test 1.269.x):* the Edit page gets a **"Shadowing"** field, the colleagues (at most 3) whose published lessons this person sees on their Timetable. Only "Plan the timetable" holders, whole-school HR and admins see and change it, and it is saved with the page's one Save (BR-STAFF-52), after the rest of the record: if only Shadowing is refused, the rest stays saved and the page says "⟨Name⟩’s details were saved. Shadowing wasn’t: ⟨reason⟩" (as built 2026-12-30, ADR 0079; the exception in BR-STAFF-52). It also gets a read-only **"Shadowed by"** line listing who shadows this person. The rules are in `operations-planner.md` §14 (BR-PLAN-131 to 133, 142, 145; Q45 working answer). Who added each link, and when, is kept but not shown in the field (BR-PLAN-145). The same list can also be changed in the Planner's Details → Teachers.
 
 | ID | Given / When / Then | Rules |
 |---|---|---|
-| AC-STAFF-42 | Given HR changes a staff member's phone number and Reports to on the Edit page, when they press Save once, then both are saved and still there after reloading. Given one field can't be saved, then Save is off with the reason by that field; given the server refuses one change, then nothing is saved and both changes are still on screen. | 51, 52 |
+| AC-STAFF-42 | Given HR changes a staff member's phone number and Reports to on the Edit page, when they press Save once, then both are saved and still there after reloading. Given one field can't be saved, then Save is off with the reason by that field; given the server refuses one change, then nothing is saved and both changes are still on screen. Given HR changes the phone number and adds a fourth colleague under Shadowing for someone who already shadows 3, when they press Save, then the phone number is saved, Shadowing isn't, and the page says "⟨Name⟩’s details were saved. Shadowing wasn’t: ⟨Name⟩ already shadows 3 people. Remove one first." | 51, 52 |
 | AC-STAFF-43 | Given HR without "See pay & salaries" opens the Edit page, then the pay fields and the medical claim own limit aren't there, and Save saves the rest. Given a "Needs a manager" row, or an old address naming Operations, then the Edit page opens, at Reports to for the first. | 51, 53 |
 
 ## 18. View Staff App (as built; committed on dev in v1.268.2, not released)
@@ -483,15 +488,53 @@ screen or help someone, without borrowing their phone or signing in as them. How
 **Privacy (⚠ PDPA 2010, to confirm with JPDP guidance):** the window shows an admin a person's pay, points, medical-claim
 use, notifications and personal tasks, some of which the admin couldn't open as themselves. That is the point of the
 feature (the user's choice). Each read is logged under the admin (BR-STAFF-58). The staff privacy notice should say that
-admins may view a staff member's app for support, with each view logged. A personal task's title, as BR-PTASK-22 warns,
-can hold personal matters: the add form's line "Your managers can see your tasks." doesn't mention admins (a question
-below).
+admins may view a staff member's app for support, with each view logged. A personal task's title can hold personal
+matters (`personal-tasks.md` §8; since 2026-12-30 the form carries no note about children's details, the user's call): the
+add form's line "Your managers can see your tasks." doesn't mention admins (a question below).
 
 **Open question for the user:**
 
 | # | Question | Options | Recommendation | Answer |
 |---|---|---|---|---|
 | V1 | **Should the personal-task form also say admins may see tasks?** (BA, 2026-12-28.) It says "Your managers can see your tasks." or "Only you can see your tasks." (`personal-tasks.md` BR-PTASK-22); an admin can now see them too, through View Staff App. | a) Leave the line as it is; the staff privacy notice covers admins. b) Change it, e.g. "Your managers can see your tasks. Admins can too, when helping you." | **a**: the window is a support tool, every view is logged, and a longer line on every form adds noise; but "Only you can see your tasks." is then not quite true, so the privacy notice must say it | Open |
+
+## 19. My icon on the Home identity card (agreed 2026-12-30; built on dev 2026-12-30, not released; FB-156)
+The user, 2026-12-30, of the faded seedling at the top right of the staff Home identity card: "can allow user to select
+the icon they love in the my profile? then show it here". Answers the same day, to the main session: it replaces **the
+faded icon top-right**; **a friendly set of about 40**; **no colour choice** ("No, keep violet"). It is a small personal
+touch on the person's own Home. It carries no meaning, is not a record and is not an HR field, so nobody but the person
+sets it.
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-STAFF-63 | **My icon.** Each staff member may pick **one icon** as their "My icon", on **My Profile**. Until they pick one, it is the **seedling** (what the card shows today). They may change it at any time, as often as they like. Picking the seedling again goes back to the start. | User 2026-12-30 ("select the icon they love in the my profile"); seedling: as built today |
+| BR-STAFF-64 | **The set is fixed:** about **40 friendly Font Awesome solid icons**, the seedling included, each with a word label (what the picture is) for a screen reader and the picker. There are no uploads, no emoji and no typed icon names. The server stores only a key from the set and refuses any other. Which icons: the designer's. **None suggests an award or a rank**: no star, trophy, crown, medal, award or shield. On this card the star stands for level stars, the trophy for High performer and the shield for the rank badge, so such an icon would look earned. | User 2026-12-30 (Q: "A friendly set of about 40"); the set: the designer's; no award icons: BA default, not asked |
+| BR-STAFF-65 | **Where it shows:** **only on their own Home identity card**, at the top right, **in place of the faded seedling**, with the same size, angle and faintness. **No colour choice:** it takes the colour the seedling has today, **violet**, or **faint gold on a High Performer's gold card**, as the seedling does now. It is decoration only: a screen reader skips it on Home, as it does today. | User 2026-12-30 (Q: "The faded icon top-right"; "No, keep violet"); gold on the gold card: as built today (the BA's reading of "keep") |
+| BR-STAFF-66 | **Nobody else sees it.** It is not on the Leaderboard, colleagues' screens, the staff record, HR or admin pages, reports or notifications. If someone else opens that person's Home page (not through View Staff App), the card shows the seedling, as it shows their initial and not their photo. | BA default, not asked; follows the card's photo rule (as built) |
+| BR-STAFF-67 | **Only they set it.** Only the person changes their own icon, on My Profile. HR and admins can't set, change or reset it, and the server refuses a change from anyone but the person. Whether a pick saves at once or with a Save: the designer's. | User 2026-12-30 ("in the my profile"); only the person: BA default, not asked |
+| BR-STAFF-68 | **View Staff App** (§18): the window shows the person's own icon on their Home (what they see, BR-STAFF-56) and their pick on My Profile. Changing it there is refused with "View only — nothing can be changed here." (BR-STAFF-57). | Follows BR-STAFF-56, 57 |
+| BR-STAFF-69 | **An icon later taken out of the set** shows as the **seedling**, on Home and as their pick on My Profile. Nothing changes the stored pick by itself: if the icon comes back into the set, it shows again. The person may pick another at any time. | BA default (as `points-rewards.md` BR-PTS-278); no silent changes: house rule |
+| BR-STAFF-70 | **One pick, every device.** The pick is kept with the person's account, so it is the same on every phone or computer they sign in on, and it goes when their account goes. Staff with no app account have the seedling. | BA default, not asked |
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-STAFF-50 | Given a staff member who has never picked an icon, then their Home card shows the faded seedling top-right. When they pick the paper plane (any icon of the set; the paper plane is an example) on My Profile, then their Home card shows the paper plane in its place, the same size and violet, and it is still there after signing in on another phone. When they pick the seedling again, then the card shows the seedling. | 63, 65, 70 |
+| AC-STAFF-51 | Given My Profile's icon picker, then it offers only the fixed set, each icon with its word label, the seedling included, with no colour choice and no star, trophy, crown, medal, award or shield. Given the server is sent a key not in the set, then it refuses it and the pick doesn't change. | 64, 65 |
+| AC-STAFF-52 | Given a High Performer who picked the paper plane, then their gold card shows the paper plane in faint gold, where the seedling was. | 65 |
+| AC-STAFF-53 | Given A picked the paper plane, when a colleague views the Leaderboard, or HR opens A's staff record, then no icon of A's shows there. When someone else opens A's Home page outside View Staff App, then the card shows the seedling. Given HR or an admin sends a change to A's icon, then the server refuses it. | 66, 67 |
+| AC-STAFF-54 | Given an admin opens A's View Staff App, then A's Home shows the paper plane and My Profile shows it picked. When the admin picks another icon, then it is refused with "View only — nothing can be changed here." and A's pick doesn't change. | 68 |
+| AC-STAFF-55 | Given A picked an icon that is later taken out of the set, then A's Home card and My Profile show the seedling, and A can pick another. Given that icon is put back, then A's Home shows it again. | 69 |
+
+**Data and privacy:** one icon key per person, or none. It is a harmless preference that only the person sees. It is not
+shown to others, not exported and not part of the HR record. Nothing is logged when it changes.
+
+**Edge cases:**
+
+| Case | Outcome |
+|---|---|
+| The person changes their icon on one phone while Home is open on another | The other shows the new icon when Home is next opened or refreshed |
+| The person picks the same icon as a colleague | Allowed; nobody else sees it anyway |
+| The set is later grown | The new icons can be picked; existing picks don't change |
 
 ## Change log
 | Date | Change |
@@ -515,3 +558,10 @@ below).
 | 2026-12-28 | **§18 added, as built (on dev, not released):** "View Staff App" in HRMS → Staff → ⋯, for the admin role only, opening the person's staff app Home in a phone-sized window, with no new access (BR-STAFF-54 to 56, AC-STAFF-44, 45). User: "for developer/admin, i need a menu which will open the view of the staaff". |
 | 2026-12-28 | **§18 brought in line with v1.268.2 (committed on dev; ADR 0067, Accepted).** The window shows exactly what the person sees, read-only: their notifications (nothing marked read), personal tasks and Medical benefit card (BR-STAFF-56 changed). New: every change refused, "View only" pill (BR-STAFF-57); every read logged as "Viewed a staff app" (58); leavers and admins can't be viewed (59); staff without an app account still open (60); signing out (61). AC-STAFF-44 and 45 changed; AC-STAFF-46 to 48 added. The "views aren't logged" risk is gone; open question V1 (does the task form mention admins?). |
 | 2026-12-29 | BR-STAFF-62, AC-STAFF-49: in View Staff App the reward pages, Nominate included, show the person's own screens; changes refused (built on dev, not committed). |
+| 2026-12-30 | **§19 added, agreed, not built (FB-156): My icon.** The user: "can allow user to select the icon they love in the my profile? then show it here" (the Home identity card); answers: the faded icon top-right, a friendly set of about 40, no colour choice ("keep violet"). BR-STAFF-63 to 70, AC-STAFF-50 to 55. BA defaults, not asked: no award or rank icons in the set; gold on a High Performer's card as the seedling is today; nobody else sees it (others opening the person's Home see the seedling); a removed icon shows as the seedling; one pick on every device. |
+| 2026-12-30 | §17: cross-reference to the "Shadows" field and the read-only "Shadowed by" line on the Edit page (`operations-planner.md` §14, FB-157). No staff-record rule changed. |
+| 2026-12-30 | §17 cross-reference aligned with the designer's review of the build: the field is labelled "Shadowing"; who added each link, and when, is kept but not shown (BR-PLAN-145). No staff-record rule changed. |
+| 2026-12-30 | **BR-STAFF-52, AC-STAFF-42 and the §17 cross-reference: the Shadowing exception** (as built, ADR 0079, from the code review). The record is saved first, then Shadowing; if only Shadowing is refused, the rest stays saved and the page says "⟨Name⟩’s details were saved. Shadowing wasn’t: ⟨reason⟩". "Nothing is saved" still holds for every other refusal. |
+| 2026-12-30 | **§19 My icon and the §17 Shadowing cross-reference: built on dev 2026-12-30, not released** (next push to test, 1.269.x): status, heading and cross-reference updated. No rule changed. |
+| 2026-12-30 | **§17 status corrected from git:** the one Edit page (Personal and Operations together) shipped in the 1.268.0 batch (frontend 7becad3, backend 6ade7fb), which is on the test and production branches (checked 2026-12-30). Status and heading updated; the Shadowing field on it is built on dev, not released. Its rules weren't audited one by one. BACKLOG FB-143 moved to Recently released. |
+| 2026-12-30 | §18 privacy note: the personal-task form no longer warns about children's details (the user, `personal-tasks.md` BR-PTASK-22), so the note no longer says "as BR-PTASK-22 warns". No rule changed; V1 unchanged. |

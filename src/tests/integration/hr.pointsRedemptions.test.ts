@@ -135,12 +135,12 @@ describe('Cancelling a reward (BR-PTS-25; AC-PTS-28, 84)', () => {
     expect([await boardPts('current'), await boardPts('all')]).toEqual([500, 500]);
 
     expect(await told(MIA.id)).toEqual([{
-      kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Festive hamper — 350 points back', body: REASON, link: `/teachers/t-mia/rewards/my/${id}`,
+      kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Festive hamper — 350 happiness points back', body: REASON, link: `/teachers/t-mia/rewards/my/${id}`,
     }]);
     expect(await told(HOPE.id)).toEqual([]);
   });
 
-  it('cancels a reward still in the wallet the same way, telling the owner “Reward cancelled: Coffee voucher — 100 points back”', async () => {
+  it('cancels a reward still in the wallet the same way, telling the owner “Reward cancelled: Coffee voucher — 100 happiness points back”', async () => {
     await grant(150);
     const id = await redeem('r-coffee');
     const r = await cancel(id);
@@ -148,7 +148,7 @@ describe('Cancelling a reward (BR-PTS-25; AC-PTS-28, 84)', () => {
     expect(r.body.status).toBe('cancelled');
     expect((await refunds()).map(x => [x.redemptionId, x.delta, x.balanceAfter])).toEqual([[id, 100, 150]]);
     expect((await points()).current).toBe(150);
-    expect((await told(MIA.id)).map(n => [n.title, n.body])).toEqual([['Reward cancelled: Coffee voucher — 100 points back', REASON]]);
+    expect((await told(MIA.id)).map(n => [n.title, n.body])).toEqual([['Reward cancelled: Coffee voucher — 100 happiness points back', REASON]]);
   });
 
   it('still cancels and gives the points back, but tells nobody, when the owner turned “Your rewards” off', async () => {
@@ -419,7 +419,7 @@ describe('At the same moment (AC-PTS-86)', () => {
         expect(delivered.body.message).toBe('This reward was cancelled.');
         expect(await refunds()).toHaveLength(1);
         expect((await points()).current).toBe(120);
-        expect((await told(MIA.id)).map(n => n.title)).toEqual(['Reward cancelled: Coffee voucher — 100 points back']);
+        expect((await told(MIA.id)).map(n => n.title)).toEqual(['Reward cancelled: Coffee voucher — 100 happiness points back']);
       }
     }
   }, RACE_LIMIT);

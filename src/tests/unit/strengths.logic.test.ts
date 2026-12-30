@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isMoment, levelOf, momentsOf, nextOf, strengthsOf, topValueOf, type GrantRow } from '../../services/strengths.logic.js';
+import { isMoment, levelOf, mayReadMomentNote, momentOpens, momentsOf, nextOf, strengthsOf, topValueOf, type GrantRow } from '../../services/strengths.logic.js';
 
 // My strengths (FB-116; ADR 0052; points-rewards.md BR-PTS-183 to 199): the core values someone has been recognised for,
 // counted on read from their grants. One moment per value on a grant; one person counts once a day for the same value.
@@ -154,5 +154,29 @@ describe('My strengths — Chinese names (ADR 0070; BR-PTS-282)', () => {
       { name: 'Care', icon: 'hand-heart', nameZh: '关怀' },
       { name: 'Kindness', icon: 'heart', nameZh: null },
     ]);
+  });
+});
+
+describe('A moment opens (ADR 0080; BR-PTS-354 to 360)', () => {
+  it('opens every moment an approved nomination made, and never a direct grant', () => {
+    expect(momentOpens({ nominated: true })).toBe(true);
+    expect(momentOpens({ nominated: false })).toBe(false);
+  });
+
+  it('shows the person a colleague’s words only when the nomination was sent after the form said so (Q51 a)', () => {
+    expect(mayReadMomentNote({ isOwner: true, selfRequested: false, receiverSeesNote: true })).toBe(true);
+    expect(mayReadMomentNote({ isOwner: true, selfRequested: false, receiverSeesNote: false })).toBe(false);
+  });
+
+  it('always shows the person their own self-nomination’s words, old ones too (BR-PTS-359)', () => {
+    expect(mayReadMomentNote({ isOwner: true, selfRequested: true, receiverSeesNote: false })).toBe(true);
+  });
+
+  it('always shows the words to those viewing someone else’s moments, who already read them on Staff points (BR-PTS-91)', () => {
+    for (const selfRequested of [false, true]) {
+      for (const receiverSeesNote of [false, true]) {
+        expect(mayReadMomentNote({ isOwner: false, selfRequested, receiverSeesNote })).toBe(true);
+      }
+    }
   });
 });

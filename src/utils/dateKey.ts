@@ -19,3 +19,11 @@ export function todayInMalaysia(): string {
 export function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
+
+// The one check that a typed 'YYYY-MM-DD' is a real calendar day: it must round-trip, so '2027-02-31' (which JS rolls
+// into March, and MySQL refuses) and '2026-13-01' (no such month) aren't.
+export function isRealDay(d: unknown): d is string {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+}

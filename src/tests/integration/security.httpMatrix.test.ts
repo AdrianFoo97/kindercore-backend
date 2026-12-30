@@ -5,19 +5,19 @@ import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, pointsRequestFiles, sopFavorites, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
+  authRoleModules, authRoles, authRoleViews, pointsRequestFiles, pointsTransactions, staffShadows, rewardPayments, rewardReceiptFiles, rewardReceipts, rewardRedemptions, sopFavorites, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
   staffNotices, storedImages, systemSettings, teachers, users,
 } from '../../db/schema.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
 import { boardPhotoUrl } from '../../services/boardPhotoLink.logic.js';
 import { POINTS_REQUEST_FILES_DIR } from '../../services/pointsRequestFiles.service.js';
+import { REWARD_RECEIPTS_DIR } from '../../services/rewardReceipts.service.js';
 import { NOTICE_ATTACHMENTS_DIR } from '../../services/staffNoticeAttachments.service.js';
 import { SPEECH_DIR } from '../../services/speechClips.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { OWNER_TEACHER_ID, PERSONA_PASSWORD, PERSONAS, personaRows, type Persona } from '../fixtures/personas.js';
-import { NOTICE_CATEGORY, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Who may open each kind of sensitive record — every person, over real HTTP,
 // signed in through the real login. The sweep proves the wrong people are
@@ -49,6 +49,9 @@ const TRACK_ROLE = 'role-events-track';
 const TEAM_HR = { id: 'p-hr-team', email: 'lena.lead@kindertech.test' };
 const TEAM_HR_ROLE = 'role-hr-team';
 
+/** Olive's RM 15 treat, sent to use with a receipt photo (ADR 0073): the redemption, the receipt, its file. */
+const RECEIPT = { redemption: 'matrix-receipt-rd', receipt: 'matrix-receipt', file: 'matrix-receipt-file', fileName: 'matrix-receipt-file.jpg' };
+
 /** Each sensitive read, and exactly who may open it. Everyone else must be refused. */
 const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'School finances', path: '/api/finance/summary', allowed: ['finance', 'analysis', 'admin'] },
@@ -74,6 +77,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // A colleague's points request (ADR 0045): only the one asking sees theirs and the form — HR and the admin are refused too.
   { what: 'One person’s own points requests for colleagues, with what they wrote', path: `/api/teachers/${OWNER}/points/requests`, allowed: ['owner'] },
   { what: 'The points request form: the rules, the colleagues and what they asked for this month', path: `/api/teachers/${OWNER}/points/requests/options`, allowed: ['owner'] },
+  // How often one person has been given each rule with a limit this month (ADR 0071): the same people as granting them points.
+  { what: 'How often one person has been given each limited earning rule this month', path: `/api/teachers/${OWNER}/points/received-this-month`, allowed: ['admin'] },
   // Colleagues' waiting points requests, with what each requester wrote (ADR 0045): those who read staff points only.
   { what: 'Colleagues’ waiting points requests, with what the requester wrote', path: '/api/points/requests', allowed: ['hr', 'admin'] },
   { what: 'Who is scheduled for appraisal, on which form', path: '/api/appraisal-schedules', allowed: ['hr', 'admin'] },
@@ -105,6 +110,10 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'Every reward cancelled, and why', path: '/api/redemptions?view=cancelled', allowed: ['hr', 'admin'] },
   { what: 'Every reward someone asked to use, with their day and note', path: '/api/redemptions?view=use', allowed: ['hr', 'admin'] },
   { what: 'How many rewards are still to deliver, and how many for leavers', path: '/api/redemptions/summary', allowed: ['hr', 'admin'] },
+  // To pay (ADR 0073): approved receipt rewards with what each spent and will be paid, and paid ones with HR's reference.
+  { what: 'Every receipt reward to pay, with what each person spent and the total', path: '/api/redemptions?view=pay&paid=0', allowed: ['hr', 'admin'] },
+  { what: 'Every receipt reward paid, with its date and HR’s payment reference', path: '/api/redemptions?view=pay&paid=1', allowed: ['hr', 'admin'] },
+  { what: 'One receipt reward’s payment record — paid, not paid, by whom and why', path: `/api/redemptions/${RECEIPT.redemption}/payments`, allowed: ['hr', 'admin'] },
   // A Leaderboard photo link signed for Olive (BR-PTS-58; ADR 0038): nobody else may use it, HR and the admin included.
   { what: 'A photo on the Leaderboard, by the link one person was given', path: boardPhotoUrl(PERSONAS.owner.id, OWNER, PHOTO, new Date()), allowed: ['owner'] },
   { what: 'Job applicants', path: '/api/candidates', allowed: ['hr', 'admin'] },
@@ -166,9 +175,8 @@ beforeAll(async () => {
   await db.insert(speechClips).values({
     id: 'matrix-clip', studentId: CLIP_STUDENT, text: 'Good morning, Mia!', voiceId: 'v', filePath: CLIP_FILE, createdAt: new Date(), updatedAt: new Date(),
   });
-  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   await db.insert(staffNotices).values({
-    id: NOTICE, categoryId: NOTICE_CATEGORY.general, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
+    id: NOTICE, status: 'POSTED', title: 'Branch notice', body: 'For one branch.', audienceEveryone: false, audienceBranchIds: [NOTICE_BRANCH],
     attachments: [{ id: `${NOTICE_FILE}.pdf`, kind: 'pdf', mime: 'application/pdf', size: 15, name: 'map.pdf' }],
     createdByUserId: PERSONAS.hr.id, createdAt: new Date(), postedAt: new Date(), postedByName: 'HR', updatedAt: new Date(),
   });
@@ -177,6 +185,16 @@ beforeAll(async () => {
     createdByUserId: PERSONAS.admin.id, createdAt: new Date(), updatedAt: new Date(),
   });
   await db.insert(systemSettings).values({ id: 'set-secret-probe', key: 'secret.matrix_probe', value: JSON.stringify('do-not-leak'), updatedAt: new Date() });
+  await resetTables(rewardPayments, rewardReceiptFiles, rewardReceipts, rewardRedemptions);
+  const sent = new Date();
+  await db.insert(rewardRedemptions).values({
+    id: RECEIPT.redemption, teacherId: OWNER, rewardId: 'matrix-treat', label: 'RM 15 treat', icon: 'mug', pointsSpent: 100, rmValue: '15.00',
+    status: 'use_requested', redemptionCode: 'RDM-MATRIX-RC', redeemedDate: '2026-12-01', deliveredAt: sent, useRequestedAt: sent,
+    needsUseApproval: true, readyAtOnce: false, needsReceipt: true, createdAt: sent, updatedAt: sent,
+  });
+  await db.insert(rewardReceipts).values({ id: RECEIPT.receipt, redemptionId: RECEIPT.redemption, teacherId: OWNER, status: 'SUBMITTED', spentSen: 1250, receiptDate: '2026-12-02', submittedAt: sent });
+  await db.insert(rewardReceiptFiles).values({ id: RECEIPT.file, fileName: RECEIPT.fileName, receiptId: RECEIPT.receipt, kind: 'image', mime: 'image/jpeg', size: 4, name: 'receipt.jpg', position: 0, createdAt: sent });
+  fs.writeFileSync(path.join(REWARD_RECEIPTS_DIR, RECEIPT.fileName), 'jpeg');
   // Someone who only tracks school events (ADR 0026): a school-made role with “Track upcoming school events” alone.
   await resetTables(userAuthRoles);
   await db.insert(authRoles).values({ id: TRACK_ROLE, name: 'Events tracking only', createdAt: new Date(), updatedAt: new Date() });
@@ -192,6 +210,7 @@ afterAll(async () => {
   await db.delete(systemSettings).where(eq(systemSettings.key, 'secret.matrix_probe'));
   fs.rmSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), { force: true });
   fs.rmSync(path.join(SPEECH_DIR, CLIP_FILE), { force: true });
+  fs.rmSync(path.join(REWARD_RECEIPTS_DIR, RECEIPT.fileName), { force: true });
   await server?.close();
   await pool.end();
 });
@@ -239,6 +258,33 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
       nobody: { approve: 401, decline: 401, use: 401, withdraw: 401 }, teacher: refused,
       owner: { approve: 403, decline: 403, use: 404, withdraw: 404 }, hr: hrOnly, finance: refused, analysis: refused, admin: hrOnly,
     });
+  });
+
+  it('lets only whole-school HR and admins mark a receipt reward paid or not paid — signed out is 401, everyone else 403 (ADR 0073)', async () => {
+    // A redemption that isn't there: those let in are told so (404), and nothing is changed.
+    const answers: Record<string, Record<string, number>> = {};
+    for (const who of EVERYONE) {
+      answers[who] = {
+        paid: (await callers[who].call('POST', '/api/redemptions/matrix-no-such-reward/mark-paid', { paidOn: '2026-12-01' })).status,
+        notPaid: (await callers[who].call('POST', '/api/redemptions/matrix-no-such-reward/mark-not-paid', { reason: 'Paid twice' })).status,
+        record: (await callers[who].call('GET', '/api/redemptions/matrix-no-such-reward/payments')).status,
+      };
+    }
+    const hrOnly = { paid: 404, notPaid: 404, record: 404 };
+    const refused = { paid: 403, notPaid: 403, record: 403 };
+    expect(answers).toEqual({
+      nobody: { paid: 401, notPaid: 401, record: 401 }, teacher: refused, owner: refused, hr: hrOnly, finance: refused, analysis: refused, admin: hrOnly,
+    });
+  });
+
+  it('opens a reward receipt’s file for its owner, whole-school HR and an admin only — everyone else gets the same 404 as a missing file, signed out 401 (ADR 0073)', async () => {
+    const at = `/api/teachers/${OWNER}/rewards/${RECEIPT.redemption}/receipts/${RECEIPT.receipt}/files/${RECEIPT.file}`;
+    const answers: Record<string, number> = {};
+    for (const who of EVERYONE) answers[who] = (await callers[who].call('GET', at)).status;
+    expect(answers).toEqual({ nobody: 401, teacher: 404, owner: 200, hr: 200, finance: 404, analysis: 404, admin: 200 });
+    // The bytes, for those let in.
+    const res = await fetch(`${server.base}${at}`, { headers: { cookie: callers.owner.cookie! } });
+    expect(await res.text()).toBe('jpeg');
   });
 
   it('lets only HR with “See pay & salaries” and admins save a Grow my pay card — a teacher, HR without pay and everyone else are refused (403), signed out 401', async () => {
@@ -425,7 +471,7 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
       expect(await idsSeenBy(callers.hr)).toEqual(everyone);
       expect(await idsSeenBy(callers.admin)).toEqual(everyone);
       for (const path of ['/api/points/staff', '/api/points/staff?left=1']) {
-        expect(await hal.call('GET', path), path).toEqual({ status: 403, body: { message: 'Staff points are for HR with “Grant points” or whole-school HR.' } });
+        expect(await hal.call('GET', path), path).toEqual({ status: 403, body: { message: 'Staff happiness points are for HR with “Grant happiness points” or whole-school HR.' } });
       }
     } finally {
       await db.delete(users).where(inArray(users.id, extraUsers));
@@ -475,6 +521,43 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     } finally {
       for (const id of ['matrix-file-colleague', 'matrix-file-self']) fs.rmSync(path.join(POINTS_REQUEST_FILES_DIR, `${id}.png`), { force: true });
       await resetTables(pointsRequestFiles, pointsRequests);
+    }
+  });
+
+  it('lets only whoever plans the timetable, whole-school HR and admins list or set who shadows whom — signed out is 401, everyone else 403 (ADR 0079)', async () => {
+    const read: Record<string, number> = {};
+    const set: Record<string, number> = {};
+    for (const who of EVERYONE) {
+      read[who] = (await callers[who].call('GET', '/api/staff-shadowing')).status;
+      // Someone who isn't there: those let in are told so (404); the rest are refused before anything is looked up.
+      set[who] = (await callers[who].call('PUT', '/api/staff-shadowing/matrix-no-such-person', { shadowedTeacherIds: [] })).status;
+    }
+    expect(read).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 200, finance: 403, analysis: 403, admin: 200 });
+    expect(set).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 404, finance: 403, analysis: 403, admin: 404 });
+    // Nor may staff set their own, or a colleague's.
+    expect((await callers.owner.call('PUT', `/api/staff-shadowing/${OWNER}`, { shadowedTeacherIds: ['t-tina'] })).status).toBe(403);
+    expect(await db.select().from(staffShadows).where(eq(staffShadows.teacherId, OWNER))).toEqual([]);
+  });
+
+  it('opens a nominated moment’s sheet — what the nominator wrote — to the person, whole-school HR and admins only; a colleague who isn’t above them is refused (ADR 0080)', async () => {
+    const stamp = new Date();
+    await resetTables(pointsRequestFiles, pointsRequests, pointsTransactions);
+    await db.insert(pointsTransactions).values({
+      id: 'matrix-moment', teacherId: OWNER, kind: 'earned', label: 'Love children', delta: 20, balanceAfter: 20, date: '2026-12-01',
+      coreValues: [{ id: 'cv-1', name: 'Kindness' }], selfRequested: false, createdAt: stamp,
+    } as typeof pointsTransactions.$inferInsert);
+    await db.insert(pointsRequests).values({
+      id: 'matrix-moment-request', requesterUserId: PERSONAS.teacher.id, requesterTeacherId: PERSONAS.teacher.teacherId, requesterName: 'teacher',
+      teacherId: OWNER, ruleId: 'matrix-rule', ruleLabel: 'Love children', note: 'Read to the class.', status: 'APPROVED', transactionId: 'matrix-moment',
+      sentMonth: '2026-12', createdAt: stamp, updatedAt: stamp,
+    });
+    try {
+      const answers: Record<string, number> = {};
+      for (const who of EVERYONE) answers[who] = (await callers[who].call('GET', `/api/teachers/${OWNER}/strengths/moments/matrix-moment`)).status;
+      // Tina nominated her: the nominator is a colleague, refused like any other.
+      expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 200, hr: 200, finance: 403, analysis: 403, admin: 200 });
+    } finally {
+      await resetTables(pointsRequestFiles, pointsRequests, pointsTransactions);
     }
   });
 });

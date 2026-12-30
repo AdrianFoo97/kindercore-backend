@@ -23,14 +23,15 @@ export interface PointsActor { teacherId: string | null; admin: boolean; holdsGr
 /** Whose points: their name, whether they're current staff, and whether anyone is set above them (Reports to). */
 export interface PointsTarget { teacherId: string; name: string; current: boolean; hasManager: boolean }
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+/** The first word of a name, as limit and access messages name people. */
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 
 /** Why a reader above nobody in this person's line may not change their points (BR-PTS-121 (4), (5)). */
 export function notInLineReason(target: Pick<PointsTarget, 'name' | 'hasManager'>): string {
   const first = firstName(target.name);
   return target.hasManager
-    ? `${first} isn’t in your team. Only ${first}’s managers or an admin can change ${first}’s points.`
-    : `Nobody is set above ${first}, so only an admin can change ${first}’s points.`;
+    ? `${first} isn’t in your team. Only ${first}’s managers or an admin can change ${first}’s happiness points.`
+    : `Nobody is set above ${first}, so only an admin can change ${first}’s happiness points.`;
 }
 
 /** Why someone's points can't be changed by this reader, in BR-PTS-121's order — sent to the screens, which word it. */
@@ -55,9 +56,9 @@ export function pointsChangeRefusal(actor: PointsActor, target: PointsTarget): s
   const refusal = pointsRefusalOf(actor, target);
   switch (refusal) {
     case null: return null;
-    case 'own': return 'You can’t change your own points.';
-    case 'left': return `${target.name} has left, so their points can’t change.`;
-    case 'noGrant': return 'Granting points isn’t part of your access.';
+    case 'own': return 'You can’t change your own happiness points.';
+    case 'left': return `${target.name} has left, so their happiness points can’t change.`;
+    case 'noGrant': return 'Granting happiness points isn’t part of your access.';
     default: return notInLineReason(target);
   }
 }

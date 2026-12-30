@@ -3,17 +3,16 @@ import path from 'path';
 import { randomUUID } from 'crypto';
 import { and, eq, inArray, isNull, lt, ne, or, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { staffNoticeCategories, staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices } from '../db/schema.js';
+import { staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices } from '../db/schema.js';
 import { staffNoticeMessage } from './notifications.logic.js';
 import { notifyEachPerson } from './notifications.service.js';
 import { fileStem } from './privateUploads.service.js';
-import { categoryUsableForNotice } from './staffNoticeCategories.logic.js';
 import { NEWS_SEEN_KEEP_DAYS } from './schoolNews.logic.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { audienceMembers, audienceOf, currentStaff, type StaffMember } from './staffAudience.service.js';
 import { NOTICE_ATTACHMENTS_DIR, noticeAttachmentProblem, toAttachment } from './staffNoticeAttachments.service.js';
 import {
-  audienceShapeProblem, changesOnlyCategory, newlyInAudience, noticeTextProblem, readList, remindable, showUntilProblem, type NoticeAudience,
+  audienceShapeProblem, effectiveFromProblem, newlyInAudience, noticeTextProblem, readList, remindable, showUntilProblem, type NoticeAudience,
 } from './staffNotices.logic.js';
 import { loadNotice, type NoticeRow } from './staffNotices.service.js';
 
@@ -28,9 +27,12 @@ export interface NoticeInput {
   pinned: boolean;
   asksConfirm: boolean;
   showUntil: string | null;
-  /** Its category (required; never New students — ADR 0020). */
-  categoryId: string;
+  /** Shown only (BR-NB-143, 147); any real day, past included (144). */
+  effectiveFrom: string | null;
 }
+
+/** An edit as sent: Effective from left out (a form opened before it existed) keeps the stored date. */
+export type NoticeEdit = Omit<NoticeInput, 'effectiveFrom'> & { effectiveFrom?: string | null };
 
 /** Who is acting — their account, the name history keeps, and their staff record (null for an admin with none). */
 export interface Actor { userId: string; name: string; staff: StaffMember | null }
@@ -52,27 +54,17 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 function noticeProblem(input: NoticeInput, forPosting: boolean, staff: StaffMember[], checkDate: boolean, now: Date): string | null {
   return noticeTextProblem(input, forPosting)
     ?? (forPosting ? audienceShapeProblem(input.audience) ?? (audienceMembers(staff, input.audience).length ? null : NO_MATCH) : null)
-    ?? (checkDate ? showUntilProblem(input.showUntil, now) : null);
+    ?? (checkDate ? showUntilProblem(input.showUntil, now) : null)
+    ?? effectiveFromProblem(input.effectiveFrom);
 }
 
 const columnsOf = (i: NoticeInput) => ({
-  title: i.title.trim(), body: i.body, pinned: i.pinned, asksConfirm: i.asksConfirm, showUntil: i.showUntil, categoryId: i.categoryId,
+  // No category: every notice is an Announcement (ADR 0075); categoryId is no longer written.
+  title: i.title.trim(), body: i.body, pinned: i.pinned, asksConfirm: i.asksConfirm, showUntil: i.showUntil, effectiveFrom: i.effectiveFrom,
   audienceEveryone: i.audience.everyone,
   audienceBranchIds: i.audience.everyone ? null : i.audience.branchIds,
   audienceDepartmentIds: i.audience.everyone ? null : i.audience.departmentIds,
 });
-
-export const PICK_CATEGORY = 'Pick a category.';
-
-/**
- * The notice's category, locked for this transaction — the FIRST lock in it (lock order: category list → notice → seen
- * rows, ADR 0020), so an edit can't cross a category's delete-and-move. Null when it's gone or is New students.
- */
-async function lockCategory(tx: Tx, categoryId: string) {
-  const [row] = await tx.select({ id: staffNoticeCategories.id, name: staffNoticeCategories.name, builtIn: staffNoticeCategories.builtIn })
-    .from(staffNoticeCategories).where(eq(staffNoticeCategories.id, categoryId)).for('update');
-  return categoryUsableForNotice(row) ? row : null;
-}
 
 async function addEvent(tx: Tx | typeof db, noticeId: string, kind: string, by: Actor, at: Date, detail: unknown = null) {
   await tx.insert(staffNoticeEvents).values({ id: randomUUID(), noticeId, kind, byUserId: by.userId, byName: by.name, at, detail });
@@ -115,8 +107,7 @@ export async function createNotice(input: NoticeInput, files: Express.Multer.Fil
   if (problem) return { status: 'problem', message: problem };
   const id = randomUUID();
   const posting = action === 'post';
-  const created = await db.transaction(async tx => {
-    if (!(await lockCategory(tx, input.categoryId))) return false;
+  await db.transaction(async tx => {
     await tx.insert(staffNotices).values({
       id, status: posting ? 'POSTED' : 'DRAFT', ...columnsOf(input),
       attachments: files.length ? files.map(toAttachment) : null,
@@ -125,9 +116,7 @@ export async function createNotice(input: NoticeInput, files: Express.Multer.Fil
       updatedAt: now, updatedByUserId: by.userId, updatedByName: by.name,
     });
     if (posting) await recordPosting(tx, id, input.asksConfirm, by, now);
-    return true;
   });
-  if (!created) return { status: 'problem', message: PICK_CATEGORY };
   if (posting) await tell(audienceMembers(staff, input.audience), id, input.title.trim(), 'NEW', by);
   return { status: 'ok', id };
 }
@@ -145,9 +134,10 @@ export interface EditOptions {
  * earlier words and records to the history, clears Seen and Confirmed and sends "Updated notice"; otherwise people new to
  * the audience get "New notice". Switching confirmation off just stops asking (the confirmations stay in the history).
  */
-export async function editNotice(id: string, input: NoticeInput, o: EditOptions, files: Express.Multer.File[], by: Actor, now = new Date()): Promise<WriteResult> {
+export async function editNotice(id: string, sent: NoticeEdit, o: EditOptions, files: Express.Multer.File[], by: Actor, now = new Date()): Promise<WriteResult> {
   const existing = await loadNotice(id);
   if (!existing) return { status: 'missing' };
+  const input: NoticeInput = { ...sent, effectiveFrom: sent.effectiveFrom === undefined ? existing.effectiveFrom : sent.effectiveFrom };
   if (existing.version !== o.version) return { status: 'conflict', notice: existing };
   // A withdrawn notice is kept read-only (BR-NB-21) — a change made then would reach nobody, and confirmation
   // switched on there would skip asking everyone (BR-NB-41).
@@ -161,21 +151,12 @@ export async function editNotice(id: string, input: NoticeInput, o: EditOptions,
   if (problem) return { status: 'problem', message: problem };
 
   const live = existing.status === 'POSTED';
-  // Only the category changed: an edit (Edited, history) — but it never asks staff again (BR-NB-54).
-  const onlyCategory = changesOnlyCategory({ ...existing, audience: audienceOf(existing) }, input, dropped.length > 0 || files.length > 0);
-  const askAgain = live && input.asksConfirm && !onlyCategory && (o.reconfirm || !existing.asksConfirm);
+  const askAgain = live && input.asksConfirm && (o.reconfirm || !existing.asksConfirm);
   const confirmOff = live && existing.asksConfirm && !input.asksConfirm;
   const attachments = [...kept, ...files.map(toAttachment)];
 
+  // Lock order: the notice (this update), then its seen rows (ADR 0018).
   const outcome = await db.transaction(async tx => {
-    const category = await lockCategory(tx, input.categoryId);
-    if (!category) return 'no-category' as const;
-    // Its category as it is now (lock order still category → notice): a delete-and-move may have run since it was read.
-    const [current] = await tx.select({ categoryId: staffNotices.categoryId }).from(staffNotices).where(eq(staffNotices.id, id)).for('update');
-    const fromId = current?.categoryId ?? existing.categoryId;
-    const fromName = fromId === input.categoryId ? null
-      : (await tx.select({ name: staffNoticeCategories.name }).from(staffNoticeCategories).where(eq(staffNoticeCategories.id, fromId)))[0]?.name ?? null;
-    const categoryChange = fromId === input.categoryId ? {} : { categoryFrom: fromName, categoryTo: category.name };
     const r = await tx.update(staffNotices).set({
       ...columnsOf(input), attachments: attachments.length ? attachments : null,
       version: sql`${staffNotices.version} + 1`, ...(posted ? { editedAt: now } : {}),
@@ -187,18 +168,16 @@ export async function editNotice(id: string, input: NoticeInput, o: EditOptions,
       const names = new Map(staff.map(p => [p.id, p.name]));
       const before = readList(audienceMembers(staff, audienceOf(existing)), rows, existing.asksConfirm);
       await addEvent(tx, id, 'ASKED_AGAIN', by, now, {
-        ...categoryChange, title: existing.title, body: existing.body, seen: before.seen, confirmed: before.confirmed,
+        title: existing.title, body: existing.body, seen: before.seen, confirmed: before.confirmed,
         records: rows.map(x => ({ name: names.get(x.teacherId) ?? 'A former staff member', seenAt: x.seenAt, confirmedAt: x.confirmedAt })),
       });
       await tx.delete(staffNoticeSeen).where(and(eq(staffNoticeSeen.itemKind, 'NOTICE'), eq(staffNoticeSeen.itemId, id)));
       await markOwn(tx, id, by, true, now);
     } else {
-      const detail = { ...categoryChange, ...(confirmOff ? { confirmationsKept: rows.filter(x => x.confirmedAt).length } : {}) };
-      await addEvent(tx, id, confirmOff ? 'CONFIRM_OFF' : 'EDITED', by, now, Object.keys(detail).length ? detail : null);
+      await addEvent(tx, id, confirmOff ? 'CONFIRM_OFF' : 'EDITED', by, now, confirmOff ? { confirmationsKept: rows.filter(x => x.confirmedAt).length } : null);
     }
     return 'saved' as const;
   });
-  if (outcome === 'no-category') return { status: 'problem', message: PICK_CATEGORY };
   if (outcome === 'stale') return conflictOrMissing(id);
 
   removeFiles(dropped);
@@ -272,7 +251,7 @@ const malaysiaDayStart = (now: Date) => new Date(`${malaysiaDate(now)}T00:00:00+
 export async function remindNotice(id: string, by: Actor, now = new Date()): Promise<WriteResult<{ reminded: number }>> {
   const n = await loadNotice(id);
   if (!n) return { status: 'missing' };
-  if (!remindable({ ...n, lastRemindedAt: null }, now)) return { status: 'problem', message: 'Only a current notice that asks for confirmation can be reminded.' };
+  if (!remindable({ ...n, lastRemindedAt: null }, now)) return { status: 'problem', message: 'Only a posted notice that asks for confirmation can be reminded.' };
   const r = await db.update(staffNotices).set({ lastRemindedAt: now })
     // Still posted and asking, checked again here — a withdraw or "stop asking" just before must not still send it.
     .where(and(eq(staffNotices.id, id), eq(staffNotices.status, 'POSTED'), eq(staffNotices.asksConfirm, true),

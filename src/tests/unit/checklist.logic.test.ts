@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  HR_LIST, OWN_LIST, STUDENT_LIST, checklistKindOf, checklistLinkProblem, checklistTemplateProblem, freshChecklist, parseChecklistProgress,
-  parseChecklistTemplate, parseWhen, whenKey, whenProblem, WHEN_UNITS,
+  HR_LIST, OWN_LIST, STUDENT_LIST, checklistKindOf, checklistLinkProblem, checklistProgressItemSchema, checklistTemplateProblem, freshChecklist,
+  parseChecklistProgress, parseChecklistTemplate, parseWhen, storedLinksOf, whenKey, whenProblem, WHEN_UNITS,
 } from '../../services/checklist.logic.js';
 
 describe('Onboarding checklists — items with a link button', () => {
@@ -9,8 +9,19 @@ describe('Onboarding checklists — items with a link button', () => {
     expect(checklistLinkProblem('https://forms.gle/abc')).toBeNull();
     expect(checklistLinkProblem('/teachers/t1/my-career')).toBeNull();
     expect(checklistLinkProblem('javascript:alert(1)')).toMatch(/https:\/\//);
+    expect(checklistLinkProblem('http://forms.gle/abc')).toMatch(/https:\/\//); // https only (SECURITY.md)
     expect(checklistLinkProblem('//evil.example')).toMatch(/https:\/\//);
     expect(checklistLinkProblem('  ')).toMatch(/Add the link/);
+  });
+
+  it('reads a template or someone’s ticked copy stored with an http button, button and all — the task and tick kept — and that copy saves again', () => {
+    const OLD = { task: 'EPF form', linkLabel: 'Open form', linkUrl: 'http://kwsp.gov.my' };
+    expect(parseChecklistTemplate(JSON.stringify([OLD]))).toEqual([OLD]);
+    const ticked = parseChecklistProgress(JSON.stringify([{ ...OLD, done: true }]));
+    expect(ticked).toEqual([{ ...OLD, done: true }]);
+    // The body's shape takes the old button; the server then checks it against what's saved (students.onboardingLinks).
+    expect(checklistProgressItemSchema.safeParse(ticked[0]).success).toBe(true);
+    expect(checklistTemplateProblem(ticked, STUDENT_LIST, storedLinksOf(ticked))).toBeNull();
   });
 
   it('needs text on every item, and a label plus a safe link on any button', () => {
@@ -40,6 +51,36 @@ describe('Onboarding checklists — items with a link button', () => {
 
 // Staff onboarding tasks carry a When (FB-109, FB-141; ADR 0043, 0062; staff-onboarding.md BR-ONB-11, 30, 49 to 51, 58): Any
 // time, Before start, or Day / Week / Month and a number. Student lists don't.
+describe('Onboarding checklists — a link saved before links had to be https', () => {
+  const OLD = 'http://kindertech.example/app';
+  const OLD_LIST = [{ task: 'Parent app', linkLabel: 'Download', linkUrl: OLD }];
+
+  it('is read back with its button, on the list and on someone’s copy; a link that could run code is still dropped', () => {
+    expect(parseChecklistTemplate(OLD_LIST)).toEqual(OLD_LIST);
+    expect(parseChecklistProgress([{ ...OLD_LIST[0], done: true }])).toEqual([{ ...OLD_LIST[0], done: true }]);
+    expect(parseChecklistTemplate([{ task: 'X', linkLabel: 'Go', linkUrl: 'javascript:alert(1)' }])).toEqual([{ task: 'X' }]);
+    expect(parseChecklistProgress([{ task: 'Y', done: true, linkLabel: 'Go', linkUrl: 'data:text/html,<script>alert(1)</script>' }])).toEqual([{ task: 'Y', done: true }]);
+  });
+
+  it('may be saved again unchanged, but a new or changed http link is refused', () => {
+    const stored = storedLinksOf(parseChecklistTemplate(OLD_LIST));
+    expect(checklistTemplateProblem(OLD_LIST, STUDENT_LIST, stored)).toBeNull();
+    expect(checklistTemplateProblem([{ task: 'Moved', linkLabel: 'Open', linkUrl: ` ${OLD} ` }], STUDENT_LIST, stored)).toBeNull();
+    expect(checklistTemplateProblem(OLD_LIST)).toMatch(/https:\/\//);
+    expect(checklistTemplateProblem([{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'http://kindertech.example/new' }], STUDENT_LIST, stored)).toMatch(/https:\/\//);
+    expect(checklistTemplateProblem([{ task: 'X', linkLabel: 'Go', linkUrl: 'javascript:alert(1)' }], STUDENT_LIST, new Set(['javascript:alert(1)']))).toMatch(/https:\/\//);
+  });
+
+  it('a request body’s shape lets a kept link through for the server to judge against what’s saved, never one that could run code', () => {
+    expect(checklistProgressItemSchema.safeParse({ task: 'Parent app', done: true, linkLabel: 'Download', linkUrl: OLD }).success).toBe(true);
+    expect(checklistProgressItemSchema.safeParse({ task: 'X', done: true, linkLabel: 'Go', linkUrl: 'javascript:alert(1)' }).success).toBe(false);
+  });
+
+  it('a new web link must be a whole https link: a typo like https:/ or https: alone is refused', () => {
+    for (const typo of ['https:/forms.gle/abc', 'https:forms.gle']) expect(checklistLinkProblem(typo), typo).toMatch(/https:\/\//);
+  });
+});
+
 describe('Onboarding checklists — when a staff task is due', () => {
   it('takes Day 1 to 365, Week 1 to 52 and Month 1 to 12 — storing Day N as the number N and Week 06 as Week 6 — and every value saved before (AC-ONB-39, 40, 41)', () => {
     const stored = (raw: unknown) => { const r = parseWhen(raw, HR_LIST); return r.problem ?? r.when; };

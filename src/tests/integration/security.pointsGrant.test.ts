@@ -30,13 +30,13 @@ const LEFT_IN_JANUARY = new Date('2026-01-31T00:00:00Z');
 const teacher = (id: string, name: string, reportsToTeacherId: string | null = null, resignedAt: Date | null = null) =>
   ({ id, name, color: '#7c3aed', reportsToTeacherId, resignedAt, createdAt: NOW, updatedAt: NOW });
 const refused = (message: string) => ({ status: 403, body: { message } });
-const NO_FUNCTION = refused('Granting points isn’t part of your access.');
-const OWN = refused('You can’t change your own points.');
+const NO_FUNCTION = refused('Granting happiness points isn’t part of your access.');
+const OWN = refused('You can’t change your own happiness points.');
 /** "⟨first name⟩ isn't in your team …" (BR-PTS-121 (5), the server's words). */
 const notInTeam = (first: string) =>
-  refused(`${first} isn’t in your team. Only ${first}’s managers or an admin can change ${first}’s points.`);
+  refused(`${first} isn’t in your team. Only ${first}’s managers or an admin can change ${first}’s happiness points.`);
 /** "Nobody is set above ⟨first name⟩ …" (BR-PTS-121 (4), the server's words). */
-const adminOnly = (first: string) => refused(`Nobody is set above ${first}, so only an admin can change ${first}’s points.`);
+const adminOnly = (first: string) => refused(`Nobody is set above ${first}, so only an admin can change ${first}’s happiness points.`);
 
 type Who = 'p' | 's1' | 's2' | 't1' | 'h' | 'r' | 'ada' | 'clerk' | 'giver';
 let server: LiveServer;
@@ -247,7 +247,7 @@ describe('Granting points — admins, and people who have left', () => {
 
   it('refuses a grant or a deduction for someone whose Last Working Day has passed — even from an admin or their own manager', async () => {
     await existingGrant('lea-1', 't-left', 40);
-    const left = refused('Lea Leaver has left, so their points can’t change.');
+    const left = refused('Lea Leaver has left, so their happiness points can’t change.');
     for (const who of [as.ada, as.s1, as.p, as.h]) {
       expect(await grant(who, 't-left', 10)).toEqual(left);
       expect(await grant(who, 't-left', -10)).toEqual(left);

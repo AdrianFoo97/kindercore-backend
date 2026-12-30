@@ -138,6 +138,12 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['POST', '/api/redemptions/any/decline-use', { reason: 'x' }],
     ['POST', `/api/teachers/${COLLEAGUE}/rewards/any/use`, {}],
     ['POST', `/api/teachers/${COLLEAGUE}/rewards/any/withdraw-use`],
+    // Paying a receipt reward back, undoing it, its payment record and a reward's switch-off count — whole-school HR's (ADR 0073).
+    ['POST', '/api/redemptions/any/mark-paid', { paidOn: '2026-12-01' }],
+    ['POST', '/api/redemptions/any/mark-not-paid', { reason: 'Paid twice' }],
+    ['GET', '/api/redemptions/any/payments'],
+    ['GET', '/api/redemptions?view=pay&paid=0'],
+    ['GET', '/api/points/rewards/any/freed-by-use-approval-off'],
     // Correcting or removing anyone's grant — whole-school HR with “Grant points” only (BR-PTS-8).
     ['PATCH', '/api/transactions/any', { amount: 1, reason: 'Entered wrongly' }],
     ['POST', '/api/transactions/any/remove', { reason: 'Entered wrongly' }],
@@ -182,8 +188,8 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/staff-notices/manage'],
     ['GET', '/api/staff-notices/drafts'],
     ['GET', '/api/staff-notices/audience-count?everyone=true'],
-    ['POST', '/api/staff-notices', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, categoryId: 'any', action: 'post' }],
-    ['PATCH', '/api/staff-notices/any', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, categoryId: 'any', version: 1 }],
+    ['POST', '/api/staff-notices', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, action: 'post' }],
+    ['PATCH', '/api/staff-notices/any', { title: 'x', body: 'x', audience: { everyone: true }, showUntil: null, version: 1 }],
     ['DELETE', '/api/staff-notices/any'],
     ['POST', '/api/staff-notices/any/post', { version: 1 }],
     ['POST', '/api/staff-notices/any/pin', { pinned: true }],
@@ -193,11 +199,12 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['GET', '/api/staff-notices/any/read-list'],
     ['GET', '/api/staff-notices/any/history'],
     ['PATCH', '/api/settings/staff_notice_show_days', { value: 10 }],
-    // …and keeping the notice category list (ADR 0020).
-    ['POST', '/api/staff-notice-categories', { name: 'x', icon: 'faStar', color: '#123456', newNoticesAskConfirm: false, newNoticesNoEnd: false }],
-    ['POST', '/api/staff-notice-categories/reorder', { orderedIds: ['any'] }],
-    ['PATCH', '/api/staff-notice-categories/any', { name: 'x' }],
-    ['DELETE', '/api/staff-notice-categories/any'],
+    // …and, since the notice kinds are fixed (ADR 0075), the pin days for new enrolments and the board switches.
+    ['PATCH', '/api/settings/school_news_show_days', { value: 5 }],
+    ['PATCH', '/api/settings/school_news_enrolments', { value: false }],
+    ['PATCH', '/api/settings/notice_board_profit_sharing', { value: false }],
+    ['PATCH', '/api/settings/notice_board_visits', { value: false }],
+    ['PATCH', '/api/settings/notice_board_events', { value: false }],
     // School events — listing, checking, the staff picker, adding, changing, confirming, cancelling, deleting and the
     // history need "Manage school events" (ADR 0022). Postpone and Share are gone (ADR 0025).
     ['GET', '/api/school-events'],

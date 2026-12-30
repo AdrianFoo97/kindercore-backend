@@ -5,7 +5,14 @@
 
 ## Non-negotiables
 - Every test added / renamed / removed updates the Test Catalog in the same change (`check-test-catalog.cjs` checks it).
-- Every acceptance criterion (`AC-…`) has a test; every new test is proven able to fail.
+- **Test-first, with the `tdd` skill** (`.claude/skills/tdd/` — SKILL.md, tests.md, mocking.md; the user's choice, 2026-12-30;
+  it wins over this file where they differ). The seams (public interfaces) under test are agreed with the user before any
+  test is written — each with what it catches and misses; no test at an unconfirmed seam. Then one vertical slice at a time:
+  one failing test, run and **seen red** (the failure pasted) before its code exists, then the builder makes it green. A bug
+  fix's test is red on the old code first. Red first is the proof a test can fail — no separate break-and-restore runs.
+  Refactoring is code review's, not the loop's.
+- Every acceptance criterion (`AC-…`) has a test at an agreed seam. Tests check behaviour through the public interface, with
+  expected values from an independent source (the spec, a worked example) — never recomputed the way the code does it.
 - Tests that touch data use the real test database — never a mocked `db`; never fixtures from the root `test data/` folder.
 - Related tests after a change; the related checks over all uncommitted changes before every commit; the security check
   before every push; the full run **once**, on the committed code, only before a push to **production** (user, 2026-12-22:
@@ -18,7 +25,8 @@
 
 | When | Command (from the KinderCore Project folder) | What it does |
 |---|---|---|
-| After implementing a feature / fix | `node .claude/scripts/run-related-tests.cjs --only <its source + test files>` (only the function just built; `--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
+| Each slice, before its code (test-first) | `npx vitest run <the new test file> -t "<its name>"` (backend: on its own run, below) | The one new test, which must fail for the right reason — its failure is what the builder is handed |
+| After the slices are green and reviewed | `node .claude/scripts/run-related-tests.cjs --only <its source + test files>` (only the function just built; `--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
 | Before committing (mandatory) | `node .claude/scripts/commit-small-change.cjs "<what changed>"` | The related checks (`run-related-tests.cjs`) over ALL current uncommitted changes in both repos — nothing already committed; if green, records a fingerprint of the code that passed (`.claude/.last-green-run.json`, tracked files + new files under `src/`, `docs/`, `public/`) |
 | Before every push, to test or production (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked. A push to test needs only this — never a full run |
 | Before a push to **production** only (mandatory, once) | `node .claude/scripts/run-all-tests.cjs` | On the committed code, nothing uncommitted in either repo: type-check both, catalog check, ALL backend + frontend tests; records the commits that passed (`.claude/.last-full-run.json`). Then the security check, and `check-migrations.cjs` when migrations changed |
@@ -52,10 +60,13 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Deleting a task sets its blocks' `taskId` to NULL in any week the server didn't refuse for (e.g. an older stored week).
 - **A task needs a category** (`PlannerTask.categoryId` is NOT NULL): any file that inserts tasks resets and loads
   `plannerTaskCategories` from `fixtures/taskCategories.ts` (the five start-up categories, fixed ids `CATEGORY.break` …).
-- **A notice needs a category** (`StaffNotice.categoryId` is NOT NULL; the server refuses a missing one): any file that inserts or
-  posts staff notices resets and loads `staffNoticeCategories` from `fixtures/staffNoticeCategories.ts` (the eight starting
-  categories, fixed ids `NOTICE_CATEGORY.general` … `.newStudents`). A notice edit is a full replace: its body must carry every
-  field (`pinned`, `asksConfirm`, `audience.branchIds` / `departmentIds`, `keepAttachmentIds`, `categoryId`) or it is a 400.
+- **A notice has no category any more** (ADR 0075: every notice is an Announcement; `StaffNotice.categoryId` is unused and the
+  `staffNoticeCategories` fixture is gone). A notice post or edit is a full replace: its body must carry every field
+  (`pinned`, `asksConfirm`, `showUntil`, `audience.branchIds` / `departmentIds`, `keepAttachmentIds` on an edit)
+  or it is a 400. The one exception is `effectiveFrom` (BR-NB-143): left out, a new notice has none and an edit keeps the stored
+  date (a form opened before the field existed) — so a test of clearing it sends `effectiveFrom: null`, never leaves it out.
+  A test of when a notice is current calls the service with a `now` (`manageList(now)`, `noticeFor(…, now)`) and
+  inserts the notice with a fixed Malaysian `postedAt`.
 - **An event's stage needs the stage list** (`SchoolEvent.stageId`; a new event goes on the first stage): any file that reads an event's
   stage loads `fixtures/schoolEventStages.ts` (the four starting stages, fixed ids `STAGE.initial` …) — `schoolEventsHttp.ts`'s
   `setUp` does. A file that changes the list or the "person in charge may move the stage" switch (`operation.schoolEventStages`)
@@ -87,7 +98,10 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   from under the first ("Unknown database 'kindercore_test'"). Frontend runs don't use it and may run alongside.
   It includes runs by other agents and sessions (a reviewer checking the same feature): look for a running `vitest` before
   starting one. A clash shows as a signed-in admin suddenly "Account no longer active", a class that "no longer exists", or
-  `ER_NO_SUCH_TABLE` — re-run once the other run has finished, and redo any proof-of-failure run made in that window.
+  `ER_NO_SUCH_TABLE` — re-run once the other run has finished, and redo any red-first run made in that window.
+  When other sessions keep the shared database busy, a run of your own can use its own database instead:
+  `TEST_DATABASE_URL='mysql://root:root@127.0.0.1:3307/kindercore_<who>_test?allowPublicKeyRetrieval=true' npx vitest run …`
+  (the name must end in `_test`; global setup creates and rebuilds it). Only one run at a time on that one, too.
 - **Faking the clock over HTTP** (`vi.useFakeTimers({ toFake: ['Date'] })` + `setSystemTime`, as hr.points and
   operation.schoolEvents): sessions last 8 hours and are checked against the faked `Date`, so sign in *under* the faked clock and
   sign in again after moving it forward. With the clock frozen, rows written in one test share a time — move it on a little
@@ -109,8 +123,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   restarted (empty caches). In the full run's summary a time-out shows as a bare `FAIL` line with no `AssertionError`
   (`security.defaultTeacher`'s manager sweep, 2026-12-15; `notifications.roles` before it).
 - **A write made after the answer goes out** (e.g. the sensitive-access log) is waited for with `vi.waitFor`, never a fixed sleep.
-- **Proving a test can fail** edits app code: reverse it at once, and after any interrupted run compare the edited line by hand — a
-  killed run leaves its edit behind (2026-12-07: a 404 left as a 400).
+- **Breaking app code to see a test fail** is only for work built before the test-first switch (2026-12-30) — new work is red
+  first. Copy the file aside, reverse the edit at once (copy it back, compare a hash), and after any interrupted run compare the
+  edited line by hand — a killed run leaves its edit behind (2026-12-07: a 404 left as a 400).
 - AI is never called for real in tests — `useAiForTests(...)` fakes.
 - **Locked reads use `.for('update')`, never `.for('share')`.** Drizzle writes `FOR SHARE`, which MySQL (dev, these tests) accepts and
   MariaDB (test, production) refuses with a 1064 — so it passes every test here and breaks on the test site (2026-12-17: notice
@@ -122,16 +137,43 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   (`ALTER TABLE … ADD CONSTRAINT test_… CHECK (…)`), expect the call to throw and every table's row count unchanged, and drop the
   constraint in `finally` (`hr.appraisalTemplates` — a new appraisal form). Name it `test_…` so a leftover is obvious; the next run's
   global setup rebuilds the database anyway.
+- **Frontend page tests set their own time limit** (`vi.setConfig({ testTimeout: 20_000 })`): a file's first test pays for the
+  page's cold first render (`leaderboardPage`'s first test took 4.5 s alone, and failed twice in full runs on the 5 s default,
+  2026-12-30). A time-out there is this, not a flake.
+- **A Retry's "Trying again…" state can't come from `isError && isFetching`** when the query has no data: React Query 5 resets
+  `status` to `pending` and `error` to null when it refetches a query with nothing cached, so the failed line disappears the
+  moment Retry starts. A test of the busy state answers the retry with a promise the test holds, and checks the line is still
+  there (`staffHomeIdentityCard`).
 - **Frontend: what jsdom doesn't do is played by hand.** No IntersectionObserver (a list's load-more sentinel) and no real
   scroll position: fake them in the file (`noticeBoardLength.test.tsx` — `reachEnd()` fires the sentinel, `scrollTop` kept per
   element) and restore what you replaced in `afterAll`. Address changes made with `setSearchParams` / `navigate` are router
   transitions that can land a moment after other state: wait for the address with `waitFor` rather than asserting it right after
   waiting for something else (a "flaky" `?news=` check was exactly this).
+  Nor does jsdom type into a date field: a part-typed date (the browser's `validity.badInput`, value `''`) is set on the input
+  by hand (`noticeFlows` — "a half-typed Effective from"). Nor does it paint: a look that waits for the next frame
+  (`requestAnimationFrame` — the tab bar's pill slides only from the second frame) is tested by holding the frame callbacks
+  in the test and running them inside `act()` (`teacherTabBar`). And it rewrites a `calc()` it is given (`calc(A + 16px)`
+  becomes `calc(16px + A)`): compare a style against the expected value put through a scratch element's `style` the same way,
+  never against the raw string (`teacherTabBar` — the + button's `bottom`). Nor does it have Web Animations or `matchMedia`:
+  a script animation that must stop under Reduce Motion (CSS can't stop one) is tested by recording `element.animate` on
+  `HTMLElement.prototype` and setting `matchMedia` with `vi.stubGlobal`, removing both in `finally` (`teacherTabBar` — the
+  pill's stretch).
+- **A frontend page test lets no request reach a real server.** An unmocked request in jsdom goes to the dev backend if it
+  is up, which answers 401, and the app's sign-out on 401 (`api/client.ts`) removes the stored user mid-test — so a check on
+  "whose Home is this" passes or fails by timing. Mock every API the page calls, or stub `fetch` for the file
+  (`teacherHomeAvatarColor`: `vi.stubGlobal('fetch', …)` answering 404). A page that swaps in a loading placeholder from its
+  own module (Home's `HeroLoading`) doesn't show a mocked card until the data it waits for has come: wait for the card
+  (`findBy…`) before reading the page's order (`teacherHomeComingUp`).
+- **A component given a state as a prop proves only the component.** `noticeBoardLook` hands the state card `busy` directly,
+  so it can't see a page that never passes it ("Trying again…" never shown on the board). The page's own Retry is tested
+  through the page, with the retry answered by a promise the test holds.
 - CI: GitHub Actions on every push to `test` (`.github/workflows/test.yml`: type-check + tests).
 
 ## The Test Catalog (`kindercore-frontend/src/pages/testCatalog.ts` → Admin → Test Catalog)
 Every test added, renamed or removed — in either project — updates the catalog in the same change:
-- `name` exactly equals the `it('…')` string; `explains` is for a non-developer (what it proves + why it matters);
+- `name` exactly equals the `it('…')` string — a plain string literal: the catalog check can't read a name built in a
+  template (`` it(`… ${key} …`) `` in a loop shows as missing), so loop inside one named test instead;
+  `explains` is for a non-developer (what it proves + why it matters);
 - a `category` per suite (the page's main filter);
 - `caveat` + a concrete `fix` on any suite that doesn't really exercise app code (it goes into the page's
   "Copy message for developer" note).
@@ -152,6 +194,14 @@ backend has `TEST_RUNNER_ENABLED=true`** (exact value) — otherwise `/api/admin
   create / drop it, and devDependencies (vitest) must be installed on the server.
 
 ## Coverage gaps (still untested)
+Batch 1.269.0 (2026-12-30): the shadow view inside an admin's View Staff App window (AC-PLAN-180) and Home's Our culture tile are
+untested. Notices: a notice kept Current only by its pin dates its "Ended" from Show until / the age limit, as unpinning stores
+no date (a known limit in `noticeFor`). "Effective from" (AC-NB-139 to 144: `hr.staffNoticesEffectiveFrom`,
+`noticeEffectiveFrom`, `noticeFlows`' half-typed date) was tested after it was built, not red first; changing the date leaves an
+"Edited" history line with who and when but not what changed (the history keeps no detail for an ordinary edit), and Team pool
+rows, school events and visits are kept free of the date by their types only (school news is checked over HTTP). The 1.269.0
+checklist-link, tab-bar and + button tests were likewise written after the code.
+
 Points, HR's staff points list and redemptions list (FB-102 B10, B11; `hr.pointsStaff`, `hr.pointsRedemptionsList`): the server's
 AC-PTS-99 to 112. The "Left 30 Nov" body of "Reward redeemed" is reached only by calling
 `redeemReward` directly (a leaver can't sign in). The staff list's month turn is tested through `staffPointsFor(…, now)`; over HTTP it

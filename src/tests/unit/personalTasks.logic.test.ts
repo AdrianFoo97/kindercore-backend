@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'fs';
 import path from 'path';
 import {
-  DEFAULT_DAY, MAX_PER_DAY, MINUTE_STEP, TITLE_MAX, allowedHours, clock, fieldsProblem, hoursSet, overDayLimit, overLimitText,
+  DEFAULT_DAY, MAX_PER_DAY, MIN_TASK_MINUTES, MINUTE_STEP, TITLE_MAX, allowedHours, clock, fieldsProblem, hoursSet, overDayLimit, overLimitText,
   type TaskFields, type WorkHours,
 } from '../../services/personalTasks.logic.js';
 
@@ -24,8 +24,8 @@ const fields = (over: Partial<TaskFields> = {}): TaskFields => ({
 const at = (h: number, m = 0) => h * 60 + m;
 
 describe('Personal tasks — the rules’ fixed numbers', () => {
-  it('keeps titles to 80 characters, times in 5-minute steps, 20 tasks a day and 7 AM–7 PM when no hours are set', () => {
-    expect([TITLE_MAX, MINUTE_STEP, MAX_PER_DAY]).toEqual([80, 5, 20]);
+  it('keeps titles to 80 characters, tasks at least 15 minutes long, times in 5-minute steps, 20 tasks a day and 7 AM–7 PM when no hours are set', () => {
+    expect([TITLE_MAX, MIN_TASK_MINUTES, MINUTE_STEP, MAX_PER_DAY]).toEqual([80, 15, 5, 20]);
     expect(DEFAULT_DAY).toEqual({ startMinute: 420, endMinute: 1140 });
   });
 });
@@ -55,7 +55,7 @@ describe('Personal tasks — whose working hours count (BR-PTASK-11 a)', () => {
 describe('Personal tasks — what can be saved (AC-PTASK-2)', () => {
   it('accepts a title, a weekday Monday to Friday, and a start and end in 5-minute steps inside their hours', () => {
     expect(fieldsProblem(fields(), NINE_TO_FIVE)).toBeNull();
-    expect(fieldsProblem(fields({ durationMinutes: 5 }), NINE_TO_FIVE)).toBeNull(); // the shortest
+    expect(fieldsProblem(fields({ durationMinutes: 15 }), NINE_TO_FIVE)).toBeNull(); // the shortest (user, 2026-12-30)
     expect(fieldsProblem(fields({ title: 'x'.repeat(80) }), NINE_TO_FIVE)).toBeNull();
     expect(fieldsProblem(fields({ title: `  ${'x'.repeat(80)}  ` }), NINE_TO_FIVE)).toBeNull(); // spaces around don't count
     for (const day of [0, 1, 2, 3, 4]) expect(fieldsProblem(fields({ dayOfWeek: day }), NINE_TO_FIVE), `day ${day}`).toBeNull();
@@ -67,12 +67,20 @@ describe('Personal tasks — what can be saved (AC-PTASK-2)', () => {
     expect(fieldsProblem(fields({ title: 'x'.repeat(81) }), NINE_TO_FIVE)).toBe('Keep the title to 80 characters — it\'s 81.');
   });
 
-  it('refuses an end at or before the start, a task under 5 minutes, and times off the 5-minute steps', () => {
+  it('refuses an end at or before the start, a task under 15 minutes, and times off the 5-minute steps', () => {
     expect(fieldsProblem(fields({ durationMinutes: 0 }), NINE_TO_FIVE)).toBe('Ends when it starts.');
     expect(fieldsProblem(fields({ durationMinutes: -30 }), NINE_TO_FIVE)).toBe('Ends before it starts.');
-    expect(fieldsProblem(fields({ durationMinutes: 4 }), NINE_TO_FIVE)).toBe('Make it at least 5 minutes.');
+    expect(fieldsProblem(fields({ durationMinutes: 4 }), NINE_TO_FIVE)).toBe('Make it at least 15 minutes.');
+    expect(fieldsProblem(fields({ durationMinutes: 10 }), NINE_TO_FIVE)).toBe('Make it at least 15 minutes.');
     expect(fieldsProblem(fields({ startMinute: TWO_PM + 2 }), NINE_TO_FIVE)).toBe('Use 5-minute steps, like 10:00 or 10:05.');
     expect(fieldsProblem(fields({ durationMinutes: 62 }), NINE_TO_FIVE)).toBe('Use 5-minute steps, like 10:00 or 10:05.');
+  });
+
+  it('draws the shortest task at 15 minutes — 14 minutes is refused, 15 minutes saves (user, 2026-12-30)', () => {
+    expect(fieldsProblem(fields({ durationMinutes: 14 }), NINE_TO_FIVE)).toBe('Make it at least 15 minutes.');
+    expect(fieldsProblem(fields({ durationMinutes: 15 }), NINE_TO_FIVE)).toBeNull();
+    expect(fieldsProblem(fields({ durationMinutes: 20 }), NINE_TO_FIVE)).toBeNull();
+    expect(fieldsProblem(fields({ durationMinutes: 17 }), NINE_TO_FIVE)).toBe('Use 5-minute steps, like 10:00 or 10:05.'); // the 5-minute step still applies above it
   });
 
   it('refuses a weekend or any day that isn’t Monday to Friday, and times that aren’t whole minutes', () => {

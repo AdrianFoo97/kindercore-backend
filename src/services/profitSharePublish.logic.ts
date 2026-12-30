@@ -5,6 +5,8 @@
 // Finance picks hit or missed and may change the suggested amounts, giving a
 // reason; the suggestion is kept beside what was published (ADR 0069).
 
+import { malaysiaDate } from './staffAccess.service.js';
+
 export type PublishAction = 'PUBLISHED' | 'UNPUBLISHED';
 
 export interface PublicationRow {
@@ -62,12 +64,18 @@ export function suggestionOf(r: PublicationRow): PublishFigures | null {
   };
 }
 
+/** Each month's latest row — its state now (a later take-back or publish wins). One per year and month. */
+export function latestPerMonth<T extends Pick<PublicationRow, 'year' | 'month' | 'createdAt'>>(rows: T[]): T[] {
+  const latest = new Map<string, T>();
+  for (const r of [...rows].sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) latest.set(`${r.year}-${r.month}`, r);
+  return [...latest.values()];
+}
+
 /** The months of a year that are published right now (the latest row per month says PUBLISHED). */
 export function publishedMonths(rows: PublicationRow[], year: number): Map<number, PublishedMonth> {
-  const latest = new Map<number, PublicationRow>();
-  for (const r of rows.filter(r => r.year === year).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())) latest.set(r.month, r);
   const out = new Map<number, PublishedMonth>();
-  for (const [monthIdx, r] of latest) {
+  for (const r of latestPerMonth(rows.filter(r => r.year === year))) {
+    const monthIdx = r.month;
     if (r.action !== 'PUBLISHED') continue;
     const chosen = { hit: !!r.hit, pool: Number(r.poolAmount ?? 0), bonus: Number(r.annualBonusAmount ?? 0) };
     const suggested = suggestionOf(r) ?? chosen;
@@ -77,6 +85,33 @@ export function publishedMonths(rows: PublicationRow[], year: number): Map<numbe
     });
   }
   return out;
+}
+
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+/**
+ * The notice board's line for a published month (BR-NB-119): "July’s team pool is published" — the month in full, with
+ * its year only when that isn't the Malaysian year it was published in. Never an amount, hit or missed, or a reason.
+ */
+export function poolPublishedText(year: number, monthIdx: number, publishedAt: Date): string {
+  const sameYear = Number(malaysiaDate(publishedAt).slice(0, 4)) === year;
+  return `${FULL_MONTHS[monthIdx]}${sameYear ? '' : ` ${year}`}’s team pool is published`;
+}
+
+/** The line under it on the board. */
+export const POOL_PUBLISHED_BODY = 'See My Pay.';
+
+/** The quarter a month is in, as the pool page takes it: '2026-Q3'. */
+export const quarterOf = (year: number, monthIdx: number): string => `${year}-Q${Math.floor(monthIdx / 3) + 1}`;
+
+/**
+ * The months published now (ADR 0075; BR-NB-136): of these rows, each calendar month whose latest row is PUBLISHED, with
+ * that row (its id and time), the latest calendar month first. `inWindow` says which months count (the pool page's four
+ * quarters). The first is the one the board shows; Past notices has the rest.
+ */
+export function publishedPerMonth<T extends Pick<PublicationRow, 'year' | 'month' | 'action' | 'createdAt'>>(rows: T[], inWindow: (year: number, monthIdx: number) => boolean): T[] {
+  const live = latestPerMonth(rows).filter(r => r.action === 'PUBLISHED' && inWindow(r.year, r.month));
+  return live.sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month));
 }
 
 /** Why a month can't be published now, or null. A month is publishable once it has ended (its figures are actuals, not forecast). */

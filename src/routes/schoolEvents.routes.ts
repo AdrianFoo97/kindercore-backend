@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getComingUp, getEvent, getEventCheck, getEventHistory, getEvents, getInChargeOptions, patchEvent, postCancelEvent, postConfirmEvent, postEvent,
+  getEvent, getEventCheck, getEventHistory, getEvents, getInChargeOptions, patchEvent, postCancelEvent, postConfirmEvent, postEvent,
   postEventSeen, postEventStage, removeEvent, getCopyPlan, postCopyPlan, putEventNotes,
 } from '../controllers/schoolEvents.controller.js';
 import { authMiddleware, requireView } from '../middlewares/auth.middleware.js';
@@ -15,7 +15,6 @@ export const schoolEventsRouter = Router();
 //    cancel and delete events, copy a year's plan, keep their notes and read their history.
 // Literal paths before /:id. The gate is written on each route — arch:gen and the security checks read it.
 
-schoolEventsRouter.get('/coming-up', authMiddleware, asyncHandler(getComingUp));
 schoolEventsRouter.get('/check', authMiddleware, requireView('OPERATION_EVENTS_MANAGE'), asyncHandler(getEventCheck));
 schoolEventsRouter.get('/staff', authMiddleware, requireView('OPERATION_EVENTS_MANAGE'), asyncHandler(getInChargeOptions));
 schoolEventsRouter.get('/copy-plan', authMiddleware, requireView('OPERATION_EVENTS_MANAGE'), asyncHandler(getCopyPlan));

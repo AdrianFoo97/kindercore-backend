@@ -1,6 +1,6 @@
 # 0054. A points request's photos and videos are private files in their own table, owned first by the request and then by the grant, ended by state
 
-- **Status:** Accepted (user 2026-12-23: "yes"; design by the architect, 2026-12-23; being built on `dev`, not committed or released; amended 2026-12-23 by the screen
+- **Status:** Accepted, superseded in part by 0080 (2026-12-31: who may open a moment's files). Accepted (user 2026-12-23: "yes"; design by the architect, 2026-12-23; being built on `dev`, not committed or released; amended 2026-12-23 by the screen
   design's answers A, C, D, E and the main session's F, see "Amended" below; amended in part by 0055 for requests for yourself: who opens one's files while it waits or once declined or closed;
   an approved one's move to the grant as here; amended 2026-12-23 by the user: a PDF may be attached (G) and saved (D)). The user asked for it on 2026-12-23: "allow attach picture or video to request
   points". The user decided the same day: "for the moments, allow user to view the picture or video if there's". The requirement is

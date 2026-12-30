@@ -88,6 +88,19 @@ describe('Planner — branches', () => {
   });
 });
 
+describe('Planner — a branch’s map link', () => {
+  it('refuses a map link that isn’t https — javascript: or http: — naming the branch; an https one is kept, however long', async () => {
+    for (const mapsUrl of ['javascript:alert(1)', 'http://maps.example/x']) {
+      const r = await admin.call('PATCH', `/api/settings/${BRANCHES_SETTING}`, { value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y', mapsUrl }] });
+      expect(r.status, mapsUrl.slice(0, 30)).toBe(400);
+      expect(r.body.message).toBe('Skudai: use a map link that starts with https://');
+    }
+    const ok = await admin.call('PATCH', `/api/settings/${BRANCHES_SETTING}`, { value: [{ id: A, name: 'Bukit Indah', address: 'x' }, { id: B, name: 'Skudai', address: 'y', mapsUrl: `https://maps.app.goo.gl/${'a'.repeat(600)}` }] });
+    expect(ok.status).toBe(200);
+    expect((ok.body.value as { mapsUrl?: string }[])[1].mapsUrl).toBe(`https://maps.app.goo.gl/${'a'.repeat(600)}`);
+  });
+});
+
 describe('Planner — adding the first branch', () => {
   it('puts classes, subjects, teachers and saved timetables without a branch under the first branch as soon as branches are saved — no restart', async () => {
     // A fresh install: no branches yet, and things made before there were any

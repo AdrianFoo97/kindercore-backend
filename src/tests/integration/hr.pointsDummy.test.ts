@@ -23,7 +23,7 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 const NOW = new Date('2026-01-01T00:00:00Z');
 const DAY = 24 * 60 * 60 * 1000;
 const HR = { id: 'u-hr', email: 'hr@kindertech.test', role: 'ADMIN', teacherId: null };
-const NO_STAFF = 'No current staff to give points to. Add staff first.';
+const NO_STAFF = 'No current staff to give happiness points to. Add staff first.';
 const NO_REWARDS = 'No rewards on offer (active and in stock), so no redemptions.';
 
 const teacher = (id: string, extra: Partial<typeof teachers.$inferInsert> = {}): typeof teachers.$inferInsert =>
@@ -356,7 +356,7 @@ describe('Seed dummy points — a balance never goes below zero (BR-PTS-3)', () 
     const reply = await seed();
     expect(reply.status).toBe(200);
     expect(reply.body.openings).toBe(1);
-    expect(reply.body.message).toMatch(/ Opening points added for 1 staff, so no balance goes below zero\.$/);
+    expect(reply.body.message).toMatch(/ Opening happiness points added for 1 staff, so no balance goes below zero\.$/);
     const openings = (await ledgerRows()).filter(r => r.label === OPENING_LABEL);
     expect(openings).toHaveLength(1);
     expect(openings[0]).toMatchObject({

@@ -74,6 +74,23 @@ export function isMoment(row: { kind: string; coreValues: unknown }): boolean {
   return row.kind === 'earned' && valuesOn(row).length > 0;
 }
 
+/**
+ * A moment opens its sheet when it came from an approved nomination, with or without files (the user, 2026-12-30: "every
+ * nominated moment"; ADR 0080). A direct grant has no nominator, words or files, so it doesn't (BR-PTS-354, 360).
+ */
+export function momentOpens(m: { nominated: boolean }): boolean {
+  return m.nominated;
+}
+
+/**
+ * Whether this reader gets the nominator's words in a moment's sheet (BR-PTS-356; ADR 0080). Those viewing (above them in
+ * the line, whole-school HR, admins) already read every note on Staff points (BR-PTS-91). The person: their own
+ * self-nomination always (the words are theirs); a colleague's only when it was sent after the form said they'd read it.
+ */
+export function mayReadMomentNote(f: { isOwner: boolean; selfRequested: boolean; receiverSeesNote: boolean }): boolean {
+  return !f.isOwner || f.selfRequested || f.receiverSeesNote;
+}
+
 /** Rows are one person's, so this stands for them as the recogniser of their own nominations — never an id. */
 const THEMSELVES = '\u0000self';
 /**

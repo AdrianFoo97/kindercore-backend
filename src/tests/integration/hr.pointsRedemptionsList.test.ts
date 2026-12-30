@@ -153,15 +153,22 @@ describe('HR’s redemptions list — 50 at a time for Delivered and Cancelled (
   });
 });
 
+const row0Switches = (r: Record<string, unknown>) => ({
+  needsUseApproval: r.needsUseApproval, readyAtOnce: r.readyAtOnce, needsReceipt: r.needsReceipt, receiptState: r.receiptState, receipt: r.receipt,
+});
+
 describe('HR’s redemptions list — what each row says (B11)', () => {
-  it('sends each row’s reward, person, RM value, Last Working Day, whether they have left and whether it’s the reader’s own — never whose account delivered or cancelled it', async () => {
+  it('sends each row’s reward, person, RM value, its three switches and receipt, Last Working Day, whether they have left and whether it’s the reader’s own — never whose account delivered or cancelled it', async () => {
     await seedViews();
     const open = (await view(by.hope, 'open')).rows;
     expect(Object.keys(open[0]).sort()).toEqual([
       'cancelReason', 'cancelledAt', 'cancelledByName', 'createdAt', 'deliveredAt', 'deliveredByName', 'expired', 'expiresOn', 'hasLeft', 'icon', 'id',
-      'instructions', 'isOwn', 'label', 'lastWorkingDay', 'pointsSpent', 'redeemedDate', 'redemptionCode', 'rewardId', 'rmValue', 'status', 'teacherId',
+      'instructions', 'isOwn', 'label', 'lastWorkingDay', 'needsReceipt', 'needsUseApproval', 'pointsSpent', 'readyAtOnce', 'receipt', 'receiptState',
+      'redeemedDate', 'redemptionCode', 'rewardId', 'rmValue', 'status', 'teacherId',
       'teacherName', 'useDeclineReason', 'useNote', 'useOn', 'useRequestedAt', 'usedAt', 'usedByName', 'voucherCode',
     ]);
+    // A redemption made before the switches (ADR 0073) keeps the 1.268.0 path: HR's OK on, no receipt — so no receipt state.
+    expect(row0Switches(open[0])).toEqual({ needsUseApproval: true, readyAtOnce: false, needsReceipt: false, receiptState: null, receipt: null });
     const row = (id: string) => open.find(r => r.id === id);
     expect(row('o-a')).toMatchObject({ teacherName: 'Mia Member', rmValue: '15.50', lastWorkingDay: null, hasLeft: false, isOwn: false });
     // No RM value saved: null, for the screen to show "—".
@@ -169,7 +176,7 @@ describe('HR’s redemptions list — what each row says (B11)', () => {
     expect(row('o-c')).toMatchObject({ teacherName: 'Lia Leaving', lastWorkingDay: '2099-12-31', hasLeft: false });
     expect(row('o-d')).toMatchObject({ teacherName: 'Lee Left', lastWorkingDay: '2026-11-30', hasLeft: true, status: 'pending' });
     expect(row('o-own')).toMatchObject({ isOwn: true });
-    for (const v of ['open', 'delivered', 'cancelled', 'use']) {
+    for (const v of ['open', 'delivered', 'cancelled', 'use', 'pay']) {
       const text = JSON.stringify(await view(by.hope, v));
       expect(text, v).not.toContain('ByUserId');
       expect(text, v).not.toContain('u-hope');
@@ -210,7 +217,7 @@ describe('HR’s “To deliver” card (B11)', () => {
     await seedViews();
     const r = await by.hope.call('GET', '/api/redemptions/summary');
     // Lia (leaving) and Lee (left) have a day saved; Rex's record was removed without one, so isn't counted as a leaver.
-    expect(r).toEqual({ status: 200, body: { toDeliver: 5, oldestRedeemedDate: '2026-11-20', forLeavers: 2, askedToUse: 0 } });
+    expect(r).toEqual({ status: 200, body: { toDeliver: 5, oldestRedeemedDate: '2026-11-20', forLeavers: 2, askedToUse: 0, toPay: 0 } });
   });
 
   it('reads 0, no oldest day and 0 when nothing is left to deliver — delivered and cancelled rewards don’t count', async () => {
@@ -218,11 +225,11 @@ describe('HR’s “To deliver” card (B11)', () => {
       redemption('d-1', 't-lee', 'delivered', { deliveredAt: at('2026-12-10T05:00:00') }),
       redemption('c-1', 't-lia', 'cancelled', { cancelledAt: at('2026-12-10T05:00:00'), cancelReason: 'x' }),
     ]);
-    expect((await by.hope.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0 });
+    expect((await by.hope.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0, toPay: 0 });
   });
 
   it('answers “summary” as the card, never as a redemption’s id — and refuses it to anyone but whole-school HR', async () => {
-    expect((await by.boss.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0 });
+    expect((await by.boss.call('GET', '/api/redemptions/summary')).body).toEqual({ toDeliver: 0, oldestRedeemedDate: null, forLeavers: 0, askedToUse: 0, toPay: 0 });
     for (const who of ['mia', 'lead'] as const) {
       expect(await by[who].call('GET', '/api/redemptions/summary'), who).toEqual({ status: 403, body: { message: 'That’s for whole-school HR.' } });
     }
@@ -244,7 +251,7 @@ describe('The “Reward redeemed” notification (B11; BR-PTS-24, 37)', () => {
   it('tells whole-school HR and admins which reward, by whom and how many points, “to deliver”, opening HR’s rewards list at it — never the person who redeemed it, nor a Team Lead', async () => {
     await earn('t-member');
     const id = await redeemAs('mia', 't-member');
-    const note = [{ title: 'Reward redeemed: Coffee treat — Mia Member', body: '80 points spent · to deliver', link: `/hr/rewards?r=${id}` }];
+    const note = [{ title: 'Reward redeemed: Coffee treat — Mia Member', body: '80 happiness points spent · to deliver', link: `/hr/rewards?r=${id}` }];
     for (const who of ['hope', 'dina', 'wendy', 'boss'] as const) expect(await told(USER[who].id), who).toEqual(note);
     for (const who of ['mia', 'lead', 'lia'] as const) expect(await told(USER[who].id), who).toEqual([]);
   });
@@ -259,7 +266,7 @@ describe('The “Reward redeemed” notification (B11; BR-PTS-24, 37)', () => {
   it('tells HR the Last Working Day of someone leaving — “Last day 31 Dec” — so it is delivered in time', async () => {
     await earn('t-lia');
     const id = await redeemAs('lia', 't-lia');
-    expect(await told(USER.hope.id)).toEqual([{ title: 'Reward redeemed: Coffee treat — Lia Leaving', body: '80 points spent · Last day 31 Dec', link: `/hr/rewards?r=${id}` }]);
+    expect(await told(USER.hope.id)).toEqual([{ title: 'Reward redeemed: Coffee treat — Lia Leaving', body: '80 happiness points spent · Last day 31 Dec', link: `/hr/rewards?r=${id}` }]);
   });
 
   it('tells HR the day someone left — “Left 30 Nov” — when a reward is redeemed for a record whose Last Working Day has passed', async () => {
@@ -268,7 +275,7 @@ describe('The “Reward redeemed” notification (B11; BR-PTS-24, 37)', () => {
     const r = res();
     await redeemReward(reqWith({ params: { teacherId: 't-lee' }, body: { rewardId: 'r-coffee', cost: 80 }, user: { id: USER.lee.id, email: 'lee@kindertech.test', role: 'USER', teacherId: 't-lee' } }), r);
     expect(r.statusCode).toBe(201);
-    expect(await told(USER.hope.id)).toEqual([{ title: 'Reward redeemed: Coffee treat — Lee Left', body: '80 points spent · Left 30 Nov', link: `/hr/rewards?r=${r.body.id}` }]);
+    expect(await told(USER.hope.id)).toEqual([{ title: 'Reward redeemed: Coffee treat — Lee Left', body: '80 happiness points spent · Left 30 Nov', link: `/hr/rewards?r=${r.body.id}` }]);
   });
 
   it('answers the redeem with the reward as it was written — the owner’s view, with no RM value and no account ids', async () => {

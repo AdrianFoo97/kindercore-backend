@@ -389,8 +389,8 @@ describe('Colleagues’ requests — the bells (ADR 0045 piece 4)', () => {
     await resetTables(notifications);
     await approve(siti, id);
     expect(await bells()).toEqual(expect.arrayContaining([
-      { userId: 'u-ai', kind: 'MY_POINTS', title: 'You received 20 points', body: 'Love children · Kindness. Nominated by Mei Ling.', link: expect.any(String) },
-      { userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Nurul Aisyah', body: 'Love children · 20 points', link: expect.stringContaining('rewards/requests') },
+      { userId: 'u-ai', kind: 'MY_POINTS', title: 'You received 20 happiness points', body: 'Love children · Kindness. Nominated by Mei Ling.', link: expect.any(String) },
+      { userId: 'u-mei', kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Nurul Aisyah', body: 'Love children · 20 happiness points', link: expect.stringContaining('rewards/requests') },
     ]));
     expect(await bells()).toHaveLength(2);
     expect(JSON.stringify(await bells())).not.toContain(NOTE);

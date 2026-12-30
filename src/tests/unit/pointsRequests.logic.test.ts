@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   FOR_YOURSELF, REQUEST_LIMIT_MAX, REQUEST_LIMIT_MIN, REQUEST_NOTE_MAX, colleagueLabels, countsTowardsLimit, isSelfRequest, limitOf,
-  limitReachedMessage, monthNames, sentMonthOf, underLimit, type Colleague, type RequestStatus,
+  limitReachedMessage, monthDays, monthNames, receiveFullMessage, receiveLimitMessage, receiveLimitProblem, sentMonthOf, underLimit,
+  type Colleague, type RequestStatus,
 } from '../../services/pointsRequests.logic.js';
 
 // The rules of a colleague's points request that need no database (ADR 0045 piece 2, ADR 0049; points-rewards.md
@@ -131,5 +132,48 @@ describe('How colleagues are named on the request form', () => {
     const given = [person('t-2', 'Siti'), person('t-1', 'Aisyah')];
     colleagueLabels(given);
     expect(given.map(p => p.teacherId)).toEqual(['t-2', 't-1']);
+  });
+});
+
+// A rule's monthly limit per person received (ADR 0071; points-rewards.md BR-PTS-286 to 293): when one more may be given,
+// the month a grant counts in, and the words — the count for whoever grants or approves, never for a nominator.
+describe('The received limit — when one more may be given, and the words (ADR 0071; BR-PTS-286 to 293)', () => {
+  it('lets one more be given under the limit or with no limit, and refuses at it or above a lowered one, saying the limit and the count', () => {
+    expect(receiveLimitProblem(null, 40)).toBeNull();
+    expect(receiveLimitProblem(4, 0)).toBeNull();
+    expect(receiveLimitProblem(4, 3)).toBeNull();
+    expect(receiveLimitProblem(4, 4)).toEqual({ limit: 4, count: 4 });
+    expect(receiveLimitProblem(1, 1)).toEqual({ limit: 1, count: 1 });
+    expect(receiveLimitProblem(2, 5)).toEqual({ limit: 2, count: 5 });
+  });
+
+  it('counts a month from its 1st to its last day as the ledger stores dates — the 30th, the 28th of February and the 31st all inside, the next 1st outside', () => {
+    const [first, last] = monthDays('2027-02');
+    const inside = (d: string) => d >= first && d <= last;
+    expect([first, last]).toEqual(['2027-02-01', '2027-02-31']);
+    expect(['2027-02-01', '2027-02-28'].every(inside)).toBe(true);
+    expect(['2027-01-31', '2027-03-01'].some(inside)).toBe(false);
+    const [, dec] = monthDays('2026-12');
+    expect(['2026-12-31' <= dec, '2027-01-01' <= dec]).toEqual([true, false]);
+  });
+
+  it('tells a granter “You can grant it again in January.” and an approver “You can approve it from 1 January.”, the year going on from December', () => {
+    expect(receiveLimitMessage('Ali', 'Help a colleague', 4, 4, '2026-12', 'grant'))
+      .toBe('Ali has received “Help a colleague” 4 times in December, the most this rule allows. You can grant it again in January.');
+    expect(receiveLimitMessage('Ali', 'Help a colleague', 4, 4, '2026-12', 'approve'))
+      .toBe('Ali has received “Help a colleague” 4 times in December, the most this rule allows. You can approve it from 1 January.');
+    expect(receiveLimitMessage('Ali', 'Star', 1, 1, '2027-01', 'grant'))
+      .toBe('Ali has received “Star” 1 time in January, the most this rule allows. You can grant it again in February.');
+  });
+
+  it('says what a lowered rule now allows when they already have more (BR-PTS-293)', () => {
+    expect(receiveLimitMessage('Ali', 'Help a colleague', 3, 5, '2026-12', 'grant'))
+      .toBe('Ali has received “Help a colleague” 5 times in December; this rule now allows 3. You can grant it again in January.');
+  });
+
+  it('tells a nominator only who can’t receive it and in which month — never how often (BR-PTS-290)', () => {
+    expect(receiveFullMessage('Ali', 'Help a colleague', '2026-12')).toBe('Ali can’t receive “Help a colleague” again in December.');
+    expect(receiveFullMessage(null, 'Writing reflection', '2027-01')).toBe('You can’t receive “Writing reflection” again in January.');
+    expect(receiveFullMessage('Ali', 'Help a colleague', '2026-12')).not.toMatch(/\d/);
   });
 });

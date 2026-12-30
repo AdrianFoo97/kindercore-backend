@@ -10,7 +10,7 @@
   2026-11-30. Question 6 (editing) wasn't asked separately: the recommendation is the working default, and the user may
   still change it.
 - **Owner (business):** Whoever plans the timetable (Tools module; the "Plan the timetable" function once `operations-planner.md` BR-PLAN-47 is built); for teachers, whoever edits staff records
-- **Last updated:** 2026-12-01
+- **Last updated:** 2026-12-31
 - **Related:** `school-lists.md` (a subject's colour is school-wide, BR-LIST-13; the move's colour pick, BR-LIST-30);
   `task-categories.md` (a task takes its category's colour, BR-TCAT-4, 8, 15, 18); `operations-planner.md` (placeholder
   teachers); `staff-noticeboard.md` §14 (notice categories, colour group C, BR-NB-46); backlog FB-17.
@@ -56,7 +56,8 @@ free one.
 - Subjects (always — the user's request).
 - Task categories, and teachers with placeholder teachers (user 2026-11-30, questions 2 and 3).
 - Notice categories on the staff noticeboard, their own group C (user 2026-12-01, `staff-noticeboard.md` §14, Q17; built
-  v1.223.0).
+  v1.223.0). *Retired once `staff-noticeboard.md` §20 is built (agreed 2026-12-30, not built): notice categories become a
+  fixed list set by the app, with fixed colours and no Change colour (BR-NB-105). Group C then holds nothing.*
 - The colour given to a new item, the **Change colour** button, which colours count as "used", and what happens when every
   colour in the palette is used.
 - Every way a new item is made, not only the pop-up (BR-COLOUR-9).
@@ -110,7 +111,7 @@ Alternative flows:
 | BR-COLOUR-9 | **Every way a new item is made** follows BR-COLOUR-1: the add form, the move to school-wide lists (`school-lists.md`), today's five categories (BR-TCAT-15, which keep their set colours), the starting list of notice categories (`staff-noticeboard.md` BR-NB-53, whose colours are set once by meaning; user 2026-12-01, Q17) and any later import or copy. Exception: an item made **from an existing one** keeps that one's colour, so nothing staff see changes: a subject copied to another branch (today), a split in the move (BR-LIST-31), and a colour the planner picks for a merged subject in the move's preview (BR-LIST-30, a pick between the merged subjects' own colours). | BA; move exceptions: `school-lists.md` BR-LIST-6 (nothing staff see changes) |
 | BR-COLOUR-10 | **Two items may still share a colour**: kept from before (BR-COLOUR-7) or two items added at the same moment by two people. Saving is never refused because of a colour. When an item's colour is also used by another in its group, its form says so quietly ("Malay has this colour too") next to Change colour. | Architect (prefer unused, not refuse); quiet note: BR-TCAT-18 |
 | BR-COLOUR-12 | **A free colour is also kept apart from the colours in use.** "Apart" is measured round the colour wheel (360 degrees): a free colour's distance is how far it is from the **nearest** colour in use in the group (BR-COLOUR-2). **(a) A new item** gets the free palette colour with the **largest** distance; on a tie, the first in palette order (so an empty group starts on the palette's first colour). **(b) Change colour** picks at random among the free palette colours, other than the one shown, that are **at least 30 degrees** from every colour in use; if none is that far, it gives the free one, other than the one shown, with the largest distance. A colour in use with no real place on the wheel (a grey, black or white kept from before) still counts as used but isn't measured from. Made colours are already as far as possible (BR-COLOUR-4). | Designer review 2026-12-01 (a new category got amber next to Duty's orange; BR-COLOUR-3 "clearly different"); farthest-first, 30 degrees and greys: BA working default |
-| BR-COLOUR-11 | Telling a task from a lesson **never depends on colour alone**: task blocks stay hatched with their icon (BR-TCAT-18), even though categories and subjects now avoid each other's colours. | BR-TCAT-18 |
+| BR-COLOUR-11 | Telling a task from a lesson **never depends on colour alone**: task blocks stay hatched with their icon in the Planner, and on the staff app's Timetable use the soft lilac-grey task fill with a left bar in the category's colour and the icon in a deeper shade of it, never the lesson's wash (BR-TCAT-17, 18), even though categories and subjects now avoid each other's colours. | BR-TCAT-18 |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -129,7 +130,7 @@ Alternative flows:
 | AC-COLOUR-12 | Given a placeholder in sky blue, when someone adds a teacher, then the teacher isn't given sky blue; the staff record shows the colour with Change colour and no colour-code box. When a placeholder is added, then it isn't given any teacher's colour. | 1, 2, 5 |
 | AC-COLOUR-14 | Given the only colour in use in the subjects-and-categories group is Duty's orange (#f97316), when the planner adds a task category, then it's given blue (#3b82f6, the free palette colour farthest round the wheel from orange), not amber (#f59e0b) or red (#ef4444). Given no colour in use at all, a new subject is given red (the palette's first). | 12 |
 | AC-COLOUR-15 | Given subjects in red (#ef4444), orange (#f97316) and green (#22c55e) and a new subject showing blue, when the planner presses Change colour any number of times, then it never shows amber (#f59e0b, about 13 degrees from orange) or rose (#f43f5e, about 10 degrees from red), nor blue twice in a row, nor any colour in use. | 6, 12 |
-| AC-COLOUR-13 | Given a subject and a task category of the same colour (kept from before), then on the Class view and the staff timetable the task is hatched with its icon and the lesson is plain. | 11 |
+| AC-COLOUR-13 | Given a subject and a task category of the same colour (kept from before), then on the Planner's Class view the task is hatched with its icon and the lesson is plain; on the staff app's Timetable (phone and desktop grid) the task uses the soft lilac-grey task fill with a left bar in that colour and its icon in a deeper shade of it, and the lesson keeps its colour's wash, so the fill and the icon tell them apart. | 11 |
 
 ## 8. Data, privacy and audit
 - No new data: an item's colour is already stored. No personal data.
@@ -202,3 +203,6 @@ None open. Question 6 is a working default (below).
 | 2026-12-01 | As built (v1.223.0, on `dev`, not yet on test): the notice category part (group C; BR-COLOUR-1, 2, 5, 10, 12 on the notice category form; starting colours by meaning, BR-COLOUR-9). Status updated; no rule changed. |
 | 2026-12-14 | Pointer: planning the timetable is moving from the Tools module to a "Plan the timetable" access function (`operations-planner.md` BR-PLAN-47 to 59, agreed 2026-12-14). The Planner actor now says so. No rule here changed. |
 | 2026-12-20 | Status corrected: the task category and notice category parts are in production; subjects, the staff record and Change colour for placeholders aren't built. No rule changed. |
+| 2026-12-30 | Notice categories become system-only (user, `staff-noticeboard.md` §20, agreed, not built): a fixed list with fixed colours, no Change colour. Group C is retired once that's built; the scope line notes it. No other rule changed. |
+| 2026-12-31 | **As built (the designer's change, on dev, not released; `task-categories.md` BR-TCAT-18):** on the staff app's Timetable, phone and desktop grid, a school task uses the soft lilac-grey task fill with its icon, never the lesson's wash; the Planner keeps the stripes. BR-COLOUR-11 and AC-COLOUR-13 reworded. |
+| 2026-12-31 | BR-COLOUR-11 and AC-COLOUR-13 aligned with `task-categories.md` BR-TCAT-17 kept on the staff Timetable (main session's decision for the user): the task fill stays soft lilac-grey; the category colour shows on the left bar and, deeper, on the icon. |

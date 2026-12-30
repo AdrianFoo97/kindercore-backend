@@ -29,7 +29,7 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
     ...bothLanguages(['whatsapp_template', 'whatsapp_followup_template', 'whatsapp_confirm_appt_template']),
   ], MARKETING),
   // Students → Student onboarding.
-  ...byKey(['onboarding_tasks', 'school_news_enrolments', 'school_news_show_days'], STUDENTS),
+  ...byKey(['onboarding_tasks'], STUDENTS),
   // Recruitment & Hiring, Staff onboarding, Performance (score bands), Message templates (applicants).
   ...byKey([
     'staff_onboarding_tasks', 'staff_self_onboarding_tasks',
@@ -41,8 +41,12 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   ...byKey(['expense_ratio_target', 'profit_share_percent', 'annual_bonus_percent', 'profit_share_min_appraisal', 'annual_bonus_min_appraisal'], ANALYSIS),
   // The school's default lunch break — HR's, like each person's own (ADR 0053). Everyone still reads it.
   ...byKey(['planner_lunch_minutes'], WHOLE_SCHOOL_HR),
-  // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29).
-  ...byKey(['staff_notice_show_days'], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
+  // HRMS → Employee Relations → Staff notices — whoever may post them (BR-NB-29): the days, how long new enrolments are
+  // pinned, and what goes on the board (BR-NB-109, 110; ADR 0075).
+  ...byKey([
+    'staff_notice_show_days', 'school_news_show_days',
+    'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_visits', 'notice_board_events',
+  ], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
   // Operation → School events — whoever may manage events (BR-EV-41).
   ...byKey(['school_events_in_charge_moves_stage'], [{ module: MODULES.OPERATION, fn: 'OPERATION_EVENTS_MANAGE' }]),
   // Payroll → when the yearly seniority wages increment is due (staff-records.md §14.6) — whoever sets pay.

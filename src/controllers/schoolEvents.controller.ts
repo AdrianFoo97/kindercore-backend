@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { malaysiaDate } from '../services/staffAccess.service.js';
 import { staffMemberFor } from '../services/staffAudience.service.js';
 import {
-  checkEvent, comingUpFor, copyPlanList, eventForManager, eventForStaff, eventHistory, eventsAccessOf, inChargeOptions, loadEvent, managersList, staffMayRead,
+  checkEvent, copyPlanList, eventForManager, eventForStaff, eventHistory, eventsAccessOf, inChargeOptions, loadEvent, managersList, staffMayRead,
 } from '../services/schoolEvents.service.js';
 import {
   cancelEvent, confirmEvent, copyPlan, createEvent, deleteEvent, editEvent, markEventSeen, moveEventStage, setEventNotes,
@@ -90,11 +90,6 @@ async function answer(res: Response, r: EventWriteResult, ok: () => void): Promi
 }
 
 // ── Staff ──
-
-/** GET /school-events/coming-up — the caller's nearest 3 Confirmed events (Home). */
-export async function getComingUp(req: Request, res: Response): Promise<void> {
-  res.json(await comingUpFor(await staffMemberFor(req.user!.id)));
-}
 
 /**
  * GET /school-events/:id — a manager's full view, or a staff member's (only if it's for them; never a Planning one).

@@ -6,7 +6,7 @@ import {
   audienceCount, draftList, historyFor, loadNotice, manageList, noticeFor, readListFor,
 } from '../services/staffNotices.service.js';
 import {
-  PICK_CATEGORY, createNotice, deleteNotice, editNotice, postDraft, remindNotice, restoreNotice, setPinned, withdrawNotice,
+  createNotice, deleteNotice, editNotice, postDraft, remindNotice, restoreNotice, setPinned, withdrawNotice,
   type Actor, type WriteResult,
 } from '../services/staffNoticesWrite.service.js';
 import { nameOf } from '../services/userNames.service.js';
@@ -32,8 +32,11 @@ const noticeFields = {
   pinned: z.boolean(),
   asksConfirm: z.boolean(),
   showUntil: z.string().max(10).nullable(),
-  // Missing, empty or absurd → the form's own words, not zod's (AC-NB-44).
-  categoryId: z.string({ error: PICK_CATEGORY }).min(1, PICK_CATEGORY).max(36, PICK_CATEGORY),
+  // Any real day or none (BR-NB-144) — the shape here, the real-day check with the form's words (effectiveFromProblem).
+  // The one field that may be left out: a form opened before it existed sends none. A new notice then has none; an edit
+  // keeps the stored date (editNotice), so it never clears a colleague's.
+  effectiveFrom: z.string().max(10).nullable().optional(),
+  // No category: every notice is an Announcement, and a stray categoryId is dropped by the schema (ADR 0075).
 };
 const createSchema = z.object({ ...noticeFields, action: z.enum(['draft', 'post']) });
 const editSchema = z.object({
@@ -92,7 +95,7 @@ export async function postNotice(req: Request, res: Response): Promise<void> {
   const parsed = createSchema.safeParse(formData(req));
   if (!parsed.success) { discardUploads(files); badRequest(res, parsed.error); return; }
   const { action, ...input } = parsed.data;
-  const r = await keepFilesOnlyIfSaved(files, async () => createNotice({ ...input, showUntil: input.showUntil ?? null }, files, action, await actorOf(req)));
+  const r = await keepFilesOnlyIfSaved(files, async () => createNotice({ ...input, showUntil: input.showUntil ?? null, effectiveFrom: input.effectiveFrom ?? null }, files, action, await actorOf(req)));
   await answer(req, res, r, () => res.status(201).json({ id: r.status === 'ok' ? r.id : null }));
 }
 

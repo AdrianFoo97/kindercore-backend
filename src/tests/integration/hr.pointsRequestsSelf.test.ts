@@ -105,7 +105,7 @@ describe('Nominating yourself — sending one (ADR 0055; BR-PTS-243 to 247)', ()
   it('says nobody can decide points for you when nobody else could, and the form is told before sending (AC-PTS-282)', async () => {
     await db.update(users).set({ role: 'USER' }).where(eq(users.id, 'u-ada'));
     const r = await nominateSelf(zara, 't-zara');
-    expect([r.status, r.body.code, r.body.message]).toEqual([409, 'NO_DECIDER', 'Nobody can decide points for you at the moment.']);
+    expect([r.status, r.body.code, r.body.message]).toEqual([409, 'NO_DECIDER', 'Nobody can decide happiness points for you at the moment.']);
     expect(await db.select().from(pointsRequests)).toEqual([]);
     expect((await zara.call('GET', '/api/teachers/t-zara/points/requests/options')).body.self).toEqual({ blocked: 'noDecider' });
     expect((await mei.call('GET', '/api/teachers/t-mei/points/requests/options')).body.self).toEqual({ blocked: null });
@@ -171,7 +171,7 @@ describe('Nominating yourself — deciding it (ADR 0055; BR-PTS-250, 253, 259)',
       selfRequested: true, suggestedByUserId: null, suggestedByName: null, coreValues: [{ id: 'cv-1', name: 'Kindness' }],
     });
     expect(await stored(id)).toMatchObject({ status: 'APPROVED', decidedByUserId: 'u-priya', transactionId: r.body.transactionId });
-    expect(await bells()).toEqual([{ userId: 'u-siti', kind: 'MY_POINTS', title: 'You received 20 points', body: 'Love children · Kindness. Your nomination.' }]);
+    expect(await bells()).toEqual([{ userId: 'u-siti', kind: 'MY_POINTS', title: 'You received 20 happiness points', body: 'Love children · Kindness. Your nomination.' }]);
     // Her history says it was her own nomination, and names nobody as having suggested it.
     const [own] = (await siti.call('GET', '/api/teachers/t-siti/points/transactions')).body as Record<string, any>[];
     expect(own).toMatchObject({ id: r.body.transactionId, selfRequested: true, suggestedByName: null });

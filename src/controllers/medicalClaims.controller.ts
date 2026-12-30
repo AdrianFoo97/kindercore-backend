@@ -11,8 +11,9 @@ import {
   type ListStatus,
 } from '../services/medicalClaimsRead.service.js';
 import {
-  MAX_RECEIPTS, NOT_PAID_REASON_MAX, PERIODS, REFERENCE_MAX, isRealDay, limitProblem, ownClaimRefusal, type Period,
+  MAX_RECEIPTS, NOT_PAID_REASON_MAX, PERIODS, REFERENCE_MAX, limitProblem, ownClaimRefusal, type Period,
 } from '../services/medicalClaims.logic.js';
+import { isRealDay } from '../utils/dateKey.js';
 
 // Medical claims (medical-claims.md; ADR 0059). HR routes are /medical-claims…: the list, the school's limit and the staff
 // options behind hrWithPay(); everything about one person under /medical-claims/staff/:teacherId behind teamPay(), so the

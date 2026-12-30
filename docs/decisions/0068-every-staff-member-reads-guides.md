@@ -1,8 +1,9 @@
 # 0068. Every staff member reads the how-to guides and keeps their own favourites, whatever their access role
 
-- **Status:** Accepted (the user, 2026-12-29: Guides was missing from one person's bottom bar because her access role
+- **Status:** Accepted, superseded in part by 0076 (2026-12-31: which guides each reader gets). Accepted (the user, 2026-12-29: Guides was missing from one person's bottom bar because her access role
   has no Operation module; asked how it should work, "Every staff member gets Guides". Built 2026-12-29 on `dev`).
   A narrow exception to 0002 (access by access roles): reading guides follows having a staff record, not a role.
+  **Superseding in part proposed: 0076** (which guides a reader sees, by category and position; the gate stays).
 - **Recorded:** 2026-12-29
 
 ## Context

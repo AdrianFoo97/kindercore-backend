@@ -65,10 +65,15 @@ describe('Security — every route refuses the wrong person (live HTTP)', () => 
     // so they're let in. security.httpMatrix proves who gets in there; security.accessRules that only those three use the rule.
     const everyStaffMember = (e: { middleware: string[] }) => e.middleware.includes('guidesReader()');
     expect(endpoints.filter(everyStaffMember).map(key).sort()).toEqual(['DELETE /api/sop-favorites/:sopTemplateId', 'GET /api/sop-favorites', 'PUT /api/sop-favorites/:sopTemplateId']);
-    const routes = endpoints.filter(e => !(key(e) in APPROVED_PUBLIC) && !(key(e) in APPROVED_ANY_SIGNED_IN) && !everyStaffMember(e));
+    // A reward receipt's file (selfOrWholeSchoolHr; ADR 0073) answers everyone it refuses with the same 404 as a missing
+    // file, so a receipt can't be probed — swept below for that 404, never let through.
+    const notFoundToOthers = (e: { middleware: string[] }) => e.middleware.includes('selfOrWholeSchoolHr()');
+    expect(endpoints.filter(notFoundToOthers).map(key)).toEqual(['GET /api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId']);
+    const routes = endpoints.filter(e => !(key(e) in APPROVED_PUBLIC) && !(key(e) in APPROVED_ANY_SIGNED_IN) && !everyStaffMember(e) && !notFoundToOthers(e));
     expect(routes.length).toBeGreaterThan(MIN_ROUTES);
     const wrong = await sweep(teacher, routes, 403);
     expect(wrong, 'These let a teacher with no access through (or failed in another way)').toEqual([]);
+    expect(await sweep(teacher, endpoints.filter(notFoundToOthers), 404), 'A colleague opened a reward receipt').toEqual([]);
   }, 120_000);
 
   it('refuses every change on every route from a View Staff App window — even an admin’s, even a public form — before the route runs (ADR 0067)', async () => {

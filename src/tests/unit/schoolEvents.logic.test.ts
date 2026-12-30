@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   actionProblem, addDays, announces, cancelReasonProblem, claimsOnTell, clashesOf, comingUp, copyPlanTicked, daysBetween,
-  eventInputProblem, eventWhenLabel, isMonth, isRealDay, monthBounds, monthLabel, monthNextYear, monthOf, moveStageRefusal, notConfirmedInTime, onAStage,
+  eventInputProblem, eventWhenLabel, isMonth, monthBounds, monthLabel, monthNextYear, monthOf, moveStageRefusal, notConfirmedInTime, onAStage,
   onBoard, phaseOf, reminderDue, stageShown, timeLabel, wireWhen,
   type ClashCandidate, type ComingUpCandidate, type EventAction, type EventInput, type EventState, type ReminderState,
 } from '../../services/schoolEvents.logic.js';
+import { isRealDay } from '../../utils/dateKey.js';
 
 // School events — the rules with no database and no clock (school-events.md BR-EV-5 to 28; ADR 0022, 0023): what a
 // manager may save, where an event stands on a given Malaysian day, what may be done to it, clashes, Home's Coming up,
@@ -265,23 +266,25 @@ describe('School events — clashes', () => {
   });
 });
 
-describe('School events — Home’s Coming up', () => {
+// The board pins the next 2 upcoming events (BR-NB-97; ADR 0075) — was Home's Coming up of 3.
+describe('School events — the board’s Upcoming events', () => {
   const me = { branchIds: ['A'], departmentId: 'ACADEMIC' };
   const ev = (id: string, firstDay: string, startMinute: number | null = null, over: Partial<ComingUpCandidate> = {}): ComingUpCandidate =>
     ({ id, title: id, status: 'CONFIRMED', firstDay, lastDay: firstDay, boardUntil: null, startMinute, audience: EVERYONE, ...over });
   const ids = (list: ComingUpCandidate[]) => list.map(e => e.id);
 
-  it('shows on 1 December only the 3rd at 9:00, the 3rd at 14:00 and the 9th — not the 20th, 30th or a Planning one (AC-EV-19)', () => {
+  it('shows on 1 December only the next 2: the 3rd at 9:00 and the 3rd at 14:00 — not the 9th, 20th, 30th or a Planning one (AC-EV-19, BR-NB-97)', () => {
     const events = [
       ev('30th', '2026-12-30'), ev('3rd 14:00', '2026-12-03', 840), ev('20th', '2026-12-20'), ev('9th', '2026-12-09'), ev('3rd 9:00', '2026-12-03', 540),
       ev('planning', '2026-12-02', null, { status: 'PLANNING' }),
     ];
-    expect(ids(comingUp(events, me, TODAY))).toEqual(['3rd 9:00', '3rd 14:00', '9th']);
+    expect(ids(comingUp(events, me, TODAY))).toEqual(['3rd 9:00', '3rd 14:00']);
   });
 
   it('puts an event with no time before timed ones on the same day, then by title', () => {
     expect(ids(comingUp([ev('b-timed', '2026-12-03', 480), ev('z-all-day', '2026-12-03'), ev('a-timed', '2026-12-03', 480)], me, TODAY)))
-      .toEqual(['z-all-day', 'a-timed', 'b-timed']);
+      .toEqual(['z-all-day', 'a-timed']);
+    expect(ids(comingUp([ev('b-timed', '2026-12-03', 480), ev('a-timed', '2026-12-03', 480)], me, TODAY))).toEqual(['a-timed', 'b-timed']);
   });
 
   it('counts an event on now first, until its last day ends', () => {

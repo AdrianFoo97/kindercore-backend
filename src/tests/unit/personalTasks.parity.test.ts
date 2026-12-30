@@ -13,7 +13,7 @@ const FORM = path.resolve('../kindercore-frontend/src/pages/timetable/personalTa
 
 /** What the test uses from the form's rules (typed here: the backend can't type-check the frontend's files). */
 interface FormRules {
-  TITLE_MAX: number; MINUTE_STEP: number; MAX_PER_DAY: number;
+  TITLE_MAX: number; MIN_TASK_MINUTES: number; MINUTE_STEP: number; MAX_PER_DAY: number;
   allowedHours(w: server.WorkHours): { startMinute: number; endMinute: number };
   isOffDay(w: server.WorkHours, day: number): boolean;
   draftProblems(d: { title: string; dayOfWeek: number | null; startMinute: number | null; endMinute: number | null }, w: server.WorkHours, othersOnDay: number, titleTouched: boolean): { title?: unknown; day?: unknown; time?: unknown };
@@ -39,9 +39,10 @@ const WORK: server.WorkHours[] = [
 ];
 
 describe.skipIf(!existsSync(FORM))('Personal tasks — the form and the server use the same rules', () => {
-  it('has the same title limit (80), 5-minute step and 20 tasks a day', async () => {
+  it('has the same title limit (80), 15-minute shortest task, 5-minute step and 20 tasks a day', async () => {
     const form = await loadForm();
-    expect([form.TITLE_MAX, form.MINUTE_STEP, form.MAX_PER_DAY]).toEqual([server.TITLE_MAX, server.MINUTE_STEP, server.MAX_PER_DAY]);
+    expect([form.TITLE_MAX, form.MIN_TASK_MINUTES, form.MINUTE_STEP, form.MAX_PER_DAY])
+      .toEqual([server.TITLE_MAX, server.MIN_TASK_MINUTES, server.MINUTE_STEP, server.MAX_PER_DAY]);
   });
 
   it('allows the same hours — their working hours when both are set and the end is later, else 7 AM–7 PM', async () => {
@@ -54,7 +55,7 @@ describe.skipIf(!existsSync(FORM))('Personal tasks — the form and the server u
     const form = await loadForm();
     for (const work of WORK) {
       for (let day = 0; day < server.SCHOOL_DAYS; day++) {
-        const serverOff = server.fieldsProblem({ title: 'x', dayOfWeek: day, startMinute: server.allowedHours(work).startMinute, durationMinutes: 5 }, work)?.startsWith('You don\'t work') ?? false;
+        const serverOff = server.fieldsProblem({ title: 'x', dayOfWeek: day, startMinute: server.allowedHours(work).startMinute, durationMinutes: 15 }, work)?.startsWith('You don\'t work') ?? false;
         expect(form.isOffDay(work, day), `${JSON.stringify(work)} day ${day}`).toBe(serverOff);
       }
     }
@@ -64,7 +65,7 @@ describe.skipIf(!existsSync(FORM))('Personal tasks — the form and the server u
     const form = await loadForm();
     const titles = ['', '   ', 'Mark workbooks', 'x'.repeat(80), ` ${'x'.repeat(80)} `, 'x'.repeat(81)];
     const starts = [at(6, 30), at(7), at(7, 55), at(8), at(8, 2), at(8, 30), at(14), at(16), at(16, 30), at(18, 30), at(19)];
-    const lengths = [-10, 0, 3, 4, 5, 7, 60, 65, 9 * 60, 12 * 60];
+    const lengths = [-10, 0, 3, 4, 5, 7, 10, 14, 15, 20, 60, 65, 9 * 60, 12 * 60];
     const differ: string[] = [];
     let checked = 0;
     for (const work of WORK) for (const title of titles) for (let day = 0; day < server.SCHOOL_DAYS; day++) for (const startMinute of starts) for (const durationMinutes of lengths) {

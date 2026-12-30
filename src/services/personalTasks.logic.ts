@@ -4,8 +4,10 @@
 // school's timetable. Days are 0 = Monday … 4 = Friday; times are minutes from midnight, like timetable blocks.
 
 export const TITLE_MAX = 80;
-/** Shortest task, and the step every start and length moves in. */
+/** The step every start and length moves in. */
 export const MINUTE_STEP = 5;
+/** Shortest task (user, 2026-12-30: "the minimum should be 15 mins"). */
+export const MIN_TASK_MINUTES = 15;
 export const MAX_PER_DAY = 20;
 /** The school week the timetable shows. */
 export const SCHOOL_DAYS = 5;
@@ -57,7 +59,7 @@ export function fieldsProblem(f: TaskFields, work: WorkHours): string | null {
   if (!Number.isInteger(f.startMinute) || !Number.isInteger(f.durationMinutes)) return 'Choose a start and an end time.';
   if (f.durationMinutes < 0) return 'Ends before it starts.';
   if (f.durationMinutes === 0) return 'Ends when it starts.';
-  if (f.durationMinutes < MINUTE_STEP) return `Make it at least ${MINUTE_STEP} minutes.`;
+  if (f.durationMinutes < MIN_TASK_MINUTES) return `Make it at least ${MIN_TASK_MINUTES} minutes.`;
   if (f.startMinute % MINUTE_STEP || f.durationMinutes % MINUTE_STEP) return 'Use 5-minute steps, like 10:00 or 10:05.';
   if (work.days.length && !work.days.includes(f.dayOfWeek)) return `You don't work on ${DAY_NAMES[f.dayOfWeek]}s. Choose a day you work.`;
   const { startMinute, endMinute } = allowedHours(work);

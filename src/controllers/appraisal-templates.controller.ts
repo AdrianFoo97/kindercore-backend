@@ -3,8 +3,9 @@ import { z } from 'zod';
 import { appraisalSectionsSchema } from './appraisalScoringSchemas.js';
 import {
   STARTER_STAGES, activateTemplate, createTemplate, deleteDraft, listTemplateFamilies, loadTemplate, retireTemplate,
-  saveDraft, setFamilyPositions, startNewVersion, unknownPositionIds, type TemplateInput,
+  saveDraft, setFamilyPositions, startNewVersion, type TemplateInput,
 } from '../services/appraisalTemplates.service.js';
+import { unknownPositionIds } from '../services/positions.service.js';
 
 // Settings → HR & Payroll → Appraisal templates (admin only — see the routes).
 // Drafts are edited as one whole document; live versions are read-only and

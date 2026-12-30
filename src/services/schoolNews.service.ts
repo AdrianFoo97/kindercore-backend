@@ -6,9 +6,9 @@ import { packages, schoolNews, students, systemSettings } from '../db/schema.js'
 import { notifyEachPerson } from './notifications.service.js';
 import { currentStaff } from './staffAudience.service.js';
 import { malaysiaMonthIndex, malaysiaMonthStart } from './staffAccess.service.js';
-import { categoryLookup } from './staffNoticeCategories.service.js';
+import { NOTICE_KINDS, switchOn } from './noticeKinds.logic.js';
 import { schoolNewsMessage } from './notifications.logic.js';
-import { ENROLMENT_NEWS_SETTING, NEWS_SHOW_DAYS_SETTING, enrolmentNews, enrolmentNewsOn, monthTotalSentence, newsShowDays, newsShowsFrom, visibleNews } from './schoolNews.logic.js';
+import { ENROLMENT_NEWS_SETTING, NEWS_SHOW_DAYS_SETTING, enrolmentNews, monthTotalSentence, newsShowDays, newsShowsFrom, visibleNews } from './schoolNews.logic.js';
 
 // School news on everyone's Home. Posted where a child actually becomes a
 // student (a package assigned) — once per child — and every staff member is
@@ -22,7 +22,7 @@ async function settingValue(key: string): Promise<unknown> {
   try { return typeof row.value === 'string' ? JSON.parse(row.value) : row.value; } catch { return row.value; }
 }
 
-/** "Show school news for" as days (default 4) — read once per request by Home and the board (BR-NB-77, 80). */
+/** "Show school news for" as days (default 3) — read once per request by Home and the board (BR-NB-77, 80). */
 export async function newsShowDaysSetting(): Promise<number> {
   return newsShowDays(await settingValue(NEWS_SHOW_DAYS_SETTING));
 }
@@ -34,7 +34,7 @@ export async function newsShowDaysSetting(): Promise<number> {
 export async function postEnrolmentNews(studentId: string, opts: { actorUserId?: string | null; announce?: boolean; now?: Date } = {}): Promise<void> {
   if (opts.announce === false) return;
   try {
-    if (!enrolmentNewsOn(await settingValue(ENROLMENT_NEWS_SETTING))) return;
+    if (!switchOn(await settingValue(ENROLMENT_NEWS_SETTING))) return;
     const [s] = await db.select({ startDate: students.startDate, enrolledAt: students.enrolledAt, programme: packages.programme, age: packages.age })
       .from(students).innerJoin(packages, eq(packages.id, students.packageId)).where(eq(students.id, studentId));
     if (!s) return;
@@ -69,16 +69,15 @@ export async function postEnrolmentNews(studentId: string, opts: { actorUserId?:
 }
 
 /**
- * What Home shows: recent posts nobody has hidden. Only the post itself — not which child it came from — plus the New
- * students category's look (colour, icon, name), so Home dresses it as the board does (UI-CONVENTIONS "School news is a welcome").
+ * What Home shows: the newest post while it's pinned on the board (ADR 0075), and none while New enrolment is switched off
+ * (BR-NB-114). Only the post itself — not which child it came from — plus the New students look (colour, icon, name), so
+ * Home dresses it as the board does (UI-CONVENTIONS "School news is a welcome").
  */
 export async function recentNews(now = new Date()) {
+  if (!switchOn(await settingValue(ENROLMENT_NEWS_SETTING))) return [];
   const days = await newsShowDaysSetting();
-  const [rows, categories] = await Promise.all([
-    db.select().from(schoolNews).where(gte(schoolNews.postedAt, newsShowsFrom(now, days))),
-    categoryLookup(),
-  ]);
-  const category = categories.schoolNews();
+  const rows = await db.select().from(schoolNews).where(gte(schoolNews.postedAt, newsShowsFrom(now, days)));
+  const category = NOTICE_KINDS.NEW_STUDENTS;
   return visibleNews(rows, now, days).map(r => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, postedAt: r.postedAt, category }));
 }
 

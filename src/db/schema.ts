@@ -51,6 +51,8 @@ export const users = mysqlTable('User', {
   // What the app calls them (My Profile) — null = their full name. Records (requested by,
   // signed off by…) always keep the full name.
   displayName: varchar('displayName', { length: 60 }),
+  // Their favourite icon on their Home card (My Profile; ADR 0078): a key from profileIcon.logic's set — null = never chosen.
+  profileIcon: varchar('profileIcon', { length: 40 }),
   // Activity for Settings → Team Members: last successful sign-in, and the
   // last signed-in request (stamped by authMiddleware, at most once a minute).
   lastLoginAt: datetime('lastLoginAt', { mode: 'date', fsp: 3 }),
@@ -447,6 +449,10 @@ export const pointsEarningRules = mysqlTable('PointsEarningRule', {
   // Staff may ask for it for themselves (ADR 0055), with its own limit, counted apart from the colleague one. Off at first.
   staffCanRequestSelf: boolean('staffCanRequestSelf').notNull().default(false),
   selfRequestLimit: int('selfRequestLimit').default(1),
+  // The most times one person may be given it in a Malaysian month, however it happens; null = no limit (ADR 0071).
+  receiveLimit: int('receiveLimit'),
+  // A nomination under it needs at least one photo, video or PDF (ADR 0081), for a colleague or yourself. Optional at first.
+  evidenceRequired: boolean('evidenceRequired').notNull().default(false),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -472,12 +478,15 @@ export const pointsRequests = mysqlTable('PointsRequest', {
   reason: varchar('reason', { length: 500 }),
   amount: int('amount'),
   transactionId: varchar('transactionId', { length: 36 }),
+  /** Sent after the form said "⟨name⟩ will see what you write." (ADR 0080): only then does the receiver read the note. */
+  receiverSeesNote: boolean('receiverSeesNote').notNull().default(false),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({
   byCount: index('PointsRequest_count_idx').on(t.requesterTeacherId, t.teacherId, t.ruleId, t.sentMonth),
   byRequester: index('PointsRequest_requester_idx').on(t.requesterTeacherId, t.createdAt),
   byStatus: index('PointsRequest_status_idx').on(t.status, t.createdAt),
+  byTransaction: index('PointsRequest_transaction_idx').on(t.transactionId),
 }));
 
 // A points request's photo or video (ADR 0054): owned by the request until it's approved, then by the grant
@@ -523,6 +532,11 @@ export const pointsRewardItems = mysqlTable('PointsRewardItem', {
   // Days a received one may be used within (1–3650), counted from the day it's delivered; null = no limit. Delivering
   // copies the date onto the redemption (expiresOn), so a later change here never moves it.
   useWithinDays: int('useWithinDays'),
+  // The three switches (ADR 0073): HR’s OK to use (on at first), ready at once, needs a receipt. Ready at once and a
+  // receipt each need the OK on, and a receipt an RM value above 0 (rewardSwitchProblem). Copied onto each redemption.
+  needsUseApproval: boolean('needsUseApproval').notNull().default(true),
+  readyAtOnce: boolean('readyAtOnce').notNull().default(false),
+  needsReceipt: boolean('needsReceipt').notNull().default(false),
   active: boolean('active').notNull().default(true),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
@@ -625,6 +639,11 @@ export const rewardRedemptions = mysqlTable('RewardRedemption', {
   /** Who approved the use: their name at the time (never their email) and their account (never sent out). */
   usedByName: varchar('usedByName', { length: 191 }),
   usedByUserId: varchar('usedByUserId', { length: 36 }),
+  // The reward’s switches when it was redeemed (ADR 0073): they decide its path from then on. Switching HR’s OK off on
+  // the reward frees open ones (freedBySwitchOff), the one exception. Redemptions made before them count as the OK on.
+  needsUseApproval: boolean('needsUseApproval').notNull().default(true),
+  readyAtOnce: boolean('readyAtOnce').notNull().default(false),
+  needsReceipt: boolean('needsReceipt').notNull().default(false),
 }, (t) => [
   index('RewardRedemption_status_idx').on(t.status, t.redeemedDate),
   index('RewardRedemption_reward_idx').on(t.rewardId, t.status, t.redeemedDate),
@@ -942,14 +961,18 @@ export const schoolNews = mysqlTable('SchoolNews', {
   postedAt: datetime('postedAt', { mode: 'date', fsp: 3 }).notNull(),
   hiddenAt: datetime('hiddenAt', { mode: 'date', fsp: 3 }),
   hiddenByUserId: varchar('hiddenByUserId', { length: 36 }),
-}, t => ({ oncePerSource: uniqueIndex('SchoolNews_kind_sourceId_key').on(t.kind, t.sourceId) }));
+}, t => ({
+  oncePerSource: uniqueIndex('SchoolNews_kind_sourceId_key').on(t.kind, t.sourceId),
+  // The board, Past notices and the badge each read a postedAt range (ADR 0075).
+  byPosted: index('SchoolNews_postedAt_idx').on(t.postedAt),
+}));
 
 // Staff noticeboard (requirement staff-noticeboard.md, ADR 0018). Who a notice reaches is a rule (everyone, or branches
 // and/or departments) worked out live on every read — never a stored list of people.
 export const staffNotices = mysqlTable('StaffNotice', {
   id: varchar('id', { length: 36 }).primaryKey(),
-  /** Its category (required; ADR 0020). */
-  categoryId: varchar('categoryId', { length: 36 }).notNull(),
+  /** Unused since ADR 0075 (every notice is an Announcement); dropped in the next release. */
+  categoryId: varchar('categoryId', { length: 36 }),
   status: mysqlEnum('status', ['DRAFT', 'POSTED', 'WITHDRAWN']).notNull(),
   title: varchar('title', { length: 120 }).notNull(),
   body: text('body').notNull(),
@@ -962,6 +985,8 @@ export const staffNotices = mysqlTable('StaffNotice', {
   asksConfirm: boolean('asksConfirm').notNull().default(false),
   /** Last Malaysian day it shows ('YYYY-MM-DD'); null = no end. */
   showUntil: date('showUntil', { mode: 'string' }),
+  /** The day what it announces takes effect ('YYYY-MM-DD', Malaysia); null = none. Shown only — changes nothing else (BR-NB-143–147). */
+  effectiveFrom: date('effectiveFrom', { mode: 'string' }),
   /** Raised by every write a form could clash with — a save from an older version gets 409 (ADR 0018). */
   version: int('version').notNull().default(1),
   createdByUserId: varchar('createdByUserId', { length: 36 }).notNull(),
@@ -1121,6 +1146,23 @@ export const personalTasks = mysqlTable('PersonalTask', {
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byTeacher: index('PersonalTask_teacher_idx').on(t.teacherId, t.dayOfWeek) }));
 
+/**
+ * Shadowing (operations-planner.md §14, ADR 0079): `teacherId` (A) sees `shadowedTeacherId`'s (B's) published lessons on
+ * A's own Timetable. Set by planners and whole-school HR; no dates (until removed); a link counts only while both are
+ * current staff. No foreign keys, like PersonalTask: staff rows are never deleted, and ids are checked on write.
+ */
+export const staffShadows = mysqlTable('StaffShadow', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  shadowedTeacherId: varchar('shadowedTeacherId', { length: 36 }).notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+  createdByUserId: varchar('createdByUserId', { length: 36 }),
+  createdByName: varchar('createdByName', { length: 191 }),
+}, t => ({
+  pair: uniqueIndex('StaffShadow_pair_key').on(t.teacherId, t.shadowedTeacherId),
+  byShadowed: index('StaffShadow_shadowed_idx').on(t.shadowedTeacherId),
+}));
+
 // Medical claims (medical-claims.md; ADR 0059): HR records a staff member's claim; what it approves is worked out once,
 // under the person's lock, when it's saved. Money in whole sen. The status is worked out (statusOf), never stored.
 export const medicalClaims = mysqlTable('MedicalClaim', {
@@ -1162,6 +1204,69 @@ export const medicalClaimFiles = mysqlTable('MedicalClaimFile', {
   position: int('position').notNull(),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byClaim: index('MedicalClaimFile_claim_idx').on(t.claimId) }));
+
+/**
+ * One "Use with receipt" on a receipt reward (ADR 0073): what was spent, exactly as typed, in whole sen; what is paid,
+ * fixed once at approval; and whether HR has marked it paid. A decline then a new ask makes a new row. Its state is
+ * read from here (receiptStateOf), never stored on the redemption.
+ */
+export const rewardReceipts = mysqlTable('RewardReceipt', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  redemptionId: varchar('redemptionId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  status: mysqlEnum('status', ['SUBMITTED', 'APPROVED', 'DECLINED']).notNull(),
+  spentSen: int('spentSen').notNull(),
+  receiptDate: date('receiptDate', { mode: 'string' }).notNull(),
+  /** min(spentSen, the redemption's RM value in sen): set once, at approval. */
+  payableSen: int('payableSen'),
+  note: varchar('note', { length: 500 }),
+  declineReason: varchar('declineReason', { length: 500 }),
+  decidedAt: datetime('decidedAt', { mode: 'date', fsp: 3 }),
+  decidedByUserId: varchar('decidedByUserId', { length: 36 }),
+  decidedByName: varchar('decidedByName', { length: 191 }),
+  paidOn: date('paidOn', { mode: 'string' }),
+  /** HR's screens only — never sent to staff, the owner included (BR-PTS-320). */
+  paidReference: varchar('paidReference', { length: 60 }),
+  paidAt: datetime('paidAt', { mode: 'date', fsp: 3 }),
+  paidByUserId: varchar('paidByUserId', { length: 36 }),
+  paidByName: varchar('paidByName', { length: 191 }),
+  submittedAt: datetime('submittedAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({
+  byRedemption: index('RewardReceipt_redemption_idx').on(t.redemptionId, t.submittedAt),
+  byStatus: index('RewardReceipt_status_idx').on(t.status, t.decidedAt),
+  byPaidOn: index('RewardReceipt_paidOn_idx').on(t.paidOn),
+}));
+
+/** A reward receipt's files (1 to 3, a photo or a PDF): private, served only through signed-in routes without an extension. */
+export const rewardReceiptFiles = mysqlTable('RewardReceiptFile', {
+  /** The stored file name's stem — the id in the download address. */
+  id: varchar('id', { length: 36 }).primaryKey(),
+  fileName: varchar('fileName', { length: 64 }).notNull(),
+  receiptId: varchar('receiptId', { length: 36 }).notNull(),
+  kind: mysqlEnum('kind', ['image', 'pdf']).notNull(),
+  mime: varchar('mime', { length: 100 }).notNull(),
+  size: int('size').notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  position: int('position').notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byReceipt: index('RewardReceiptFile_receipt_idx').on(t.receiptId) }));
+
+/** Append-only (ADR 0073): each Mark as paid and Mark as not paid on a receipt reward. Never updated; no foreign key. */
+export const rewardPayments = mysqlTable('RewardPayment', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  redemptionId: varchar('redemptionId', { length: 36 }).notNull(),
+  receiptId: varchar('receiptId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  kind: mysqlEnum('kind', ['PAID', 'NOT_PAID']).notNull(),
+  amountSen: int('amountSen').notNull(),
+  /** The date set, or (NOT_PAID) the one being undone. */
+  paidOn: date('paidOn', { mode: 'string' }).notNull(),
+  reference: varchar('reference', { length: 60 }),
+  reason: varchar('reason', { length: 500 }),
+  byUserId: varchar('byUserId', { length: 36 }).notNull(),
+  byName: varchar('byName', { length: 191 }),
+  at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byReceipt: index('RewardPayment_receipt_idx').on(t.receiptId) }));
 
 /** HR's record that a staff member finished a required-training course in a semester (`2026-S1` = Jan–Jun). A row = done. */
 export const trainingCompletions = mysqlTable('TrainingCompletion', {
@@ -1400,10 +1505,24 @@ export const sopCategories = mysqlTable('SopCategory', {
   name: varchar('name', { length: 100 }).notNull(),
   color: varchar('color', { length: 20 }).notNull(),
   displayOrder: int('displayOrder').notNull().default(0),
+  // Open to every position, now and later (ADR 0076). Off = only the positions in SopCategoryPosition.
+  allPositions: boolean('allPositions').notNull().default(false),
   deletedAt: datetime('deletedAt', { mode: 'date', fsp: 3 }),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
   updatedAt: datetime('updatedAt', { mode: 'date', fsp: 3 }).notNull(),
 });
+
+// "This position may see this guide category" (ADR 0076). Replaced whole with the category's save; no foreign keys,
+// like SopTemplateCategory. Ignored (but kept) while the category is allPositions.
+export const sopCategoryPositions = mysqlTable('SopCategoryPosition', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  categoryId: varchar('categoryId', { length: 36 }).notNull(),
+  positionId: varchar('positionId', { length: 10 }).notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({
+  categoryPosition: uniqueIndex('SopCategoryPosition_category_position_key').on(t.categoryId, t.positionId),
+  byPosition: index('SopCategoryPosition_positionId_idx').on(t.positionId),
+}));
 
 // Join rows are fully replaced on every assignment (delete-then-insert, see
 // setTemplateCategories) rather than soft-deleted — there's no history worth

@@ -73,7 +73,7 @@ describe('A grant from an earning rule', () => {
 
   it('names the values in the notification, and on the row for the person, their manager, HR and an admin (AC-PTS-178)', async () => {
     const { id } = (await grant()).body;
-    expect(await told()).toEqual([['You received 20 points', 'Helped a colleague · Kindness · Respect']]);
+    expect(await told()).toEqual([['You received 20 happiness points', 'Helped a colleague · Kindness · Respect']]);
     for (const name of ['mia', 'lead', 'hope', 'ada'] as const) {
       const rows = (await who[name].call('GET', HISTORY)).body;
       expect(rows.map((x: { id: string; coreValues: unknown }) => [x.id, x.coreValues]), name).toEqual([[id, withIcon([KINDNESS, RESPECT])]]);
@@ -87,8 +87,9 @@ describe('A grant from an earning rule', () => {
       expect(await grant()).toEqual({
         status: 409,
         body: {
-          code: 'RULE_CHANGED', message: `The points changed to ${text}. Check before you grant.`,
-          rule: { amount, label: 'Went out of their way', coreValues: withIcon([INTEGRITY]), active: true },
+          code: 'RULE_CHANGED', message: `The happiness points changed to ${text}. Check before you grant.`,
+          // The rule as it is now, its limit per person received included (none here; ADR 0071).
+          rule: { amount, label: 'Went out of their way', coreValues: withIcon([INTEGRITY]), active: true, receiveLimit: null },
         },
       });
     }
@@ -100,7 +101,7 @@ describe('A grant from an earning rule', () => {
   it('goes through when only the rule’s name or values changed, under the new ones', async () => {
     expect((await changeRule({ label: 'Helped out', coreValueIds: ['cv-1'] })).status).toBe(200);
     expect((await grant()).body).toMatchObject({ delta: 20, label: 'Helped out', coreValues: [INTEGRITY] });
-    expect(await told()).toEqual([['You received 20 points', 'Helped out · Integrity']]);
+    expect(await told()).toEqual([['You received 20 happiness points', 'Helped out · Integrity']]);
   });
 
   it('is refused when the rule was deleted meanwhile, and nothing is granted (AC-PTS-210)', async () => {
@@ -213,7 +214,7 @@ describe('What a grant keeps', () => {
       expect(await row(r.body.id), name).toMatchObject({ coreValues: null, createdByUserId: 'u-lead' });
     }
     expect((await who.mia.call('GET', HISTORY)).body.map((x: { coreValues: unknown }) => x.coreValues)).toEqual([null, null, null, null]);
-    expect((await told()).sort()).toEqual([['3 points taken off', 'Granted twice'], ['You received 20 points', 'On time'], ['You received 7 points', 'Helped at sports day']]);
+    expect((await told()).sort()).toEqual([['3 happiness points taken off', 'Granted twice'], ['You received 20 happiness points', 'On time'], ['You received 7 happiness points', 'Helped at sports day']]);
   });
 
   it('never sends the granter’s account id or email to anyone: not when granting, deducting, correcting or removing, nor in any list', async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
@@ -20,6 +20,10 @@ import { reqWith, res } from './http.js';
 // Import P&L, with a made-up statement and a fake reader in place of any AI
 // service: preview saves nothing; applying writes what was decided, keeps
 // what was already entered unless told to replace, and remembers choices.
+
+// The first preview loads the PDF reader (~1 s alone, the others ~0.45 s); with ~200 files sharing the machine it ran past
+// the 5 s default (2026-12-31, the 1.269.0 related run) — every check passed. The limit is the test's own, not the app's.
+vi.setConfig({ testTimeout: 30_000 });
 
 const SEPT = 8; // months are stored 0-11
 const FINANCE = { id: 'u-fin', email: 'fin@kindertech.test', isAdmin: false };

@@ -7,11 +7,12 @@ import { systemSettings } from '../db/schema.js';
 import { SYSTEM_LOST_REASON_LABELS } from '../constants/lostReasons.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { stripHiddenTemplates, visibleTemplateGroups } from '../services/messageTemplates.logic.js';
-import { BRANCHES_SETTING, branchHoursProblem, removedBranchIds, withBranchIds, type Branch } from '../services/branches.logic.js';
+import { BRANCHES_SETTING, branchHoursProblem, branchMapsProblem, removedBranchIds, withBranchIds, type Branch } from '../services/branches.logic.js';
 import { branchesInUse, ensureBranchIds, readBranches } from '../services/branches.service.js';
-import { CHECKLIST_SETTING_KEYS, checklistKindOf, checklistTemplateProblem, parseChecklistTemplate } from '../services/checklist.logic.js';
+import { CHECKLIST_SETTING_KEYS, checklistKindOf, checklistTemplateProblem, parseChecklistTemplate, storedLinksOf } from '../services/checklist.logic.js';
 import { SHOW_DAYS_SETTING, showDaysProblem } from '../services/staffNotices.logic.js';
 import { NEWS_SHOW_DAYS_SETTING, newsShowDaysProblem } from '../services/schoolNews.logic.js';
+import { SWITCH_VALUE_MESSAGE, isBoardSwitchKey } from '../services/noticeKinds.logic.js';
 import { IN_CHARGE_MOVES_STAGE_SETTING } from '../services/schoolEventStages.logic.js';
 import { TALENT_MATRIX_SETTING } from '../services/talentMatrix.logic.js';
 import { LEGACY_STAFF_TO_PLAN_SETTING } from '../db/migrationSql.logic.js';
@@ -19,6 +20,7 @@ import {
   CORE_VALUE_ICONS, CORE_VALUE_ICON_PROBLEM, CORE_VALUES_SETTING, coreValueNamesProblem, newValueIconProblem,
 } from '../services/coreValues.logic.js';
 import { saveCoreValues } from '../services/coreValues.service.js';
+import { VISION_BANNER_SETTING } from '../services/visionBanner.service.js';
 import {
   COMPANY_MISSIONS_SETTING, COMPANY_VISION_SETTING, missionsProblem, storedMissions, storedVision, visionProblem,
 } from '../services/companyProfile.logic.js';
@@ -94,7 +96,8 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   // Core values keep lasting ids through their own save (ADR 0044): a page from before that would send bare names.
   // The medical claim limit too: only its own PUT writes the history line with it (ADR 0059).
   // Grow my pay too: its own PUT checks each card (Settings → Grow my pay).
-  if (key === CORE_VALUES_SETTING || key === MEDICAL_CLAIM_LIMIT_SETTING || key === GROW_MY_PAY_SETTING) {
+  // The vision banner too: only its upload sets it, so it can never point at another image (ADR 0077).
+  if (key === CORE_VALUES_SETTING || key === MEDICAL_CLAIM_LIMIT_SETTING || key === GROW_MY_PAY_SETTING || key === VISION_BANNER_SETTING) {
     res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
     return;
   }
@@ -124,7 +127,7 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   if (key === 'lost_reasons') {
     val = normalizeLostReasons(val);
   }
-  // Staff notices' "Show new notices for": whole days 1–365, refused with the reason — never clamped (BR-NB-29).
+  // Staff notices' "Keep in Latest for": whole days 1–365, refused with the reason — never clamped (BR-NB-29).
   if (key === SHOW_DAYS_SETTING) {
     const daysProblem = showDaysProblem(val);
     if (daysProblem) { res.status(400).json({ message: daysProblem }); return; }
@@ -142,13 +145,15 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
     if (minProblem) { res.status(400).json({ message: minProblem }); return; }
     val = Number(val);
   }
+  // The notice board's switches: on or off, nothing else (BR-NB-109; ADR 0075).
+  if (isBoardSwitchKey(key) && typeof val !== 'boolean') { res.status(400).json({ message: SWITCH_VALUE_MESSAGE }); return; }
   // School events' "The person in charge may move the stage": on or off, nothing else (BR-EV-41).
   if (key === IN_CHARGE_MOVES_STAGE_SETTING && typeof val !== 'boolean') { res.status(400).json({ message: 'Choose on or off.' }); return; }
   // Branches: each keeps a lasting id (classes and subjects point at it) — and
   // one that still has classes or subjects can't be removed.
   if (key === BRANCHES_SETTING) {
     if (!Array.isArray(val)) { res.status(400).json({ message: 'Branches must be a list.' }); return; }
-    const hoursProblem = (val as Branch[]).map(branchHoursProblem).find(Boolean);
+    const hoursProblem = (val as Branch[]).map(b => branchHoursProblem(b) ?? branchMapsProblem(b)).find(Boolean);
     if (hoursProblem) { res.status(400).json({ message: hoursProblem }); return; }
     const next = withBranchIds(val as Branch[], randomUUID);
     const inUse = await branchesInUse(removedBranchIds(await readBranches(), next));
@@ -159,7 +164,9 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   if (CHECKLIST_SETTING_KEYS.includes(key)) {
     // Staff lists keep each task's When; only HR's offers Before start (BR-ONB-1, 3, 11).
     const kind = checklistKindOf(key);
-    const problem = checklistTemplateProblem(val, kind);
+    // A link already on the list may stay as it is, even an http one from before links had to be https.
+    const [current] = await db.select({ value: systemSettings.value }).from(systemSettings).where(eq(systemSettings.key, key)).limit(1);
+    const problem = checklistTemplateProblem(val, kind, storedLinksOf(parseChecklistTemplate(current?.value, kind)));
     if (problem) { res.status(400).json({ message: problem }); return; }
     val = parseChecklistTemplate(val, kind);
   }

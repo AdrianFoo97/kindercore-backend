@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   NEWS_LIST_LIMIT, NEWS_MAX_PAST_START_DAYS, NEWS_SEEN_KEEP_DAYS, NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MAX, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_SETTING,
-  enrolmentNews, enrolmentNewsOn, monthTotalSentence, newsShowDays, newsShowDaysProblem, recentVisibleNews, visibleNews,
+  enrolmentNews, monthTotalSentence, newsPinned, newsShowDays, newsShowDaysProblem, recentVisibleNews, visibleNews,
 } from '../../services/schoolNews.logic.js';
 
 // School news — what an enrolment post says, and which posts Home and the board show for how long (§16: the period is a
@@ -90,13 +90,6 @@ describe('School news', () => {
     expect(on8Dec('2020-01-06', true)).toBe('Started Mon 6 Jan 2020.');
   });
 
-  it('is on unless switched off', () => {
-    expect(enrolmentNewsOn(undefined)).toBe(true);
-    expect(enrolmentNewsOn(true)).toBe(true);
-    expect(enrolmentNewsOn(false)).toBe(false);
-    expect(enrolmentNewsOn('false')).toBe(false);
-  });
-
   it('shows Home only the newest recent post nobody hid', () => {
     const post = (id: string, ago: number, hidden = false) => ({ id, postedAt: daysAgo(ago), hiddenAt: hidden ? TODAY : null });
     const rows = [post('old', NEWS_SHOW_DAYS_DEFAULT + 1), post('hidden', 1, true), post('a', 3), post('b', 1)];
@@ -128,14 +121,24 @@ describe('School news', () => {
     expect(at('2027-01-13T06:59:00.000Z', 30)).toEqual(['mon']);
   });
 
-  it('shows 4 days unless the school saved another whole number of days from 1 to 30 (BR-NB-77)', () => {
+  it('pins a post for 3 days unless the school saved another whole number of days from 1 to 30 — a saved 4 stays 4 (BR-NB-77, 129; AC-NB-124, 127)', () => {
     expect(NEWS_SHOW_DAYS_SETTING).toBe('school_news_show_days');
-    expect([NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_MAX]).toEqual([4, 1, 30]);
-    expect(newsShowDays(undefined)).toBe(4);
+    expect([NEWS_SHOW_DAYS_DEFAULT, NEWS_SHOW_DAYS_MIN, NEWS_SHOW_DAYS_MAX]).toEqual([3, 1, 30]);
+    expect(newsShowDays(undefined)).toBe(3);
+    expect(newsShowDays(4)).toBe(4);
     expect(newsShowDays(1)).toBe(1);
     expect(newsShowDays(30)).toBe(30);
     expect(newsShowDays('7')).toBe(7);
-    for (const unreadable of [0, 31, 2.5, 'four', '', null]) expect(newsShowDays(unreadable), String(unreadable)).toBe(4);
+    for (const unreadable of [0, 31, 2.5, 'four', '', null]) expect(newsShowDays(unreadable), String(unreadable)).toBe(3);
+  });
+
+  it('pins a post made Monday 3 PM, Malaysia time, until Thursday 3 PM with 3 days — from 3:01 PM it is an ordinary Latest row (AC-NB-124)', () => {
+    const monday3pm = new Date('2026-12-14T07:00:00.000Z'); // Mon 14 Dec 2026, 3:00 PM in Malaysia
+    expect(newsPinned(monday3pm, new Date('2026-12-14T07:00:00.000Z'), 3)).toBe(true);
+    expect(newsPinned(monday3pm, new Date('2026-12-17T07:00:00.000Z'), 3)).toBe(true); // Thu 3:00 PM
+    expect(newsPinned(monday3pm, new Date('2026-12-17T07:01:00.000Z'), 3)).toBe(false); // Thu 3:01 PM
+    expect(newsPinned(monday3pm, new Date('2026-12-21T07:01:00.000Z'), 7)).toBe(false);
+    expect(newsPinned(monday3pm, new Date('2026-12-21T06:59:00.000Z'), 7)).toBe(true);
   });
 
   it('refuses a period that isn’t a whole number of days from 1 to 30, saying why — never rounding it', () => {

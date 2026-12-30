@@ -1,13 +1,16 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { sopTemplates, sopTemplateCategories, sopCategories, sopSteps } from '../db/schema.js';
+import { sopTemplates, sopTemplateCategories, sopSteps } from '../db/schema.js';
+import { guideAccessOf, liveCategoriesOf, readableGuide } from '../services/guideAccess.service.js';
+import { visibleCategories } from '../services/guideAccess.logic.js';
 import { patchOf } from '../validators/patchOf.js';
+import { webLink } from '../validators/webLink.js';
+import { videoUrlField, videoUrlProblem, videoUrlRefusal } from '../services/guideVideo.logic.js';
 
-// Flat, organization-wide library — not scoped per position (many SOPs
-// apply to everyone), so listing/reordering/displayOrder are all global.
+// Flat, organization-wide library: ordering is global; who sees which guide follows its categories (ADR 0076).
 
 // Curated FA icons admin can pick from. Kept short on purpose so the
 // picker stays simple and design stays consistent.
@@ -24,36 +27,32 @@ const ALLOWED_ICONS = [
   'faTemperatureHalf', 'faSyringe', 'faBaby', 'faHouse', 'faKey',
 ] as const;
 
-export async function listTemplates(_req: Request, res: Response): Promise<void> {
+/** The library as the reader may see it (ADR 0076): hidden guides left out, each carrying only its open categories. */
+export async function listTemplates(req: Request, res: Response): Promise<void> {
   const rows = await db.select().from(sopTemplates)
     .where(isNull(sopTemplates.deletedAt))
     .orderBy(asc(sopTemplates.displayOrder));
-
-  // One extra query for every template's labels, grouped in JS rather than
-  // a SQL join — the table is small (org-wide SOP count), and this keeps
-  // the shape simple: each template row gets a `categories` array attached.
-  const links = await db.select({
-    sopTemplateId: sopTemplateCategories.sopTemplateId,
-    id: sopCategories.id,
-    name: sopCategories.name,
-    color: sopCategories.color,
-  })
-    .from(sopTemplateCategories)
-    .innerJoin(sopCategories, eq(sopTemplateCategories.categoryId, sopCategories.id))
-    .where(isNull(sopCategories.deletedAt));
-
-  const byTemplate = new Map<string, { id: string; name: string; color: string }[]>();
-  for (const link of links) {
-    if (!byTemplate.has(link.sopTemplateId)) byTemplate.set(link.sopTemplateId, []);
-    byTemplate.get(link.sopTemplateId)!.push({ id: link.id, name: link.name, color: link.color });
-  }
+  const access = await guideAccessOf(req.user!);
+  const categoriesOf = await liveCategoriesOf();
 
   // How many (live) steps each has — so pickers can leave out SOPs with nothing to check yet.
   const counts = await db.select({ sopTemplateId: sopSteps.sopTemplateId, n: sql<number>`COUNT(*)` })
     .from(sopSteps).where(isNull(sopSteps.deletedAt)).groupBy(sopSteps.sopTemplateId);
   const stepsOf = new Map(counts.map(c => [c.sopTemplateId, Number(c.n)]));
 
-  res.json(rows.map(r => ({ ...r, categories: byTemplate.get(r.id) ?? [], stepCount: stepsOf.get(r.id) ?? 0 })));
+  res.json(rows.flatMap(r => {
+    const categories = visibleCategories(access, categoriesOf.get(r.id) ?? []);
+    return categories ? [{ ...r, categories, stepCount: stepsOf.get(r.id) ?? 0 }] : [];
+  }));
+}
+
+/** One guide (ADR 0076): 404 when it's missing or hidden from the reader; `trainingOnly` when only their training opens it. */
+export async function getTemplate(req: Request, res: Response): Promise<void> {
+  const found = await readableGuide(req.user!, req.params.id);
+  if (!found) { res.status(404).json({ message: 'How-To Guide not found' }); return; }
+  const [{ n }] = await db.select({ n: sql<number>`COUNT(*)` }).from(sopSteps)
+    .where(and(eq(sopSteps.sopTemplateId, found.guide.id), isNull(sopSteps.deletedAt)));
+  res.json({ ...found.guide, categories: found.categories, stepCount: Number(n), trainingOnly: found.trainingOnly });
 }
 
 const setCategoriesSchema = z.object({
@@ -89,7 +88,7 @@ export async function setTemplateCategories(req: Request, res: Response): Promis
 const upsertTemplateSchema = z.object({
   title: z.string().min(1).max(191),
   goal: z.string().nullable().optional(),
-  videoUrl: z.string().url().max(500).nullable().optional(),
+  videoUrl: webLink(500).nullable().optional(),
   icon: z.enum(ALLOWED_ICONS).optional(),
   displayOrder: z.number().int().min(0).optional(),
 });
@@ -124,7 +123,9 @@ export async function createTemplate(req: Request, res: Response): Promise<void>
   res.json(row);
 }
 
-const patchTemplateSchema = patchOf(upsertTemplateSchema);
+// A guide's old video link may be saved back unchanged, even an http one from before the https rule (guideVideo.logic);
+// a new or changed one is judged in updateTemplate against the stored link.
+const patchTemplateSchema = patchOf(upsertTemplateSchema).extend({ videoUrl: videoUrlField });
 
 export async function updateTemplate(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
@@ -138,7 +139,11 @@ export async function updateTemplate(req: Request, res: Response): Promise<void>
     res.status(404).json({ message: 'How-To Guide not found' });
     return;
   }
-  await db.update(sopTemplates).set({ ...parsed.data, updatedAt: new Date() }).where(eq(sopTemplates.id, id));
+  const { videoUrl, ...rest } = parsed.data;
+  const videoProblem = videoUrlProblem(videoUrl, existing.videoUrl);
+  if (videoProblem) { res.status(400).json(videoUrlRefusal(videoProblem)); return; }
+  const video = videoUrl === undefined ? {} : { videoUrl: videoUrl || null };
+  await db.update(sopTemplates).set({ ...rest, ...video, updatedAt: new Date() }).where(eq(sopTemplates.id, id));
   const [row] = await db.select().from(sopTemplates).where(eq(sopTemplates.id, id));
   res.json(row);
 }

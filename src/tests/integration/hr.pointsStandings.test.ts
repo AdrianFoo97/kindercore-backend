@@ -13,9 +13,11 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 //
 // Who is on the board is the tick on each staff record (ADR 0042; BR-PTS-124): the positions below no longer decide it —
 // the people off the board are those ticked off. December (this month) and November (last month):
-//   Ann Tan "Annie" (A1)  Dec 50 granted — plus a deduction, a refund, a lapse and a spend, none of which count
-//   Ben Lim (A2)          Dec 25 + 15 = 40; Nov 90 (1st last month) — reports to Lee Lead
-//   Cal Ng (A3)           Dec 30
+//   Ann Tan "Annie" (A1)  Dec 50 granted on the 14th — plus a deduction, a refund, a lapse and a spend, none of which count
+//   Ben Lim (A2)          Dec 25 (the 1st) + 15 (the 31st) = 40; Nov 90 (1st last month) — reports to Lee Lead
+//   Cal Ng (A3)           Dec 30 on the 15th
+// So at the end of last week (Sunday 13 December) Ben led alone: this week he dropped to 2nd, and Annie's and Cal's
+// first points are no rise (ADR 0082).
 //   Dee Day (A1)          nothing — on the board with 0 points
 //   Lea Leaver (A1)       Nov 60; her last working day was 20 November
 //   Sen Senior (A4), Sue Support (STAFF), Noel (no position), Bo Boss (M1): Dec 500 each — ticked off the board
@@ -63,10 +65,10 @@ beforeAll(async () => {
     teacher('t-boss', 'Bo Boss', 'M1', OFF_BOARD), teacher('t-otto', 'Otto Outsider', null, OFF_BOARD),
   ]);
   await db.insert(pointsTransactions).values([
-    grant('t-ann', '2026-12-03', 50), grant('t-ann', '2026-12-04', -30, 'deducted'), grant('t-ann', '2026-12-05', 200, 'refunded'),
+    grant('t-ann', '2026-12-14', 50), grant('t-ann', '2026-12-04', -30, 'deducted'), grant('t-ann', '2026-12-05', 200, 'refunded'),
     grant('t-ann', '2026-12-06', -10, 'lapsed'), grant('t-ann', '2026-12-07', -20, 'redeemed'),
     grant('t-ben', '2026-12-01', 25), grant('t-ben', '2026-12-31', 15), grant('t-ben', '2026-11-10', 90),
-    grant('t-cal', '2026-12-10', 30), grant('t-left', '2026-11-05', 60),
+    grant('t-cal', '2026-12-15', 30), grant('t-left', '2026-11-05', 60),
     ...['t-sen', 't-sup', 't-nopos', 't-boss'].map(id => grant(id, '2026-12-02', 500)),
   ]);
   await db.insert(users).values([
@@ -137,10 +139,11 @@ describe('The Leaderboard — who is on it and how they rank', () => {
 });
 
 describe('The Leaderboard — All time', () => {
-  it('ranks today’s board by every point ever granted — grants only — with no start date, no movement, no climbers and no team total (AC-PTS-45, 48, 146)', async () => {
+  it('ranks today’s board by every point ever granted — grants only — with no start date, no “New” and no team total; nobody else had points at the end of last month, so no arrows (AC-PTS-45, 48, 146)', async () => {
     const r = await board(as.ann, 't-ann', 'all');
     expect(r.status).toBe(200);
     expect(r.body.period).toEqual({ start: null, end: '2026-12-15', label: 'All time', kind: 'all' });
+    expect(r.body.climbWindow).toEqual({ kind: 'month', since: '2026-11-30' });
     // Ben: November's 90 + December's 40. Annie: 50 granted, her deduction, refund, lapse and spend not counted.
     expect(listed(r.body.rows)).toEqual(['1 Ben Lim 130', '2 Annie 50', '3 Cal Ng 30']);
     expect(r.body.rows.map((x: { movement: unknown; isNew: unknown }) => [x.movement, x.isNew])).toEqual([[null, false], [null, false], [null, false]]);
@@ -150,11 +153,23 @@ describe('The Leaderboard — All time', () => {
     expect(r.body.team).toBeNull();
   });
 
-  it('shows no drop on All time even to the person themselves (AC-PTS-48)', async () => {
-    // Ben dropped from 1st in November to 2nd this month: his own This month row says so; All time doesn't compare.
-    expect((await board(as.ben, 't-ben')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBe(-1);
-    const all = await board(as.ben, 't-ben', 'all');
-    expect(all.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben')).toMatchObject({ rank: 1, pts: 130, isMe: true, movement: null });
+  it('shows rises and the person’s own drop on All time since the end of last month, and the biggest riser as “Biggest climber this month” (AC-PTS-48, 417; ADR 0082)', async () => {
+    // With Cal 25 and Annie 10 in November, the board at 30 November was Ben, Cal, Annie; now it is Ben 130, Annie 60, Cal 55.
+    const before = [grant('t-cal', '2026-11-15', 25), grant('t-ann', '2026-11-16', 10)];
+    await db.insert(pointsTransactions).values(before);
+    try {
+      const ann = (await board(as.ann, 't-ann', 'all')).body;
+      expect(ann.rows.map((x: { teacherId: string; rank: number; movement: unknown; isNew: unknown }) => [x.teacherId, x.rank, x.movement, x.isNew]))
+        .toEqual([['t-ben', 1, null, false], ['t-ann', 2, 1, false], ['t-cal', 3, null, false]]);
+      expect(ann.climbers.map((c: { teacherId: string; movement: number }) => [c.teacherId, c.movement])).toEqual([['t-ann', 1]]);
+      expect(ann.climbWindow).toEqual({ kind: 'month', since: '2026-11-30' });
+      expect(ann.team).toBeNull();
+      // Ben dropped this week on This month, but on All time he is 1st as he was at the end of November: no arrow.
+      expect((await board(as.ben, 't-ben')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBe(-1);
+      expect((await board(as.ben, 't-ben', 'all')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben')).toMatchObject({ rank: 1, pts: 130, isMe: true, movement: null });
+    } finally {
+      for (const t of before) await db.delete(pointsTransactions).where(eq(pointsTransactions.id, t.id));
+    }
   });
 
   it('gives someone on the board with 0 points ever their own place with no rank, and tells someone off the board so (AC-PTS-49, 47)', async () => {
@@ -175,7 +190,8 @@ describe('The Leaderboard — All time', () => {
 describe('The Leaderboard — what each person is sent', () => {
   it('sends only the listed rows, the person’s own place and the climbers — no one else’s 0 points or drop', async () => {
     const r = await board(as.ann, 't-ann');
-    expect(Object.keys(r.body).sort()).toEqual(['climbers', 'me', 'onBoard', 'period', 'rows', 'team', 'toNext']);
+    expect(Object.keys(r.body).sort()).toEqual(['climbWindow', 'climbers', 'me', 'onBoard', 'period', 'rows', 'team', 'toNext']);
+    expect(r.body.climbWindow).toEqual({ kind: 'week', since: '2026-12-13' });
     expect(JSON.stringify(r.body)).not.toContain('t-dee'); // on the board with 0 points: never sent to anyone else
     expect(r.body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBeNull(); // Ben dropped from 1st
     expect(r.body.me).toBeNull(); // Annie is in the list
@@ -215,6 +231,63 @@ describe('The Leaderboard — what each person is sent', () => {
   });
 });
 
+describe('The Leaderboard — This month’s climbs, since the end of last week (ADR 0082)', () => {
+  it('counts the rises since last Sunday — a grant dated this week counts in today’s board — and names the biggest riser “Biggest climber this week” (AC-PTS-415)', async () => {
+    // Dee 10 on 2 December and 50 on 14 December: at Sunday 13th Ben led and Dee was 2nd; now Dee 60, Annie 50, Ben 40, Cal 30.
+    const dee = [grant('t-dee', '2026-12-02', 10), grant('t-dee', '2026-12-14', 50)];
+    await db.insert(pointsTransactions).values(dee);
+    try {
+      const r = (await board(as.ann, 't-ann')).body;
+      expect(r.climbWindow).toEqual({ kind: 'week', since: '2026-12-13' });
+      expect(r.rows.map((x: { teacherId: string; rank: number; movement: unknown }) => [x.teacherId, x.rank, x.movement]))
+        .toEqual([['t-dee', 1, 1], ['t-ann', 2, null], ['t-ben', 3, null], ['t-cal', 4, null]]);
+      expect(r.climbers.map((c: { teacherId: string; movement: number }) => [c.teacherId, c.movement])).toEqual([['t-dee', 1]]);
+      // Ben, looking at his own board, sees he went from 1st to 3rd this week.
+      expect((await board(as.ben, 't-ben')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBe(-2);
+    } finally {
+      for (const t of dee) await db.delete(pointsTransactions).where(eq(pointsTransactions.id, t.id));
+    }
+  });
+
+  it('has nothing to compare This month with on the 1st, or on Thursday 3rd of a week that began on 30 November — no arrows and no climber, whatever was granted (AC-PTS-416)', async () => {
+    try {
+      for (const day of ['2026-12-01', '2026-12-03']) {
+        await at(new Date(`${day}T04:00:00Z`)); // noon in Malaysia
+        for (const who of [as.ann, as.ben]) {
+          const r = (await board(who, who === as.ann ? 't-ann' : 't-ben')).body;
+          expect(r.climbWindow, day).toEqual({ kind: 'week', since: null });
+          expect(r.rows.length, day).toBeGreaterThan(0);
+          expect(r.rows.every((x: { movement: unknown }) => x.movement === null), day).toBe(true);
+          expect(r.climbers, day).toEqual([]);
+        }
+      }
+    } finally {
+      await at(MID_DECEMBER);
+    }
+  }, 30_000); // signs everyone in again under each faked day: many password checks
+});
+
+describe('The Leaderboard — This month with no earlier board (ADR 0082)', () => {
+  it('sends This month’s “since” as null when last Sunday is in the month but nobody on the board had points by then — no arrows, no climber', async () => {
+    // Ben's 1 December grant moved to the 14th: at Sunday 13 December nobody now on the board had any points this month
+    // (the 500s on the 2nd belong to people ticked off the board).
+    const [bens] = await db.select().from(pointsTransactions).where(eq(pointsTransactions.date, '2026-12-01'));
+    expect(bens.teacherId).toBe('t-ben');
+    await db.update(pointsTransactions).set({ date: '2026-12-14' }).where(eq(pointsTransactions.id, bens.id));
+    try {
+      const r = (await board(as.ann, 't-ann')).body;
+      expect(r.climbWindow).toEqual({ kind: 'week', since: null });
+      expect(listed(r.rows)).toEqual(['1 Annie 50', '2 Ben Lim 40', '3 Cal Ng 30']);
+      expect(r.rows.every((x: { movement: unknown }) => x.movement === null)).toBe(true);
+      expect(r.climbers).toEqual([]);
+      // Ben, on his own board, sees no drop either: there is nothing to have dropped from.
+      expect((await board(as.ben, 't-ben')).body.rows.find((x: { teacherId: string }) => x.teacherId === 't-ben').movement).toBeNull();
+    } finally {
+      await db.update(pointsTransactions).set({ date: '2026-12-01' }).where(eq(pointsTransactions.id, bens.id));
+    }
+  });
+});
+
 describe('The Leaderboard — Malaysian months', () => {
   it('at 7 am on 1 January in Malaysia, “This month” is January without December’s points, and All time still has them (AC-PTS-14, 50)', async () => {
     const jan = grant('t-cal', '2027-01-01', 70);
@@ -233,5 +306,5 @@ describe('The Leaderboard — Malaysian months', () => {
       await db.delete(pointsTransactions).where(eq(pointsTransactions.id, jan.id));
       await at(MID_DECEMBER);
     }
-  });
+  }, 30_000); // signs everyone in again twice: many password checks
 });

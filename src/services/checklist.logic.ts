@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isFullWebLink } from '../validators/webLink.js';
 
 // Onboarding checklists (students, HR's list for a new joiner, the joiner's
 // own list). Each item is a line of text, optionally a description (shown on
@@ -88,22 +89,46 @@ export function whenProblem(when: unknown, kind: ChecklistKind): string | null {
   return parseWhen(when, kind).problem;
 }
 
-/** Why a link can't be used — or null when it can. Web addresses (http/https) or a page in this app ("/…"). */
+const isAppPage = (u: string) => u.startsWith('/') && !u.startsWith('//');
+
+/**
+ * Why a new or changed link can't be used — or null when it can. An https web address (SECURITY.md: stored links are
+ * https only) or a page in this app ("/…"). A link already saved may stay as it is (checklistItemProblem's `stored`).
+ */
 export function checklistLinkProblem(url: string): string | null {
   const u = url.trim();
   if (!u) return 'Add the link the button opens.';
   if (u.length > MAX_LINK_URL_LENGTH) return 'That link is too long.';
-  if (u.startsWith('/') && !u.startsWith('//')) return null;
-  try {
-    const parsed = new URL(u);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return null;
-  } catch { /* not a URL */ }
+  if (isAppPage(u) || isFullWebLink(u)) return null;
   return 'Use a web address starting with https:// (or a page in the app starting with /).';
+}
+
+/**
+ * Whether a saved link is kept when a list is read: anything the rule took before links had to be https — an http or
+ * https web address, or a page in the app. A link that could run code (javascript:, data:) never was.
+ */
+function linkKept(url: string): boolean {
+  if (url.length > MAX_LINK_URL_LENGTH) return false;
+  if (isAppPage(url)) return true;
+  try { return ['http:', 'https:'].includes(new URL(url).protocol); } catch { return false; }
+}
+
+/** The links already saved on a list (or someone's copy of it): sent back unchanged they are kept, even an http one. */
+export type StoredLinks = Pick<ReadonlySet<string>, 'has'>;
+const NO_STORED_LINKS: StoredLinks = new Set<string>();
+/** For a check that can't see what's saved (a request body's shape): every link that would be kept passes here, and the
+ *  caller then checks the list against what's saved (updateOnboardingProgress). */
+export const ANY_STORED_LINK: StoredLinks = { has: () => true };
+
+/** The links on saved lists, as `stored` for checklistItemProblem / checklistTemplateProblem. */
+export function storedLinksOf(...lists: readonly (readonly ChecklistItem[])[]): Set<string> {
+  return new Set(lists.flat().flatMap(i => (i.linkUrl ? [i.linkUrl] : [])));
 }
 
 /** Why one checklist item can't be saved — or null when it can. */
 export function checklistItemProblem(
   item: { task?: unknown; description?: unknown; linkLabel?: unknown; linkUrl?: unknown; when?: unknown }, kind: ChecklistKind = STUDENT_LIST,
+  stored: StoredLinks = NO_STORED_LINKS,
 ): string | null {
   const task = typeof item.task === 'string' ? item.task.trim() : '';
   if (!task) return 'Every item needs some text.';
@@ -119,7 +144,8 @@ export function checklistItemProblem(
   if (!label && !url) return null;
   if (!label) return `Give the button on “${task}” a label.`;
   if (label.length > MAX_LINK_LABEL_LENGTH) return `Keep button labels under ${MAX_LINK_LABEL_LENGTH} characters.`;
-  const problem = checklistLinkProblem(url);
+  // A link already saved stays as it is (an http one from before the https rule); only a new or changed one is judged.
+  const problem = stored.has(url) && linkKept(url) ? null : checklistLinkProblem(url);
   return problem ? `“${task}”: ${problem}` : null;
 }
 
@@ -135,7 +161,8 @@ function cleanItem(raw: unknown, kind: ChecklistKind = STUDENT_LIST): ChecklistI
   if (description) item.description = description;
   const label = typeof r.linkLabel === 'string' ? r.linkLabel.trim() : '';
   const url = typeof r.linkUrl === 'string' ? r.linkUrl.trim() : '';
-  if (label && url && !checklistLinkProblem(url)) { item.linkLabel = label; item.linkUrl = url; }
+  // A saved http link is kept and drawn as before; only a new or changed link must be https (checklistItemProblem).
+  if (label && url && linkKept(url)) { item.linkLabel = label; item.linkUrl = url; }
   // A When only on a staff list, and only a valid one for that list — anything else reads as Any time. A stored value
   // comes back exactly as stored (the steps key hashes it, ADR 0062).
   if (kind.timed) {
@@ -157,12 +184,12 @@ export function parseChecklistTemplate(raw: unknown, kind: ChecklistKind = STUDE
   return value.map(r => cleanItem(r, kind)).filter((x): x is ChecklistItem => !!x);
 }
 
-/** Why a whole template can't be saved — or null when it can. */
-export function checklistTemplateProblem(raw: unknown, kind: ChecklistKind = STUDENT_LIST): string | null {
+/** Why a whole template (or someone's copy) can't be saved — or null when it can. `stored`: the links already saved. */
+export function checklistTemplateProblem(raw: unknown, kind: ChecklistKind = STUDENT_LIST, stored: StoredLinks = NO_STORED_LINKS): string | null {
   if (!Array.isArray(raw)) return 'A checklist is a list of items.';
   if (raw.length > MAX_CHECKLIST_ITEMS) return `A checklist can hold up to ${MAX_CHECKLIST_ITEMS} items.`;
   for (const item of raw) {
-    const problem = checklistItemProblem(typeof item === 'string' ? { task: item } : (item ?? {}), kind);
+    const problem = checklistItemProblem(typeof item === 'string' ? { task: item } : (item ?? {}), kind, stored);
     if (problem) return problem;
   }
   return null;
@@ -185,7 +212,10 @@ export function parseChecklistProgress(raw: unknown, kind: ChecklistKind = STUDE
     .filter((x): x is ChecklistProgressItem => !!x);
 }
 
-/** Request body item for saving a student's ticks — the link, if sent, must be a complete, safe one. Student lists only. */
+/**
+ * Request body item for saving a student's ticks — the link, if sent, must be one a list may hold. Student lists only.
+ * Whether a link is new (and so must be https) needs what's saved: updateOnboardingProgress checks that.
+ */
 export const checklistProgressItemSchema = z.object({
   task: z.string().trim().min(1).max(MAX_TASK_LENGTH),
   done: z.boolean(),
@@ -193,6 +223,6 @@ export const checklistProgressItemSchema = z.object({
   linkLabel: z.string().trim().max(MAX_LINK_LABEL_LENGTH).optional(),
   linkUrl: z.string().trim().max(MAX_LINK_URL_LENGTH).optional(),
 }).superRefine((item, ctx) => {
-  const problem = checklistItemProblem(item);
+  const problem = checklistItemProblem(item, STUDENT_LIST, ANY_STORED_LINK);
   if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
 });

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { webLink } from './webLink.js';
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Must be YYYY-MM-DD');
 /** Fits the database column (varchar 191) — longer is refused, never cut. */
@@ -9,8 +10,6 @@ export const LONG_TEXT_MAX = 5000;
 const PHONE_MAX = 50;
 const short = () => z.string().min(1).max(SHORT_TEXT_MAX);
 const long = () => z.string().min(1).max(LONG_TEXT_MAX);
-/** Only https links can be stored as a resume — never javascript: or plain http. */
-const httpsUrl = z.string().url().max(2000).refine(u => u.startsWith('https://'), 'Must be an https:// link');
 const isoOrDateString = z.string().min(1);
 
 const commuteEnum = z.enum([
@@ -55,7 +54,8 @@ export const createCandidateSchema = z.object({
    *  the applicant uploaded a resume through Google Forms (lives in
    *  Drive). Ignored by the public /apply flow which uses a separate
    *  file-upload endpoint. */
-  resumeUrl: httpsUrl.optional(),
+  // Only https links can be stored as a resume — never javascript: or plain http.
+  resumeUrl: webLink(2000, 'Must be an https:// link').optional(),
   /** Pipeline status — only accepted from the admin import path so
    *  historical rows can land already-triaged. The public /apply flow
    *  and Google Form bridge should NOT set this; server defaults to

@@ -1,16 +1,19 @@
 import { randomUUID } from 'crypto';
-import { and, asc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import { profitSharePublications, users } from '../db/schema.js';
 import { computeFinanceMonths } from './finance.service.js';
 import { monthPool } from './poolMath.service.js';
-import { poolSettings } from './payPools.service.js';
+import { poolSettings, quartersShownOn } from './payPools.service.js';
+import { malaysiaDate } from './staffAccess.service.js';
+import { NOTICE_KINDS } from './noticeKinds.logic.js';
 import { notifyPeople } from './notifications.service.js';
 import { profitSharePublishedMessage } from './notifications.logic.js';
 import { nameOf } from './userNames.service.js';
 import {
-  MONTHS_IN_YEAR, chosenProblem, publishOverrideProblem, publishProblem, publishedMonths, sameFigures, suggestionOf, toSen, unpublishProblem,
+  MONTHS_IN_YEAR, POOL_PUBLISHED_BODY, chosenProblem, poolPublishedText, publishOverrideProblem, publishProblem, publishedMonths, publishedPerMonth, quarterOf,
+  sameFigures, suggestionOf, toSen, unpublishProblem,
   type PublishFigures, type PublishedMonth,
 } from './profitSharePublish.logic.js';
 
@@ -41,6 +44,33 @@ const monthRowsLocked = (tx: Tx, year: number, month: number) => tx.select().fro
   .orderBy(asc(profitSharePublications.createdAt)).for('update');
 
 const isPublished = (rows: Awaited<ReturnType<typeof monthRowsLocked>>, year: number, month: number) => publishedMonths(rows, year).has(month);
+
+/**
+ * The notice board's team pool item (ADR 0075; BR-NB-118..125), worked out on read, never stored: the latest month of
+ * the pool page's four quarters that is published now, as one row at its publish time (Latest until it ages out) — or none. Only the month:
+ * never an amount, hit or missed, or a reason. Never unread: the publish bell already tells everyone.
+ */
+export async function boardPoolFor(now = new Date()) {
+  return (await poolRowsFor(now)).slice(0, 1);
+}
+
+/**
+ * One team pool row per month published now in the pool page's window, the latest calendar month first (BR-NB-136) —
+ * the first is the board's (boardPoolFor), Past notices takes the others and the first once it ages out.
+ */
+export async function poolRowsFor(now = new Date()) {
+  const quarters = quartersShownOn(malaysiaDate(now));
+  const inWindow = (year: number, monthIdx: number) => quarters.some(q => q.year === year && q.quarterIdx === Math.floor(monthIdx / 3));
+  const rows = await db.select({
+    id: profitSharePublications.id, year: profitSharePublications.year, month: profitSharePublications.month,
+    action: profitSharePublications.action, createdAt: profitSharePublications.createdAt,
+  }).from(profitSharePublications).where(inArray(profitSharePublications.year, [...new Set(quarters.map(q => q.year))]));
+  return publishedPerMonth(rows, inWindow).map(r => ({
+    type: 'TEAM_POOL' as const, id: r.id, title: poolPublishedText(r.year, r.month, r.createdAt), body: POOL_PUBLISHED_BODY,
+    at: r.createdAt, year: r.year, month: r.month, quarter: quarterOf(r.year, r.month),
+    category: NOTICE_KINDS.TEAM_POOL, pinned: false as const, waiting: false as const, seen: true as const,
+  }));
+}
 
 /** The published months of a year — what staff may see. */
 export async function publishedMonthsOf(year: number): Promise<Map<number, PublishedMonth>> {

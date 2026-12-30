@@ -156,6 +156,9 @@ export function lastQuarters(year: number, quarterIdx: number): { year: number; 
   return out;
 }
 
+/** The four quarters staff may pick on a Malaysian day ('YYYY-MM-DD'): the last four, ending with that day's quarter. */
+export const quartersShownOn = (today: string) => lastQuarters(Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3));
+
 /** The latest of these quarters that has at least one month Finance has published, or undefined. */
 export async function latestPublishedQuarter(quarters: { year: number; quarterIdx: number }[]) {
   const years = [...new Set(quarters.map(q => q.year))];

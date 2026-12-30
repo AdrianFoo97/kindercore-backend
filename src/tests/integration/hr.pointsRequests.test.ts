@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { and, eq, sql } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { pointsEarningRules, pointsRequests, positions, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { pointsEarningRules, pointsRequests, pointsTransactions, positions, storedImages, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.service.js';
 import { requestOptions, sendRequest } from '../../services/pointsRequests.service.js';
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
@@ -20,13 +21,14 @@ const NOW = new Date('2026-01-01T00:00:00Z');
 const GONE = new Date('2025-06-30T00:00:00Z');
 const KL = 'b-kl';
 const PJ = 'b-pj';
-// Each value with its icon — the heart for one saved before icons (ADR 0056); for a colleague only, each kind's limit (ADR 0055).
+// Each value with its icon — the heart for one saved before icons (ADR 0056); for a colleague only, each kind's limit (ADR 0055);
+// and the rule's own limit per person received, none here (ADR 0071).
 const LOVE = {
   id: 'rule-love', icon: 'heart', label: 'Love children', amount: 20, coreValues: [{ id: 'cv-1', name: 'Kindness', icon: 'heart', nameZh: null }],
-  forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1,
+  forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1, receiveLimit: null, evidenceRequired: false,
 };
 // Its id sorts after Love's, its name before: the form lists by name.
-const HELP = { id: 'rule-zhelp', icon: 'star', label: 'Helped a colleague', amount: 10, coreValues: [], forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1 };
+const HELP = { id: 'rule-zhelp', icon: 'star', label: 'Helped a colleague', amount: 10, coreValues: [], forColleague: true, forSelf: false, requestLimit: 1, selfRequestLimit: 1, receiveLimit: null, evidenceRequired: false };
 const NOTE = 'Stayed with a crying child at pick-up until the parent came.';
 /** This Malaysian month, as the server counts a rule's request limit. */
 const thisMonth = () => new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 7);
@@ -98,11 +100,11 @@ const blockedOf = (body: { colleagues: { teacherId: string; blocked: unknown }[]
   Object.fromEntries(body.colleagues.map(c => [c.teacherId, c.blocked]));
 
 describe('Asking for points for a colleague — what the form offers', () => {
-  it('offers only the active rules that staff may nominate under, A to Z, with their points, core values, which kinds they allow and each kind’s limit, and nothing else (AC-PTS-183, 254, 277)', async () => {
+  it('offers only the active rules that staff may nominate under, A to Z, with their points, core values, which kinds they allow, each kind’s limit, the rule’s limit per person received and whether evidence is required, and nothing else (AC-PTS-183, 254, 277, 409; ADR 0071)', async () => {
     const { rules } = await options();
     expect(rules).toEqual([HELP, LOVE]);
     for (const r of rules) {
-      expect(Object.keys(r).sort()).toEqual(['amount', 'coreValues', 'forColleague', 'forSelf', 'icon', 'id', 'label', 'requestLimit', 'selfRequestLimit']);
+      expect(Object.keys(r).sort()).toEqual(['amount', 'coreValues', 'evidenceRequired', 'forColleague', 'forSelf', 'icon', 'id', 'label', 'receiveLimit', 'requestLimit', 'selfRequestLimit']);
     }
   });
 
@@ -110,17 +112,19 @@ describe('Asking for points for a colleague — what the form offers', () => {
     const { colleagues } = await options();
     const byId = Object.fromEntries(colleagues.map((c: { teacherId: string }) => [c.teacherId, c]));
     expect(Object.keys(byId).sort()).toEqual(['t-ai', 't-ai2', 't-farah', 't-nora', 't-priya', 't-ravi', 't-siti', 't-tan1', 't-tan2']);
+    // Each with their staff colour (the column's default here) and no photo, as none is uploaded (ADR 0074).
+    const LOOK = { color: '#7c3aed', photo: null };
     expect(byId).toEqual({
-      't-ai': { teacherId: 't-ai', name: 'Nurul Aisyah', branch: 'Kuala Lumpur', blocked: null },
-      't-ai2': { teacherId: 't-ai2', name: 'nurul  AISYAH', branch: 'Petaling Jaya', blocked: null },
-      't-tan1': { teacherId: 't-tan1', name: 'Tan Li', branch: 'Kuala Lumpur', position: 'Teacher', blocked: null },
-      't-tan2': { teacherId: 't-tan2', name: 'Tan Li', branch: 'Kuala Lumpur', position: 'Assistant', blocked: null },
+      't-ai': { teacherId: 't-ai', name: 'Nurul Aisyah', branch: 'Kuala Lumpur', blocked: null, ...LOOK },
+      't-ai2': { teacherId: 't-ai2', name: 'nurul  AISYAH', branch: 'Petaling Jaya', blocked: null, ...LOOK },
+      't-tan1': { teacherId: 't-tan1', name: 'Tan Li', branch: 'Kuala Lumpur', position: 'Teacher', blocked: null, ...LOOK },
+      't-tan2': { teacherId: 't-tan2', name: 'Tan Li', branch: 'Kuala Lumpur', position: 'Assistant', blocked: null, ...LOOK },
       // The name colleagues already see: her display name.
-      't-farah': { teacherId: 't-farah', name: 'Farah', blocked: null },
-      't-nora': { teacherId: 't-nora', name: 'Nora Ismail', blocked: null },
-      't-priya': { teacherId: 't-priya', name: 'Priya Prakash', blocked: null },
-      't-ravi': { teacherId: 't-ravi', name: 'Ravi Kumar', blocked: null },
-      't-siti': { teacherId: 't-siti', name: 'Siti Rahman', blocked: null },
+      't-farah': { teacherId: 't-farah', name: 'Farah', blocked: null, ...LOOK },
+      't-nora': { teacherId: 't-nora', name: 'Nora Ismail', blocked: null, ...LOOK },
+      't-priya': { teacherId: 't-priya', name: 'Priya Prakash', blocked: null, ...LOOK },
+      't-ravi': { teacherId: 't-ravi', name: 'Ravi Kumar', blocked: null, ...LOOK },
+      't-siti': { teacherId: 't-siti', name: 'Siti Rahman', blocked: null, ...LOOK },
     });
     for (const c of colleagues) {
       const twin = ['t-ai', 't-ai2', 't-tan1', 't-tan2'].includes(c.teacherId);
@@ -143,7 +147,7 @@ describe('Asking for points for a colleague — what the form offers', () => {
       const blocked = blockedOf(await options());
       expect([blocked['t-nora'], blocked['t-priya'], blocked['t-ai']]).toEqual(['noDecider', 'noDecider', null]);
       expect(await send(mei, { teacherId: 't-nora' })).toEqual({
-        status: 409, body: { code: 'NO_DECIDER', message: 'Nobody can decide points for Nora at the moment.' },
+        status: 409, body: { code: 'NO_DECIDER', message: 'Nobody can decide happiness points for Nora at the moment.' },
       });
     } finally {
       await db.update(users).set({ activated: true }).where(eq(users.id, 'u-ada'));
@@ -241,7 +245,7 @@ describe('Asking for points for a colleague — sending', () => {
 
   it('sends a manager who may grant that colleague herself to Grant points (409 CAN_GRANT), and lets her ask for someone outside her line (AC-PTS-190)', async () => {
     expect(await send(siti, {}, 't-siti')).toEqual({
-      status: 409, body: { code: 'CAN_GRANT', message: 'You can grant Nurul points yourself, in Grant points.' },
+      status: 409, body: { code: 'CAN_GRANT', message: 'You can grant Nurul happiness points yourself, in Grant happiness points.' },
     });
     expect(await everyRequest()).toEqual([]);
     expect((await send(siti, { teacherId: 't-ravi' }, 't-siti')).status).toBe(201);
@@ -602,6 +606,98 @@ describe('The request limit on a rule’s save (ADR 0049; BR-PTS-223; AC-PTS-254
       const staff = (await who.call('GET', '/api/points/rules')).body as Record<string, unknown>[];
       expect(staff.length).toBeGreaterThan(0);
       for (const r of staff) expect(r).not.toHaveProperty('requestLimit');
+    }
+  });
+});
+
+// Colleague photos on Nominate (ADR 0074; points-rewards.md BR-PTS-346, 347): each colleague she could pick there comes with a
+// photo link signed for her, as the Leaderboard's (ADR 0038); nobody else's photo, none at all while no rule allows
+// nominating a colleague, and none to someone viewing her staff app. Ravi, Nora, Nurul and Ola get an account with a photo here.
+describe('Nominate — whose photos the colleague list gives (BR-PTS-346; ADR 0074)', () => {
+  const WITH_PHOTO = ['ravi', 'nora', 'ai', 'ola'];
+  type Listed = { teacherId: string; photo: { id: string; url: string } | null };
+  const photosOf = (body: { colleagues: Listed[] }) => Object.fromEntries(body.colleagues.map(c => [c.teacherId, c.photo?.id ?? null]));
+  const load = (url: string, who: Caller) => fetch(`${server.base}${url}`, { headers: { cookie: who.cookie! } });
+  /** The options as an admin's View Staff App window for Mei asks for them (ADR 0067). */
+  const optionsInWindow = async () => {
+    const r = await fetch(`${server.base}${base('t-mei')}/options`, { headers: { cookie: ada.cookie!, [APP_REQUEST_HEADER]: APP_REQUEST_VALUE, 'X-View-As': 't-mei' } });
+    return { status: r.status, body: await r.json() as { colleagues: Listed[] } };
+  };
+
+  beforeAll(async () => {
+    await resetTables(storedImages, pointsTransactions);
+    await db.insert(storedImages).values(WITH_PHOTO.map(who => ({ id: `photo-${who}`, kind: 'profile', mimeType: 'image/jpeg', data: Buffer.from(`jpeg of ${who}`), createdAt: NOW })));
+    await db.update(users).set({ photoImageId: 'photo-ravi' }).where(eq(users.id, 'u-ravi'));
+    await db.insert(users).values(await Promise.all(['nora', 'ai', 'ola'].map(who =>
+      activeUser({ id: `u-${who}`, email: `${who}@kindertech.test`, role: 'USER', teacherId: `t-${who}`, photoImageId: `photo-${who}` }))));
+    // On the Leaderboard this month: Ravi and Ola.
+    await db.insert(pointsTransactions).values(['ravi', 'ola'].map((who, i) => ({
+      id: `tx-photo-${i}`, teacherId: `t-${who}`, kind: 'earned' as const, label: 'Grant', delta: 10 - i, balanceAfter: 0, date: `${thisMonth()}-01`, createdAt: NOW,
+    })));
+  });
+  afterAll(async () => {
+    await db.delete(users).where(sql`${users.id} in ('u-nora', 'u-ai', 'u-ola')`);
+    await db.update(users).set({ photoImageId: null }).where(eq(users.id, 'u-ravi'));
+    await resetTables(storedImages, pointsTransactions);
+  });
+
+  it('gives each colleague she could nominate their photo, by a link signed for her that loads it — and null for one with no photo', async () => {
+    const body = await options();
+    const photos = photosOf(body);
+    expect([photos['t-ravi'], photos['t-ai'], photos['t-nora'], photos['t-siti']]).toEqual(['photo-ravi', 'photo-ai', 'photo-nora', null]);
+    // A switched-off record is never listed, so neither is her photo.
+    expect('t-ola' in photos).toBe(false);
+    const ravi = body.colleagues.find((c: Listed) => c.teacherId === 't-ravi')!.photo!;
+    const r = await load(ravi.url, mei);
+    expect([r.status, Buffer.from(await r.arrayBuffer()).toString()]).toEqual([200, 'jpeg of ravi']);
+    // Signed for Mei: not a link anyone else can use.
+    expect((await load(ravi.url, siti)).status).toBe(403);
+  });
+
+  it('gives no photo for a colleague nobody can approve happiness points for — the others keep theirs', async () => {
+    await db.update(users).set({ activated: false }).where(eq(users.id, 'u-ada'));
+    try {
+      const body = await options();
+      expect(blockedOf(body)['t-nora']).toBe('noDecider');
+      expect(photosOf(body)['t-nora']).toBeNull();
+      expect(photosOf(body)['t-ravi']).toBe('photo-ravi');
+    } finally {
+      await db.update(users).set({ activated: true }).where(eq(users.id, 'u-ada'));
+    }
+  });
+
+  it('gives no photos at all while no active rule allows nominating a colleague — only nominating yourself', async () => {
+    await db.update(pointsEarningRules).set({ staffCanRequest: false, staffCanRequestSelf: true }).where(eq(pointsEarningRules.id, 'rule-love'));
+    await db.update(pointsEarningRules).set({ staffCanRequest: false }).where(eq(pointsEarningRules.id, 'rule-zhelp'));
+    const body = await options();
+    expect(body.rules.map((r: { id: string; forColleague: boolean }) => [r.id, r.forColleague])).toEqual([['rule-love', false]]);
+    expect(Object.values(photosOf(body)).every(p => p === null)).toBe(true);
+    expect(body.colleagues.length).toBeGreaterThan(0);
+  });
+
+  it('gives no photos to an admin viewing her staff app (View Staff App), though she herself gets them', async () => {
+    const seen = await optionsInWindow();
+    expect(seen.status).toBe(200);
+    expect(seen.body.colleagues.map(c => c.teacherId)).toContain('t-ravi');
+    expect(Object.values(photosOf(seen.body)).every(p => p === null)).toBe(true);
+    expect(photosOf(await options())['t-ravi']).toBe('photo-ravi');
+  });
+
+  it('stops a photo once the staff record is switched off: the links Nominate and the Leaderboard gave no longer load, and neither gives it again (BR-PTS-60, 347)', async () => {
+    const nominateLink = (await options()).colleagues.find((c: Listed) => c.teacherId === 't-ravi').photo.url as string;
+    const board = async () => (await mei.call('GET', '/api/teachers/t-mei/points/standings?period=current')).body as { rows: Listed[] };
+    const boardRow = (await board()).rows.find(r => r.teacherId === 't-ravi')!;
+    expect(boardRow.photo?.id).toBe('photo-ravi');
+    for (const url of [nominateLink, boardRow.photo!.url]) expect((await load(url, mei)).status).toBe(200);
+    await db.update(teachers).set({ isActive: false }).where(eq(teachers.id, 't-ravi'));
+    try {
+      for (const url of [nominateLink, boardRow.photo!.url]) expect((await load(url, mei)).status).toBe(404);
+      expect('t-ravi' in photosOf(await options())).toBe(false);
+      expect((await board()).rows.find(r => r.teacherId === 't-ravi')?.photo ?? null).toBeNull();
+      // Ola's record was switched off all along: the board never gives hers either.
+      expect((await board()).rows.find(r => r.teacherId === 't-ola')?.photo ?? null).toBeNull();
+    } finally {
+      await db.update(teachers).set({ isActive: true }).where(eq(teachers.id, 't-ravi'));
     }
   });
 });

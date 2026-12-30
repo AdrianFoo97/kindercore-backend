@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
   listRevisions, getRevision, createRevision, updateRevision, approveRevision, rejectRevision,
-  returnRevision, resubmitRevision, startTrial,
+  returnRevision, resubmitRevision, startTrial, submitDraft,
 } from '../controllers/sop-revisions.controller.js';
 import { authMiddleware, requireView } from '../middlewares/auth.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -25,3 +25,5 @@ sopRevisionsRouter.post('/sop-revisions/:id/trial', authMiddleware, requireView(
 sopRevisionsRouter.post('/sop-revisions/:id/return', authMiddleware, requireView('OPERATION_SOP_APPROVE'), asyncHandler(returnRevision));
 // The proposer's own changes after a send-back — the handler only lets the person who sent it resubmit.
 sopRevisionsRouter.post('/sop-revisions/:id/resubmit', authMiddleware, asyncHandler(resubmitRevision));
+// Sending my own resumed draft for review — the handler only lets its author send it, and only while it's a draft.
+sopRevisionsRouter.post('/sop-revisions/:id/submit', authMiddleware, asyncHandler(submitDraft));

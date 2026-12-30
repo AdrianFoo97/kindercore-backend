@@ -20,18 +20,32 @@ const GRANT_SLOTS = 4;
 const DEDUCTION_CHANCE = 1 / 6;
 /** Said on the grant that keeps a ledger from going below zero once earlier dummy points are taken away. It is a grant
  *  (earned), so it counts on the Leaderboard like the rest of the dummy points. */
-export const OPENING_LABEL = 'Opening points';
+export const OPENING_LABEL = 'Opening happiness points';
 /** The most redemptions made, one each for the people with the most points; their states take turns. */
 const REDEMPTIONS = 4;
 const REDEMPTION_STATES = ['redeemed', 'pending', 'delivered', 'cancelled'] as const;
+/** A receipt reward's turns instead (ADR 0073 §12): its receipt sent, approved to pay, paid, declined. */
+const RECEIPT_STATES = ['sent', 'approved', 'paid', 'declined'] as const;
+export type DummyReceiptState = typeof RECEIPT_STATES[number];
+/** What a receipt state leaves the redemption in, as the real ask, approve and decline do. */
+const STATUS_OF_RECEIPT = { sent: 'use_requested', approved: 'used', paid: 'used', declined: 'delivered' } as const;
 /** Said on a dummy cancelled redemption — its reason and who cancelled it. */
 export const DUMMY_CANCEL_REASON = 'Dummy data — cancelled to show how it looks.';
 export const DUMMY_BY_NAME = 'Dummy data';
 
 export interface DummyRule { id: string | null; label: string; amount: number }
-export interface DummyReward { id: string; label: string; icon: string; cost: number; rmValue: string | null }
+export interface DummyReward {
+  id: string; label: string; icon: string; cost: number; rmValue: string | null;
+  /** Its switches (ADR 0073), copied onto the redemption; left out, a plain reward (HR's OK on, the rest off). */
+  needsUseApproval?: boolean; readyAtOnce?: boolean; needsReceipt?: boolean; useWithinDays?: number | null;
+}
 export interface DummyGrant { teacherId: string; ruleId: string | null; label: string; delta: number; date: string; kind: 'earned' | 'deducted' }
-export interface DummyRedemption { teacherId: string; reward: DummyReward; date: string; status: typeof REDEMPTION_STATES[number] }
+export interface DummyRedemption {
+  teacherId: string; reward: DummyReward; date: string;
+  status: typeof REDEMPTION_STATES[number] | typeof STATUS_OF_RECEIPT[DummyReceiptState];
+  /** A receipt reward's only: where its receipt is. */
+  receipt: DummyReceiptState | null;
+}
 export interface DummyPlan { grants: DummyGrant[]; redemptions: DummyRedemption[] }
 
 /** A small seeded random number generator (mulberry32), so a test can pin a run. */
@@ -112,12 +126,56 @@ export function planDummyPoints(p: {
     if (redemptions.length >= REDEMPTIONS) break;
     const reward = cheapestFirst.find(r => r.cost <= balance.get(teacherId)!);
     if (!reward) continue;
-    const status = REDEMPTION_STATES[redemptions.length % REDEMPTION_STATES.length];
-    redemptions.push({ teacherId, reward, date: p.today, status });
+    redemptions.push({ teacherId, reward, date: p.today, ...dummyStateOf(reward, redemptions.length) });
+    const { status } = redemptions[redemptions.length - 1];
     // A cancelled one's cost came back (a refund row right after it).
     if (status !== 'cancelled') balance.set(teacherId, balance.get(teacherId)! - reward.cost);
   }
   return { grants, redemptions };
+}
+
+/**
+ * The `turn`th redemption's state, valid for its reward's switches (ADR 0073 §12): a receipt reward takes the receipt's
+ * turns; a ready-at-once one is delivered (never waits for HR); any other takes the usual four.
+ */
+export function dummyStateOf(reward: DummyReward, turn: number): Pick<DummyRedemption, 'status' | 'receipt'> {
+  if (reward.needsReceipt) {
+    const receipt = RECEIPT_STATES[turn % RECEIPT_STATES.length];
+    return { status: STATUS_OF_RECEIPT[receipt], receipt };
+  }
+  if (reward.readyAtOnce) return { status: 'delivered', receipt: null };
+  return { status: REDEMPTION_STATES[turn % REDEMPTION_STATES.length], receipt: null };
+}
+
+/** What a dummy receipt says was spent: four fifths of the reward's RM value (in sen), so always below it; at least 1 sen. */
+export const dummySpentSen = (rmSen: number): number => Math.max(1, Math.floor(rmSen * 0.8));
+
+export const DUMMY_RECEIPT_NAME = 'Dummy receipt.pdf';
+
+/**
+ * The placeholder every dummy receipt has (BR-PTS-337): a one-page PDF reading "Dummy receipt", built here — never a
+ * real receipt or a file from `test data/`. Its cross-reference table is worked out from the parts, so it opens anywhere.
+ */
+export function dummyReceiptPdf(): Buffer {
+  const text = 'BT /F1 24 Tf 72 720 Td (Dummy receipt) Tj ET';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((body, i) => {
+    const at = pdf.length;
+    pdf += `${i + 1} 0 obj\n${body}\nendobj\n`;
+    return at;
+  });
+  const xrefAt = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`
+    + offsets.map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')
+    + `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  return Buffer.from(pdf, 'latin1');
 }
 
 export interface DummyPointsCounts { people: number; grants: number; deductions: number; redemptions: number; openings: number }
@@ -126,6 +184,6 @@ const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** What Settings → Test says after a run. */
 export function dummyPointsMessage(r: DummyPointsCounts): string {
-  return `Dummy points for ${r.people} staff: ${count(r.grants, 'grant')}, ${count(r.deductions, 'deduction')}, ${count(r.redemptions, 'redemption')}.`
-    + (r.openings ? ` Opening points added for ${r.openings} staff, so no balance goes below zero.` : '');
+  return `Dummy happiness points for ${r.people} staff: ${count(r.grants, 'grant')}, ${count(r.deductions, 'deduction')}, ${count(r.redemptions, 'redemption')}.`
+    + (r.openings ? ` Opening happiness points added for ${r.openings} staff, so no balance goes below zero.` : '');
 }

@@ -1,10 +1,13 @@
 import { randomUUID } from 'crypto';
-import { eq } from 'drizzle-orm';
-import { pointsEarningRules, pointsTransactions } from '../db/schema.js';
+import { and, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { db } from '../db/client.js';
+import { pointsEarningRules, pointsTransactions, teachers, users } from '../db/schema.js';
 import { linkedCoreValues, valuesOrNone, type CoreValue } from './coreValues.logic.js';
 import { readCoreValues } from './coreValues.service.js';
-import { isAdjustment, kindForAdjustment } from './points.logic.js';
+import { EARNED_KIND, firstName, isAdjustment, kindForAdjustment, pointsChangeRefusal, type PointsActor } from './points.logic.js';
 import { computeBalance, lockTeacherLedger, refuse, requestIdUsed, sentBefore, todayISO, type Refusal, type SentBefore, type Tx } from './pointsLedger.service.js';
+import { monthDays, receiveLimitMessage, receiveLimitProblem } from './pointsRequests.logic.js';
+import { isCurrentStaff, malaysiaDate } from './staffAccess.service.js';
 
 // Writing a grant or a deduction (ADR 0044). The one place that does, so a grant made any other way follows the same rules.
 
@@ -34,6 +37,9 @@ export type FromRequest = { suggestedBy: { userId: string; name: string } } | { 
  * rule's own as it is now; when the points asked for aren't the rule's, or it was deleted, nothing is written, so nobody
  * grants an amount they didn't see (BR-PTS-161). A rule only switched off meanwhile still grants.
  *
+ * A rule with a received limit (ADR 0071) is refused once the person has been given it that many times this Malaysian
+ * month, however it happened: counted here, under their ledger lock, so two grants at once can't both take the last place.
+ *
  * Call it before any plain read in the transaction: the first one fixes what the transaction sees, and that must be after
  * the ledger lock, or the balance and the rule could be out of date.
  */
@@ -49,7 +55,17 @@ export async function writeGrant(
   if (request && !rule?.active) return refuse(409, 'This earning rule is switched off or was deleted.', { code: 'RULE_OFF' });
   if (rule === undefined) return refuse(409, 'This earning rule was deleted.', { code: 'RULE_GONE' });
   if (rule && rule.amount !== amount) {
-    return refuse(409, `The points changed to ${rule.amount.toLocaleString('en-MY')}. Check before you grant.`, { code: 'RULE_CHANGED', rule });
+    return refuse(409, `The happiness points changed to ${rule.amount.toLocaleString('en-MY')}. Check before you grant.`, { code: 'RULE_CHANGED', rule });
+  }
+  const date = todayISO();
+  if (rule?.receiveLimit != null) {
+    const month = date.slice(0, 7);
+    const [counted] = await receivedCounts(tx, { teacherIds: [teacherId], ruleIds: [ruleId!], month });
+    const full = receiveLimitProblem(rule.receiveLimit, counted?.count ?? 0);
+    if (full) {
+      const words = receiveLimitMessage(await firstNameOf(tx, teacherId), rule.label, full.limit, full.count, month, request ? 'approve' : 'grant');
+      return refuse(409, words, { code: 'RECEIVE_LIMIT', ...full, month });
+    }
   }
   const { current } = await computeBalance(teacherId, tx);
   if (current + amount < 0) return refuse(400, 'Adjustment would make the balance negative');
@@ -57,7 +73,7 @@ export async function writeGrant(
   const granted: Granted = { id: requestId ?? randomUUID(), amount, label: rule?.label ?? label, coreValues: rule?.coreValues ?? [] };
   await tx.insert(pointsTransactions).values({
     id: granted.id, teacherId, kind: kindForAdjustment(amount), label: granted.label, delta: amount, balanceAfter: current + amount,
-    date: todayISO(), ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
+    date, ruleId, redemptionId: null, note, coreValues: valuesOrNone(granted.coreValues),
     createdBy: by.email, createdByUserId: by.id, createdByName: by.name,
     suggestedByUserId: suggester?.userId ?? null, suggestedByName: suggester?.name ?? null, selfRequested: !!request && 'self' in request,
     createdAt: now,
@@ -86,9 +102,71 @@ function grantSentBefore(before: NonNullable<SentBefore>, sent: { teacherId: str
 async function ruleNow(tx: Tx, id: string) {
   const [rule] = await tx.select({
     amount: pointsEarningRules.amount, label: pointsEarningRules.label, coreValueIds: pointsEarningRules.coreValueIds,
-    active: pointsEarningRules.active,
+    active: pointsEarningRules.active, receiveLimit: pointsEarningRules.receiveLimit,
   }).from(pointsEarningRules).where(eq(pointsEarningRules.id, id));
   if (!rule) return undefined;
   const { coreValueIds, ...rest } = rule;
   return { ...rest, coreValues: linkedCoreValues(await readCoreValues(tx), coreValueIds) };
+}
+
+/**
+ * How many times each of these people has been given each of these rules in a Malaysian month ('YYYY-MM'): their earned
+ * grants under it dated that month (ADR 0071). Only pairs with at least one. Range-scans PointsTransaction_rule_idx.
+ */
+export async function receivedCounts(
+  exec: Pick<typeof db, 'select'>, { teacherIds, ruleIds, month }: { teacherIds?: string[]; ruleIds: string[]; month: string },
+): Promise<{ teacherId: string; ruleId: string; count: number }[]> {
+  if (!ruleIds.length || teacherIds?.length === 0) return [];
+  const t = pointsTransactions;
+  const [first, last] = monthDays(month);
+  const rows = await exec.select({ teacherId: t.teacherId, ruleId: t.ruleId, count: sql`COUNT(*)` }).from(t).where(and(
+    inArray(t.ruleId, ruleIds), eq(t.kind, EARNED_KIND), gte(t.date, first), lte(t.date, last),
+    teacherIds ? inArray(t.teacherId, teacherIds) : undefined,
+  )).groupBy(t.teacherId, t.ruleId);
+  return rows.map(r => ({ teacherId: r.teacherId, ruleId: r.ruleId!, count: Number(r.count) }));
+}
+
+/**
+ * For whoever may grant this person points (ADR 0071; BR-PTS-294): each active rule with a received limit, its limit and how
+ * many times they've been given it this Malaysian month (0 when none). Rules without a limit aren't listed.
+ */
+export async function receivedThisMonth(teacherId: string, now = new Date()): Promise<{ ruleId: string; count: number; limit: number }[]> {
+  const limited = await db.select({ id: pointsEarningRules.id, limit: pointsEarningRules.receiveLimit })
+    .from(pointsEarningRules).where(and(eq(pointsEarningRules.active, true), isNotNull(pointsEarningRules.receiveLimit)));
+  const counts = await receivedCounts(db, { teacherIds: [teacherId], ruleIds: limited.map(r => r.id), month: malaysiaDate(now).slice(0, 7) });
+  const countOf = new Map(counts.map(c => [c.ruleId, c.count]));
+  return limited.map(r => ({ ruleId: r.id, count: countOf.get(r.id) ?? 0, limit: r.limit! }));
+}
+
+/**
+ * One rule's received limit and how many times each person `actor` may grant points to has been given it this Malaysian
+ * month — one grouped count, for the Grant points pop-up (ADR 0071). Only people with at least one are listed, and never
+ * anyone outside the actor's line (pointsChangeRefusal). No limit, or the rule switched off: limit null and no counts.
+ * Null: no such rule.
+ */
+export async function receivedOfRule(
+  actor: PointsActor, ruleId: string, now = new Date(),
+): Promise<{ limit: number | null; counts: { teacherId: string; count: number }[] } | null> {
+  const [rule] = await db.select({ active: pointsEarningRules.active, limit: pointsEarningRules.receiveLimit })
+    .from(pointsEarningRules).where(eq(pointsEarningRules.id, ruleId));
+  if (!rule) return null;
+  // A rule switched off meanwhile still grants, and writeGrant still holds it to its limit, so report the limit either way.
+  if (rule.limit == null) return { limit: null, counts: [] };
+  const counts = await receivedCounts(db, { ruleIds: [ruleId], month: malaysiaDate(now).slice(0, 7) });
+  if (!counts.length) return { limit: rule.limit, counts: [] };
+  const people = await db.select({
+    id: teachers.id, name: teachers.name, isActive: teachers.isActive, resignedAt: teachers.resignedAt, reportsTo: teachers.reportsToTeacherId,
+  }).from(teachers).where(inArray(teachers.id, counts.map(c => c.teacherId)));
+  const mayGrant = new Set(people.filter(p => pointsChangeRefusal(actor, {
+    teacherId: p.id, name: p.name, current: isCurrentStaff(p, now), hasManager: !!p.reportsTo,
+  }) === null).map(p => p.id));
+  return { limit: rule.limit, counts: counts.filter(c => mayGrant.has(c.teacherId)).map(({ teacherId, count }) => ({ teacherId, count })) };
+}
+
+/** The person's first name as colleagues see it (their display name, else their name), for a limit message. Their row is locked. */
+async function firstNameOf(tx: Tx, teacherId: string): Promise<string> {
+  const [t] = await tx.select({ name: teachers.name, displayName: users.displayName })
+    .from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.id, teacherId));
+  if (!t) throw new Error(`Staff record ${teacherId} not found under its ledger lock`);
+  return firstName(t.displayName || t.name);
 }

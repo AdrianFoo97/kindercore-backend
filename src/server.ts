@@ -26,15 +26,14 @@ import { LEGACY_STAFF_TO_PLAN_SETTING, excludedByPositionSetting, onLeaderboardB
 import { DEFAULT_TASK_CATEGORIES } from './services/planner/taskCategories.logic.js';
 import { DEFAULT_LUNCH_MINUTES, LUNCH_SETTING } from './services/planner/rules.logic.js';
 import { lunchSplitsFor } from './services/planner/lunchParts.logic.js';
-import { STARTING_NOTICE_CATEGORIES, eventsCategoryColour } from './services/staffNoticeCategories.logic.js';
 import { STARTING_STAGES } from './services/schoolEventStages.logic.js';
 import { malaysiaDate } from './services/staffAccess.service.js';
 import { DUMMY_BY_NAME, DUMMY_CREATED_BY } from './services/pointsDummy.logic.js';
-import { nameKey } from './services/branches.logic.js';
 import { EVENT_REMINDERS_EVERY_MS, runEventReminders } from './services/schoolEventReminders.service.js';
 import { purgePersonalTasks } from './services/personalTasks.service.js';
 import { closeLeaversRequests, purgeEndedRequests } from './services/pointsRequestsJob.service.js';
 import { endRequestFiles } from './services/pointsRequestFilesJob.service.js';
+import { endRewardReceipts } from './services/rewardReceiptsJob.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -760,6 +759,8 @@ async function runMigrations() {
       \`coreValueIds\` JSON NULL,
       \`staffCanRequestSelf\` TINYINT(1) NOT NULL DEFAULT 0,
       \`selfRequestLimit\` INT NULL DEFAULT 1,
+      \`receiveLimit\` INT NULL,
+      \`evidenceRequired\` TINYINT(1) NOT NULL DEFAULT 0,
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
@@ -775,6 +776,9 @@ async function runMigrations() {
       \`stock\` ENUM('in','limited','out') NOT NULL DEFAULT 'in',
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
       \`useWithinDays\` INT NULL,
+      \`needsUseApproval\` TINYINT(1) NOT NULL DEFAULT 1,
+      \`readyAtOnce\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`needsReceipt\` TINYINT(1) NOT NULL DEFAULT 0,
       \`active\` TINYINT(1) NOT NULL DEFAULT 1,
       \`createdAt\` DATETIME(3) NOT NULL,
       \`updatedAt\` DATETIME(3) NOT NULL,
@@ -851,11 +855,68 @@ async function runMigrations() {
       \`usedAt\` DATETIME(3) NULL,
       \`usedByName\` VARCHAR(191) NULL,
       \`usedByUserId\` VARCHAR(36) NULL,
+      \`needsUseApproval\` TINYINT(1) NOT NULL DEFAULT 1,
+      \`readyAtOnce\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`needsReceipt\` TINYINT(1) NOT NULL DEFAULT 0,
       PRIMARY KEY (\`id\`),
       INDEX \`idx_rr_teacher\` (\`teacherId\`),
       INDEX \`RewardRedemption_status_idx\` (\`status\`, \`redeemedDate\`),
       INDEX \`RewardRedemption_reward_idx\` (\`rewardId\`, \`status\`, \`redeemedDate\`)
     )`,
+    // Receipt rewards (ADR 0073): each receipt sent to use one, its files, and the append-only paid / not paid record.
+    `CREATE TABLE IF NOT EXISTS \`RewardReceipt\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`redemptionId\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`status\` ENUM('SUBMITTED','APPROVED','DECLINED') NOT NULL,
+      \`spentSen\` INT NOT NULL,
+      \`receiptDate\` DATE NOT NULL,
+      \`payableSen\` INT NULL,
+      \`note\` VARCHAR(500) NULL,
+      \`declineReason\` VARCHAR(500) NULL,
+      \`decidedAt\` DATETIME(3) NULL,
+      \`decidedByUserId\` VARCHAR(36) NULL,
+      \`decidedByName\` VARCHAR(191) NULL,
+      \`paidOn\` DATE NULL,
+      \`paidReference\` VARCHAR(60) NULL,
+      \`paidAt\` DATETIME(3) NULL,
+      \`paidByUserId\` VARCHAR(36) NULL,
+      \`paidByName\` VARCHAR(191) NULL,
+      \`submittedAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`RewardReceipt_redemption_idx\` (\`redemptionId\`, \`submittedAt\`),
+      INDEX \`RewardReceipt_status_idx\` (\`status\`, \`decidedAt\`),
+      INDEX \`RewardReceipt_paidOn_idx\` (\`paidOn\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`RewardReceiptFile\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`fileName\` VARCHAR(64) NOT NULL,
+      \`receiptId\` VARCHAR(36) NOT NULL,
+      \`kind\` ENUM('image','pdf') NOT NULL,
+      \`mime\` VARCHAR(100) NOT NULL,
+      \`size\` INT NOT NULL,
+      \`name\` VARCHAR(120) NOT NULL,
+      \`position\` INT NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`RewardReceiptFile_receipt_idx\` (\`receiptId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`RewardPayment\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`redemptionId\` VARCHAR(36) NOT NULL,
+      \`receiptId\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`kind\` ENUM('PAID','NOT_PAID') NOT NULL,
+      \`amountSen\` INT NOT NULL,
+      \`paidOn\` DATE NOT NULL,
+      \`reference\` VARCHAR(60) NULL,
+      \`reason\` VARCHAR(500) NULL,
+      \`byUserId\` VARCHAR(36) NOT NULL,
+      \`byName\` VARCHAR(191) NULL,
+      \`at\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`RewardPayment_receipt_idx\` (\`receiptId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Free-text bug reports — any signed-in user can submit one (currently
     // only exposed from the teacher mobile app's Settings page), an admin
     // triages them from Tools > Bug Reports.
@@ -1015,6 +1076,16 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       KEY \`AppraisalCriterion_section_idx\` (\`sectionId\`)
     )`,
+    // Which positions may see a guide category (ADR 0076): no rows = closed to staff until HR picks.
+    `CREATE TABLE IF NOT EXISTS \`SopCategoryPosition\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`categoryId\` VARCHAR(36) NOT NULL,
+      \`positionId\` VARCHAR(10) NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE KEY \`SopCategoryPosition_category_position_key\` (\`categoryId\`, \`positionId\`),
+      INDEX \`SopCategoryPosition_positionId_idx\` (\`positionId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // A person's favourite How-To Guides (Guides page opens on Favourites).
     `CREATE TABLE IF NOT EXISTS \`SopFavorite\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -1240,6 +1311,7 @@ async function runMigrations() {
       \`pinned\` TINYINT(1) NOT NULL DEFAULT 0,
       \`asksConfirm\` TINYINT(1) NOT NULL DEFAULT 0,
       \`showUntil\` DATE NULL,
+      \`effectiveFrom\` DATE NULL,
       \`version\` INT NOT NULL DEFAULT 1,
       \`createdByUserId\` VARCHAR(36) NOT NULL,
       \`createdAt\` DATETIME(3) NOT NULL,
@@ -1442,6 +1514,19 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`PersonalTask_teacher_idx\` (\`teacherId\`, \`dayOfWeek\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // Shadowing (operations-planner.md §14, ADR 0079): who sees whose published lessons on their Timetable. One row per
+    // pair, no dates, no foreign keys (staff rows are never deleted; ids are checked on write).
+    `CREATE TABLE IF NOT EXISTS \`StaffShadow\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`teacherId\` VARCHAR(36) NOT NULL,
+      \`shadowedTeacherId\` VARCHAR(36) NOT NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      \`createdByUserId\` VARCHAR(36) NULL,
+      \`createdByName\` VARCHAR(191) NULL,
+      PRIMARY KEY (\`id\`),
+      UNIQUE INDEX \`StaffShadow_pair_key\` (\`teacherId\`, \`shadowedTeacherId\`),
+      INDEX \`StaffShadow_shadowed_idx\` (\`shadowedTeacherId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     // Medical claims (medical-claims.md, ADR 0059): claims in whole sen, their receipts, a person's own limit, and the
     // append-only history (no foreign key to the claim, so it outlives a deleted one).
     `CREATE TABLE IF NOT EXISTS \`MedicalClaim\` (
@@ -1580,6 +1665,10 @@ async function runMigrations() {
     `ALTER TABLE \`User\` ADD COLUMN \`photoImageId\` VARCHAR(36) NULL AFTER \`authRoleId\``,
     // User — the name the app shows them by (null = their full name).
     `ALTER TABLE \`User\` ADD COLUMN \`displayName\` VARCHAR(60) NULL AFTER \`photoImageId\``,
+    // User — their favourite icon on their Home card (ADR 0078; null = never chosen). After displayName, so it comes later.
+    `ALTER TABLE \`User\` ADD COLUMN \`profileIcon\` VARCHAR(40) NULL AFTER \`displayName\``,
+    // School news by posting time (ADR 0075): the board, Past notices and the badge each read a postedAt range.
+    `ALTER TABLE \`SchoolNews\` ADD INDEX \`SchoolNews_postedAt_idx\` (\`postedAt\`)`,
     // SopStep — an optional photo per How-To Guide step (StoredImage id).
     `ALTER TABLE \`SopStep\` ADD COLUMN \`imageId\` VARCHAR(36) NULL AFTER \`linkedTemplateId\``,
     // SopTemplate — the AI-drawn poster, the guide version it was drawn from, and a new one awaiting review.
@@ -1820,6 +1909,8 @@ async function runMigrations() {
     // Staff may ask for a rule for themselves, with its own limit (ADR 0055): off, and 1, for every rule at first.
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`staffCanRequestSelf\` TINYINT(1) NOT NULL DEFAULT 0`,
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`selfRequestLimit\` INT NULL DEFAULT 1`,
+    // The most times one person may be given a rule in a Malaysian month; null = no limit, for every rule at first (ADR 0071).
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`receiveLimit\` INT NULL`,
     // What a grant keeps of its rule's core values, and who wrote it by account id (ADR 0044).
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`createdByUserId\` VARCHAR(36) NULL AFTER \`createdByName\``,
     `ALTER TABLE \`PointsTransaction\` ADD COLUMN \`coreValues\` JSON NULL AFTER \`createdByUserId\``,
@@ -1852,6 +1943,24 @@ async function runMigrations() {
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedAt\` DATETIME(3) NULL`,
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedByName\` VARCHAR(191) NULL`,
     `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`usedByUserId\` VARCHAR(36) NULL`,
+    // A reward's three switches, copied onto each redemption (ADR 0073). HR's OK starts on for every reward and every
+    // redemption already made, so nothing behaves differently until HR switches it off.
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`needsUseApproval\` TINYINT(1) NOT NULL DEFAULT 1`,
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`readyAtOnce\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`needsReceipt\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`needsUseApproval\` TINYINT(1) NOT NULL DEFAULT 1`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`readyAtOnce\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`RewardRedemption\` ADD COLUMN \`needsReceipt\` TINYINT(1) NOT NULL DEFAULT 0`,
+    // Guide categories open to every position, now and later (ADR 0076): off at first, so closed until HR picks.
+    `ALTER TABLE \`SopCategory\` ADD COLUMN \`allPositions\` TINYINT(1) NOT NULL DEFAULT 0`,
+    // The receiver reads a nomination's words only when it was sent after the form said so (ADR 0080): none of the
+    // existing ones was. The moments list finds a grant's request by its id.
+    `ALTER TABLE \`PointsRequest\` ADD COLUMN \`receiverSeesNote\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`PointsRequest\` ADD INDEX \`PointsRequest_transaction_idx\` (\`transactionId\`)`,
+    // An activity may require evidence on a nomination (ADR 0081): every existing one Optional (BR-PTS-363).
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`evidenceRequired\` TINYINT(1) NOT NULL DEFAULT 0`,
+    // A notice's optional Effective from date (BR-NB-143): the day what it announces takes effect — none on older notices.
+    `ALTER TABLE \`StaffNotice\` ADD COLUMN \`effectiveFrom\` DATE NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -2206,75 +2315,11 @@ async function runMigrations() {
       if (named) console.log(`[migrate] ${named} points history row(s) given who wrote them, by name`);
     }
 
-    // Notice categories (BR-NB-53; ADR 0020). Once — when the list is empty — the starting list is made and every
-    // notice goes into General, in one transaction (a restart never brings back one the school deleted). Then, on
-    // every start: a missing built-in is put back (the app can't delete them), a notice with no / an unknown / the
-    // New students category goes to the default, and the column becomes required.
+    // Notice kinds are fixed in code now (ADR 0075): StaffNoticeCategory is left unused for one release (dropped in the
+    // next), and StaffNotice.categoryId is no longer written, so it becomes NULL-able. Runs safely on every start.
     {
-      const insertCategory = (c: (typeof STARTING_NOTICE_CATEGORIES)[number], i: number, now: Date) => conn.execute(
-        'INSERT INTO `StaffNoticeCategory` (`id`, `name`, `icon`, `color`, `builtIn`, `newNoticesAskConfirm`, `newNoticesNoEnd`, `sortOrder`, `createdAt`, `updatedAt`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [randomUUID(), c.name, c.icon, c.color, c.builtIn, c.newNoticesAskConfirm ? 1 : 0, c.newNoticesNoEnd ? 1 : 0, i, now, now],
-      );
-      const [[countRow]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `StaffNoticeCategory`');
-      if (Number(countRow?.n ?? 0) === 0) {
-        await conn.beginTransaction();
-        try {
-          const now = new Date();
-          for (const [i, c] of STARTING_NOTICE_CATEGORIES.entries()) await insertCategory(c, i, now);
-          await conn.execute("UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL");
-          await conn.commit();
-          console.log(`[migrate] Notice categories created: ${STARTING_NOTICE_CATEGORIES.map(c => c.name).join(', ')}`);
-        } catch (e) {
-          await conn.rollback();
-          throw e;
-        }
-      }
-      for (const builtIn of ['DEFAULT', 'SCHOOL_NEWS'] as const) {
-        const [[has]] = await conn.execute<any[]>('SELECT COUNT(*) AS n FROM `StaffNoticeCategory` WHERE `builtIn` = ?', [builtIn]);
-        if (Number(has?.n ?? 0) > 0) continue;
-        const [[last]] = await conn.execute<any[]>('SELECT COALESCE(MAX(`sortOrder`), -1) + 1 AS n FROM `StaffNoticeCategory`');
-        await insertCategory(STARTING_NOTICE_CATEGORIES.find(c => c.builtIn === builtIn)!, Number(last?.n ?? 0), new Date());
-        console.log(`[migrate] Notice category ${builtIn} was missing — put back`);
-      }
-      // Events becomes built in (BR-NB-62; ADR 0022) — once, while no category has the marker: the school's own
-      // "Events" (case and spaces don't count) gets it and keeps its look and notices; otherwise one is made. After
-      // this, the app can't delete it, so the step never runs again — a category named Events added later is ordinary.
-      const [[hasEvents]] = await conn.execute<any[]>("SELECT COUNT(*) AS n FROM `StaffNoticeCategory` WHERE `builtIn` = 'EVENTS'");
-      if (Number(hasEvents?.n ?? 0) === 0) {
-        await conn.beginTransaction();
-        try {
-          const [list] = await conn.execute<any[]>('SELECT `id`, `name`, `color`, `builtIn`, `sortOrder` FROM `StaffNoticeCategory` FOR UPDATE');
-          const named = list.find(r => !r.builtIn && nameKey(r.name) === nameKey('Events'));
-          // Checked again on the locked list: another process may have done it meanwhile.
-          if (list.some(r => r.builtIn === 'EVENTS')) {
-            // nothing to do
-          } else if (named) {
-            await conn.execute("UPDATE `StaffNoticeCategory` SET `builtIn` = 'EVENTS', `updatedAt` = ? WHERE `id` = ?", [new Date(), named.id]);
-            console.log(`[migrate] Notice category "${named.name}" is now the built-in Events`);
-          } else {
-            const start = STARTING_NOTICE_CATEGORIES.find(c => c.builtIn === 'EVENTS')!;
-            const next = list.reduce((m, r) => Math.max(m, Number(r.sortOrder) + 1), 0);
-            // A built-in renamed "Events" keeps the name — the new one takes the first free of Events, School events,
-            // School events 2… so no two share a name (BR-NB-45).
-            const taken = new Set(list.map(r => nameKey(String(r.name))));
-            const names = [start.name, 'School events', ...Array.from({ length: list.length }, (_, i) => `School events ${i + 2}`)];
-            const name = names.find(n => !taken.has(nameKey(n)))!;
-            await insertCategory({ ...start, name, color: eventsCategoryColour(list.map(r => String(r.color))) }, next, new Date());
-            console.log(`[migrate] Notice category "${name}" made (built in for school events)`);
-          }
-          await conn.commit();
-        } catch (e) {
-          await conn.rollback();
-          throw e;
-        }
-      }
-      // Only New students can't hold a notice — a notice in Events or the default stays where it is.
-      const [repaired] = await conn.execute<any>(
-        "UPDATE `StaffNotice` SET `categoryId` = (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` = 'DEFAULT') WHERE `categoryId` IS NULL OR `categoryId` NOT IN (SELECT `id` FROM `StaffNoticeCategory` WHERE `builtIn` IS NULL OR `builtIn` <> 'SCHOOL_NEWS')",
-      );
-      if (repaired?.affectedRows) console.log(`[migrate] ${repaired.affectedRows} notice(s) had no usable category — given the default`);
       const [noticeCols] = await conn.execute<any[]>("SELECT `IS_NULLABLE` AS nullable FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'StaffNotice' AND COLUMN_NAME = 'categoryId'");
-      if (noticeCols[0]?.nullable === 'YES') await conn.execute('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
+      if (noticeCols[0]?.nullable === 'NO') await conn.execute('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL');
     }
 
     // Event statuses simplified (school-events.md §15.1; ADR 0025): Planning → Confirmed → Completed, or Cancelled — no
@@ -3719,6 +3764,19 @@ function startPointsRequestsCleanup() {
   setInterval(tick, PERSONAL_TASK_CLEANUP_EVERY_MS).unref();
 }
 
+/** Reward receipts end by state every hour (ADR 0073): declined ones 30 days on, paid ones 7 years on, and orphan files. */
+function startRewardReceiptsCleanup() {
+  const tick = () => endRewardReceipts()
+    .then(n => {
+      if (n.declined || n.cancelled || n.paid || n.orphans) {
+        console.log(`[reward-receipts] Deleted ${n.declined} declined, ${n.cancelled} cancelled, ${n.paid} paid; swept ${n.orphans}`);
+      }
+    })
+    .catch(e => console.warn('[reward-receipts] Clean-up failed:', e?.message ?? e));
+  void tick();
+  setInterval(tick, PERSONAL_TASK_CLEANUP_EVERY_MS).unref();
+}
+
 /** How often leavers' personal tasks are cleared — hourly, so none outlives the leaving day by more than an hour. */
 const PERSONAL_TASK_CLEANUP_EVERY_MS = 60 * 60 * 1000;
 
@@ -3818,6 +3876,7 @@ ready
     startEventReminders();
     startPersonalTaskCleanup();
     startPointsRequestsCleanup();
+    startRewardReceiptsCleanup();
   })
   .catch(err => {
     console.error('[migrate] Failed to run migrations:', err.message);

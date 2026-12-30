@@ -33,7 +33,7 @@ describe('Uploads — no import loop', () => {
 
   it('gives the photo size limit its real value (5 MB) when the private upload code is loaded first', async () => {
     await import('../../services/privateUploads.service.js');
-    const { MAX_PROFILE_PHOTO_BYTES } = await import('../../services/profilePhoto.service.js');
-    expect(MAX_PROFILE_PHOTO_BYTES).toBe(5 * 1024 * 1024);
+    const { MAX_PHOTO_BYTES } = await import('../../services/storedImage.service.js');
+    expect(MAX_PHOTO_BYTES).toBe(5 * 1024 * 1024);
   }, 60_000);
 });

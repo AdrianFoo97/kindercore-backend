@@ -3,7 +3,8 @@
 // adding, which months are due — is worked out here by replaying them. Days are Malaysian 'YYYY-MM-DD', months 'YYYY-MM';
 // callers pass `today`. Money is whole sen. Pure, unit-tested.
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { dayBefore } from './staffAccess.service.js';
+
 /** A start can be booked this many months ahead, so a mistyped year is caught. */
 const MAX_START_MONTHS_AHEAD = 12;
 
@@ -108,8 +109,6 @@ export function monthName(month: string): string {
   const [y, m] = month.split('-').map(Number);
   return `${MONTH_NAMES[m - 1]} ${y}`;
 }
-
-const dayBefore = (day: string): string => new Date(Date.parse(day) - DAY_MS).toISOString().slice(0, 10);
 
 // ── How long someone waits ───────────────────────────────────────────────────
 

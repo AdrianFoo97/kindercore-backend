@@ -1,10 +1,12 @@
 # 0022. School events: their own table and statuses; staff see only what they were told; Events is the third built-in category; the seen table gains an event kind
 
-- **Status:** Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-1 to 32, AC-EV-1 to 26;
+- **Status:** Accepted, superseded in part by 0075 (2026-12-31: the Events category and Home's Coming up). Accepted 2026-12-01 (FB-20, `requirements/school-events.md` BR-EV-1 to 32, AC-EV-1 to 26;
   `staff-noticeboard.md` BR-NB-62). **Built** 2026-12-01 (`7671b80`, `f5edfbe`, `dbfbb65`), in production (see "As built"). Taken by the main session on the user's standing instruction
   ("do anything, no need to ask"), with every recommendation in the architect's plan. **Extends 0018** (seen table, unread
   again, version / 409) and **0020** (a third built-in marker). Access follows 0002. Reminders are decision 0023.
   **Superseded in part by 0025** (no `POSTPONED`, Postpone or "back on") and, once built, **0026** (who manages events).
+  **Superseding in part proposed: 0075** (2026-12-30, not built): Events becomes a fixed kind in code (no `EVENTS` row
+  or start-up step); Home's Coming up goes and the board pins the next 2 events; a switch turns that pin off.
 - **Recorded:** 2026-12-01
 
 ## Context

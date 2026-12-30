@@ -1,19 +1,14 @@
-import { malaysiaDate } from './staffAccess.service.js';
+import { MALAYSIA_OFFSET_MS, malaysiaDate, mondayOf } from './staffAccess.service.js';
 
 // The shopping list runs Monday → Sunday on the centre's own (Malaysian)
 // calendar. A week is named by its Monday, 'YYYY-MM-DD'.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const MALAYSIA_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAYS_IN_WEEK = 7;
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The Monday (Malaysian date) of the week containing `at`. */
-export function weekStartOf(at: Date): string {
-  const day = new Date(`${malaysiaDate(at)}T00:00:00Z`);
-  const sinceMonday = (day.getUTCDay() + 6) % DAYS_IN_WEEK; // Mon = 0 … Sun = 6
-  return new Date(day.getTime() - sinceMonday * DAY_MS).toISOString().slice(0, 10);
-}
+/** The Monday (Malaysian date) of the week containing `at` — staffAccess.service's mondayOf, the one week rule. */
+export const weekStartOf = (at: Date): string => mondayOf(malaysiaDate(at));
 
 /** The instants a week covers: from Monday 00:00 to the next Monday 00:00, Malaysia time. */
 export function weekRange(weekStart: string): { from: Date; to: Date } {

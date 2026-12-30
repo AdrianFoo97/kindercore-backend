@@ -2,7 +2,7 @@ import { and, eq, gte, lte, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { pointsTransactions, teachers, users } from '../db/schema.js';
 import { hasLeft, malaysiaDate } from './staffAccess.service.js';
-import { buildStandings, monthBefore, monthBounds, type BoardPerson, type Standings } from './pointsStandings.logic.js';
+import { buildStandings, lastMonthEnd, lastWeekEndInMonth, monthBefore, monthBounds, type BoardPerson, type Standings } from './pointsStandings.logic.js';
 import { EARNED_KIND } from './points.logic.js';
 
 /** This Malaysian month, or every point ever granted (BR-PTS-18, 52). */
@@ -11,12 +11,18 @@ export type BoardPeriod = 'current' | 'all';
 export interface StandingsResponse extends Standings {
   /** All time has no start; `end` is today. */
   period: { start: string | null; end: string; label: string; kind: BoardPeriod };
+  /**
+   * What movement and the biggest climber compare with (ADR 0082): this month since the end of last week ('week'), All
+   * time since the end of last month ('month'). `since` is the last day that board covers, null when there's none yet.
+   */
+  climbWindow: { kind: 'week' | 'month'; since: string | null };
 }
 
 /**
  * The Leaderboard for this Malaysian month or all time, as `viewerId` sees it (BR-PTS-18, 19, 22, 42 to 54). Points
- * are summed in SQL; only `earned` rows count (no deduction, refund or lapse). This month compares with last month's
- * own board; All time ranks today's board by every grant and compares with nothing (BR-PTS-52 to 54).
+ * are summed in SQL; only `earned` rows count (no deduction, refund or lapse). Movement and the biggest climber compare
+ * the same board with itself at an earlier day (ADR 0082): This month with the month up to last Sunday, All time with
+ * every grant up to last month's end. The team total compares this month with last month's own board (This month only).
  * `viewerIsSelf`: a manager or HR looking at someone's board never sees that person's drop (BR-PTS-45).
  */
 export async function standingsFor(
@@ -25,30 +31,50 @@ export async function standingsFor(
   const today = malaysiaDate(now);
   const month = today.slice(0, 7);
   if (kind === 'all') {
-    const [board, pts] = await Promise.all([boardPeople(now), earnedIn(null)]);
+    const monthEnd = lastMonthEnd(today);
+    const [board, pts, thenPts] = await Promise.all([
+      boardPeople(now), earnedBetween(null, null), earnedBetween(null, monthEnd),
+    ]);
+    const people = board.today();
+    // Nobody now on the board had points by last month's end: no earlier board to compare with.
+    const since = people.some(p => (thenPts.get(p.teacherId) ?? 0) > 0) ? monthEnd : null;
     return {
       period: { start: null, end: today, label: 'All time', kind },
-      ...buildStandings(board.today(), pts, null, new Map(), viewerId, viewerIsSelf),
+      climbWindow: { kind: 'month', since },
+      ...buildStandings(people, pts, {
+        baseline: since ? { people, pts: thenPts } : null, previousMonth: null, markNew: false,
+      }, viewerId, viewerIsSelf),
     };
   }
-  const before = monthBefore(month);
+  const before = monthBounds(monthBefore(month));
   const shown = monthBounds(month);
-  const [board, pts, prevPts] = await Promise.all([boardPeople(now), earnedIn(month), earnedIn(before)]);
+  const weekEnd = lastWeekEndInMonth(today);
+  const [board, pts, thenPts, prevPts] = await Promise.all([
+    boardPeople(now), earnedBetween(shown.start, shown.end), weekEnd ? earnedBetween(shown.start, weekEnd) : null,
+    earnedBetween(before.start, before.end),
+  ]);
+  const people = board.inMonth(month);
+  // Nobody now on the board had points by last week's end: no earlier board to compare with.
+  const since = weekEnd && thenPts && people.some(p => (thenPts.get(p.teacherId) ?? 0) > 0) ? weekEnd : null;
   const [y, m] = month.split('-').map(Number);
   const label = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-MY', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   return {
     period: { start: shown.start, end: shown.end, label, kind },
-    ...buildStandings(board.inMonth(month), pts, board.inMonth(before), prevPts, viewerId, viewerIsSelf),
+    climbWindow: { kind: 'week', since },
+    ...buildStandings(people, pts, {
+      baseline: since && thenPts ? { people, pts: thenPts } : null,
+      previousMonth: { people: board.inMonth(monthBefore(month)), pts: prevPts },
+      markNew: true,
+    }, viewerId, viewerIsSelf),
   };
 }
 
-/** Points granted per person — in one month, or ever (`null`) — one grouped query. */
-async function earnedIn(ym: string | null): Promise<Map<string, number>> {
-  const bounds = ym ? monthBounds(ym) : null;
-  const inMonth = bounds ? [gte(pointsTransactions.date, bounds.start), lte(pointsTransactions.date, bounds.end)] : [];
+/** Points granted per person dated from `start` to `end` ('YYYY-MM-DD', each null = no bound) — one grouped query. */
+async function earnedBetween(start: string | null, end: string | null): Promise<Map<string, number>> {
+  const bounds = [...(start ? [gte(pointsTransactions.date, start)] : []), ...(end ? [lte(pointsTransactions.date, end)] : [])];
   const rows = await db.select({ teacherId: pointsTransactions.teacherId, pts: sql<string>`SUM(${pointsTransactions.delta})` })
     .from(pointsTransactions)
-    .where(and(eq(pointsTransactions.kind, EARNED_KIND), ...inMonth))
+    .where(and(eq(pointsTransactions.kind, EARNED_KIND), ...bounds))
     .groupBy(pointsTransactions.teacherId);
   return new Map(rows.map(r => [r.teacherId, Number(r.pts)]));
 }

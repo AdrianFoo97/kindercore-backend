@@ -13,7 +13,6 @@ import {
 const FRONTEND = path.resolve('../kindercore-frontend/src');
 const FORM_RULES = path.join(FRONTEND, 'components/students/announceRules.ts');
 const TICK_BOX = path.join(FRONTEND, 'components/students/AnnounceToStaff.tsx');
-const SETTINGS_PAGE = path.join(FRONTEND, 'pages/settings/SchoolNewsSettingsPage.tsx');
 const NEWS_API = path.join(FRONTEND, 'api/schoolNews.ts');
 const NOTICE_DISPLAY = path.join(FRONTEND, 'pages/staffNotices/noticeDisplay.ts');
 const CONTROLLER = path.resolve('src/controllers/students.controller.ts');
@@ -23,7 +22,9 @@ const read = (file: string) => readFileSync(file, 'utf8');
 describe.skipIf(!existsSync(FORM_RULES))('Announce to staff — the forms and the server use the same rules', () => {
   it('counts a first day as old after the same number of days on the forms as on the server — and says that number', () => {
     expect(read(FORM_RULES).match(/const MAX_PAST_START_DAYS = (\d+);/)?.[1]).toBe(String(NEWS_MAX_PAST_START_DAYS));
-    for (const file of [TICK_BOX, SETTINGS_PAGE]) {
+    // Said by the tick box. (Settings → Students → School news said it too; that page merged into Settings → Staff notices,
+    // 2026-12-31, whose note no longer gives the number.)
+    for (const file of [TICK_BOX]) {
       const said = [...read(file).matchAll(/more than (\d+) days ago/g)].map(m => m[1]);
       expect(said.length, `${file} no longer says how many days`).toBeGreaterThan(0);
       expect([...new Set(said)], file).toEqual([String(NEWS_MAX_PAST_START_DAYS)]);

@@ -216,7 +216,7 @@ describe('HR — deductions (BR-PTS-35)', () => {
     expect(toMinus.body.message).toBe('A grant stays a grant. Remove it and make a deduction instead.');
     const toPlus = await edit('d1', { amount: 5 });
     expect(toPlus.statusCode).toBe(400);
-    expect(toPlus.body.message).toBe('A deduction stays a deduction. Remove it and grant points instead.');
+    expect(toPlus.body.message).toBe('A deduction stays a deduction. Remove it and grant happiness points instead.');
     expect(await rowsOf()).toEqual([
       { id: 'g1', kind: 'earned', delta: 50, label: 'g1' },
       { id: 'd1', kind: 'deducted', delta: -10, label: 'd1' },
@@ -319,7 +319,7 @@ describe('HR — no points for someone who has left (BR-PTS-50)', () => {
     for (const amount of [10, -10]) {
       const r = await grant(amount);
       expect(r.statusCode, String(amount)).toBe(403);
-      expect(r.body.message).toBe('Tina Teacher has left, so their points can’t change.');
+      expect(r.body.message).toBe('Tina Teacher has left, so their happiness points can’t change.');
     }
     expect(await db.select().from(pointsTransactions)).toHaveLength(1);
   });

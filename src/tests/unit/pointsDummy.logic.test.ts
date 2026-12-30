@@ -213,14 +213,14 @@ describe('Dummy points — opening points (BR-PTS-3)', () => {
 describe('Dummy points — what Settings → Test says', () => {
   it('counts each kind, one without an s and the rest with one', () => {
     expect(dummyPointsMessage({ people: 1, grants: 1, deductions: 1, redemptions: 1, openings: 0 })).toBe(
-      'Dummy points for 1 staff: 1 grant, 1 deduction, 1 redemption.');
+      'Dummy happiness points for 1 staff: 1 grant, 1 deduction, 1 redemption.');
     expect(dummyPointsMessage({ people: 12, grants: 30, deductions: 0, redemptions: 4, openings: 0 })).toBe(
-      'Dummy points for 12 staff: 30 grants, 0 deductions, 4 redemptions.');
+      'Dummy happiness points for 12 staff: 30 grants, 0 deductions, 4 redemptions.');
   });
 
   it('says how many people were given opening points, only when some were', () => {
     expect(dummyPointsMessage({ people: 3, grants: 2, deductions: 2, redemptions: 0, openings: 2 })).toBe(
-      'Dummy points for 3 staff: 2 grants, 2 deductions, 0 redemptions. Opening points added for 2 staff, so no balance goes below zero.');
-    expect(dummyPointsMessage({ people: 3, grants: 2, deductions: 2, redemptions: 0, openings: 1 })).toMatch(/Opening points added for 1 staff,/);
+      'Dummy happiness points for 3 staff: 2 grants, 2 deductions, 0 redemptions. Opening happiness points added for 2 staff, so no balance goes below zero.');
+    expect(dummyPointsMessage({ people: 3, grants: 2, deductions: 2, redemptions: 0, openings: 1 })).toMatch(/Opening happiness points added for 1 staff,/);
   });
 });

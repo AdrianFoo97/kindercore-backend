@@ -3,6 +3,7 @@ import { AiError } from '../services/ai/types.js';
 import { aiImageStatus } from '../services/ai/run.js';
 import { acceptPosterDraft, discardPosterDraft, drawPosterDraft, posterImage, PosterProblem } from '../services/guidePoster/index.js';
 import { idFromFileName } from '../services/storedImage.service.js';
+import { mayReadGuide } from '../services/guideAccess.service.js';
 
 // How-To Guide → AI poster. Drawing is on request only (Make poster with AI);
 // the saved poster is then just shown — see services/guidePoster.
@@ -39,6 +40,8 @@ export async function discardPoster(req: Request, res: Response): Promise<void> 
 /** The poster (or its draft) picture, for signed-in staff. An id never changes what it shows, so it caches for good. */
 export async function getPosterImage(req: Request, res: Response): Promise<void> {
   try {
+    // Hidden from the reader by its categories = not found (ADR 0076); their training still opens it.
+    if (!(await mayReadGuide(req.user!, req.params.id))) { res.status(404).json({ message: 'Poster not found' }); return; }
     const image = await posterImage(req.params.id, idFromFileName(req.params.imageId));
     if (!image) { res.status(404).json({ message: 'Poster not found' }); return; }
     res.setHeader('Content-Type', image.mimeType);

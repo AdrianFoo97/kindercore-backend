@@ -13,7 +13,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 //
 // December's points, and who has a photo:
 //   Ann 50 (photo) · Ben 40 (photo) · Cal 30 (none) · Lea 20 (photo; her last working day is 10 December) · Eve 20 (photo) — tied 4th with Lea, as in November
-//   Lou 5 (photo) — 6th, up one place from November: the one climber shown (off the list), and 1st on All time
+//   Lou 5 (photo) — 1 on 2 December and 4 on 14 December: 7th at the end of last week (Sunday 13th), 6th now — up one
+//     place this week, the one climber shown (off the list) (ADR 0082); and 1st on All time
 //   Zed 2 (photo) — 7th on This month, 6th on All time: never shown to anyone else
 //   Lee Lead (Team Lead, above Ann) and Ada (admin): off the board.
 
@@ -52,7 +53,8 @@ beforeAll(async () => {
   const grant = (who: string, date: string, delta: number) =>
     ({ id: `tx-${++n}`, teacherId: `t-${who}`, kind: 'earned' as const, label: 'Grant', delta, balanceAfter: 0, date, createdAt: NOW });
   await db.insert(pointsTransactions).values([
-    ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 20, lou: 5, zed: 2 }).map(([who, pts]) => grant(who, '2026-12-02', pts)),
+    ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 20, lou: 1, zed: 2 }).map(([who, pts]) => grant(who, '2026-12-02', pts)),
+    grant('lou', '2026-12-14', 4),
     ...Object.entries({ ann: 50, ben: 40, cal: 30, lea: 20, eve: 20, zed: 10, lou: 1 }).map(([who, pts]) => grant(who, '2026-11-02', pts)),
     grant('lou', '2026-10-02', 100),
   ]);

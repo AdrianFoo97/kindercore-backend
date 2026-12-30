@@ -9,7 +9,6 @@ import {
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer, type Reply } from './liveServer.js';
 import { BRANCH, DEPT, NB, NB_PASSWORD, nbRows, nbTeacherRow } from '../fixtures/staffNotices.js';
-import { NOTICE_CATEGORY as CAT, noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // School events on the server (school-events.md AC-EV-1 to 26; ADR 0022, 0023), over real HTTP through the real login:
 // who may manage them, Planning (nobody told), confirming, changes that tell staff and those that don't, a change of
@@ -82,7 +81,11 @@ const cancel = (id: string, reason: string | null, who: Who = 'pat') => call(who
 const remove = (id: string, who: Who = 'pat') => call(who, 'DELETE', `${API}/${id}`);
 const managerView = async (id: string, who: Who = 'pat') => (await call(who, 'GET', `${API}/${id}`)).body;
 const staffView = async (who: Who, id: string) => call(who, 'GET', `${API}/${id}`);
-const comingUp = async (who: Who) => (await call(who, 'GET', `${API}/coming-up`)).body;
+/** The board's Upcoming events — the 2 events it pins at the top (BR-NB-97; ADR 0075), in the place Home's Coming up was. */
+const comingUp = async (who: Who) => {
+  const board = (await call(who, 'GET', '/api/staff-notices')).body;
+  return { items: (Array.isArray(board) ? board : []).filter((i: any) => i.type === 'EVENT' && i.pinned) };
+};
 const history = async (id: string) => (await call('pat', 'GET', `${API}/${id}/history`)).body.events as { kind: string; byName: string | null; detail: any }[];
 const list = async (view: 'upcoming' | 'past' = 'upcoming') => (await call('pat', 'GET', `${API}?view=${view}`)).body.events as any[];
 /** Added by Pat and confirmed; the bells it sent are cleared, so a test sees only what comes after. */
@@ -131,7 +134,6 @@ beforeAll(async () => {
   await db.insert(authRoles).values(rows.authRoles);
   await db.insert(authRoleModules).values(rows.authRoleModules);
   await db.insert(authRoleViews).values(rows.authRoleViews);
-  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   server = await startLiveServer();
 }, 120_000);
 beforeEach(async () => {
@@ -167,7 +169,7 @@ describe('School events — who may manage them', () => {
     };
     for (const who of ['anna', 'hana', 'lead'] as const) await expectStatus(who, [...planRoutes, ...trackRoutes], 403);
     for (const who of ['sam', 'oli'] as const) await expectStatus(who, planRoutes, 403);
-    await expectStatus('nobody', [...planRoutes, ...trackRoutes, ['GET', `${API}/coming-up`], ['GET', `${API}/${id}`], ['POST', `${API}/${id}/seen`, { version: 1 }]], 401);
+    await expectStatus('nobody', [...planRoutes, ...trackRoutes, ['GET', `${API}/${id}`], ['POST', `${API}/${id}/seen`, { version: 1 }]], 401);
     expect(wrong).toEqual([]);
     expect(await row(id)).toMatchObject({ status: 'PLANNING', version: 1 });
     expect(await row(shown)).toMatchObject({ status: 'CONFIRMED', notes: null });
@@ -245,7 +247,7 @@ describe('School events — confirming', () => {
     expect(toAnna).toMatchObject({ kind: 'SCHOOL_EVENT', body: null, link: `/teachers/t-anna/notices/events/${id}` });
     const r = await staffView('anna', id);
     expect(r.status).toBe(200);
-    expect(r.body).toMatchObject({ status: 'CONFIRMED', phase: 'UPCOMING', seen: false, firstDay: '2026-12-12', category: { id: CAT.events, name: 'Events', icon: 'faStar', color: '#ec4899' } });
+    expect(r.body).toMatchObject({ status: 'CONFIRMED', phase: 'UPCOMING', seen: false, firstDay: '2026-12-12', category: { id: 'EVENTS', name: 'Events', icon: 'faStar', color: '#ec4899' } });
     for (const who of ['ben', 'cus', 'hana', 'lead'] as const) expect((await staffView(who, id)).status, who).toBe(404);
     // A Supervisor outside the audience tracks events, so opens it as a manager — but not as staff.
     expect((await call('sam', 'GET', `${API}/${id}?view=staff`)).status).toBe(404);
@@ -680,8 +682,8 @@ describe('School events — the managers’ list', () => {
   });
 });
 
-describe('School events — Home’s Coming up', () => {
-  it('shows a staff member their nearest 3 Confirmed events — not Planning or Cancelled ones — and marks one that changed (AC-EV-19)', async () => {
+describe('School events — the board’s Upcoming events (in place of Home’s Coming up)', () => {
+  it('pins a staff member’s nearest 2 Confirmed events at the top of the board, soonest first — not Planning or Cancelled ones — and marks one that changed (AC-NB-101, 107; AC-EV-19)', async () => {
     const day = (d: number) => `2026-12-${String(d).padStart(2, '0')}`;
     for (const [title, d, startMinute] of [['3rd 9:00', 3, 540], ['3rd 14:00', 3, 840], ['9th', 9, null], ['20th', 20, null], ['30th', 30, null]] as const) {
       await confirmedEvent({ title, firstDay: day(d), lastDay: day(d), startMinute, endMinute: null });
@@ -689,14 +691,15 @@ describe('School events — Home’s Coming up', () => {
     await add({ title: 'Planning 2nd', firstDay: day(2), lastDay: day(2) });
     ok(await cancel(await confirmedEvent({ title: 'Cancelled 2nd', firstDay: day(2), lastDay: day(2) }), 'Rain'));
     const card = await comingUp('anna');
-    expect(card.eventsCategoryId).toBe(CAT.events);
-    expect(card.items.map((i: any) => i.title)).toEqual(['3rd 9:00', '3rd 14:00', '9th']);
-    expect(Object.keys(card.items[0]).sort()).toEqual(['changed', 'firstDay', 'id', 'lastDay', 'startMinute', 'title']);
-    expect(card.items.map((i: any) => i.changed)).toEqual([false, false, false]);
-    const ninth = card.items[2].id;
-    ok(await edit(ninth, { place: 'Field' }));
-    expect((await comingUp('anna')).items.map((i: any) => i.changed)).toEqual([false, false, true]);
-    expect(await comingUp('admin')).toEqual({ eventsCategoryId: CAT.events, items: [] });
+    expect(card.items.map((i: any) => i.title)).toEqual(['3rd 9:00', '3rd 14:00']);
+    expect(card.items.map((i: any) => i.category.id)).toEqual(['EVENTS', 'EVENTS']);
+    expect(card.items.map((i: any) => i.changed)).toEqual([false, false]);
+    const second = card.items[1].id;
+    ok(await edit(second, { place: 'Field' }));
+    expect((await comingUp('anna')).items.map((i: any) => i.changed)).toEqual([false, true]);
+    expect((await comingUp('admin')).items).toEqual([]);
+    // Home's Coming up is gone: its route no longer answers.
+    expect((await call('anna', 'GET', `${API}/coming-up`)).status).toBe(404);
   });
 });
 

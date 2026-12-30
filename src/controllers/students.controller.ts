@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { leads, packages, students, studentEnrollments, systemSettings } from '../db/schema.js';
-import { MAX_CHECKLIST_ITEMS, checklistProgressItemSchema, freshChecklist, parseChecklistProgress, parseChecklistTemplate } from '../services/checklist.logic.js';
+import { MAX_CHECKLIST_ITEMS, STUDENT_LIST, checklistProgressItemSchema, checklistTemplateProblem, freshChecklist, parseChecklistProgress, parseChecklistTemplate, storedLinksOf } from '../services/checklist.logic.js';
 import { notify } from '../services/notifications.service.js';
 import { newStudentMessage, studentWithdrawnMessage } from '../services/notifications.logic.js';
 import { postEnrolmentNews } from '../services/schoolNews.service.js';
@@ -889,6 +889,12 @@ export async function updateOnboardingProgress(req: Request, res: Response): Pro
 
   const [existing] = await db.select().from(students).where(eq(students.id, id)).limit(1);
   if (!existing) { res.status(404).json({ message: 'Student not found' }); return; }
+  // A link already on their copy or on the list in Settings (a copy brought up to date takes the list's) may stay as it
+  // is, even an http one from before links had to be https; a new or changed one must be https.
+  const [settingRow] = await db.select().from(systemSettings).where(eq(systemSettings.key, 'onboarding_tasks')).limit(1);
+  const stored = storedLinksOf(parseChecklistProgress(existing.onboardingProgress), parseChecklistTemplate(settingRow?.value));
+  const linkProblem = checklistTemplateProblem(parsed.data.progress, STUDENT_LIST, stored);
+  if (linkProblem) { res.status(400).json({ message: linkProblem }); return; }
 
   // Reset onboardingCompleted on every progress patch — any edit means the
   // student is back in (or starting) the onboarding flow. The explicit

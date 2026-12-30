@@ -18,12 +18,15 @@ const sendSchema = z.object({
   ruleId: z.string().min(1).max(36),
   note: z.string({ error: 'Describe what your colleague did.' }).trim().min(1, 'Describe what your colleague did.')
     .max(REQUEST_NOTE_MAX, `Use ${REQUEST_NOTE_MAX} characters or fewer.`),
+  // Sent by a form that told the sender the person will see their words (ADR 0080); an older form leaves it out.
+  receiverToldNote: z.boolean().optional(),
 });
 
 const refused = (res: Response, r: Refusal) => res.status(r.status).json({ message: r.message, ...r.extra });
 
 export async function requestOptions(req: Request, res: Response): Promise<void> {
-  res.json(await optionsFor(req.user!));
+  // Someone viewing this person's staff app is sent no colleague photos (BR-PTS-346).
+  res.json(await optionsFor(req.user!, new Date(), { photos: !req.viewAs }));
 }
 
 export async function listMyRequests(req: Request, res: Response): Promise<void> {

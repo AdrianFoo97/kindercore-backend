@@ -99,6 +99,17 @@ export function strengthsReader(param = 'teacherId') {
   };
 }
 
+/**
+ * A reward receipt (ADR 0073; BR-PTS-325): its owner, or whole-school HR and admins. Never a manager in the line, team-scoped
+ * HR or a colleague. The handler then checks the receipt is this person's, with one 404 for every refusal.
+ */
+export function selfOrWholeSchoolHr(param = 'teacherId') {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (isOwnTeacher(req, param) || (await isWholeSchoolHr(req))) { next(); return; }
+    res.status(404).json({ message: 'File not found' });
+  };
+}
+
 /** The school-wide HR desks (recruitment, new staff, onboarding, the reward workbench): HR with Whole-school HR. */
 export function wholeSchoolHr() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -148,6 +159,20 @@ export function plannerOrHr() {
 }
 
 /**
+ * Who shadows whom (ADR 0079; BR-PLAN-131): set — and listed — by admins, whoever may plan the timetable, and whole-school
+ * HR. The user's explicit either-or for this one case (it supersedes 0026 here only): team-only HR, managers and the two
+ * people themselves never get in.
+ */
+export function shadowingSetter() {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    if (await isWholeSchoolHr(req)) { next(); return; }
+    const { views } = await resolveGrants(req.user!.id);
+    if (views.has(PLAN_TIMETABLE_VIEW)) { next(); return; }
+    res.status(403).json({ message: 'Only HR or someone who plans the timetable can set who shadows whom.' });
+  };
+}
+
+/**
  * Grant or deduct someone's points (BR-PTS-113 to 118; ADR 0042): someone above them in their Reports-to chain holding
  * "Grant points", or an admin — never your own or a leaver's points (pointsChangeRefusal, the one rule).
  */
@@ -170,7 +195,7 @@ export function pointsReader() {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const { modules, views } = await resolveGrants(req.user!.id);
     if (modules.has(MODULES.HR) && (views.has(POINTS_GRANT_VIEW) || views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
-    res.status(403).json({ message: 'Staff points are for HR with “Grant points” or whole-school HR.' });
+    res.status(403).json({ message: 'Staff happiness points are for HR with “Grant happiness points” or whole-school HR.' });
   };
 }
 
@@ -181,7 +206,7 @@ export function pointsReader() {
 export function pointsCorrector() {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (await holdsGrantPoints(req.user!)) { next(); return; }
-    res.status(403).json({ message: 'Granting points isn’t part of your access.' });
+    res.status(403).json({ message: 'Granting happiness points isn’t part of your access.' });
   };
 }
 

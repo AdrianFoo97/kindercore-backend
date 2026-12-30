@@ -8,6 +8,9 @@ import { lockCoreValues, readCoreValues, type Tx } from './coreValues.service.js
 import { EARNED_KIND } from './points.logic.js';
 import { usageOf, usageSince } from './pointsSettings.logic.js';
 import { malaysiaDate } from './staffAccess.service.js';
+import { refuse, type Refusal } from './pointsLedger.service.js';
+import { rewardSwitchProblem } from './rewardUse.logic.js';
+import { freeOnSwitchOff } from './rewardUse.service.js';
 
 // The earning rules and rewards HR sets up in Settings, with how often each is used (points-rewards.md §6.13, 6.16; ADR
 // 0044, 0046), and the earning rules staff read on How to earn. Staff are never sent the uses, so their list is its own.
@@ -24,10 +27,15 @@ const staffRewardColumns = {
   id: pointsRewardItems.id, icon: pointsRewardItems.icon, label: pointsRewardItems.label, sub: pointsRewardItems.sub,
   cost: pointsRewardItems.cost, stock: pointsRewardItems.stock, category: pointsRewardItems.category,
   useWithinDays: pointsRewardItems.useWithinDays, active: pointsRewardItems.active, createdAt: pointsRewardItems.createdAt, updatedAt: pointsRewardItems.updatedAt,
+  // The switches (ADR 0073): staff see whether it's ready at once, takes a receipt or needs HR's OK.
+  needsUseApproval: pointsRewardItems.needsUseApproval, readyAtOnce: pointsRewardItems.readyAtOnce, needsReceipt: pointsRewardItems.needsReceipt,
 };
 const withLinks = { ...ruleColumns, coreValueIds: pointsEarningRules.coreValueIds };
-// HR's Settings also gets the request limits; staff's How to earn doesn't (ADR 0049, 0055).
-const managedColumns = { ...withLinks, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit };
+// HR's Settings also gets the request limits and the received limit; staff's How to earn doesn't (ADR 0049, 0055, 0071).
+const managedColumns = {
+  ...withLinks, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit,
+  receiveLimit: pointsEarningRules.receiveLimit, evidenceRequired: pointsEarningRules.evidenceRequired,
+};
 
 /** The live rules as staff get them, newest first, with the names of their core values. */
 export async function staffRules() {
@@ -60,9 +68,15 @@ export async function managedRewards(id?: string) {
   return rows.map(r => ({ ...r, usage: usageOf(uses.get(r.id)), waiting: Number(uses.get(r.id)?.waiting ?? 0) }));
 }
 
-/** The live rewards as staff get them, newest first — never the RM value, the uses or what's waiting (BR-PTS-26, 217). */
-export const staffRewards = () => db.select(staffRewardColumns).from(pointsRewardItems)
-  .where(eq(pointsRewardItems.active, true)).orderBy(desc(pointsRewardItems.createdAt));
+/**
+ * The live rewards as staff get them, newest first — never the uses or what's waiting (BR-PTS-26, 217), and the RM value
+ * only as a receipt reward's `upToRm`, the most it pays (BR-PTS-313); null on every other reward.
+ */
+export async function staffRewards() {
+  const rows = await db.select({ ...staffRewardColumns, rmValue: pointsRewardItems.rmValue }).from(pointsRewardItems)
+    .where(eq(pointsRewardItems.active, true)).orderBy(desc(pointsRewardItems.createdAt));
+  return rows.map(({ rmValue, ...r }) => ({ ...r, upToRm: r.needsReceipt ? rmValue : null }));
+}
 
 // Counted by id, so a renamed item keeps its uses; a grant for "Other reason" has no rule and belongs to none.
 async function ruleUses(id?: string) {
@@ -98,6 +112,10 @@ export interface RuleFields {
   /** For themselves, with its own limit; null = no limit (ADR 0055). */
   staffCanRequestSelf?: boolean;
   selfRequestLimit?: number | null;
+  /** The most times one person may be given it in a Malaysian month; null = no limit (ADR 0071). Left out on a new rule: null. */
+  receiveLimit?: number | null;
+  /** A nomination under it needs a file (ADR 0081). Left out on a new rule: Optional. */
+  evidenceRequired?: boolean;
 }
 
 /** The rule as saved; or the ids of chosen core values removed meanwhile — nothing is saved then. Null: no such rule. */
@@ -136,6 +154,60 @@ function missingFrom(values: CoreValue[], ids: string[]): string[] {
   return [...new Set(ids)].filter(id => !known.has(id));
 }
 
+/** A reward as Settings saves it (ADR 0073 §1): the switches checked together with the RM value. */
+export interface RewardFields {
+  icon: string; label: string; sub?: string | null; cost: number; rmValue?: string; stock?: 'in' | 'limited' | 'out';
+  category?: string; active?: boolean; useWithinDays?: number | null;
+  needsUseApproval?: boolean; readyAtOnce?: boolean; needsReceipt?: boolean;
+}
+
+/** Makes a reward; refused with the reason when its switches don't go together (rewardSwitchProblem). HR's OK starts on. */
+export async function createRewardItem(f: RewardFields & { rmValue: string }, now = new Date()): Promise<Refusal | { id: string }> {
+  const switches = { needsUseApproval: f.needsUseApproval ?? true, readyAtOnce: f.readyAtOnce ?? false, needsReceipt: f.needsReceipt ?? false };
+  const problem = rewardSwitchProblem(switches, f.rmValue);
+  if (problem) return refuse(400, problem);
+  const id = randomUUID();
+  await db.insert(pointsRewardItems).values({
+    id, icon: f.icon, label: f.label, sub: f.sub ?? null, cost: f.cost, rmValue: f.rmValue, stock: f.stock ?? 'in',
+    category: f.category ?? 'other', useWithinDays: f.useWithinDays ?? null, active: f.active ?? true, ...switches,
+    createdAt: now, updatedAt: now,
+  });
+  return { id };
+}
+
+/**
+ * Changes a reward: only the fields given. Under the reward's row lock, the switches are checked on what's stored merged
+ * with the change, so an RM value set to 0 on a receipt reward is caught too. Switching HR's OK off frees its open
+ * redemptions in the same transaction (freeOnSwitchOff), only when `expectedFreed` is the number HR confirmed: missing,
+ * 400; another live number, 409 FREED_COUNT_CHANGED with it. Null: no such reward.
+ */
+export async function updateRewardItem(id: string, patch: Partial<RewardFields>, expectedFreed?: number, now = new Date()): Promise<Refusal | null> {
+  return lockedTransaction(async (tx): Promise<Refusal | null> => {
+    const [item] = await tx.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, id)).for('update');
+    if (!item) return refuse(404, 'Reward not found');
+    const switches = {
+      needsUseApproval: patch.needsUseApproval ?? item.needsUseApproval,
+      readyAtOnce: patch.readyAtOnce ?? item.readyAtOnce,
+      needsReceipt: patch.needsReceipt ?? item.needsReceipt,
+    };
+    const problem = rewardSwitchProblem(switches, patch.rmValue ?? item.rmValue);
+    if (problem) return refuse(400, problem);
+    if (item.needsUseApproval && !switches.needsUseApproval) {
+      if (expectedFreed === undefined) {
+        return refuse(400, 'Confirm how many redeemed rewards this frees, then save again.', { code: 'FREED_COUNT_REQUIRED' });
+      }
+      const freed = await freeOnSwitchOff(tx, id, expectedFreed);
+      if ('count' in freed) {
+        return refuse(409, 'The number of redeemed rewards this frees has changed. Check it and save again.',
+          { code: 'FREED_COUNT_CHANGED', count: freed.count });
+      }
+    }
+    const fields = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
+    await tx.update(pointsRewardItems).set({ ...fields, updatedAt: now }).where(eq(pointsRewardItems.id, id));
+    return null;
+  });
+}
+
 export interface MissingRmValue { id: string; rmValue: string }
 
 /** What happened to each value sent: saved; not needed, as the reward had one by then (its own is kept); or no such reward. */
@@ -155,6 +227,7 @@ export async function setMissingRmValues(values: MissingRmValue[], now = new Dat
     for (const { id, rmValue } of values) {
       const reward = byId.get(id);
       if (!reward) { result.gone.push(id); continue; }
+      // A receipt reward always has an RM value above 0 (rewardSwitchProblem), so it is always kept here, never set.
       if (reward.rmValue !== null) { result.kept.push({ id, label: reward.label, rmValue: reward.rmValue }); continue; }
       await tx.update(pointsRewardItems).set({ rmValue, updatedAt: now }).where(eq(pointsRewardItems.id, id));
       result.set.push(id);

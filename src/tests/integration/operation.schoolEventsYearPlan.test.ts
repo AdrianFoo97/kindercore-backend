@@ -219,7 +219,7 @@ describe('School events — managers’ notes', () => {
 describe('School events — managers’ notes never reach staff', () => {
   const MARKER = 'NOTES-LEAK-MARKER-7f3a';
 
-  it('never sends the notes in the board, Past notices, the unread count, Coming up, an event page, a bell or a manager’s own staff view — the person in charge included, for every status and a copied event confirmed later (AC-EV-40)', async () => {
+  it('never sends the notes in the board, Past notices, the unread count, the pinned Upcoming events, an event page, a bell or a manager’s own staff view — the person in charge included, for every status and a copied event confirmed later (AC-EV-40)', async () => {
     const notes = async (id: string) => expect((await saveNotes(id, `${MARKER} for ${id}`, (await managerView(id)).notesUpdatedAt ?? null)).status).toBe(200);
     // A past Confirmed event, and a 2025 plan to copy from.
     to('2025-03-01T02:00:00Z');
@@ -257,7 +257,8 @@ describe('School events — managers’ notes never reach staff', () => {
     expect(board.map(i => i.id).sort()).toEqual([confirmed, moved, cancelled, copied.id].sort());
     expect((await get('anna', '/api/staff-notices/past') as any[]).some(i => i.id === ended)).toBe(true);
     await get('anna', '/api/staff-notices/summary');
-    expect((await get('anna', `${API}/coming-up`)).items.map((i: any) => i.id)).toEqual([moved, confirmed, copied.id]);
+    // The board's Upcoming events (Home's Coming up is gone): the 2 nearest, from the same answer.
+    expect(board.filter(i => i.pinned).map(i => i.id)).toEqual([moved, confirmed]);
     for (const id of events) {
       await get('anna', `${API}/${id}`);
       await get('pat', `${API}/${id}?view=staff`);

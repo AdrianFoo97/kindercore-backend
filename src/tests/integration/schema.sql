@@ -919,6 +919,8 @@ CREATE TABLE `PointsEarningRule` (
   `requestLimit` int DEFAULT '1',
   `staffCanRequestSelf` tinyint(1) NOT NULL DEFAULT '0',
   `selfRequestLimit` int DEFAULT '1',
+  `receiveLimit` int DEFAULT NULL,
+  `evidenceRequired` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -943,10 +945,12 @@ CREATE TABLE `PointsRequest` (
   `transactionId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `receiverSeesNote` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   KEY `PointsRequest_count_idx` (`requesterTeacherId`,`teacherId`,`ruleId`,`sentMonth`),
   KEY `PointsRequest_requester_idx` (`requesterTeacherId`,`createdAt`),
-  KEY `PointsRequest_status_idx` (`status`,`createdAt`)
+  KEY `PointsRequest_status_idx` (`status`,`createdAt`),
+  KEY `PointsRequest_transaction_idx` (`transactionId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -989,6 +993,9 @@ CREATE TABLE `PointsRewardItem` (
   `active` tinyint(1) NOT NULL DEFAULT '1',
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `needsUseApproval` tinyint(1) NOT NULL DEFAULT '1',
+  `readyAtOnce` tinyint(1) NOT NULL DEFAULT '0',
+  `needsReceipt` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1128,6 +1135,68 @@ CREATE TABLE `PurchaseRequestLog` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `RewardPayment` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `redemptionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `receiptId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('PAID','NOT_PAID') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amountSen` int NOT NULL,
+  `paidOn` date NOT NULL,
+  `reference` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `RewardPayment_receipt_idx` (`receiptId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `RewardReceipt` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `redemptionId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('SUBMITTED','APPROVED','DECLINED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `spentSen` int NOT NULL,
+  `receiptDate` date NOT NULL,
+  `payableSen` int DEFAULT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `declineReason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `decidedAt` datetime(3) DEFAULT NULL,
+  `decidedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `decidedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `paidOn` date DEFAULT NULL,
+  `paidReference` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `paidAt` datetime(3) DEFAULT NULL,
+  `paidByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `paidByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `submittedAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `RewardReceipt_redemption_idx` (`redemptionId`,`submittedAt`),
+  KEY `RewardReceipt_status_idx` (`status`,`decidedAt`),
+  KEY `RewardReceipt_paidOn_idx` (`paidOn`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `RewardReceiptFile` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fileName` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `receiptId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('image','pdf') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mime` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `size` int NOT NULL,
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `position` int NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `RewardReceiptFile_receipt_idx` (`receiptId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `RewardRedemption` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1158,6 +1227,9 @@ CREATE TABLE `RewardRedemption` (
   `usedAt` datetime(3) DEFAULT NULL,
   `usedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `usedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `needsUseApproval` tinyint(1) NOT NULL DEFAULT '1',
+  `readyAtOnce` tinyint(1) NOT NULL DEFAULT '0',
+  `needsReceipt` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   KEY `idx_rr_teacher` (`teacherId`),
   KEY `RewardRedemption_status_idx` (`status`,`redeemedDate`),
@@ -1292,7 +1364,8 @@ CREATE TABLE `SchoolNews` (
   `hiddenAt` datetime(3) DEFAULT NULL,
   `hiddenByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `SchoolNews_kind_sourceId_key` (`kind`,`sourceId`)
+  UNIQUE KEY `SchoolNews_kind_sourceId_key` (`kind`,`sourceId`),
+  KEY `SchoolNews_postedAt_idx` (`postedAt`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1335,7 +1408,20 @@ CREATE TABLE `SopCategory` (
   `deletedAt` datetime(3) DEFAULT NULL,
   `createdAt` datetime(3) NOT NULL,
   `updatedAt` datetime(3) NOT NULL,
+  `allPositions` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `SopCategoryPosition` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `categoryId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `positionId` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `SopCategoryPosition_category_position_key` (`categoryId`,`positionId`),
+  KEY `SopCategoryPosition_positionId_idx` (`positionId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1539,7 +1625,8 @@ CREATE TABLE `StaffNotice` (
   `updatedAt` datetime(3) NOT NULL,
   `updatedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `updatedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `categoryId` varchar(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `categoryId` varchar(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `effectiveFrom` date DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `StaffNotice_status_postedAt_idx` (`status`,`postedAt`),
   KEY `StaffNotice_categoryId_idx` (`categoryId`)
@@ -1606,6 +1693,20 @@ CREATE TABLE `StaffNoticeSeen` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `StaffNoticeSeen_item_teacher_key` (`itemKind`,`itemId`,`teacherId`),
   KEY `StaffNoticeSeen_teacher_idx` (`teacherId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `StaffShadow` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `shadowedTeacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  `createdByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `StaffShadow_pair_key` (`teacherId`,`shadowedTeacherId`),
+  KEY `StaffShadow_shadowed_idx` (`shadowedTeacherId`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
@@ -1863,6 +1964,7 @@ CREATE TABLE `User` (
   `authRoleId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `photoImageId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `displayName` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `profileIcon` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `lastLoginAt` datetime(3) DEFAULT NULL,
   `lastSeenAt` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`),

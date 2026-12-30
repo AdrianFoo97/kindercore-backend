@@ -7,7 +7,7 @@
 ## Non-negotiables
 - Every endpoint has `authMiddleware` + a "who" rule — or is listed with a reason in `src/tests/securityPolicy.ts`.
 - Access by access roles, functions and the reporting line — **never by job title**.
-- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims) call `logSensitiveAccess`.
+- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims, reward receipts) call `logSensitiveAccess`.
 - The session is the httpOnly cookie — never localStorage; `secret.*` settings never leave the server.
 - **Never** build fixtures, demo data or examples from the root `test data/` folder (real personal data).
 - `TEST_RUNNER_ENABLED=true` only on test / dev — **never production**.
@@ -32,19 +32,24 @@
     frontend pages call the endpoint first — cross-module reads (e.g. Analysis reading leads) need `requireAnyModule`;
   - `requireView(…)` — a function inside a module;
   - `guidesReader()` — reading guides and your own favourites: any staff record or admin, else the Operation module
-    (ADR 0068). Writing and authoring guides keep `requireModule(MODULES.OPERATION)`;
+    (ADR 0068). Writing and authoring guides keep `requireModule(MODULES.OPERATION)`. **Which** guides each reader gets is
+    ADR 0076 (categories opened by position, filtered on the server through `guideAccess.service.ts`): a hidden guide
+    answers exactly like a missing one, including `POST /sop-revisions` (404 "How-To Guide not found");
   - team / self rules (`middlewares/teamAccess.middleware.ts`): `selfOrTeam()` / `teamMember()` (HR records, scoped to the
     reporting line; `HR_SEE_ALL_STAFF` = everyone), `selfOrTeamPay()` / `teamPay()` (pay), `selfOrLineManager()` (non-HR
     views of a team member, e.g. their timetable — self, anyone above in the line, "Plan the timetable", whole-school HR,
     admins), `plannerOrHr()` (only `PUT /api/planner/teachers/:id`: "Plan the timetable" or the HR module, the fields each may change
-    decided in the controller; ADR 0034, 0051), `selfOrModule(…)`,
+    decided in the controller; ADR 0034, 0051), `shadowingSetter()` (only `GET` / `PUT /api/staff-shadowing…`: admins,
+    whole-school HR, or "Plan the timetable" `OPERATION_TIMETABLE_PLAN`; ADR 0079), `selfOrModule(…)`,
     and for what's private to a person (personal tasks, ADR 0033) `ownTeacher()` (writes: the person only — no admin) and
     `selfOrLineAbove()` (reads: the person or anyone above them in the line — no admin, planner or whole-school HR shortcut, except an admin's read-only View Staff App window, ADR 0067);
     changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
     never one's own or a leaver's; whole-school HR doesn't widen it — and `pointsCorrector()`, a pre-gate on the function
     whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`);
     `boardPhotoLink()` (a colleague's photo on the Leaderboard, ADR 0038): only by the signed link the board gave this same
-    account.
+    account;
+    **being built (ADR 0073):** `selfOrWholeSchoolHr()` (a reward receipt's file: the owner, or whole-school HR and admins —
+    never a line manager or team-scoped HR, who get 404 like a missing file).
   - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
     may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
@@ -125,6 +130,11 @@
   reply that sends a whole Teacher row goes through `withoutOnboardingLists` (`staffRecordAccess.ts`; `normalizeTeacher` uses it).
 - **Access log:** every read of pay, finance, appraisal, applicant or medical claim records ends with `logSensitiveAccess('AREA')` after
   its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
+- **Reward receipts** (ADR 0073, being built) are personal money records. Their amounts and files go only to the owner and to
+  whole-school HR and admins; HR's reads are logged as `REWARD_RECEIPTS`. A line manager or anyone else reading the person's
+  Rewards sees the status only. The payment reference, who decided or paid and the payment record never reach a staff
+  screen. Declined receipts are deleted after 30 days, withdrawn ones at once, and paid ones 7 years after the year paid,
+  by the hourly job (`rewardReceiptsJob.service.ts`).
 
 ## Production hosting (Hostinger) — traps
 - Production sits behind **Hostinger's CDN**: any URL ending in a file extension (`.jpg`, `.png`…) is answered as a static file,
@@ -162,10 +172,12 @@
   from `JWT_SECRET` with its own label, never the raw secret or a JWT. The response that carries the link is gated itself
   (the scan: reader key or staff), so the link is never safer than that gate. Never the public `/uploads` folder. A
   browser fetches with the session (`fetchPrivateFile`), and a link never replaces it.
-- **A colleague's photo on the Leaderboard** (ADR 0038) needs the session **and** a signed link: the one place a browser gets
-  one. The standings response gives a link for each person it shows; `services/boardPhotoLink.logic.ts` makes and checks it
+- **A colleague's photo** (ADR 0038, 0074) needs the session **and** a signed link: the one place a browser gets one. A
+  link is handed out only by a response that shows the person: the standings, for each person the board shows, and
+  (being built, 0074) the Nominate options, for every current colleague. `services/boardPhotoLink.logic.ts` makes and checks it
   with `signedLink.logic.ts`. It is bound to the signed-in account, the person and that one photo, and lasts 60 to 120
-  minutes. The route still answers 404 once the person has left or the photo was changed or removed.
+  minutes. The route still answers 404 once the person has left or the photo was changed or removed. The gate never decides
+  whose photo: never add a second link maker or a route that serves a photo without one.
 - **View Staff App: an admin looking as a person** (ADR 0067). The window sends the `X-View-As: <teacherId>` header.
   - **Read-only.** Any `/api` request carrying it that isn't `GET` / `HEAD` is refused with 403 `VIEW_AS_READ_ONLY` before
     routing (`app.ts`).
@@ -180,6 +192,10 @@
     the admin (`VIEW_AS`), and `logSensitiveAccess` records `req.viewAs` as the actor.
   - **Rules for new code:** work out "who am I" only from `req.user`, never write on a `GET`, and in the frontend never
     write `localStorage.user` from that window.
+- **A stored link someone else will open** is https only: saved through `webLink` / `isWebLink` (`validators/webLink.ts`)
+  — a guide's video, the shop link, a branch's map link (`branchMapsProblem`). zod's `.url()` alone also takes
+  `javascript:`, which runs in the reader's browser. The frontend draws or opens it only through `isSafeExternalUrl` /
+  `openExternalUrl` (`utils/externalLink.ts`), never straight into an `href`. Older copies: `KNOWN-DEBT.md`.
 - **Test-only tools** (wipe / seed, the Test Catalog runner) answer only when `TEST_RUNNER_ENABLED=true` — never on
   production; new wipe / seed endpoints must use `testEnvOnly` and be added to the pinned list in
   `src/tests/unit/security.testTools.test.ts` (see `TESTING.md`).

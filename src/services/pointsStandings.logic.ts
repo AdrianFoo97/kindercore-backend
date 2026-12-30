@@ -2,6 +2,8 @@
 // tested on their own. The board never shames: only the top 4 with points, the viewer's own place, and rises — never
 // anyone else's 0 or drop.
 
+import { dayBefore, mondayOf } from './staffAccess.service.js';
+
 /** How many places the list shows (more when people tie at the last one). */
 export const BOARD_TOP = 4; // 1st to 4th (user, 2026-12-24)
 /** How many biggest climbers the page shows: just the one (user, 2026-12-28). */
@@ -28,8 +30,9 @@ export interface BoardRow {
   /** "New" this month (joined in it). */
   isNew: boolean;
   /**
-   * Places moved since the month before (+ = up). Someone else's row only ever carries a rise; the viewer's own row
-   * carries a drop too. Null with no comparison: new, 0 points either month, or a drop on someone else's row.
+   * Places moved since the comparison board (+ = up; ADR 0082: This month since last Sunday, All time since last month's
+   * end). Someone else's row only ever carries a rise; the viewer's own row carries a drop too. Null with no comparison:
+   * new, 0 points then or now, or a drop on someone else's row.
    */
   movement: number | null;
   isMe: boolean;
@@ -46,6 +49,7 @@ export interface Standings {
    * Null when they're 1st, have no points or aren't on the board. Only a gap is sent, never anyone else's points outside the top.
    */
   toNext: { pts: number; rank: number } | null;
+  /** The biggest rise since the comparison board — the same window as the rows' movement (ADR 0082). */
   climbers: { teacherId: string; displayName: string; realName: string; color: string; movement: number }[];
   /** The team's month total and the change on last month — null on All time, whose total only grows (BR-PTS-46, 54). */
   team: { totalPts: number; vsPrevious: number } | null;
@@ -68,29 +72,41 @@ export function rankByPoints(people: BoardPerson[], pts: Map<string, number>): M
   return ranks;
 }
 
+/** A board at another time: who was on it and their points then. */
+export interface EarlierBoard { people: BoardPerson[]; pts: Map<string, number> }
+
+/** What a board is compared with (ADR 0082) — kept apart, as each drives its own part. */
+export interface Comparisons {
+  /** The same board at an earlier day: the rows' movement and the biggest climber. Null = nothing to compare with yet. */
+  baseline: EarlierBoard | null;
+  /** Last month's own board: the team total's change (This month only; null on All time, BR-PTS-46, 54). */
+  previousMonth: EarlierBoard | null;
+  /** Mark who joined in the month shown as "New" (This month). */
+  markNew: boolean;
+}
+
 /**
- * The board for one period: `people` and `pts` are who is on it and their points granted in it; `prevPeople` and
- * `prevPts` the same for the month before — its own board, so a move compares with the ranks people saw then (someone
- * who left that month is still counted there; who is on it is today's ticks). `prevPeople` null = nothing to compare with
- * (All time, BR-PTS-54): no movement, no "New", no climbers, no team total. `viewerId` is whose place to show.
- * The caller decides who is on each board (BR-PTS-19, 53).
+ * The board for one period: `people` and `pts` are who is on it and their points granted in it, compared as `compare`
+ * says — each earlier board its own (a move compares with the ranks people saw then; someone who left since is still
+ * counted there; who is on it is today's ticks). `viewerId` is whose place to show. The caller decides who is on each
+ * board (BR-PTS-19, 53).
  */
 export function buildStandings(
-  people: BoardPerson[], pts: Map<string, number>, prevPeople: BoardPerson[] | null, prevPts: Map<string, number>, viewerId: string,
+  people: BoardPerson[], pts: Map<string, number>, compare: Comparisons, viewerId: string,
   /** The person whose board it is is the one looking — only then does their own row show a drop (BR-PTS-45). */
   viewerIsSelf: boolean,
 ): Standings {
   const ranks = rankByPoints(people, pts);
-  const compare = prevPeople !== null;
-  const prevRanks = rankByPoints(prevPeople ?? [], prevPts);
+  const { baseline, previousMonth } = compare;
+  const prevRanks = baseline ? rankByPoints(baseline.people, baseline.pts) : new Map<string, number>();
   const byName = (a: BoardRow, b: BoardRow) => a.rank - b.rank || a.displayName.localeCompare(b.displayName);
 
   const rowFor = (p: BoardPerson): BoardRow => {
     const rank = ranks.get(p.teacherId) ?? 0;
     const before = prevRanks.get(p.teacherId);
     const isMe = p.teacherId === viewerId;
-    // Movement only between two months with points: no comparison for "new", and none from or to 0 (BR-PTS-45).
-    const isNew = compare && p.isNew;
+    // Movement only between two boards with points: none for "new", and none from or to 0 (BR-PTS-45).
+    const isNew = compare.markNew && p.isNew;
     const moved = !isNew && rank > 0 && before !== undefined ? before - rank : null;
     return {
       teacherId: p.teacherId, displayName: p.displayName, realName: p.realName, color: p.color, pts: pts.get(p.teacherId) ?? 0, rank,
@@ -121,8 +137,20 @@ export function buildStandings(
     onBoard: !!mine,
     toNext: mine && above ? { pts: above.pts - mine.pts + 1, rank: above.rank } : null,
     climbers,
-    team: prevPeople ? { totalPts, vsPrevious: totalPts - total(prevPeople, prevPts) } : null,
+    team: previousMonth ? { totalPts, vsPrevious: totalPts - total(previousMonth.people, previousMonth.pts) } : null,
   };
+}
+
+/** The last day All time's comparison board covers (ADR 0082): the end of last month. `today` is a Malaysian 'YYYY-MM-DD'. */
+export const lastMonthEnd = (today: string): string => monthBounds(monthBefore(today.slice(0, 7))).end;
+
+/**
+ * The last day This month's comparison board covers (ADR 0082): the month as it stood at the end of last week — the
+ * Sunday before this week's Monday — or null when that falls before the 1st (no board yet). `today` is a Malaysian 'YYYY-MM-DD'.
+ */
+export function lastWeekEndInMonth(today: string): string | null {
+  const lastSunday = dayBefore(mondayOf(today));
+  return lastSunday >= monthBounds(today.slice(0, 7)).start ? lastSunday : null;
 }
 
 /** 'YYYY-MM' of the month before. */

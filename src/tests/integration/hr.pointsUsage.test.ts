@@ -217,6 +217,17 @@ describe('Earning rules and Rewards — changing one thing from the list', () =>
     });
     expect(await saving).toEqual({ status: 404, body: { message: 'Reward not found' } });
   });
+
+  it('saves whether a rule needs evidence for HR’s Settings, and never sends it in the staff How to earn list (ADR 0081; BR-PTS-362)', async () => {
+    expect((await who.hope.call('PATCH', '/api/points/rules/rule-1', { evidenceRequired: true })).status).toBe(200);
+    expect((await db.select().from(pointsEarningRules).where(eq(pointsEarningRules.id, 'rule-1')))[0].evidenceRequired).toBe(true);
+    const managed = (await who.hope.call('GET', '/api/points/manage/rules')).body as Row[];
+    expect(Object.fromEntries(managed.map(r => [r.id, r.evidenceRequired]))).toMatchObject({ 'rule-1': true, 'rule-2': false });
+    const staff = (await who.mia.call('GET', '/api/points/rules')).body as Row[];
+    expect(staff.length).toBeGreaterThan(0);
+    for (const r of staff) expect(r).not.toHaveProperty('evidenceRequired');
+    expect((await who.hope.call('PATCH', '/api/points/rules/rule-1', { evidenceRequired: false })).status).toBe(200);
+  });
 });
 
 describe('Earning rules and Rewards — deleting one that was used', () => {
@@ -246,7 +257,9 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
   // Which kinds of nomination it allows, never their limits (ADR 0055).
   const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'staffCanRequestSelf', 'updatedAt'];
   // useWithinDays: how many days a received one can be used within (1.268.0) — a setting of the reward, about nobody.
-  const STAFF_REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'stock', 'sub', 'updatedAt', 'useWithinDays'];
+  // With its three switches (ADR 0073) — HR's Settings and staff alike; staff also get upToRm, the RM value of a receipt reward only.
+  const REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'needsReceipt', 'needsUseApproval', 'readyAtOnce', 'stock', 'sub', 'updatedAt', 'useWithinDays'];
+  const STAFF_REWARD = [...REWARD, 'upToRm'].sort();
   beforeEach(async () => {
     await grants('rule-1', ['2026-12-01'], { note: 'Private note', createdByName: 'Hope HR' });
     await db.insert(rewardRedemptions).values(redemption('r-coffee', 'redeemed', '2026-12-01'));
@@ -263,19 +276,22 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
       const rewards = (await who[name].call('GET', '/api/points/rewards')).body as Row[];
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch']);
       for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual(STAFF_REWARD);
+      // No receipt on these: no RM value to staff (BR-PTS-313).
+      expect(rewards.map(r => r.upToRm), name).toEqual([null, null]);
     }
   });
 
-  it('sends HR’s Settings the same plus the uses — for a rule its request limit, for a reward its RM value and what waits — and never who they were', async () => {
+  it('sends HR’s Settings the same plus the uses — for a rule its request limits, its limit per person received and whether it needs evidence, for a reward its RM value and what waits — and never who they were', async () => {
     for (const name of ['hope', 'ada'] as const) {
       const rules = await manage('rules', who[name]);
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2', 'rule-off']);
-      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'requestLimit', 'selfRequestLimit', 'usage'].sort());
-      // Every rule starts at 1 (ADR 0049).
+      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'evidenceRequired', 'receiveLimit', 'requestLimit', 'selfRequestLimit', 'usage'].sort());
+      // Every rule starts at 1 (ADR 0049), and with no limit per person received (ADR 0071).
       expect(rules.map(r => r.requestLimit), name).toEqual([1, 1, 1]);
+      expect(rules.map(r => r.receiveLimit), name).toEqual([null, null, null]);
       const rewards = await manage('rewards', who[name]);
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch', 'r-off']);
-      for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_REWARD, 'rmValue', 'usage', 'waiting'].sort());
+      for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...REWARD, 'rmValue', 'usage', 'waiting'].sort());
       for (const r of [...rules, ...rewards]) expect(Object.keys(r.usage).sort()).toEqual(['last12Months', 'lastOn', 'total']);
       for (const person of ['Mia', 't-member', 'Hope', 'Private note']) expect(JSON.stringify([rules, rewards]), `${name}: ${person}`).not.toContain(person);
     }

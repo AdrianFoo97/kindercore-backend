@@ -4,10 +4,13 @@
 > - Only admins change the vision, missions and core values; everyone else reads them.
 > - Chinese text is optional and typed by a person, never translated by the app. Blank means none.
 > - Never silently change what was typed: keep it, flag it, keep Save off with the reason.
+> - The staff "Our culture" page is read-only for everyone and English only. Only admins add, replace or remove the banner
+>   photo, in Settings → Company. The photo is school content: only signed-in staff see it, never at a public link.
 
 - **Status:** **Agreed 2026-12-29, being built (1.268.9).** Open questions settled 2026-12-29 (§12).
+  **§14, the staff "Our culture" page and the banner photo: agreed 2026-12-30; built on dev 2026-12-30, not released (FB-148).** Q6 has a working answer.
 - **Owner (business):** Principal / admins
-- **Last updated:** 2026-12-29
+- **Last updated:** 2026-12-30
 - **Related:** `points-rewards.md` §6.13 (core values on earning rules), §6.13a (core value icons), §6.13b (Chinese
   names, adding, colour); backlog FB-147, FB-148.
 
@@ -37,8 +40,10 @@ Many Malaysian kindergarten families and staff read Chinese, so a school can now
 - Adding a value with nothing preselected (`points-rewards.md` BR-PTS-283).
 - Colour by list order (BR-PTS-284).
 
+- *Added 2026-12-30 (agreed; built on dev 2026-12-30, not released):* the staff **"Our culture"** page and a **banner photo** (§14, FB-148).
+
 **Out / later:**
-- Showing the vision and missions to staff (FB-148, an "Our school" page).
+- ~~Showing the vision and missions to staff (FB-148, an "Our school" page).~~ Moved in, 2026-12-30: §14.
 - Other languages.
 - Machine translation.
 
@@ -64,7 +69,7 @@ Reordering and deleting save at once, each on its own action.
 | BR-CO-4 | **A mission** has text in English (required, up to **500 characters**), optional Chinese text (up to 500), an optional **short title** (up to **40 characters**, e.g. "Teachers") and an optional **icon**, all set in its pop-up, for adding and for editing. With no icon, the screens show a **default mission icon**. The icons are the core values' set (`points-rewards.md` BR-PTS-271). Missions keep their order and may be reordered. **At most 10 missions.** | User 2026-12-29 (Q: "Yes, title + icon"); icon optional, 10 missions and limits: the architect and the designer; same icon set: Q5 |
 | BR-CO-5 | **Existing missions** keep their text, with no title and no icon chosen (so they show the default icon), until an admin edits them. Nothing else changes. | User 2026-12-29 |
 | BR-CO-6 | **Chinese text** is optional on every item and is never filled in by the app (no machine translation). Blank means none. Text over a limit is kept as typed and flagged, with Save off, never cut. | User 2026-12-29; no auto-translate: BA default |
-| BR-CO-7 | **Where it shows.** The vision and missions show **on Settings → Company only, for now** (Q1); there, a filled-in Chinese text shows under the English, in smaller text. Core values: `points-rewards.md` BR-PTS-282. | User 2026-12-29 (Q: "Under the English"); Settings only: Q1 |
+| BR-CO-7 | **Where it shows.** The vision and missions show **on Settings → Company only, for now** (Q1); there, a filled-in Chinese text shows under the English, in smaller text. Core values: `points-rewards.md` BR-PTS-282. *Changed 2026-12-30 (the user):* the staff app is English only for now; a language switch is FB-149. *Changed 2026-12-30 (the user; agreed; built on dev 2026-12-30, not released):* with §14, the vision and missions **also show to staff, on the "Our culture" page, in English only** (BR-CO-8 to 21). | User 2026-12-29 (Q: "Under the English"); Settings only: Q1; Our culture: user 2026-12-30 |
 
 ## 7. Acceptance criteria
 | ID | Given / When / Then | Rules |
@@ -102,7 +107,74 @@ None open. Settled 2026-12-29 (the main session's call on the BA's recommendatio
   `kindercore-frontend/src/pages/CompanySettingsPage.tsx`, for admins only. Both become structured to hold the Chinese
   text, the title and the icon (a null icon = the default).
 
+## 14. The staff "Our culture" page and the banner photo (agreed 2026-12-30; built on dev 2026-12-30, not released; FB-148)
+The user, 2026-12-30: "under around the school, i need 1 button to view our school vision mission and core value"; then,
+of the page's vision banner, "for the banner allow user to upload a photo", "in settings". Answers the same day, to the
+main session: core value tiles have **no tap and no ">"**; without a photo the banner is a **soft gradient with icons**
+(not a drawn picture). **Why:** staff see the vision and missions only if they open Settings, which most can't. Having
+them one tap from Home lets every teacher, new joiners included, see what the school stands for. The core values are
+also what points are earned for (`points-rewards.md` §6.13).
+
+### 14.1 Business rules
+| ID | Rule | Source |
+|---|---|---|
+| BR-CO-8 | **The tile.** Home's **"Around school"** group has an **"Our culture"** tile, for every staff member. It is always shown, even when nothing has been filled in yet (the page then says so, BR-CO-14). Tapping it opens the Our culture page. Where it sits among the tiles, and its icon: the designer's. | User 2026-12-30 ("under around the school, i need 1 button"); always shown: BA default, not asked |
+| BR-CO-9 | **The page** shows, in this order: the **vision** as a banner, the **missions**, then the **core values**. It is **read-only for everyone, admins included**: it has no Add, Edit or upload button, and nothing on it changes anything. Changes are made in Settings → Company. Layout and look: the designer's, from the user's mock-up. | User 2026-12-30 (and mock-up); read-only: BA default, not asked |
+| BR-CO-10 | **The vision banner** shows the **banner photo** (BR-CO-17) with the vision's English text **below it, never on it**, so any photo stays readable. With no photo it shows a **soft gradient with Font Awesome icons**: no drawn picture, no other image. The whole vision shows, never cut short: a long vision makes the banner taller. | User 2026-12-30 ("for the banner allow user to upload a photo"; Q: "Soft gradient + icons"); text below the photo: the designer's, 2026-12-30; never cut: house rule |
+| BR-CO-11 | **Missions** show in the order set in Settings → Company. Each has its icon, its title when it has one, and its English text. With no icon, or an icon since taken out of the set, it shows the **default mission icon** (BR-CO-4, §11). A mission is not tappable. | Follows BR-CO-4; not tappable: BA default, not asked |
+| BR-CO-12 | **Core values** show in the order set in Settings → Company. Each is a tile with its icon on its **colour by order** (`points-rewards.md` BR-PTS-284) and its English name. **No tap and no ">":** a tile is not a button and does nothing when tapped. A screen reader reads the value's name (BR-PTS-275). An icon taken out of the set shows as the heart (BR-PTS-278). | User 2026-12-30 (Q: "No tap, no >"); colour and icon: as agreed in `points-rewards.md` |
+| BR-CO-13 | **English only.** The page never shows Chinese text, even where it is filled in in Settings (BR-CO-7, `points-rewards.md` BR-PTS-282). A language switch is FB-149. | User 2026-12-30 (the staff app is English only) |
+| BR-CO-14 | **Empty parts are left out.** With no vision there is no banner, and a photo alone is not shown. With no missions there is no Mission part, and with no core values no Core values part. When all three are empty, the page shows one line saying nothing has been added yet (words: the designer's). | BA default, not asked |
+| BR-CO-15 | **Who sees it:** every staff member who signs in to the staff app sees the same page. There is **one for the whole school**, the same at every branch, as Settings → Company keeps one vision, one list of missions and one list of values. | As built (one company profile); BA default |
+| BR-CO-16 | **Always current.** A change saved in Settings → Company (text, order, icon, photo) shows the next time a staff member opens or refreshes the page. Nobody is notified of a change. | BA default, not asked |
+| BR-CO-17 | **The banner photo, in Settings → Company.** An **admin** can **upload** a photo for the vision banner, **replace** it or **remove** it, on Settings → Company's Vision banner (where the controls sit: the designer's). Each action saves at once (BR-CO-2). **Remove asks to confirm first** (house rule for destructive actions). Anyone else sees no photo controls, and the server refuses an upload, replacement or removal from them (BR-CO-1). | User 2026-12-30 ("for the banner allow user to upload a photo", "in settings"); admins: BR-CO-1 |
+| BR-CO-18 | **One photo at a time, a photo file only.** The file types, the size limit and how the photo is cropped to fill the banner on a phone and on a computer are the architect's and the designer's. A file that is too large or isn't a photo is refused with the reason, and the photo already there stays. A replaced or removed photo is **not kept** (no history, §8). | BA default; limits: the architect's |
+| BR-CO-19 | **Settings → Company shows the photo too**, in its Vision banner, in place of its drawing, so an admin sees what staff will see. With no photo, Settings keeps its drawing. *Working answer (Q6).* | BA default (Q6) |
+| BR-CO-20 | **School content, for staff only.** The photo shows only to signed-in staff, in the staff app and in Settings. It is never reachable at a public link and never shown to parents. See §14.3 for photos of children or staff. | BA default; PDPA ⚠ (§14.3) |
+| BR-CO-21 | **View Staff App.** In an admin's View Staff App window (`staff-records.md` §18) the tile and the page show as they would to the person (the page is the same for everyone). It is read-only anyway, and each page read is logged as "Viewed a staff app" (BR-STAFF-57, 58). | Follows BR-STAFF-56 to 58 |
+
+### 14.2 Acceptance criteria
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-CO-6 | Given a staff member on Home, then "Around school" has an "Our culture" tile. When they tap it, then the page shows the vision banner, then the missions, then the core values, with no Add, Edit or upload button. Given the vision, a mission and a value all have Chinese text in Settings, then no Chinese shows on the page. | 8, 9, 13 |
+| AC-CO-7 | Given three core values, when a staff member taps a value's tile, then nothing happens, and no tile shows a ">". When an admin moves the third value to the top in Settings → Company and the staff member reopens the page, then it is first, with the first colour of the set. | 12, 16 |
+| AC-CO-8 | Given a mission with no title and no icon, then the page shows it with the default mission icon and its text. Given a mission with the title "Teachers" and an icon, then it shows that icon, "Teachers" and the text. Given a value whose icon was taken out of the set, then its tile shows the heart. | 11, 12 |
+| AC-CO-9 | Given no missions, then the page has no Mission part and still shows the vision and the values. Given no vision but a banner photo, then there is no banner. Given no vision, no missions and no values, then the tile still shows on Home and the page shows one "nothing added yet" line. | 8, 14 |
+| AC-CO-10 | Given an admin on Settings → Company, when they upload a photo, then it shows on the Settings banner and, on reopening, on the staff page's banner, with the vision text below the photo, not on it. When they replace it, then only the new photo shows. When they press Remove, then they are asked to confirm; once confirmed, the staff banner shows the soft gradient with icons and Settings shows its drawing. | 10, 17, 18, 19 |
+| AC-CO-11 | Given someone who isn't an admin opens Settings → Company, then there is no upload, replace or remove control, and the server refuses each from them. Given an admin picks a file that isn't a photo, or is over the size limit, then it is refused with the reason and the current photo stays. | 17, 18 |
+| AC-CO-12 | Given a banner photo, when its address is opened by someone not signed in, then the photo is not served. | 20 |
+| AC-CO-13 | Given an admin opens a staff member's View Staff App, when they open Our culture, then they see the same page the staff member sees, with nothing to change, and the Access Log records the read under the admin. | 21 |
+
+### 14.3 Data, privacy and edge cases
+- **Kept:** one banner photo (the file and when it was uploaded), or none. No change history.
+- **Privacy ⚠ (PDPA 2010; to confirm with JPDP guidance).** A school photo often shows **children or staff**, whose
+  images are personal data. Every staff member will see it, and staff already see the children every day, so the risk is
+  low. Still, a photo of identifiable children should be covered by the parents' photo consent the school takes at
+  enrolment, and a staff photo by the staff privacy notice. The app doesn't check this, and the upload has **no advice
+  line** (README convention): which photo is used is the admins' decision. The photo is never public (BR-CO-20).
+- **Edge cases:**
+
+| Case | Outcome |
+|---|---|
+| A 1,000-character vision on a phone | The whole text shows; the banner grows (BR-CO-10) |
+| 10 missions, or many core values | All show, in order; the values' tiles wrap onto more rows |
+| A tall (portrait) photo on a wide banner | Cropped to fill, never stretched (how: the designer's) |
+| An admin removes the photo while a staff member has the page open | They see the old photo until they reopen or refresh (BR-CO-16) |
+| Two admins: one edits the vision, the other uploads a photo | Each saves on its own; both are kept |
+
+### 14.4 Open question
+| # | Question | Options | Recommendation | Answer |
+|---|---|---|---|---|
+| 6 | **Should Settings → Company's banner show the uploaded photo too?** (BA, 2026-12-30.) Settings' banner has a drawing today (hills, a sun, trees); the staff page uses a soft gradient with icons (the user's choice for the staff page). | a) **Yes**: Settings shows the photo in place of its drawing, and keeps the drawing when there's none. b) No: Settings keeps its drawing; the photo shows only on the staff page, with a small preview by the upload control | **a**: the admin sees the result where they upload it, with no second preview | Working answer **a** (BR-CO-19), not asked |
+
+**For the designer:** the staff banner without a photo uses Font Awesome icons only (the user's answer), while Settings'
+banner uses a drawn picture. If the drawing breaks the "Font Awesome only" rule, it is the designer's to say whether
+Settings changes to match.
+
 ## Change log
 | Date | Change |
 |---|---|
 | 2026-12-29 | **First version, agreed 2026-12-29, being built (1.268.9).** From the user's request and answers. BR-CO-1 to 7, AC-CO-1 to 5. With the architect's and the designer's limits (vision 1,000 characters each, mission text 500, title 40; at most 10 missions; icon optional; saves per action). Q1 and Q5 settled. |
+| 2026-12-30 | BR-CO-7: the staff app is English only for now (the user); FB-149 is the language switch. |
+| 2026-12-30 | **§14 added, agreed, not built (FB-148):** the staff "Our culture" page from Home's Around school (vision banner, missions, core values; read-only, English only; core value tiles with no tap and no ">"), and a banner photo admins upload, replace or remove in Settings → Company (a soft gradient with icons when there's none). The user: "under around the school, i need 1 button to view our school vision mission and core value"; "for the banner allow user to upload a photo", "in settings". BR-CO-8 to 21, AC-CO-6 to 13; BR-CO-7 and the scope changed; a Non-negotiables line. BA defaults: tile always shown, empty parts left out, nobody notified of changes, photo for signed-in staff only, old photo not kept. Q6 (Settings shows the photo too) has a working answer. Same day: BR-CO-10 and AC-CO-10 put the vision text below the photo, never on it (the designer). |
+| 2026-12-30 | **§14, the Our culture page and the banner photo: built on dev 2026-12-30, not released** (next push to test, 1.269.x): status, scope note, BR-CO-7 tag and heading updated. No rule changed. |

@@ -49,6 +49,14 @@ export function requestFileProblem(files: readonly { mimetype: string; size: num
   return null;
 }
 
+/**
+ * An activity that requires evidence can't be nominated for without at least one file (BR-PTS-364; ADR 0081), for a
+ * colleague or for yourself; null when it's fine. The browser mirrors it (`requestForm.ts`, a parity test).
+ */
+export function evidenceProblem(rule: { label: string; evidenceRequired: boolean }, fileCount: number): string | null {
+  return rule.evidenceRequired && fileCount < 1 ? `Add a photo, video or PDF. “${rule.label}” needs evidence.` : null;
+}
+
 // ── Who may open a file (ADR 0054 "Who may open a file", amended F) — the one copy for both file routes ──────────────
 
 export type RequestStatus = 'WAITING' | 'APPROVED' | 'DECLINED' | 'WITHDRAWN' | 'CLOSED';

@@ -349,13 +349,13 @@ describe('Who may change whose points — the one rule (BR-PTS-113 to 123; ADR 0
 
   it('refuses whole-school HR holding “Grant points” for anyone outside its own line — it doesn’t widen who they may change (AC-PTS-132)', () => {
     expect(pointsRefusalOf(H, toT1)).toBe('notInLine');
-    expect(pointsChangeRefusal(H, toT1)).toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s points.');
+    expect(pointsChangeRefusal(H, toT1)).toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s happiness points.');
   });
 
   it('refuses someone without “Grant points”, even with people below them (AC-PTS-131)', () => {
     expect(pointsRefusalOf(T1_NO_GRANT, toT2)).toBe('noGrant');
     expect(pointsRefusalOf({ ...S1, holdsGrant: false }, toT1)).toBe('noGrant');
-    expect(pointsChangeRefusal(T1_NO_GRANT, toT2)).toBe('Granting points isn’t part of your access.');
+    expect(pointsChangeRefusal(T1_NO_GRANT, toT2)).toBe('Granting happiness points isn’t part of your access.');
   });
 
   it('refuses a superior with nobody listed below them — as the server reads someone who has left (BR-PTS-118, AC-PTS-136)', () => {
@@ -366,7 +366,7 @@ describe('Who may change whose points — the one rule (BR-PTS-113 to 123; ADR 0
     const toN = target('N', 'Nora Nobody', { hasManager: false });
     for (const who of [P, S1, H]) expect(pointsRefusalOf(who, toN), who.teacherId!).toBe('noManager');
     expect(pointsRefusalOf(Z, toN)).toBeNull();
-    expect(pointsChangeRefusal(P, toN)).toBe('Nobody is set above Nora, so only an admin can change Nora’s points.');
+    expect(pointsChangeRefusal(P, toN)).toBe('Nobody is set above Nora, so only an admin can change Nora’s happiness points.');
   });
 
   it('lets an admin change anyone else’s points, whoever they report to, and never their own — an admin on the staff list included (AC-PTS-137)', () => {
@@ -380,14 +380,14 @@ describe('Who may change whose points — the one rule (BR-PTS-113 to 123; ADR 0
     expect(pointsRefusalOf(P, toP)).toBe('own');
     expect(pointsRefusalOf(H, target('H', 'Hana HR'))).toBe('own');
     expect(pointsRefusalOf(T1_NO_GRANT, toT1)).toBe('own');
-    expect(pointsChangeRefusal(S1, toS1)).toBe('You can’t change your own points.');
+    expect(pointsChangeRefusal(S1, toS1)).toBe('You can’t change your own happiness points.');
   });
 
   it('never lets anyone change the points of someone who has left — an admin or their own superior included', () => {
     const left = target('T1', 'Tan Mei Ling', { current: false });
     expect(pointsRefusalOf(Z, left)).toBe('left');
     expect(pointsRefusalOf(S1, left)).toBe('left');
-    expect(pointsChangeRefusal(S1, left)).toBe('Tan Mei Ling has left, so their points can’t change.');
+    expect(pointsChangeRefusal(S1, left)).toBe('Tan Mei Ling has left, so their happiness points can’t change.');
   });
 
   it('gives the first reason that applies, in order: own, left, then no “Grant points”, then nobody above them or not in your team (BR-PTS-121)', () => {
@@ -403,9 +403,9 @@ describe('Who may change whose points — the one rule (BR-PTS-113 to 123; ADR 0
 
   it('names the person by their first name in the two line reasons — and a one-word name or extra spaces read as they should', () => {
     expect(notInLineReason({ name: 'Tan Mei Ling', hasManager: true }))
-      .toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s points.');
+      .toBe('Tan isn’t in your team. Only Tan’s managers or an admin can change Tan’s happiness points.');
     expect(notInLineReason({ name: 'Aisyah', hasManager: false }))
-      .toBe('Nobody is set above Aisyah, so only an admin can change Aisyah’s points.');
+      .toBe('Nobody is set above Aisyah, so only an admin can change Aisyah’s happiness points.');
     expect(notInLineReason({ name: '  Nur   Aina ', hasManager: true })).toMatch(/^Nur isn’t in your team\./);
   });
 });

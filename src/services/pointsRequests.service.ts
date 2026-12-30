@@ -6,18 +6,21 @@ import { parseList } from '../utils/jsonList.js';
 import { readBranches } from './branches.service.js';
 import { readCoreValues } from './coreValues.service.js';
 import { linkedCoreValues } from './coreValues.logic.js';
-import { pointsRefusalOf } from './points.logic.js';
+import { firstName, pointsRefusalOf } from './points.logic.js';
 import { pointsActorOf } from './pointsAccess.service.js';
 import { decidersOf } from './pointsDeciders.service.js';
 import { refuse, type Refusal } from './pointsLedger.service.js';
 import {
-  colleagueLabels, countsTowardsLimit, FOR_YOURSELF, isSelfRequest, limitOf, limitReachedMessage, sentMonthOf, underLimit, type Colleague, type PickBlock,
+  colleagueLabels, countsTowardsLimit, FOR_YOURSELF, isSelfRequest, limitOf, limitReachedMessage, receiveFullMessage, receiveLimitProblem,
+  sentMonthOf, underLimit, type Colleague, type PickBlock,
 } from './pointsRequests.logic.js';
+import { receivedCounts } from './pointsGrant.service.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import { fileStem } from './privateUploads.service.js';
-import { requestFileKind, requestFileProblem, requesterFiles } from './pointsRequestFiles.logic.js';
+import { evidenceProblem, requestFileKind, requestFileProblem, requesterFiles } from './pointsRequestFiles.logic.js';
 import { requestOwnedFiles } from './pointsRequestFiles.service.js';
 import { isCurrentStaff } from './staffAccess.service.js';
+import { withColleaguePhotos } from './boardPhotos.service.js';
 import { nameOf } from './userNames.service.js';
 import { notifyPeople } from './notifications.service.js';
 import { pointsRequestedMessage } from './notifications.logic.js';
@@ -27,13 +30,11 @@ import { pointsRequestedMessage } from './notifications.logic.js';
 
 type Asker = { id: string; role: string; teacherId?: string | null };
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
-
-/** Current staff with the name colleagues see (their display name, else their name), branch and position. */
-async function currentStaff(): Promise<(Colleague & { hasManager: boolean })[]> {
+/** Current staff with the name colleagues see (their display name, else their name), branch, position and staff colour. */
+async function currentStaff(): Promise<(Colleague & { hasManager: boolean; color: string })[]> {
   const [rows, branches, posRows] = await Promise.all([
     db.select({
-      id: teachers.id, name: teachers.name, displayName: users.displayName, isActive: teachers.isActive,
+      id: teachers.id, name: teachers.name, color: teachers.color, displayName: users.displayName, isActive: teachers.isActive,
       resignedAt: teachers.resignedAt, branchIds: teachers.branchIds, positionId: teachers.positionId,
       reportsTo: teachers.reportsToTeacherId,
     }).from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)),
@@ -42,14 +43,14 @@ async function currentStaff(): Promise<(Colleague & { hasManager: boolean })[]> 
   ]);
   const branchName = new Map(branches.filter(b => b.id).map(b => [b.id!, b.name]));
   const positionName = new Map(posRows.map(p => [p.id, p.name]));
-  const byId = new Map<string, Colleague & { hasManager: boolean }>();
+  const byId = new Map<string, Colleague & { hasManager: boolean; color: string }>();
   // One row each: a staff record has at most one sign-in (User.teacherId is unique).
   for (const t of rows) {
     if (!isCurrentStaff(t)) continue;
     const branch = parseList(t.branchIds).map(id => branchName.get(id)).filter(Boolean).join(', ') || null;
     byId.set(t.id, {
       teacherId: t.id, name: t.displayName || t.name, branch,
-      position: t.positionId ? positionName.get(t.positionId) ?? null : null, hasManager: !!t.reportsTo,
+      position: t.positionId ? positionName.get(t.positionId) ?? null : null, hasManager: !!t.reportsTo, color: t.color,
     });
   }
   return [...byId.values()];
@@ -66,6 +67,7 @@ async function requestableRules() {
       amount: pointsEarningRules.amount, coreValueIds: pointsEarningRules.coreValueIds,
       forColleague: pointsEarningRules.staffCanRequest, forSelf: pointsEarningRules.staffCanRequestSelf,
       requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit,
+      receiveLimit: pointsEarningRules.receiveLimit, evidenceRequired: pointsEarningRules.evidenceRequired,
     }).from(pointsEarningRules)
       .where(and(eq(pointsEarningRules.active, true),
         or(eq(pointsEarningRules.staffCanRequest, true), eq(pointsEarningRules.staffCanRequestSelf, true)))),
@@ -94,9 +96,13 @@ async function blocksFor(asker: Asker, people: readonly (Colleague & { hasManage
  * What the request form offers: the rules, each with the kinds it allows and their limits (null = none); whether anyone
  * can decide for the asker themselves (ADR 0055); every other current colleague with why they can't be picked; how many
  * this person has asked this month for each person and rule — their own id is the count for themselves (counted ones
- * only, BR-PTS-222); and the Malaysian month, so the form's "in December" doesn't depend on the phone's clock (ADR 0049).
+ * only, BR-PTS-222); who can't receive each rule again this month — ids only, never counts (ADR 0071; BR-PTS-290); and
+ * the Malaysian month, so the form's "in December" doesn't depend on the phone's clock (ADR 0049).
+ * Each colleague has their staff colour and photo link (ADR 0074). Photos only for someone they could nominate: while
+ * some rule allows nominating a colleague, and not for one nobody can decide for; none at all when `photos` is off —
+ * someone viewing this person's staff app (BR-PTS-346).
  */
-export async function requestOptions(asker: Asker, now = new Date()) {
+export async function requestOptions(asker: Asker, now = new Date(), { photos = true }: { photos?: boolean } = {}) {
   const month = sentMonthOf(now);
   const [rules, staff, sent] = await Promise.all([
     requestableRules(), currentStaff(),
@@ -105,7 +111,17 @@ export async function requestOptions(asker: Asker, now = new Date()) {
   ]);
   const others = staff.filter(p => p.teacherId !== asker.teacherId);
   const me = staff.find(p => p.teacherId === asker.teacherId);
-  const { blocks } = await blocksFor(asker, me ? [...others, me] : others);
+  const colorOf = new Map(others.map(p => [p.teacherId, p.color]));
+  const [{ blocks }, receiveFull] = await Promise.all([blocksFor(asker, me ? [...others, me] : others), fullThisMonth(rules, staff, month)]);
+  // Their staff colour, for the avatar: what every colleague may already see of a staff record (staffRecordAccess).
+  const listed = colleagueLabels(others).map(c => ({
+    ...c, color: colorOf.get(c.teacherId) ?? null, blocked: blocks.get(c.teacherId) ?? null,
+  }));
+  const canNominateColleague = photos && rules.some(r => r.forColleague);
+  const withPhotos = new Map((await withColleaguePhotos(
+    canNominateColleague ? listed.filter(c => c.blocked !== 'noDecider') : [], asker.id, now,
+  )).map(c => [c.teacherId, c]));
+  const colleagues = listed.map(c => withPhotos.get(c.teacherId) ?? { ...c, photo: null });
   const counts = new Map<string, { teacherId: string; ruleId: string; count: number }>();
   for (const r of sent) {
     if (!countsTowardsLimit(r.status)) continue;
@@ -115,10 +131,23 @@ export async function requestOptions(asker: Asker, now = new Date()) {
   return {
     rules,
     self: { blocked: me && blocks.get(me.teacherId) == null ? null : 'noDecider' as const },
-    colleagues: colleagueLabels(others).map(c => ({ ...c, blocked: blocks.get(c.teacherId) ?? null })),
+    colleagues,
     askedThisMonth: [...counts.values()],
+    receiveFull,
     month,
   };
+}
+
+/** For each rule with a received limit, the current staff already given it that many times this month (ADR 0071). */
+async function fullThisMonth(rules: { id: string; receiveLimit: number | null }[], staff: readonly Colleague[], month: string) {
+  const limitOfRule = new Map(rules.filter(r => r.receiveLimit != null).map(r => [r.id, r.receiveLimit]));
+  const current = new Set(staff.map(p => p.teacherId));
+  const full: Record<string, string[]> = {};
+  for (const c of await receivedCounts(db, { ruleIds: [...limitOfRule.keys()], month })) {
+    if (!current.has(c.teacherId) || !receiveLimitProblem(limitOfRule.get(c.ruleId) ?? null, c.count)) continue;
+    (full[c.ruleId] ??= []).push(c.teacherId);
+  }
+  return full;
 }
 
 /**
@@ -143,22 +172,34 @@ export async function sendRequest(asker: Asker, input: SendInput, now = new Date
   if (!allows(rule, self)) {
     return refuse(409, `“${rule.label}” can’t be used to nominate ${self ? 'yourself' : 'a colleague'}.`, { code: 'RULE_OFF' });
   }
+  // As the activity is now: switched to Required while the form was open refuses this send (BR-PTS-365; ADR 0081).
+  const noEvidence = evidenceProblem(rule, files.length);
+  if (noEvidence) return refuse(400, noEvidence, { code: 'EVIDENCE_REQUIRED' });
   const { blocks, deciders } = await blocksFor(asker, [colleague]);
   const block = blocks.get(colleague.teacherId);
   const first = firstName(colleague.name);
   // Never for yourself: nobody may grant themselves (blocksFor).
-  if (block === 'canGrant') return refuse(409, `You can grant ${first} points yourself, in Grant points.`, { code: 'CAN_GRANT' });
+  if (block === 'canGrant') return refuse(409, `You can grant ${first} happiness points yourself, in Grant happiness points.`, { code: 'CAN_GRANT' });
   if (block === 'noDecider') {
-    return refuse(409, `Nobody can decide points for ${self ? 'you' : first} at the moment.`, { code: 'NO_DECIDER' });
+    return refuse(409, `Nobody can decide happiness points for ${self ? 'you' : first} at the moment.`, { code: 'NO_DECIDER' });
+  }
+  const month = sentMonthOf(now);
+  // Already given the rule as often as it allows this month: refused early, without a lock — approving is the real check
+  // (writeGrant). Never the count, nor who gave it (ADR 0071; BR-PTS-290).
+  if (rule.receiveLimit != null) {
+    const [counted] = await receivedCounts(db, { teacherIds: [colleague.teacherId], ruleIds: [rule.id], month });
+    if (receiveLimitProblem(rule.receiveLimit, counted?.count ?? 0)) {
+      return refuse(409, receiveFullMessage(self ? null : first, rule.label, month), { code: 'RECEIVE_LIMIT', month });
+    }
   }
 
   const id = randomUUID();
-  const month = sentMonthOf(now);
   const requesterName = (await nameOf(asker.id, '')) || staffName(staff, me);
   const row = {
     id, requesterUserId: asker.id, requesterTeacherId: me, requesterName,
     teacherId: colleague.teacherId, ruleId: rule.id, ruleLabel: rule.label, note: input.note, status: 'WAITING' as const,
-    sentMonth: month, createdAt: now, updatedAt: now,
+    // The form now tells the nominator the receiver will read it (ADR 0080); for yourself the words are your own.
+    sentMonth: month, receiverSeesNote: input.receiverToldNote === true, createdAt: now, updatedAt: now,
   };
   // The request and its files are one commit (ADR 0054). The files are already on disk, so a deadlock retry only
   // inserts the same rows again.
@@ -202,6 +243,8 @@ export interface SendInput {
   teacherId: string;
   ruleId: string;
   note: string;
+  /** The form said "⟨name⟩ will see what you write." — only then may the person read the words (ADR 0080). */
+  receiverToldNote?: boolean;
   files?: readonly { filename: string; mimetype: string; size: number; originalname: string }[];
 }
 

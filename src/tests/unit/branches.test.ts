@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { branchHoursProblem, planBranchCopy, removedBranchIds, withBranchIds, type CopyClass, type CopySubject } from '../../services/branches.logic.js';
+import { branchHoursProblem, branchMapsProblem, planBranchCopy, removedBranchIds, withBranchIds, type CopyClass, type CopySubject } from '../../services/branches.logic.js';
 
 // Branches — lasting ids, and copying one branch's classes and subjects to another.
 
@@ -22,6 +22,16 @@ describe('Branches', () => {
     expect(branchHoursProblem({ name: 'Skudai', openDays: [] })).toBe('Skudai: pick at least one opening day.');
     expect(branchHoursProblem({ name: 'Skudai', openMinute: 450 })).toBe('Skudai: set both the opening and the closing time.');
     expect(branchHoursProblem({ name: 'Skudai', openMinute: 600, closeMinute: 540 })).toBe('Skudai: closing time must be after opening time.');
+  });
+
+  it('takes a blank map link or an https one, and refuses any other — http, javascript:, a bare address — naming the branch; a long one (a long address) is fine', () => {
+    expect(branchMapsProblem({ name: 'Skudai' })).toBeNull();
+    expect(branchMapsProblem({ name: 'Skudai', mapsUrl: '   ' })).toBeNull();
+    expect(branchMapsProblem({ name: 'Skudai', mapsUrl: ' https://maps.app.goo.gl/abc ' })).toBeNull();
+    expect(branchMapsProblem({ name: 'Skudai', mapsUrl: `https://maps.example/${'a'.repeat(2000)}` })).toBeNull(); // built from the address: no length cap
+    for (const mapsUrl of ['http://maps.example/x', 'javascript:alert(1)', 'maps.google.com/?q=Skudai']) {
+      expect(branchMapsProblem({ name: 'Skudai', mapsUrl }), mapsUrl.slice(0, 30)).toBe('Skudai: use a map link that starts with https://');
+    }
   });
 
   it('copies every class and subject, pointing each subject’s lessons at the new branch’s classes', () => {

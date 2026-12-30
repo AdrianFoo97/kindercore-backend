@@ -4,6 +4,9 @@
   2026-12-03). **Built** in v1.230.0 (2026-12-04, `98f4f6c`) and the role editor's "included" display in v1.231.0
   (`03e4c4f`; the catalog sends it as `functionIncludes`); both in production. **Extends 0002** (a function may include another) and **0022 / 0024** (who manages events, the
   stage-move gate, the switch). 0024's "one stage-move endpoint gated in the handler" stands, with a third kind of caller.
+  **Superseded in part by 0079, for timetable shadowing only:** a named either-or gate, `shadowingSetter()` (planners or
+  whole-school HR; the user's choice 2026-12-30). Every other gate still names one function, and `requireAnyView` stays
+  rejected.
 - **Recorded:** 2026-12-03
 
 ## Context

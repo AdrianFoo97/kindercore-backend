@@ -1,40 +1,14 @@
-import multer from 'multer';
-import type { NextFunction, Request, Response } from 'express';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { storedImages, users } from '../db/schema.js';
 import { findImage, saveImage } from './storedImage.service.js';
-import { MB } from './privateUploads.service.js';
 
 // A person's own profile photo (My Profile). Kept in the database
 // (StoredImage, kind 'profile') like badges, so a redeploy can't lose it.
 // Each person sets or removes only their own; the app shrinks it first.
 
+// The upload itself (limits, types) is storedImage.service's photoUpload, shared with the vision banner (ADR 0077).
 export const PROFILE_PHOTO_KIND = 'profile';
-export const MAX_PROFILE_PHOTO_BYTES = 5 * MB;
-export const ALLOWED_PHOTO_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
-
-const upload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_PROFILE_PHOTO_BYTES, files: 1 },
-  fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_PHOTO_MIME.has(file.mimetype)) { cb(new Error('Choose a photo (JPG, PNG or WebP)')); return; }
-    cb(null, true);
-  },
-});
-
-/** One photo under "photo", read into memory (it goes into the database). */
-export function profilePhotoUpload(req: Request, res: Response, next: NextFunction): void {
-  upload.single('photo')(req, res, err => {
-    if (!err) { next(); return; }
-    const code = err instanceof multer.MulterError ? err.code : null;
-    res.status(400).json({
-      message: code === 'LIMIT_FILE_SIZE' ? `The photo must be under ${MAX_PROFILE_PHOTO_BYTES / MB} MB`
-        : code ? 'Choose one photo'
-        : err instanceof Error ? err.message : 'Upload failed',
-    });
-  });
-}
 
 async function currentPhotoId(userId: string): Promise<string | null> {
   const [row] = await db.select({ photoImageId: users.photoImageId }).from(users).where(eq(users.id, userId));

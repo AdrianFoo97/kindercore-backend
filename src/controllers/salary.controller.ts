@@ -5,7 +5,7 @@ import { randomUUID } from 'crypto';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, pool } from '../db/client.js';
-import { positions, departments, levelIncentives, teachers, teacherAllowances, allowanceTypes, careerRecords, careerMissions, systemSettings } from '../db/schema.js';
+import { positions, departments, levelIncentives, teachers, teacherAllowances, allowanceTypes, careerRecords, careerMissions, systemSettings, sopCategoryPositions } from '../db/schema.js';
 import { computeMonthlyPayroll, computeTeacherWeightsByMonth, isTeacherActiveInMonth } from '../services/payroll.service.js';
 import { reportingProblem, type DepartmentHeads } from '../services/orgStructure.logic.js';
 import { payRangeProblem } from '../services/payRange.logic.js';
@@ -177,6 +177,8 @@ export async function deletePosition(req: Request, res: Response): Promise<void>
     return;
   }
   await db.delete(levelIncentives).where(eq(levelIncentives.positionId, positionId));
+  // It drops off every guide category's "who can see it" (ADR 0076).
+  await db.delete(sopCategoryPositions).where(eq(sopCategoryPositions.positionId, positionId));
   // Soft-delete career missions for this position so historical teacher
   // progress rows can still resolve the mission name. New listings filter
   // out missions where deletedAt is set.

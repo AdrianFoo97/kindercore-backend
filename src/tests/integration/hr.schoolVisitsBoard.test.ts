@@ -10,7 +10,6 @@ import { boardVisitsFor } from '../../services/schoolVisits.service.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { NB, NB_PASSWORD, nbRows } from '../fixtures/staffNotices.js';
-import { noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 
 // Booked school visits on the staff board (staff-noticeboard.md §18, BR-NB-88 to 95; AC-NB-92 to 99; ADR 0060), with the
 // real leads table: only Appt Confirmed visits from today (Malaysia) on — never a tentative slot, a deleted lead or one at
@@ -27,7 +26,8 @@ const DAY = 86_400_000;
 const myt = (date: string, time: string) => new Date(`${date}T${time}+08:00`);
 const malaysiaDay = (d: Date) => new Date(d.getTime() + 8 * 3600_000).toISOString().slice(0, 10);
 const inDays = (n: number) => malaysiaDay(new Date(Date.now() + n * DAY));
-const PDPA_KEYS = ['count', 'day', 'id', 'pinned', 'seen', 'startMinute', 'type', 'waiting'];
+// Its kind's tag too (ADR 0075): School visits' fixed name, icon and colour — nothing about the visit.
+const PDPA_KEYS = ['category', 'count', 'day', 'id', 'pinned', 'seen', 'startMinute', 'type', 'waiting'];
 
 let server: LiveServer;
 let anna: Caller, ben: Caller, pat: Caller;
@@ -49,7 +49,6 @@ const visits = (board: { type: string }[]) => board.filter(i => i.type === 'VISI
 beforeAll(async () => {
   await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, notifications, notificationMutes,
     userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles, staffNoticeCategories);
-  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   const rows = await nbRows();
   await db.insert(departments).values(rows.departments);
   await db.insert(positions).values(rows.positions);
@@ -120,7 +119,7 @@ describe('School visits on the board — over HTTP (BR-NB-89, 91, 92; AC-NB-93, 
       expect(board.status).toBe(200);
       const [v] = visits(board.body);
       expect(Object.keys(v).sort()).toEqual(PDPA_KEYS);
-      expect(v).toMatchObject({ day: inDays(3), startMinute: 600, count: 1, pinned: false, waiting: false, seen: true });
+      expect(v).toMatchObject({ day: inDays(3), startMinute: 600, count: 1, pinned: false, waiting: false, seen: true, category: { id: 'SCHOOL_VISITS', name: 'School visits' } });
       const text = JSON.stringify(board.body);
       for (const secret of ['Secret Child', '0129990', leadId, 'enrolmentYear', 'parentPhone']) expect(text).not.toContain(secret);
     }

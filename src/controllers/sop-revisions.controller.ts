@@ -3,13 +3,16 @@ import { randomUUID } from 'crypto';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
-import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import {
   sopTemplateRevisions, sopTemplates, sopSteps, sopTemplateCategories, users,
 } from '../db/schema.js';
 import { notify } from '../services/notifications.service.js';
 import { UNKNOWN_IMAGE_MESSAGE, unknownGuideImageIds } from '../services/guideStepImages.service.js';
 import { guideSuggestedMessage } from '../services/notifications.logic.js';
+import { guideAccessOf, isGuideManager, liveCategoriesOf, visibleGuideIds } from '../services/guideAccess.service.js';
+import type { AuthUser } from '../middlewares/auth.middleware.js';
+import { closedCategoryIds, withClosedKept } from '../services/guideAccess.logic.js';
+import { videoUrlField, videoUrlProblem, videoUrlRefusal } from '../services/guideVideo.logic.js';
 
 // mysql2 only auto-parses a JSON column if the server reports it as the
 // real JSON wire type — MariaDB (what test/production actually run,
@@ -41,9 +44,20 @@ const TRY_IT_FIRST = 'Try it out first — start a trial before approving.';
 /** Still to be decided by a reviewer: send back / reject work from either. */
 const UNDECIDED: string[] = ['PENDING', 'TRIAL'];
 
-/** Can this person publish guide changes themselves (no review, so no reasons asked)? */
-async function canSelfPublish(user: { id: string; role: string }): Promise<boolean> {
-  return isAdminRole(user.role) || (await resolveGrants(user.id)).views.has('OPERATION_SOP_APPROVE');
+const CATEGORY_NOT_OPEN = 'That category isn’t available — pick again.';
+
+/**
+ * What a suggestion files the guide under (ADR 0076): only categories open to the suggester, and an existing guide's
+ * categories closed to them stay on it, unseen (BR-GUIDE-15). Undefined = leave the guide's categories as they are.
+ */
+async function suggestionCategories(user: { id: string; role: string; teacherId?: string | null }, sopTemplateId: string | null,
+  chosen: string[] | undefined): Promise<{ ids: string[] | null } | { refused: string }> {
+  if (!chosen) return { ids: null };
+  const access = await guideAccessOf(user);
+  const current = sopTemplateId ? ((await liveCategoriesOf([sopTemplateId])).get(sopTemplateId) ?? []).map(c => c.id) : [];
+  // A closed id the guide already carries is one the form kept, not one the suggester picked.
+  if (closedCategoryIds(access, chosen).some(id => !current.includes(id))) return { refused: CATEGORY_NOT_OPEN };
+  return { ids: withClosedKept(access, chosen, current) };
 }
 
 /** Reasons with spacing tidied and blank entries dropped. */
@@ -56,7 +70,7 @@ function cleanReasons(raw: string[] | undefined): string[] {
  * (step 1 of the flow) — the reviewer weighs the change against the reason.
  */
 async function missingReasons(sopTemplateId: string | null, reasons: string[], user: { id: string; role: string }): Promise<boolean> {
-  return !!sopTemplateId && reasons.length === 0 && !(await canSelfPublish(user));
+  return !!sopTemplateId && reasons.length === 0 && !(await isGuideManager(user));
 }
 
 async function reviewerStamp(reviewer: { id: string; email: string }) {
@@ -92,7 +106,7 @@ const createRevisionSchema = z.object({
   sopTemplateId: z.string().min(1).max(36).nullable().optional(),
   title: z.string().min(1).max(191),
   goal: z.string().nullable().optional(),
-  videoUrl: z.string().url().max(500).nullable().optional(),
+  videoUrl: videoUrlField,
   icon: z.string().max(50).nullable().optional(),
   steps: z.array(proposedStepSchema),
   categoryIds: z.array(z.string().min(1).max(36)).optional(),
@@ -124,7 +138,7 @@ export async function listRevisions(req: Request, res: Response): Promise<void> 
   // Improvement Inbox's real reviewers (OPERATION_SOP_APPROVE, or admin)
   // get the unscoped list; everyone else is force-scoped to their own,
   // regardless of what they pass in the query string.
-  const canSeeAll = isAdminRole(req.user?.role) || (await resolveGrants(req.user!.id)).views.has('OPERATION_SOP_APPROVE');
+  const canSeeAll = await isGuideManager(req.user!);
   // DRAFT is always private to its own author, even for a reviewer who can
   // otherwise see everyone's PENDING queue — a draft is unfinished work,
   // never something waiting on someone else's decision, so "see all"
@@ -144,12 +158,25 @@ export async function getRevision(req: Request, res: Response): Promise<void> {
   // Same visibility rule as listRevisions — a reviewer/admin can open any
   // revision from the Improvement Inbox; anyone else can only fetch their
   // own (guessing another teacher's revision id shouldn't expose it).
-  const canSeeAll = isAdminRole(req.user?.role) || (await resolveGrants(req.user!.id)).views.has('OPERATION_SOP_APPROVE');
+  const canSeeAll = await isGuideManager(req.user!);
   if (!canSeeAll && revision.proposedByUserId !== req.user!.id) {
     res.status(404).json({ message: 'Revision not found' });
     return;
   }
   res.json(normalizeRevision(revision));
+}
+
+const GUIDE_NOT_FOUND = 'How-To Guide not found';
+const affected = (r: unknown) => (r as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
+
+/**
+ * The live guide a suggestion improves, or null when it's deleted or hidden from them. A hidden guide answers exactly as
+ * a missing one, even one in their training (ADR 0076), so the answer never tells them it exists.
+ */
+async function improvableGuide(user: AuthUser, guideId: string) {
+  const [guide] = await db.select({ id: sopTemplates.id, videoUrl: sopTemplates.videoUrl }).from(sopTemplates)
+    .where(and(eq(sopTemplates.id, guideId), isNull(sopTemplates.deletedAt)));
+  return guide && (await visibleGuideIds(user, [guide.id])).has(guide.id) ? guide : null;
 }
 
 export async function createRevision(req: Request, res: Response): Promise<void> {
@@ -158,14 +185,17 @@ export async function createRevision(req: Request, res: Response): Promise<void>
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
+  // An improvement carries the guide's video link along: that one may stay as it is (guideVideo.logic).
+  let currentVideoUrl: string | null = null;
   if (parsed.data.sopTemplateId) {
-    const [existing] = await db.select({ id: sopTemplates.id }).from(sopTemplates)
-      .where(and(eq(sopTemplates.id, parsed.data.sopTemplateId), isNull(sopTemplates.deletedAt)));
-    if (!existing) {
-      res.status(400).json({ message: 'How-To Guide does not exist' });
-      return;
-    }
+    const guide = await improvableGuide(req.user!, parsed.data.sopTemplateId);
+    if (!guide) { res.status(404).json({ message: GUIDE_NOT_FOUND }); return; }
+    currentVideoUrl = guide.videoUrl;
   }
+  const videoProblem = videoUrlProblem(parsed.data.videoUrl, currentVideoUrl);
+  if (videoProblem) { res.status(400).json(videoUrlRefusal(videoProblem)); return; }
+  const filed = await suggestionCategories(req.user!, parsed.data.sopTemplateId ?? null, parsed.data.categoryIds);
+  if ('refused' in filed) { res.status(400).json({ message: filed.refused }); return; }
 
   const proposer = req.user!;
   const reasons = cleanReasons(parsed.data.improvementReasons);
@@ -183,11 +213,11 @@ export async function createRevision(req: Request, res: Response): Promise<void>
     sopTemplateId: parsed.data.sopTemplateId ?? null,
     title: parsed.data.title,
     goal: parsed.data.goal ?? null,
-    videoUrl: parsed.data.videoUrl ?? null,
+    videoUrl: parsed.data.videoUrl || null,
     icon: parsed.data.icon ?? null,
     stepsJson: parsed.data.steps,
     improvementReasonsJson: parsed.data.sopTemplateId && reasons.length ? reasons : null,
-    categoryIdsJson: parsed.data.categoryIds ?? null,
+    categoryIdsJson: filed.ids,
     status: parsed.data.asDraft ? 'DRAFT' : 'PENDING',
     proposedByUserId: proposer.id,
     proposedByName: userRow?.name ?? proposer.email,
@@ -210,7 +240,7 @@ export async function createRevision(req: Request, res: Response): Promise<void>
 const updateRevisionSchema = z.object({
   title: z.string().min(1).max(191),
   goal: z.string().nullable().optional(),
-  videoUrl: z.string().url().max(500).nullable().optional(),
+  videoUrl: videoUrlField,
   icon: z.string().max(50).nullable().optional(),
   steps: z.array(proposedStepSchema),
   categoryIds: z.array(z.string().min(1).max(36)).optional(),
@@ -231,12 +261,14 @@ export async function updateRevision(req: Request, res: Response): Promise<void>
     res.status(409).json({ message: 'Revision has already been reviewed' });
     return;
   }
+  const videoProblem = videoUrlProblem(parsed.data.videoUrl, revision.videoUrl);
+  if (videoProblem) { res.status(400).json(videoUrlRefusal(videoProblem)); return; }
   if (await refusedImages(parsed.data.steps, res)) return;
 
   await db.update(sopTemplateRevisions).set({
     title: parsed.data.title,
     goal: parsed.data.goal ?? null,
-    videoUrl: parsed.data.videoUrl ?? null,
+    videoUrl: parsed.data.videoUrl || null,
     icon: parsed.data.icon ?? null,
     stepsJson: parsed.data.steps,
     categoryIdsJson: parsed.data.categoryIds ?? null,
@@ -273,13 +305,29 @@ export async function approveRevision(req: Request, res: Response): Promise<void
   let templateId = revision.sopTemplateId;
   let newVersion: number;
 
-  await db.transaction(async (tx) => {
+  const outcome = await db.transaction(async (tx) => {
+    // Locked, so two approvals of this guide's suggestions raise its version one after the other, never both from one read.
+    const [existing] = templateId
+      ? await tx.select().from(sopTemplates).where(and(eq(sopTemplates.id, templateId), isNull(sopTemplates.deletedAt))).for('update')
+      : [];
+    // Deleted since it was suggested: nothing to improve, and nothing written.
+    if (templateId && !existing) return 'guide gone' as const;
+    // Claimed first, only while it's still as read above: of two approvals at once, or an approval racing the proposer's
+    // Submit, one goes on and the other writes nothing.
+    const claimed = await tx.update(sopTemplateRevisions).set({
+      status: 'APPROVED',
+      reviewedByUserId: reviewer.id,
+      reviewedByName: reviewerRow?.name ?? reviewer.email,
+      reviewedAt: now,
+      updatedAt: now,
+    }).where(and(eq(sopTemplateRevisions.id, id), eq(sopTemplateRevisions.status, revision.status)));
+    if (!affected(claimed)) return 'decided meanwhile' as const;
+
     if (templateId) {
       // Editing an existing SOP — bump its version and swap in the
       // proposed content. Old steps are soft-deleted (not hard-deleted)
       // so historical SopObservationStepResult rows can still resolve
       // what they referred to at the time.
-      const [existing] = await tx.select().from(sopTemplates).where(eq(sopTemplates.id, templateId));
       newVersion = existing.currentVersion + 1;
       await tx.update(sopTemplates).set({
         title: revision.title,
@@ -335,16 +383,12 @@ export async function approveRevision(req: Request, res: Response): Promise<void
       }
     }
 
-    await tx.update(sopTemplateRevisions).set({
-      sopTemplateId: templateId,
-      status: 'APPROVED',
-      versionNumber: newVersion,
-      reviewedByUserId: reviewer.id,
-      reviewedByName: reviewerRow?.name ?? reviewer.email,
-      reviewedAt: now,
-      updatedAt: now,
-    }).where(eq(sopTemplateRevisions.id, id));
+    await tx.update(sopTemplateRevisions).set({ sopTemplateId: templateId, versionNumber: newVersion })
+      .where(eq(sopTemplateRevisions.id, id));
+    return 'approved' as const;
   });
+  if (outcome === 'guide gone') { res.status(404).json({ message: GUIDE_NOT_FOUND }); return; }
+  if (outcome === 'decided meanwhile') { res.status(409).json({ message: ALREADY_REVIEWED }); return; }
 
   const [row] = await db.select().from(sopTemplateRevisions).where(eq(sopTemplateRevisions.id, id));
   res.json(normalizeRevision(row));
@@ -421,15 +465,24 @@ export async function returnRevision(req: Request, res: Response): Promise<void>
   res.json(normalizeRevision(await loadRevision(id)));
 }
 
-const resubmitSchema = createRevisionSchema.omit({ sopTemplateId: true, asDraft: true });
+/** What the proposer sends with their own suggestion going (back) into review — its guide never changes. */
+const sendForReviewSchema = createRevisionSchema.omit({ sopTemplateId: true, asDraft: true });
 
 /**
  * The proposer's changes after a send-back. Only they can resubmit, only
  * while it's with them (CHANGES_REQUESTED). The reviewer's feedback stays
  * on the row, so whoever reviews it next sees what was asked for.
  */
-export async function resubmitRevision(req: Request, res: Response): Promise<void> {
-  const parsed = resubmitSchema.safeParse(req.body);
+export const resubmitRevision = (req: Request, res: Response) => sendOwnForReview(req, res, 'CHANGES_REQUESTED');
+
+/**
+ * My own resumed DRAFT sent for review ("Submit" on it): the same row goes to PENDING, keeping the guide it improves,
+ * and its video link is judged against the draft's own (guideVideo.logic) — never a new suggestion beside the draft.
+ */
+export const submitDraft = (req: Request, res: Response) => sendOwnForReview(req, res, 'DRAFT');
+
+async function sendOwnForReview(req: Request, res: Response, from: 'CHANGES_REQUESTED' | 'DRAFT'): Promise<void> {
+  const parsed = sendForReviewSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
@@ -438,34 +491,42 @@ export async function resubmitRevision(req: Request, res: Response): Promise<voi
   const revision = await loadRevision(id);
   // Someone else's suggestion looks the same as a missing one (no probing ids).
   if (!revision || revision.proposedByUserId !== req.user!.id) { res.status(404).json({ message: 'Revision not found' }); return; }
-  if (revision.status !== 'CHANGES_REQUESTED') {
-    res.status(409).json({ message: 'This suggestion isn’t waiting for your changes.' });
+  const notWaiting = () => res.status(409).json({ message: from === 'DRAFT' ? 'This draft has already been sent.' : 'This suggestion isn’t waiting for your changes.' });
+  if (revision.status !== from) { notWaiting(); return; }
+  if (revision.sopTemplateId && !(await improvableGuide(req.user!, revision.sopTemplateId))) {
+    res.status(404).json({ message: GUIDE_NOT_FOUND });
     return;
   }
+  const videoProblem = videoUrlProblem(parsed.data.videoUrl, revision.videoUrl);
+  if (videoProblem) { res.status(400).json(videoUrlRefusal(videoProblem)); return; }
   const reasons = cleanReasons(parsed.data.improvementReasons);
   if (await missingReasons(revision.sopTemplateId, reasons, req.user!)) {
     res.status(400).json({ message: REASONS_REQUIRED });
     return;
   }
   if (await refusedImages(parsed.data.steps, res)) return;
+  const filed = await suggestionCategories(req.user!, revision.sopTemplateId, parsed.data.categoryIds);
+  if ('refused' in filed) { res.status(400).json({ message: filed.refused }); return; }
 
-  await db.update(sopTemplateRevisions).set({
+  const sentNow = await db.update(sopTemplateRevisions).set({
     title: parsed.data.title,
     goal: parsed.data.goal ?? null,
-    videoUrl: parsed.data.videoUrl ?? null,
+    videoUrl: parsed.data.videoUrl || null,
     icon: parsed.data.icon ?? null,
     stepsJson: parsed.data.steps,
     improvementReasonsJson: revision.sopTemplateId && reasons.length ? reasons : null,
-    categoryIdsJson: parsed.data.categoryIds ?? null,
+    categoryIdsJson: filed.ids,
     status: 'PENDING',
     // A fresh round: review again, then a new trial.
     trialStartedAt: null,
     trialStartedByName: null,
     updatedAt: new Date(),
-  }).where(eq(sopTemplateRevisions.id, id));
-  const resubmitted = await loadRevision(id);
-  await notify(guideSuggestedMessage({ id, title: parsed.data.title, byName: resubmitted?.proposedByName ?? 'A staff member', isNewGuide: !revision.sopTemplateId, resubmitted: true }), { actorUserId: req.user!.id });
-  res.json(normalizeRevision(resubmitted));
+    // Only while it's still waiting on them: of two sends at once, one goes through and one reviewer notice goes out.
+  }).where(and(eq(sopTemplateRevisions.id, id), eq(sopTemplateRevisions.status, from)));
+  if (!affected(sentNow)) { notWaiting(); return; }
+  const sent = await loadRevision(id);
+  await notify(guideSuggestedMessage({ id, title: parsed.data.title, byName: sent?.proposedByName ?? 'A staff member', isNewGuide: !revision.sopTemplateId, resubmitted: from === 'CHANGES_REQUESTED' }), { actorUserId: req.user!.id });
+  res.json(normalizeRevision(sent));
 }
 
 // ── Trial ───────────────────────────────────────────────────────────────────

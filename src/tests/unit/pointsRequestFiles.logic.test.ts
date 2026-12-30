@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  FILE_KEEP_DAYS, MAX_REQUEST_FILES, REQUEST_DOCUMENT_TOO_BIG, REQUEST_FILE_TYPE_MESSAGE, REQUEST_FILES_TOO_MANY, REQUEST_PHOTO_TOO_BIG,
+  FILE_KEEP_DAYS, MAX_REQUEST_FILES, evidenceProblem, REQUEST_DOCUMENT_TOO_BIG, REQUEST_FILE_TYPE_MESSAGE, REQUEST_FILES_TOO_MANY, REQUEST_PHOTO_TOO_BIG,
   REQUEST_VIDEO_TOO_BIG, REQUEST_VIDEOS_TOO_MANY, endedFilesCutoff, leaverFileDue, malaysianDayStart, mayOpenRequestFile, requestFileDue,
   requestFileKind, requestFileProblem, requesterFiles, sentFile, type RequestFileFacts, type RequestStatus,
 } from '../../services/pointsRequestFiles.logic.js';
@@ -152,5 +152,18 @@ describe('Files on a nomination — when the clean-up ends them (BR-PTS-238, 239
     expect(leaverFileDue('2026-01-31', '2026-03-02')).toBe(true);
     expect(leaverFileDue('2026-12-15', '2027-01-14')).toBe(true);
     expect(leaverFileDue(null, '2030-01-01')).toBe(false);
+  });
+});
+
+describe('Evidence an activity requires (ADR 0081; BR-PTS-364)', () => {
+  it('refuses a nomination under a Required activity with no file, naming the activity', () => {
+    expect(evidenceProblem({ label: 'Writing reflection', evidenceRequired: true }, 0))
+      .toBe('Add a photo, video or PDF. “Writing reflection” needs evidence.');
+  });
+
+  it('takes one file or more under a Required activity, and any count under an Optional one', () => {
+    expect(evidenceProblem({ label: 'Writing reflection', evidenceRequired: true }, 1)).toBeNull();
+    expect(evidenceProblem({ label: 'Writing reflection', evidenceRequired: true }, 3)).toBeNull();
+    expect(evidenceProblem({ label: 'Helped a colleague', evidenceRequired: false }, 0)).toBeNull();
   });
 });

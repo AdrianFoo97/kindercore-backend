@@ -58,6 +58,9 @@
   - **Never in a bell** (BR-PTS-277).
 - **Where staff see it:** smaller, under the English, wherever a value is named. That is `CoreValuesLine` and the strengths,
   Leaderboard, Nominate, grant and earning-rule screens. The vision and missions stay in Settings only for now.
+  - *Changed (the user, built in 1.268.10):* staff screens show English only until a language switch exists.
+    One switch, `STAFF_SHOWS_CHINESE` in the frontend `components/common/CoreValuesLine.tsx`, is off. The replies still
+    carry `nameZh`. With the switch on, a value shows in Chinese only (the user's answer).
 - **Tile colours** come from the value's position in the company's list, worked out in one frontend helper. They are
   never stored, and never taken from the position on a filtered screen.
 

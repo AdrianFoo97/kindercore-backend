@@ -7,6 +7,7 @@ import { sopSteps, sopTemplates } from '../db/schema.js';
 import { findImage, idFromFileName, saveImage } from '../services/storedImage.service.js';
 import { GUIDE_STEP_IMAGE_KIND, UNKNOWN_IMAGE_MESSAGE, unknownGuideImageIds } from '../services/guideStepImages.service.js';
 import { patchOf } from '../validators/patchOf.js';
+import { mayReadGuide } from '../services/guideAccess.service.js';
 
 async function assertTemplateExists(sopTemplateId: string): Promise<boolean> {
   const [row] = await db.select({ id: sopTemplates.id }).from(sopTemplates).where(eq(sopTemplates.id, sopTemplateId));
@@ -19,6 +20,8 @@ export async function listSteps(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'sopTemplateId is required' });
     return;
   }
+  // A guide hidden from the reader answers as a missing one (ADR 0076); their training still opens it.
+  if (!(await mayReadGuide(req.user!, String(sopTemplateId)))) { res.status(404).json({ message: 'How-To Guide not found' }); return; }
   const rows = await db.select().from(sopSteps)
     .where(and(eq(sopSteps.sopTemplateId, String(sopTemplateId)), isNull(sopSteps.deletedAt)))
     .orderBy(asc(sopSteps.displayOrder));

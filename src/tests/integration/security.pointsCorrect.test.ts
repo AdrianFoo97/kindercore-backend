@@ -21,10 +21,10 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 const NOW = new Date('2026-01-01T00:00:00Z');
 const teacher = (id: string, name: string, reportsToTeacherId: string | null = null, resignedAt: Date | null = null) =>
   ({ id, name, color: '#7c3aed', reportsToTeacherId, resignedAt, createdAt: NOW, updatedAt: NOW });
-const NOT_A_CORRECTOR = { status: 403, body: { message: 'Granting points isn’t part of your access.' } };
-const MIA_NOT_IN_TEAM = { status: 403, body: { message: 'Mia isn’t in your team. Only Mia’s managers or an admin can change Mia’s points.' } };
-const TIA_ADMIN_ONLY = { status: 403, body: { message: 'Nobody is set above Tia, so only an admin can change Tia’s points.' } };
-const NOT_YOUR_OWN = { status: 403, body: { message: 'You can’t change your own points.' } };
+const NOT_A_CORRECTOR = { status: 403, body: { message: 'Granting happiness points isn’t part of your access.' } };
+const MIA_NOT_IN_TEAM = { status: 403, body: { message: 'Mia isn’t in your team. Only Mia’s managers or an admin can change Mia’s happiness points.' } };
+const TIA_ADMIN_ONLY = { status: 403, body: { message: 'Nobody is set above Tia, so only an admin can change Tia’s happiness points.' } };
+const NOT_YOUR_OWN = { status: 403, body: { message: 'You can’t change your own happiness points.' } };
 
 let server: LiveServer;
 let hope: Caller;
@@ -118,7 +118,7 @@ describe('Correcting points — never your own, never someone who has left', () 
   });
 
   it('refuses correcting or removing the points of someone whose Last Working Day has passed — even for an admin — and nothing is logged', async () => {
-    const left = { status: 403, body: { message: 'Lea Leaver has left, so their points can’t change.' } };
+    const left = { status: 403, body: { message: 'Lea Leaver has left, so their happiness points can’t change.' } };
     for (const who of [hope, ada]) {
       expect(await correct(who, 't-left')).toEqual(left);
       expect(await remove(who, 't-left')).toEqual(left);

@@ -1,21 +1,60 @@
 import { randomUUID } from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { and, eq, inArray, like, ne, or, sql } from 'drizzle-orm';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import {
-  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardRedemptions, teachers,
+  pointsEarningRules, pointsRewardItems, pointsTransactionChanges, pointsTransactions, rewardPayments, rewardReceiptFiles,
+  rewardReceipts, rewardRedemptions, teachers,
 } from '../db/schema.js';
 import { linkedCoreValues, valuesOrNone } from './coreValues.logic.js';
 import { readCoreValues } from './coreValues.service.js';
 import { replayBalances } from './points.logic.js';
 import {
-  DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, OPENING_LABEL, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts,
-  type LedgerRow,
+  DUMMY_BY_NAME, DUMMY_CANCEL_REASON, DUMMY_CODE_PREFIX, DUMMY_CREATED_BY, DUMMY_RECEIPT_NAME, OPENING_LABEL, dummyReceiptPdf,
+  dummySpentSen, openingTopUp, planDummyPoints, seededRandom, type DummyPointsCounts, type DummyRedemption, type LedgerRow,
 } from './pointsDummy.logic.js';
+import { REWARD_RECEIPTS_DIR, deleteReceipts, removeReceiptFiles } from './rewardReceipts.service.js';
+import { expiresOnFor, payableSen, rmToSen } from './rewardUse.logic.js';
 import { isCurrentStaff, malaysiaDate } from './staffAccess.service.js';
 
 export interface DummyPointsResult extends DummyPointsCounts { rewardsInCatalog: number }
 
 const NOTE = 'Dummy data (Settings → Test)';
+/** Said on a dummy declined receipt. */
+const DUMMY_DECLINE_REASON = 'Dummy data — declined to show how it looks.';
+
+type ReceiptInsert = typeof rewardReceipts.$inferInsert;
+
+/**
+ * A dummy receipt reward's receipt in its state, with its placeholder PDF — written to disk now: if the transaction is
+ * undone, the job's orphan sweep takes the file away a day later (ADR 0073 §11).
+ */
+function dummyReceipt(r: DummyRedemption, redemptionId: string, at: Date) {
+  const id = randomUUID();
+  const spentSen = dummySpentSen(rmToSen(r.reward.rmValue) ?? 100);
+  const decided = r.receipt !== 'sent' ? { decidedAt: at, decidedByName: DUMMY_BY_NAME } : {};
+  const receipt: ReceiptInsert = {
+    id, redemptionId, teacherId: r.teacherId, spentSen, receiptDate: r.date, note: null, submittedAt: at, ...decided,
+    status: r.receipt === 'sent' ? 'SUBMITTED' : r.receipt === 'declined' ? 'DECLINED' : 'APPROVED',
+    payableSen: r.receipt === 'approved' || r.receipt === 'paid' ? payableSen(spentSen, r.reward.rmValue) : null,
+    declineReason: r.receipt === 'declined' ? DUMMY_DECLINE_REASON : null,
+    ...(r.receipt === 'paid' ? { paidOn: r.date, paidAt: at, paidByName: DUMMY_BY_NAME } : {}),
+  };
+  const pdf = dummyReceiptPdf();
+  const fileId = randomUUID();
+  const fileName = `${fileId}.pdf`;
+  fs.mkdirSync(REWARD_RECEIPTS_DIR, { recursive: true });
+  fs.writeFileSync(path.join(REWARD_RECEIPTS_DIR, fileName), pdf);
+  const file: typeof rewardReceiptFiles.$inferInsert = {
+    id: fileId, fileName, receiptId: id, kind: 'pdf', mime: 'application/pdf', size: pdf.length, name: DUMMY_RECEIPT_NAME, position: 0, createdAt: at,
+  };
+  const payment: typeof rewardPayments.$inferInsert | null = r.receipt === 'paid' ? {
+    id: randomUUID(), redemptionId, receiptId: id, teacherId: r.teacherId, kind: 'PAID', amountSen: receipt.payableSen!,
+    paidOn: r.date, reference: null, reason: null, byUserId: DUMMY_CREATED_BY, byName: DUMMY_BY_NAME, at,
+  } : null;
+  return { receipt, file, payment };
+}
 
 const groupByPerson = <T extends { teacherId: string }>(rows: T[]): Map<string, T[]> => {
   const byPerson = new Map<string, T[]>();
@@ -31,12 +70,15 @@ const groupByPerson = <T extends { teacherId: string }>(rows: T[]): Map<string, 
  * redemptions, any row HR added to one of those redemptions (a refund), and HR's corrections of them (a removed dummy
  * row's log entry can't be told apart, so it stays) — then writes a fresh set for everyone who hasn't left, and works
  * every touched running balance out again. Real rows are never removed; where one was paid with dummy points that are
- * now gone (a real redemption, an HR deduction), an "Opening points" grant before the person's first row keeps the
+ * now gone (a real redemption, an HR deduction), an "Opening happiness points" grant before the person's first row keeps the
  * ledger from going below zero (BR-PTS-3). One transaction. 'no-staff' (nothing changed) when nobody current is there.
  */
 export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsResult | 'no-staff'> {
   const today = malaysiaDate(now);
-  return lockedTransaction(async (tx) => {
+  // The old dummy receipts' files, taken off disk once the transaction commits (set again on a retry).
+  let goneFiles: string[] = [];
+  const result = await lockedTransaction(async (tx) => {
+    goneFiles = [];
     // First, every ledger's lock — the Teacher rows in id order, as each real points write takes its person's — so two
     // runs, or a run and a real grant or redemption, take turns; and this transaction's snapshot is read after it.
     const staff = await tx.select({ id: teachers.id, isActive: teachers.isActive, resignedAt: teachers.resignedAt })
@@ -59,7 +101,13 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       await tx.delete(pointsTransactionChanges).where(inArray(pointsTransactionChanges.transactionId, oldRows.map(r => r.id)));
     }
     await tx.delete(pointsTransactions).where(isDummyRow);
-    if (oldIds.length) await tx.delete(rewardRedemptions).where(inArray(rewardRedemptions.id, oldIds));
+    if (oldIds.length) {
+      // Their receipts, receipt files and payment records go with them (ADR 0073 §12).
+      const oldReceipts = await tx.select({ id: rewardReceipts.id }).from(rewardReceipts).where(inArray(rewardReceipts.redemptionId, oldIds));
+      goneFiles = await deleteReceipts(tx, oldReceipts.map(r => r.id));
+      await tx.delete(rewardPayments).where(inArray(rewardPayments.redemptionId, oldIds));
+      await tx.delete(rewardRedemptions).where(inArray(rewardRedemptions.id, oldIds));
+    }
 
     // What's left of each touched ledger may dip below zero now (a real spend of dummy points): top it up first.
     const left = touched.size
@@ -83,7 +131,8 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
     const valuesOf = new Map(rules.map(r => [r.id, valuesOrNone(linkedCoreValues(companyValues, r.coreValueIds))]));
     const rewards = await tx.select({
       id: pointsRewardItems.id, label: pointsRewardItems.label, icon: pointsRewardItems.icon, cost: pointsRewardItems.cost,
-      rmValue: pointsRewardItems.rmValue,
+      rmValue: pointsRewardItems.rmValue, needsUseApproval: pointsRewardItems.needsUseApproval, readyAtOnce: pointsRewardItems.readyAtOnce,
+      needsReceipt: pointsRewardItems.needsReceipt, useWithinDays: pointsRewardItems.useWithinDays,
     }).from(pointsRewardItems).where(and(eq(pointsRewardItems.active, true), ne(pointsRewardItems.stock, 'out')));
 
     // Seeded by the day: two runs on one day give the same set, the next day a different one.
@@ -108,6 +157,9 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       });
     }
     const redemptions: (typeof rewardRedemptions.$inferInsert)[] = [];
+    const receipts: ReceiptInsert[] = [];
+    const receiptFiles: (typeof rewardReceiptFiles.$inferInsert)[] = [];
+    const payments: (typeof rewardPayments.$inferInsert)[] = [];
     for (const r of plan.redemptions) {
       const id = randomUUID();
       const at = writtenAt(r.date);
@@ -116,9 +168,23 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
         pointsSpent: r.reward.cost, rmValue: r.reward.rmValue, status: r.status, voucherCode: null,
         redemptionCode: `${DUMMY_CODE_PREFIX}${r.date.replace(/-/g, '').slice(2)}-${id.slice(0, 4).toUpperCase()}`,
         instructions: null, redeemedDate: r.date, createdAt: at, updatedAt: at,
-        ...(r.status === 'delivered' ? { deliveredAt: at, deliveredByName: DUMMY_BY_NAME } : {}),
+        // Its switches, copied as a real redeem copies them (ADR 0073 §2).
+        needsUseApproval: r.reward.needsUseApproval ?? true, readyAtOnce: r.reward.readyAtOnce ?? false, needsReceipt: r.reward.needsReceipt ?? false,
+        ...(r.status !== 'redeemed' && r.status !== 'pending' && r.status !== 'cancelled' ? {
+          deliveredAt: at, deliveredByName: DUMMY_BY_NAME,
+          expiresOn: expiresOnFor(r.date, (r.reward.needsUseApproval ?? true) ? r.reward.useWithinDays : null),
+        } : {}),
+        ...(r.status === 'use_requested' ? { useRequestedAt: at } : {}),
+        ...(r.status === 'used' ? { usedAt: at, usedByName: DUMMY_BY_NAME } : {}),
+        ...(r.receipt === 'declined' ? { useDeclineReason: DUMMY_DECLINE_REASON } : {}),
         ...(r.status === 'cancelled' ? { cancelledAt: at, cancelledByName: DUMMY_BY_NAME, cancelReason: DUMMY_CANCEL_REASON } : {}),
       });
+      if (r.receipt) {
+        const made = dummyReceipt(r, id, at);
+        receipts.push(made.receipt);
+        receiptFiles.push(made.file);
+        if (made.payment) payments.push(made.payment);
+      }
       ledger.push({
         id: randomUUID(), teacherId: r.teacherId, kind: 'redeemed', label: r.reward.label, delta: -r.reward.cost,
         balanceAfter: 0, date: r.date, ruleId: null, redemptionId: id, note: null, createdBy: DUMMY_CREATED_BY, createdByName: DUMMY_BY_NAME, createdAt: at,
@@ -133,6 +199,9 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       }
     }
     if (redemptions.length) await tx.insert(rewardRedemptions).values(redemptions);
+    if (receipts.length) await tx.insert(rewardReceipts).values(receipts);
+    if (receiptFiles.length) await tx.insert(rewardReceiptFiles).values(receiptFiles);
+    if (payments.length) await tx.insert(rewardPayments).values(payments);
     if (ledger.length) await tx.insert(pointsTransactions).values(ledger);
     for (const row of ledger) touched.add(row.teacherId);
 
@@ -154,4 +223,6 @@ export async function replaceDummyPoints(now = new Date()): Promise<DummyPointsR
       rewardsInCatalog: rewards.length,
     };
   });
+  removeReceiptFiles(goneFiles);
+  return result;
 }

@@ -3,8 +3,9 @@ import {
   NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
-  myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
+  myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, myRewardNotPaidMessage, myRewardPaidMessage, myRewardUseAnsweredMessage, rewardUseRequestedMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
   rewardRedeemedMessage, pointsRequestedMessage, myPointsRequestMessage,
+  shadowAddedMessage,
 } from '../../services/notifications.logic.js';
 
 describe('Notifications — what each one says and where it opens', () => {
@@ -61,7 +62,7 @@ describe('Notifications — what each one says and where it opens', () => {
   });
 
   it('offers the “about you” notifications to every staff member, whatever their roles — and to no one without a staff record', () => {
-    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'MY_POINTS_REQUEST', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED']; // medical claims tell nobody (BR-MED-35, 36)
+    const personal = ['MY_REQUEST_UPDATE', 'MY_REPORT_UPDATE', 'MY_APPRAISAL_READY', 'MY_POINTS', 'MY_POINTS_REQUEST', 'SCHOOL_NEWS', 'STAFF_NOTICE', 'SCHOOL_EVENT', 'TIMETABLE_PUBLISHED', 'SHADOW_ADDED', 'PROFIT_SHARE_PUBLISHED', 'MY_REWARD_DELIVERED']; // medical claims tell nobody (BR-MED-35, 36)
     const teacher = notificationSettings([{ name: 'Teacher', modules: ['OPERATION'], functions: [] }], false, [], true);
     expect(teacher.map(e => e.kind)).toEqual(personal);
     // School news, staff notices, school events and a new timetable come from being on the staff; the rest are about your own work.
@@ -80,7 +81,7 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(myReportMessage({ teacherId: 't1', what: 'incident', place: 'Playground', status: 'PARENT_INFORMED' }).link).toBe('/teachers/t1/incidents');
     expect(myAppraisalMessage({ id: 'a1', formName: 'Monthly' }).link).toBe('/appraisals/a1');
     expect(myPointsMessage({ teacherId: 't1', amount: 1, label: 'Helped out' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'You received 1 point', body: 'Helped out', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: 'You received 1 happiness point', body: 'Helped out', link: '/teachers/t1/rewards/history' });
     expect(myRewardMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher' }))
       .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward delivered: Lunch voucher', body: null, link: '/teachers/t1/rewards/my/rd-1' });
   });
@@ -102,7 +103,7 @@ describe('Notifications — what each one says and where it opens', () => {
   it('tells the sender what became of their nomination, naming “yourself” for their own, and never who decided', () => {
     const sent = { teacherId: 't1', colleague: 'Ali', ruleLabel: 'Helped a parent' };
     expect(myPointsRequestMessage({ ...sent, outcome: 'approved', amount: 1 }))
-      .toEqual({ kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Ali', body: 'Helped a parent · 1 point', link: '/teachers/t1/rewards/requests' });
+      .toEqual({ kind: 'MY_POINTS_REQUEST', title: 'Nomination approved: Ali', body: 'Helped a parent · 1 happiness point', link: '/teachers/t1/rewards/requests' });
     expect(myPointsRequestMessage({ ...sent, outcome: 'declined', reason: 'Not this month' })).toMatchObject({ title: 'Nomination declined: Ali', body: 'Why: Not this month' });
     expect(myPointsRequestMessage({ ...sent, outcome: 'declined', reason: 'Not this month', self: true }).title).toBe('Nomination declined: yourself');
     expect(myPointsRequestMessage({ ...sent, outcome: 'closed' }).body).toBe('Ali has left.');
@@ -119,9 +120,9 @@ describe('Notifications — what each one says and where it opens', () => {
 
   it('tells someone their reward was cancelled and how many points came back — “1 point” or “350 points” — with HR’s reason, opening that reward’s page', () => {
     expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Lunch voucher', points: 350, reason: 'The café has closed' }))
-      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Lunch voucher — 350 points back', body: 'The café has closed', link: '/teachers/t1/rewards/my/rd-1' });
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Reward cancelled: Lunch voucher — 350 happiness points back', body: 'The café has closed', link: '/teachers/t1/rewards/my/rd-1' });
     expect(myRewardCancelledMessage({ teacherId: 't1', redemptionId: 'rd-2', label: 'Sticker', points: 1, reason: 'Out of stock' }).title)
-      .toBe('Reward cancelled: Sticker — 1 point back');
+      .toBe('Reward cancelled: Sticker — 1 happiness point back');
   });
 
   it('keeps a reward notification’s link whole when the redemption id has characters a web address can’t hold', () => {
@@ -139,19 +140,19 @@ describe('Notifications — what each one says and where it opens', () => {
   it('tells whole-school HR a reward was redeemed — which reward, by whom, how many points — “to deliver”, opening HR’s rewards list at that reward (B11)', () => {
     const msg = { redemptionId: 'rd-1', name: 'Tina Teacher', label: 'Lunch voucher', points: 350, lastWorkingDay: null, hasLeft: false };
     expect(rewardRedeemedMessage(msg)).toEqual({
-      kind: 'REWARD_REDEEMED', title: 'Reward redeemed: Lunch voucher — Tina Teacher', body: '350 points spent · to deliver', link: '/hr/rewards?r=rd-1',
+      kind: 'REWARD_REDEEMED', title: 'Reward redeemed: Lunch voucher — Tina Teacher', body: '350 happiness points spent · to deliver', link: '/hr/rewards?r=rd-1',
     });
-    expect(rewardRedeemedMessage({ ...msg, points: 1 }).body).toBe('1 point spent · to deliver');
+    expect(rewardRedeemedMessage({ ...msg, points: 1 }).body).toBe('1 happiness point spent · to deliver');
     // A removed record with no Last Working Day saved has no day to show.
-    expect(rewardRedeemedMessage({ ...msg, hasLeft: true }).body).toBe('350 points spent · to deliver');
+    expect(rewardRedeemedMessage({ ...msg, hasLeft: true }).body).toBe('350 happiness points spent · to deliver');
   });
 
   it('tells HR the last day of someone leaving — “Last day 31 Dec” — or the day someone left — “Left 30 Nov” — so the reward is delivered in time (B11, BR-PTS-37)', () => {
     const msg = { redemptionId: 'rd-1', name: 'Tina Teacher', label: 'Lunch voucher', points: 80 };
-    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-12-31', hasLeft: false }).body).toBe('80 points spent · Last day 31 Dec');
-    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-11-30', hasLeft: true }).body).toBe('80 points spent · Left 30 Nov');
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-12-31', hasLeft: false }).body).toBe('80 happiness points spent · Last day 31 Dec');
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2026-11-30', hasLeft: true }).body).toBe('80 happiness points spent · Left 30 Nov');
     // The day as saved — never moved by a time zone: 1 January stays 1 Jan.
-    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2027-01-01', hasLeft: false }).body).toBe('80 points spent · Last day 1 Jan');
+    expect(rewardRedeemedMessage({ ...msg, lastWorkingDay: '2027-01-01', hasLeft: false }).body).toBe('80 happiness points spent · Last day 1 Jan');
   });
 
   it('keeps the redeemed-reward link whole when the id has characters a web address can’t hold, and its title within 191 characters (B11)', () => {
@@ -172,48 +173,68 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(mayReceive('REWARD_REDEEMED', [], true, false)).toBe(true);
   });
 
-  it('names the rewards notification “Your rewards” in Settings → Notifications, covering a reward delivered, approved or cancelled', () => {
+  it('names the rewards notification “Your rewards” in Settings → Notifications, covering a reward delivered, approved, paid or cancelled', () => {
     expect(NOTIFICATION_EVENTS.find(e => e.kind === 'MY_REWARD_DELIVERED')).toMatchObject({
-      label: 'Your rewards', description: 'A reward you redeemed is delivered, approved or cancelled.', category: 'About you',
+      label: 'Your rewards', description: 'A reward you redeemed is delivered, approved, paid or cancelled.', category: 'About you',
     });
+  });
+
+  it('tells whole-school HR “⟨name⟩ sent a receipt to use ⟨reward⟩” — never the amount — opening Asked to use at that reward; a plain ask keeps its words and day (ADR 0073)', () => {
+    expect(rewardUseRequestedMessage({ redemptionId: 'rd-1', name: 'Mia Member', label: 'RM 15 treat', useOn: null, receipt: true })).toEqual({
+      kind: 'REWARD_REDEEMED', title: 'Mia Member sent a receipt to use RM 15 treat', body: null, link: '/hr/rewards?view=use&r=rd-1',
+    });
+    expect(rewardUseRequestedMessage({ redemptionId: 'rd-2', name: 'Mia Member', label: 'Half-day leave', useOn: '2027-01-08' })).toMatchObject({
+      title: 'Asked to use: Half-day leave — Mia Member', body: 'For 8 Jan',
+    });
+  });
+
+  it('tells the owner an approved receipt reward’s amount to be paid, then “Paid: RM 12.00 for ⟨reward⟩” with the day, and “marked not paid” with HR’s reason — each opening the reward (ADR 0073)', () => {
+    const link = '/teachers/t1/rewards/my/rd-1';
+    expect(myRewardUseAnsweredMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'RM 15 treat', approved: true, payable: 'RM 12.00' }))
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Your RM 15 treat was approved: RM 12.00 to be paid', body: null, link });
+    expect(myRewardUseAnsweredMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'Half-day leave', approved: true }).title).toBe('Your Half-day leave use was approved');
+    expect(myRewardPaidMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'RM 15 treat', amount: 'RM 12.00', paidOn: '2027-01-08' }))
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Paid: RM 12.00 for RM 15 treat', body: 'Paid on 8 Jan', link });
+    expect(myRewardNotPaidMessage({ teacherId: 't1', redemptionId: 'rd-1', label: 'RM 15 treat', amount: 'RM 12.00', reason: 'Wrong bank account — paying again next week' }))
+      .toEqual({ kind: 'MY_REWARD_DELIVERED', title: 'Your RM 12.00 for RM 15 treat is marked not paid', body: 'Wrong bank account — paying again next week', link });
   });
 
   it('tells someone how many points were taken off — “1 point” or “5 points” — with the reason, opening the Point history screen', () => {
     expect(myPointsDeductedMessage({ teacherId: 't1', amount: 1, label: 'Late for duty' }))
-      .toEqual({ kind: 'MY_POINTS', title: '1 point taken off', body: 'Late for duty', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: '1 happiness point taken off', body: 'Late for duty', link: '/teachers/t1/rewards/history' });
     expect(myPointsDeductedMessage({ teacherId: 't1', amount: 5, label: 'Grant made by mistake' }))
-      .toEqual({ kind: 'MY_POINTS', title: '5 points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: '5 happiness points taken off', body: 'Grant made by mistake', link: '/teachers/t1/rewards/history' });
   });
 
   it('tells someone a grant or a deduction was removed — how many points it was — with what it was for and why, opening the Point history screen', () => {
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: null, reason: 'Given to the wrong person' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'A grant of 30 points was removed', body: 'Great parent feedback: Given to the wrong person', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: 'A grant of 30 happiness points was removed', body: 'Great parent feedback: Given to the wrong person', link: '/teachers/t1/rewards/history' });
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: null, reason: 'It was a public holiday' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'A deduction of 10 points was removed', body: 'Late for duty: It was a public holiday', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: 'A deduction of 10 happiness points was removed', body: 'Late for duty: It was a public holiday', link: '/teachers/t1/rewards/history' });
   });
 
   it('tells someone a grant or a deduction was corrected from one amount to another, never with a minus sign', () => {
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Great parent feedback', before: 30, after: 20, reason: 'Counted the trip twice' }).title)
-      .toBe('A grant was corrected from 30 points to 20 points');
+      .toBe('A grant was corrected from 30 happiness points to 20 happiness points');
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late for duty', before: -10, after: -5, reason: 'Only five minutes late' }).title)
-      .toBe('A deduction was corrected from 10 points to 5 points');
+      .toBe('A deduction was corrected from 10 happiness points to 5 happiness points');
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'x', before: 30, after: 20, reason: 'y' }).link).toBe('/teachers/t1/rewards/history');
   });
 
   it('says only the reason was corrected when the amount stayed the same', () => {
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Helped at Sports Day', before: 30, after: 30, reason: 'It was Sports Day, not the concert' }))
-      .toEqual({ kind: 'MY_POINTS', title: 'The reason for a grant of 30 points was corrected', body: 'Helped at Sports Day: It was Sports Day, not the concert', link: '/teachers/t1/rewards/history' });
+      .toEqual({ kind: 'MY_POINTS', title: 'The reason for a grant of 30 happiness points was corrected', body: 'Helped at Sports Day: It was Sports Day, not the concert', link: '/teachers/t1/rewards/history' });
     expect(myPointsCorrectedMessage({ teacherId: 't1', label: 'Late twice', before: -10, after: -10, reason: 'Typo' }).title)
-      .toBe('The reason for a deduction of 10 points was corrected');
+      .toBe('The reason for a deduction of 10 happiness points was corrected');
   });
 
   it('says “1 point”, not “1 points”, in every kind of correction', () => {
     const say = (before: number, after: number | null) => myPointsCorrectedMessage({ teacherId: 't1', label: 'x', before, after, reason: 'y' }).title;
-    expect(say(1, null)).toBe('A grant of 1 point was removed');
-    expect(say(-1, null)).toBe('A deduction of 1 point was removed');
-    expect(say(2, 1)).toBe('A grant was corrected from 2 points to 1 point');
-    expect(say(1, 2)).toBe('A grant was corrected from 1 point to 2 points');
-    expect(say(-1, -1)).toBe('The reason for a deduction of 1 point was corrected');
+    expect(say(1, null)).toBe('A grant of 1 happiness point was removed');
+    expect(say(-1, null)).toBe('A deduction of 1 happiness point was removed');
+    expect(say(2, 1)).toBe('A grant was corrected from 2 happiness points to 1 happiness point');
+    expect(say(1, 2)).toBe('A grant was corrected from 1 happiness point to 2 happiness points');
+    expect(say(-1, -1)).toBe('The reason for a deduction of 1 happiness point was corrected');
   });
 
   it('shortens a long reason to fit the notification, ending it with “…”', () => {
@@ -223,9 +244,9 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(body!.endsWith('x…')).toBe(true);
   });
 
-  it('names the points notification “Your points” in Settings → Notifications, covering grants, points taken off and corrections', () => {
+  it('names the points notification “Your happiness points” in Settings → Notifications, covering grants, points taken off and corrections', () => {
     expect(NOTIFICATION_EVENTS.find(e => e.kind === 'MY_POINTS')).toMatchObject({
-      label: 'Your points', description: 'You’re granted points, points are taken off, or one of these is corrected.', category: 'About you',
+      label: 'Your happiness points', description: 'You’re granted happiness points, some are taken off, or one of these is corrected.', category: 'About you',
     });
   });
 
@@ -268,5 +289,12 @@ describe('Notifications — what each one says and where it opens', () => {
   it('opens a school news post on the Notices board, never the child it came from', () => {
     expect(schoolNewsMessage({ teacherId: 't1', newsId: 'p1', title: 'Great news — a new student is joining Full Day (4Y)!', body: 'Starting Tue 5 Jan 2027. Let\'s give them a warm welcome.' }))
       .toEqual({ kind: 'SCHOOL_NEWS', title: 'Great news — a new student is joining Full Day (4Y)!', body: 'Starting Tue 5 Jan 2027. Let\'s give them a warm welcome.', link: '/teachers/t1/notices?news=p1' });
+  });
+
+  it('tells someone newly set to shadow a colleague whose lessons they can now see, opening their own Timetable with that colleague chosen — the name kept whole up to the title’s limit (ADR 0079; BR-PLAN-141)', () => {
+    expect(shadowAddedMessage({ teacherId: 't 1', shadowedTeacherId: 'b&2', shadowedName: 'Nurul Aisyah' })).toEqual({
+      kind: 'SHADOW_ADDED', title: 'You can now see Nurul Aisyah’s lessons on your Timetable.', body: null, link: '/teachers/t%201/timetable?view=shadow&who=b%262',
+    });
+    expect(shadowAddedMessage({ teacherId: 't1', shadowedTeacherId: 'b1', shadowedName: 'x'.repeat(300) }).title.length).toBeLessThanOrEqual(191);
   });
 });

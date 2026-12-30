@@ -5,7 +5,7 @@
   FB-144): agreed 2026-12-24.** **A minimum average appraisal on the pool pages, display only (§6.2, FB-145; ADR 0066):
   agreed 2026-12-24, not built.** **Publishing with a target choice and Finance's own amounts (§6.3): agreed 2026-12-29, not built.** Q1 has a working answer; Q2 to Q5 open.
 - **Owner (business):** Finance (whoever holds "Publish profit sharing"), with the owner / Principal for the payout policy
-- **Last updated:** 2026-12-24
+- **Last updated:** 2026-12-30
 
 > **Non-negotiables**
 > - Staff see a month only **after Finance publishes it**, at the amount fixed then. They never see a live estimate (ADR 0007).
@@ -59,8 +59,8 @@ sheet. The publish notification's wording.
 ## 5. Use cases
 ### UC-POOL-1 A staff member looks at the pools
 Actor: staff member · Preconditions: signed in to the staff app.
-1. They open Pay. The Pay Breakdown tile's summary reads, for example, "RM 2,400 base + extras · team pools" (BR-POOL-18).
-2. On Pay Breakdown, below "Ways your earnings can grow", are two cards: **Profit Sharing Pool** (this quarter) and
+1. They open My Pay. *Changed 2026-12-30:* it shows the breakdown directly, with no Pay Breakdown tile (BR-POOL-1, 18).
+2. At the foot of My Pay, under "Team incentive pools" and "Amounts shown are team totals." (*until 2026-12-30:* on Pay Breakdown, below "Ways your earnings can grow"), are two cards: **Profit Sharing Pool** (this quarter) and
    **Annual Bonus Pool** (this year). Each card has its title, the team pool amount (or "Nothing published yet"), the line
    "Team pool so far · {hits} of {published} published months hit target", and the month track (Hit / Missed / Waiting /
    Upcoming). **There is no eligibility line on the cards.**
@@ -94,7 +94,7 @@ counting on staff screens at once. *Changed 2026-12-29 (§6.3, not built):* Fina
 ## 6. Business rules
 | ID | Rule | Source |
 |---|---|---|
-| BR-POOL-1 | Pay → Pay Breakdown shows two cards below "Ways your earnings can grow": the **Profit Sharing Pool** for this calendar quarter and the **Annual Bonus Pool** for this calendar year, in Malaysia time. Each opens its pool page. | User 2026-12-23 ("under pay"); quarter and year as built |
+| BR-POOL-1 | *Changed 2026-12-30 (the user; built on dev, not committed): My Pay shows the breakdown directly, and the pool cards sit at its foot under the heading **"Team incentive pools"**, with the line **"Amounts shown are team totals."** under it, below the breakdown and the Grow my pay link.* Before: Pay → Pay Breakdown showed two cards below "Ways your earnings can grow": the **Profit Sharing Pool** for this calendar quarter and the **Annual Bonus Pool** for this calendar year, in Malaysia time. Each opens its pool page. | User 2026-12-23 ("under pay"); quarter and year as built |
 | BR-POOL-2 | Staff Home shows no pool cards, and Benefits & Perks shows no "Shared Rewards" block, until FB-133 is released. | User 2026-12-23 (Pay only) |
 | BR-POOL-3 | A month counts on staff screens only while it is **published**, at the pool and annual-bonus amounts **frozen when it was published**. A later change to costs or revenue doesn't change what staff see. A month taken back stops counting at once. | As built (`profitSharePublish.logic.ts`); ADR 0007 |
 | BR-POOL-4 | A month can be published only after it has ended. Only someone with "Publish profit sharing" may publish it or take it back, and taking it back needs a reason. | As built |
@@ -111,7 +111,7 @@ counting on staff screens at once. *Changed 2026-12-29 (§6.3, not built):* Fina
 | BR-POOL-15 | Staff may read only their own pool view. HR with "See pay & salaries" may read it for the staff they can see, and admins for anyone. Every read is written to the access log as a pay read. | As built; ADR 0007 |
 | BR-POOL-16 | The staff app is never sent the school's revenue, costs or profit, or colleagues' positions, weights or shares. | As built; ADR 0007, `SECURITY.md` |
 | BR-POOL-17 | When a month is published, every active staff account is notified: "Profit sharing for {Month} {Year} is published", with a body "See the team pool and annual bonus on Pay." (no personal share). It opens the Profit Sharing Pool page. **Changed in v1.266.1:** the body used to end "…and your share on Pay". | As built; wording changed by BR-POOL-6 |
-| BR-POOL-18 | On the Pay hub, the Pay Breakdown tile's summary ends **"· team pools"** while the pool cards are shown, e.g. "RM 2,400 base + extras · team pools". "+ extras" appears when there's a level increment or an allowance. It names no pool amount. | As built v1.266.1 (designer's) |
+| BR-POOL-18 | ~~On the Pay hub, the Pay Breakdown tile's summary ends **"· team pools"** while the pool cards are shown, e.g. "RM 2,400 base + extras · team pools". "+ extras" appears when there's a level increment or an allowance. It names no pool amount.~~ **Gone 2026-12-30:** My Pay has no Pay Breakdown tile; it shows the breakdown directly (BR-POOL-1). | As built v1.266.1 (designer's); gone: the user, 2026-12-30 |
 
 ### 6.1 Switching quarter on the Profit Sharing Pool page (agreed 2026-12-24, not built; FB-144)
 The user, 2026-12-24, on the Profit Sharing Pool page: "should allow user to switch between pool", then "quarter i mean";
@@ -215,6 +215,10 @@ both amounts editable; "Target missed" means RM 0, locked; a reason is required 
 
 ## 9. Notifications and reports
 - Notification: BR-POOL-17.
+- *Agreed 2026-12-30; built on dev 2026-12-30, not released:* the staff Notices board shows one **Team pool** row for the latest published month, month
+  only and no amount ("July's team pool is published. See My Pay."), until a later month is published, never unread, while
+  Settings → Staff notices → Profit sharing published is on; taking the month back removes it (`staff-noticeboard.md` §21,
+  BR-NB-118 to 127). The bell above is unchanged. Ships with or after FB-101.
 - Report: Analysis → Profit Sharing / Annual Bonus (unchanged) has the split per person.
 
 ## 10. Non-functional needs
@@ -269,3 +273,4 @@ Answered by the user 2026-12-23:
 | 2026-12-24 | **Switching quarter, agreed (FB-144).** User: "should allow user to switch between pool", "quarter i mean"; asked which quarters, "last 4 quarter (meaning total will show 4 q)". New §6.1, BR-POOL-19 to 26, UC-POOL-3, AC-POOL-13 to 19, Q1 (working answer (a)). BA defaults: opens on this quarter (the notification on its month's quarter); eligibility by the split's weight test, named by quarter; before joining, "Not eligible in ⟨quarter⟩"; the server refuses other quarters; no 4-quarter total; the Annual Bonus page and the Pay Breakdown card unchanged. Scope and user stories updated. |
 | 2026-12-24 | **Minimum average appraisal on the pool pages, display only (FB-145; ADR 0066).** The user's answers recorded in §6.2: BR-POOL-27 to 33, AC-POOL-20 to 25. The Non-negotiables, BR-POOL-8, 9, 22 and AC-POOL-5, 6, 9, 15 marked as changed; the split stays weight only. |
 | 2026-12-29 | **§6.3 agreed, not built:** publishing shows the suggested target result and amounts; Finance picks hit or missed and may change the pool and bonus (missed = RM 0, locked); a reason is required when anything differs, kept in the history with the suggestion, who and when; staff see only what was published. BR-POOL-34 to 41, AC-POOL-26 to 31; UC-POOL-2 and §8 updated. Open: Q2 (a hit against the expense target), Q3 (a ceiling), Q4 (bonus on a missed month), Q5 (EPF / PCB / Employment Act, to confirm). |
+| 2026-12-30 | **My Pay shows the breakdown directly (the user: "in my pay then no need show this, directly show the breakdown"; built on dev, not committed).** BR-POOL-1: the pool cards are at the foot of My Pay under "Team incentive pools", with "Amounts shown are team totals.". BR-POOL-18 (the tile summary "· team pools") is gone with the tile. |

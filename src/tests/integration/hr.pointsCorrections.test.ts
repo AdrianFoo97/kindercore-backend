@@ -137,7 +137,7 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
       reason: REASON, changedByUserId: 'u-hope', changedByName: 'Hope Hassan', changedAt: MID_DECEMBER,
     }]);
     expect(await toldMia()).toEqual([{
-      kind: 'MY_POINTS', title: 'A grant was corrected from 30 points to 20 points', body: `Great parent feedback: ${REASON}`,
+      kind: 'MY_POINTS', title: 'A grant was corrected from 30 happiness points to 20 happiness points', body: `Great parent feedback: ${REASON}`,
     }]);
     expect(await points()).toEqual({ current: 20, earnedThisMonth: 20, lifetimeEarned: 20 });
     expect((await standingsFor('t-mia', 'current', true)).rows.find(x => x.teacherId === 't-mia')?.pts).toBe(20);
@@ -163,7 +163,7 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
       transactionId: 'g2', action: 'removed', oldDelta: 30, newDelta: null, oldLabel: 'Great parent feedback', newLabel: null,
       reason: REASON, changedByName: 'Hope Hassan',
     })]);
-    expect(await toldMia()).toEqual([{ kind: 'MY_POINTS', title: 'A grant of 30 points was removed', body: `Great parent feedback: ${REASON}` }]);
+    expect(await toldMia()).toEqual([{ kind: 'MY_POINTS', title: 'A grant of 30 happiness points was removed', body: `Great parent feedback: ${REASON}` }]);
     expect(await ledger()).toEqual(['g1 50 First week']);
     expect(await points()).toEqual({ current: 50, earnedThisMonth: 50, lifetimeEarned: 50 });
   });
@@ -175,7 +175,7 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
       action: 'corrected', oldDelta: 30, newDelta: 30, oldLabel: 'Helped at the concert', newLabel: 'Helped at Sports Day',
     })]);
     expect(await toldMia()).toEqual([{
-      kind: 'MY_POINTS', title: 'The reason for a grant of 30 points was corrected', body: 'Helped at Sports Day: Wrong event',
+      kind: 'MY_POINTS', title: 'The reason for a grant of 30 happiness points was corrected', body: 'Helped at Sports Day: Wrong event',
     }]);
   });
 
@@ -206,7 +206,7 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
       [await edit('g1', { amount: 50, reason: REASON }), 400, 'This edit would take the balance below zero.'],
       [await remove('g1'), 400, 'Removing this would take the balance below zero.'],
       [await edit('g1', { amount: -5, reason: REASON }), 400, 'A grant stays a grant. Remove it and make a deduction instead.'],
-      [await edit('d1', { amount: 5, reason: REASON }), 400, 'A deduction stays a deduction. Remove it and grant points instead.'],
+      [await edit('d1', { amount: 5, reason: REASON }), 400, 'A deduction stays a deduction. Remove it and grant happiness points instead.'],
       [await edit('spend', { label: 'x', reason: REASON }), 400, 'Only a grant or a deduction can be corrected here.'],
       [await remove('refund'), 400, 'Only a grant or a deduction can be removed here.'],
       [await remove('no-such-row'), 404, 'Transaction not found'],
@@ -222,7 +222,7 @@ describe('Correcting points — what is logged and who is told (AC-PTS-25)', () 
     await row('d1', -10, 'Late for duty');
     expect((await edit('d1', { amount: -5, reason: 'Only five minutes late' })).body).toMatchObject({ kind: 'deducted', delta: -5, balanceAfter: 45 });
     expect(await log()).toEqual([expect.objectContaining({ oldDelta: -10, newDelta: -5, action: 'corrected' })]);
-    expect((await toldMia()).map(n => n.title)).toEqual(['A deduction was corrected from 10 points to 5 points']);
+    expect((await toldMia()).map(n => n.title)).toEqual(['A deduction was corrected from 10 happiness points to 5 happiness points']);
   });
 });
 

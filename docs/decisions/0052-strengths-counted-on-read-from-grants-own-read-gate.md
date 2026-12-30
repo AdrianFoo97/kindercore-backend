@@ -1,6 +1,6 @@
 # 0052. My strengths are counted on read from the grants, by one pure rule; their own read gate; the board gets the name only
 
-- **Status:** Proposed (architect 2026-12-22; FB-116, `requirements/points-rewards.md` §6.15, BR-PTS-183 to 199; the rules are
+- **Status:** Accepted 2026-12-31, superseded in part by 0054 and 0080 (built in `fcdbc76`, in production; the main session, with the user's go-ahead to decide overnight). Was Proposed (architect 2026-12-22; FB-116, `requirements/points-rewards.md` §6.15, BR-PTS-183 to 199; the rules are
   agreed, this is the technical design). **Built** in `fcdbc76` (both steps), on the test site and in production (v1.265.1,
   per the requirement); acceptance of the technical design isn't recorded. **Amended 2026-12-23** (B, below: the levels are
   sent; C: a moment's time `at`, and the icons of 0056). **Superseded in part by 0054** (a moment carries its grant's files). **Amended in part by 0055** (user 2026-12-23, Q43 b): a grant

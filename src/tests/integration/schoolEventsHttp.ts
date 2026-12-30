@@ -9,7 +9,6 @@ import {
 import { resetTables } from './testDb.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer, type Reply } from './liveServer.js';
 import { BRANCH, NB, NB_PASSWORD, nbRows, nbTeacherRow } from '../fixtures/staffNotices.js';
-import { noticeCategoryRows } from '../fixtures/staffNoticeCategories.js';
 import { stageRows } from '../fixtures/schoolEventStages.js';
 
 // Shared by the school-events test files that need the staff, a live server and a faked clock (operation.schoolEvents*.test.ts
@@ -81,7 +80,6 @@ export async function setUp() {
     await db.insert(authRoleViews).values({ id: `arv-${p.role}`, authRoleId: p.role, view: p.view, createdAt: at });
     await db.insert(userAuthRoles).values({ id: `uar-${p.userId}`, userId: p.userId, authRoleId: p.role, createdAt: at });
   }
-  await db.insert(staffNoticeCategories).values(noticeCategoryRows);
   await db.insert(schoolEventStages).values(stageRows);
   server = await startLiveServer();
 }

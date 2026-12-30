@@ -13,6 +13,7 @@ import { notify, notifyOwner } from '../services/notifications.service.js';
 import { itemBoughtMessage, itemRequestedMessage, myRequestMessage } from '../services/notifications.logic.js';
 import { MAX_PURCHASE_PHOTOS, PURCHASE_PHOTOS_DIR } from '../services/purchasePhotos.service.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
+import { webLink } from '../validators/webLink.js';
 
 // Purchase requests (Operation → Shopping List). Any staff member asks for
 // something to be bought; shopping-list managers (OPERATION_PURCHASE_MANAGE
@@ -35,7 +36,7 @@ const createSchema = z.object({
   quantity: z.string().trim().min(1, 'How many?').max(50),
   purpose: z.string().trim().min(1, 'Which class, or what is it for?').max(191),
   note: z.string().trim().max(2000).nullable().optional(),
-  link: z.string().trim().max(500).url('Paste the full shop link (starting https://)').nullable().optional().or(z.literal('')),
+  link: webLink(500, 'Paste the full shop link, starting with https://').nullable().optional().or(z.literal('')),
   // SELF = the requester will buy it (after approval) and ask to be paid back.
   buyer: z.enum(['SUPERVISOR', 'SELF']).default('SUPERVISOR'),
 });

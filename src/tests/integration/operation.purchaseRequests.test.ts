@@ -85,6 +85,18 @@ describe('Operation — purchase requests and the shopping list', () => {
     expect(await db.select().from(purchaseRequests)).toHaveLength(0);
   });
 
+  it('refuses a shop link that isn’t https — javascript:, data:, http: — with “Paste the full shop link, starting with https://”, and keeps an https one', async () => {
+    for (const link of ['javascript:alert(1)', 'data:text/html,<script>alert(1)</script>', 'http://shop.example/glue', 'ftp://shop.example/glue']) {
+      const r = await ask({ ...valid(), link });
+      expect(r.statusCode, link).toBe(400);
+      expect(r.body.message, link).toBe('Paste the full shop link, starting with https://');
+    }
+    expect(await db.select().from(purchaseRequests)).toHaveLength(0);
+    expect((await ask({ ...valid(), link: 'https://shop.example/glue' })).statusCode).toBe(201);
+    // No link at all is fine.
+    expect((await ask({ ...valid(), link: '' })).statusCode).toBe(201);
+  });
+
   it('shows each person only their own requests, without the cost or receipt', async () => {
     const { id } = (await ask(valid())).body;
     await ask({ ...valid(), item: 'Tissue' }, OTHER);

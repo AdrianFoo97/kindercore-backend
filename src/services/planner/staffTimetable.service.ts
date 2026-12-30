@@ -41,7 +41,7 @@ export async function publishedTimetables(): Promise<PublishedTimetable[]> {
   });
 }
 
-async function lookups(): Promise<Lookups> {
+export async function lookups(): Promise<Lookups> {
   const [s, c, k, t] = await Promise.all([
     db.select({ id: subjects.id, name: subjects.name, color: subjects.color }).from(subjects),
     db.select({ id: classrooms.id, name: classrooms.name }).from(classrooms),

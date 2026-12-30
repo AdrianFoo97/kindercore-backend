@@ -97,6 +97,8 @@ const openMomentFile = (who: Caller, teacherId: string, momentId: string, fileId
 const filesOnDisk = () => fs.readdirSync(POINTS_REQUEST_FILES_DIR).length;
 const approve = (who: Caller, id: string) => who.call('POST', `/api/points/requests/${id}/approve`, { amount: 20 });
 const decline = (who: Caller, id: string) => who.call('POST', `/api/points/requests/${id}/decline`, { reason: 'Please say more.' });
+/** A moment's sheet (ADR 0080): its files live here, not on the list. */
+const momentSheet = async (who: Caller, teacherId: string, momentId: string) => (await who.call('GET', `/api/teachers/${teacherId}/strengths/moments/${momentId}`)).body as Record<string, any>;
 const myNominations = async (who: Caller, teacherId: string) => (await who.call('GET', `/api/teachers/${teacherId}/points/requests`)).body as Record<string, any>[];
 
 describe('Files on a nomination — sending them (ADR 0054; BR-PTS-228 to 231)', () => {
@@ -206,8 +208,12 @@ describe('Files on a nomination — once it is decided or withdrawn (BR-PTS-238,
     const moments = (await nurul.call('GET', '/api/teachers/t-ai/strengths/moments')).body as Record<string, any>[];
     expect(moments).toHaveLength(1);
     expect(moments[0]).toMatchObject({ id: grantId, at: expect.any(String), selfRequested: false, values: [{ name: 'Kindness', icon: 'hand-heart' }] });
-    expect(moments[0].files.map((f: { id: string }) => f.id)).toEqual(fileIds);
+    // The list counts the files; the sheet the moment opens has them (ADR 0080).
+    expect(moments[0]).toMatchObject({ nominated: true, fileCount: 2, onlyPdf: false, canOpen: true });
+    expect(moments[0]).not.toHaveProperty('files');
+    expect(moments[0]).not.toHaveProperty('canRemoveFiles');
     expect(JSON.stringify(moments)).not.toContain(NOTE);
+    expect((await momentSheet(nurul, 't-ai', grantId)).files.map((f: { id: string }) => f.id)).toEqual(fileIds);
     for (const [name, who, status] of [['nurul', nurul, 200], ['siti', siti, 200], ['priya', priya, 200], ['ada', ada, 200], ['mei', mei, 403]] as const) {
       expect((await openMomentFile(who, 't-ai', grantId, fileIds[0])).status, name).toBe(status);
     }
@@ -259,7 +265,9 @@ describe('Files on a nomination — taking one down (BR-PTS-237)', () => {
     const { id, fileIds } = await meiNominates();
     const grantId = (await approve(siti, id)).body.transactionId as string;
     expect((await remove(priya, fileIds[0])).status).toBe(200);
-    const [moment] = (await nurul.call('GET', '/api/teachers/t-ai/strengths/moments')).body;
+    const [listed] = (await nurul.call('GET', '/api/teachers/t-ai/strengths/moments')).body;
+    expect(listed.fileCount).toBe(2); // a file taken down still counts
+    const moment = await momentSheet(nurul, 't-ai', grantId);
     expect(moment.files).toEqual([{ id: fileIds[0], kind: 'image', gone: true }, expect.objectContaining({ id: fileIds[1], kind: 'pdf' })]);
     expect((await openMomentFile(nurul, 't-ai', grantId, fileIds[0])).status).toBe(404);
     expect((await openMomentFile(nurul, 't-ai', grantId, fileIds[1])).status).toBe(200);
@@ -285,8 +293,10 @@ describe('Files on a nomination for yourself (ADR 0055; BR-PTS-257, 258)', () =>
   it('moves them to the grant on approval, opened from the person’s own moment, marked self-nominated (AC-PTS-285, 290)', async () => {
     const sent = await nominate(mei, 't-mei', { teacherId: 't-mei' }, [PLAN]);
     const grantId = (await approve(siti, sent.body.id)).body.transactionId as string;
-    const [moment] = (await mei.call('GET', '/api/teachers/t-mei/strengths/moments')).body;
-    expect(moment).toMatchObject({ id: grantId, selfRequested: true });
+    const [listed] = (await mei.call('GET', '/api/teachers/t-mei/strengths/moments')).body;
+    expect(listed).toMatchObject({ id: grantId, selfRequested: true, fileCount: 1, onlyPdf: true });
+    const moment = await momentSheet(mei, 't-mei', grantId);
+    expect(moment.selfRequested).toBe(true);
     expect((await openMomentFile(mei, 't-mei', grantId, moment.files[0].id)).status).toBe(200);
     expect((await myNominations(mei, 't-mei'))[0]).not.toHaveProperty('files');
   });

@@ -12,6 +12,18 @@ export function malaysiaDate(at: Date): string {
   return new Date(at.getTime() + MALAYSIA_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The Monday of the week a 'YYYY-MM-DD' day is in — weeks run Monday to Sunday on the Malaysian calendar (the one copy). */
+export function mondayOf(day: string): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  const sinceMonday = (d.getUTCDay() + 6) % 7; // Mon = 0 … Sun = 6
+  return new Date(d.getTime() - sinceMonday * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** The day before a 'YYYY-MM-DD' day. */
+export const dayBefore = (day: string): string => new Date(Date.parse(`${day}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+
 /** The Malaysian calendar month `at` falls in, 0 = January. */
 export const malaysiaMonthIndex = (at: Date): number => Number(malaysiaDate(at).slice(5, 7)) - 1;
 

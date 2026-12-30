@@ -1,6 +1,6 @@
 # 0017. Task categories are a school-wide list; a task's colour is its category's, worked out on the server
 
-- **Status:** Accepted 2026-11-30 (FB-16, `requirements/task-categories.md`; the user approved the plan: built with the single
+- **Status:** Accepted, superseded in part by 0083 (2026-12-31: tasks on the staff Timetable are flat with a category bar; only the sentence on stripes in Consequences). Accepted 2026-11-30 (FB-16, `requirements/task-categories.md`; the user approved the plan: built with the single
   task editor, released together, before BR-PLAN-34 to 44; the legacy columns dropped in the next release)
 - **Recorded:** 2026-11-30
 

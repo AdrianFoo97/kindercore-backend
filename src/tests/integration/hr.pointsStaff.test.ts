@@ -39,7 +39,7 @@ const TWO_MONTHS_AGO = new Date(Date.UTC(YEAR, MONTH - 3, 15)).toISOString().sli
 
 const teacher = (id: string, name: string, over: Partial<typeof teachers.$inferInsert> = {}) =>
   ({ id, name, color: '#7c3aed', createdAt: STAMP, updatedAt: STAMP, ...over });
-const READER_ONLY = { status: 403, body: { message: 'Staff points are for HR with “Grant points” or whole-school HR.' } };
+const READER_ONLY = { status: 403, body: { message: 'Staff happiness points are for HR with “Grant happiness points” or whole-school HR.' } };
 
 type Who = 'lead' | 'clerk' | 'giver' | 'wendy' | 'hope' | 'ada' | 'boss' | 'tina' | 'mia';
 let server: LiveServer;
@@ -359,7 +359,7 @@ describe('HR’s page of one person’s points (B10)', () => {
 
   it('refuses a grant, a deduction, a correction or a removal on a removed staff record — even from an HR Manager or an admin — as the page says', async () => {
     await ledgerRow('rex-grant', 't-rex', 'earned', 20, LAST_MONTH);
-    const left = { status: 403, body: { message: 'Rex Removed has left, so their points can’t change.' } };
+    const left = { status: 403, body: { message: 'Rex Removed has left, so their happiness points can’t change.' } };
     for (const who of ['hope', 'boss'] as const) {
       for (const amount of [10, -5]) {
         expect(await by[who].call('POST', '/api/teachers/t-rex/points/grant', { amount, label: 'Late thanks' }), `${who} ${amount}`).toEqual(left);

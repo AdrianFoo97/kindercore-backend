@@ -229,7 +229,7 @@ describe('Security — points and rewards', () => {
   it('stops HR staff granting points to their own teacher account', async () => {
     const r = await grantViaRoute(BOTH, 't-2', { amount: 500, label: 'Bonus' });
     expect(r.statusCode).toBe(403);
-    expect(r.body.message).toBe('You can’t change your own points.');
+    expect(r.body.message).toBe('You can’t change your own happiness points.');
     expect((await db.select().from(pointsTransactions)).length).toBe(0);
   });
 
@@ -244,12 +244,12 @@ describe('Security — points and rewards', () => {
     // Tina reports to nobody, so only an admin may; once she reports to someone else, it's the team refusal.
     const none = await grantViaRoute(BOTH, 't-1', { amount: 50, label: 'Helped at open day' });
     expect(none.statusCode).toBe(403);
-    expect(none.body.message).toBe('Nobody is set above Tina, so only an admin can change Tina’s points.');
+    expect(none.body.message).toBe('Nobody is set above Tina, so only an admin can change Tina’s happiness points.');
     await db.insert(teachers).values({ id: 't-3', name: 'Mo Manager', color: '#7c3aed', createdAt: NOW, updatedAt: NOW });
     await db.update(teachers).set({ reportsToTeacherId: 't-3' }).where(eq(teachers.id, 't-1'));
     const outside = await grantViaRoute(BOTH, 't-1', { amount: 50, label: 'Helped at open day' });
     expect(outside.statusCode).toBe(403);
-    expect(outside.body.message).toBe('Tina isn’t in your team. Only Tina’s managers or an admin can change Tina’s points.');
+    expect(outside.body.message).toBe('Tina isn’t in your team. Only Tina’s managers or an admin can change Tina’s happiness points.');
     expect((await db.select().from(pointsTransactions)).length).toBe(0);
   });
 

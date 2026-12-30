@@ -54,6 +54,45 @@ describe('Settings — onboarding checklists', () => {
     expect((await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Go', linkUrl: 'javascript:alert(1)' }])).statusCode).toBe(400);
   });
 
+  it('refuses a button whose link starts with http:// with the https reason, keeping the list stored (SECURITY.md: stored links are https only)', async () => {
+    await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'https://kindertech.example/app' }]);
+    const r = await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'http://kindertech.example/app' }]);
+    expect(r.statusCode).toBe(400);
+    expect(r.body.message).toBe('“Parent app”: Use a web address starting with https:// (or a page in the app starting with /).');
+    expect((await readAll()).onboarding_tasks).toEqual([{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'https://kindertech.example/app' }]);
+  });
+
+  it('reads a list stored before the https rule — an http button and all — and saves it again once the button is dropped', async () => {
+    await db.insert(systemSettings).values({
+      id: 'set-old-list', key: 'onboarding_tasks', updatedAt: new Date(),
+      value: [{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'http://kindertech.example/app' }, { task: 'Birth cert' }],
+    });
+    const stored = (await readAll()).onboarding_tasks as { task: string; linkLabel?: string; linkUrl?: string }[];
+    expect(stored.map(i => i.task)).toEqual(['Parent app', 'Birth cert']);
+    const withoutButton = stored.map(({ task }) => ({ task }));
+    expect((await save('onboarding_tasks', withoutButton)).statusCode).toBe(200);
+    expect((await readAll()).onboarding_tasks).toEqual([{ task: 'Parent app' }, { task: 'Birth cert' }]);
+  });
+
+  it('keeps a stored http button when the list is saved with it unchanged, and refuses a new or changed http one', async () => {
+    const OLD = 'http://kindertech.example/app';
+    await db.insert(systemSettings).values({
+      id: 'set-old-list', key: 'onboarding_tasks', updatedAt: new Date(),
+      value: [{ task: 'Parent app', linkLabel: 'Download', linkUrl: OLD }],
+    });
+    // Reordered, with a step added: the old button stays, link and all.
+    const kept = await save('onboarding_tasks', [{ task: 'Birth cert' }, { task: 'Parent app', linkLabel: 'Get the app', linkUrl: ` ${OLD} ` }]);
+    expect(kept.statusCode, JSON.stringify(kept.body)).toBe(200);
+    expect((await readAll()).onboarding_tasks).toEqual([{ task: 'Birth cert' }, { task: 'Parent app', linkLabel: 'Get the app', linkUrl: OLD }]);
+
+    const changed = await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Download', linkUrl: 'http://kindertech.example/app2' }]);
+    expect(changed.statusCode).toBe(400);
+    expect(changed.body.message).toMatch(/https:\/\//);
+    const added = await save('onboarding_tasks', [{ task: 'Parent app', linkLabel: 'Download', linkUrl: OLD }, { task: 'Form', linkLabel: 'Open', linkUrl: 'http://forms.example/x' }]);
+    expect(added.statusCode).toBe(400);
+    expect((await readAll()).onboarding_tasks).toEqual([{ task: 'Birth cert' }, { task: 'Parent app', linkLabel: 'Get the app', linkUrl: OLD }]);
+  });
+
   // Flexible due times (FB-141; staff-onboarding.md BR-ONB-49 to 51, 58; ADR 0062): the server reads a When the one way.
   it('saves a staff task’s When as a unit and a number — Week 06 as Week 6, Day 45 as 45, an old First day as it was — and reads it back the same (AC-ONB-39, 41)', async () => {
     const r = await save('staff_self_onboarding_tasks', [
