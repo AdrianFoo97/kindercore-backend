@@ -5,14 +5,14 @@ import { resolve } from 'node:path';
 import mysql from 'mysql2/promise';
 import { TEST_DATABASE_URL, assertTestDatabase } from './testDb.js';
 
-// The notice categories when this release first starts (staff-noticeboard.md BR-NB-53, AC-NB-42; ADR 0020), on the real
-// server start-up: `src/server.ts` is run as the app runs it, against a scratch database shaped like the release before
-// (notices with no category, no category list).
-//   • first start — the starting eight are made in order (Events already built in, BR-NB-62), every notice (draft,
-//     posted, withdrawn) goes into General, and a notice's category becomes required;
-//   • a later start — nothing is made again (a deleted Meetings & training doesn't come back); a notice in New students
-//     or in a category that's gone is given the default, found by its marker even renamed and moved — one in Events stays;
-//   • a missing built-in (New students) is put back, at the end.
+// The old notice category list at start-up, now that notice kinds are fixed in code (ADR 0075, which retires the list of
+// staff-noticeboard.md BR-NB-53 / AC-NB-42), on the real server start-up: `src/server.ts` is run as the app runs it,
+// against a scratch database shaped like the release before (1.268: a category list in use, every notice in one, and a
+// notice's category required).
+//   • first start — a notice's category becomes optional (NULL-able), and nothing else is touched: the list, its rows and
+//     every notice's category stay as they were (left unused for one release, then dropped — so a rollback costs nothing);
+//   • a later start — nothing is made or repaired again: no list re-made, no default given, no built-in put back;
+//   • a database without the list — the empty table is made again, so a fresh database still matches the release before.
 // Its own database (`…_startup_notices_test`), so the shared test database is never touched; dropped at the end.
 
 const base = new URL(TEST_DATABASE_URL);
@@ -59,15 +59,20 @@ beforeAll(async () => {
   await conn.query(`CREATE DATABASE \`${DB}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`);
   await conn.query(`USE \`${DB}\``);
   await conn.query(readFileSync(resolve(ROOT, 'src/tests/integration/schema.sql'), 'utf8'));
-  // Back to the release before (the board, v1.221.0): no category list, notices have no category.
-  await conn.query('DROP TABLE `StaffNoticeCategory`');
-  await conn.query('ALTER TABLE `StaffNotice` DROP INDEX `StaffNotice_categoryId_idx`, DROP COLUMN `categoryId`');
+  // The release before (1.268): the list in use, every notice in a category, and the category required.
   const now = new Date('2026-11-30T00:00:00Z');
-  await conn.query('INSERT INTO `StaffNotice` (`id`, `status`, `title`, `body`, `createdByUserId`, `createdAt`, `updatedAt`) VALUES ?', [[
-    ['n-draft', 'DRAFT', 'Concert costumes', 'Draft.', 'u-pat', now, now],
-    ['n-posted', 'POSTED', 'Fire drill', 'Friday 10am.', 'u-pat', now, now],
-    ['n-withdrawn', 'WITHDRAWN', 'Old rota', 'Gone.', 'u-pat', now, now],
+  await conn.query('INSERT INTO `StaffNoticeCategory` (`id`, `name`, `icon`, `color`, `builtIn`, `newNoticesAskConfirm`, `newNoticesNoEnd`, `sortOrder`, `createdAt`, `updatedAt`) VALUES ?', [[
+    ['ncat-general', 'General', 'faBullhorn', '#14b8a6', 'DEFAULT', 0, 0, 0, now, now],
+    ['ncat-policy', 'Policy & procedure', 'faFileLines', '#3b82f6', null, 1, 1, 1, now, now],
+    ['ncat-events', 'Events', 'faStar', '#ec4899', 'EVENTS', 0, 0, 2, now, now],
+    ['ncat-news', 'New students', 'faChildren', '#84cc16', 'SCHOOL_NEWS', 0, 0, 3, now, now],
   ]]);
+  await conn.query('INSERT INTO `StaffNotice` (`id`, `status`, `title`, `body`, `categoryId`, `createdByUserId`, `createdAt`, `updatedAt`) VALUES ?', [[
+    ['n-draft', 'DRAFT', 'Concert costumes', 'Draft.', 'ncat-events', 'u-pat', now, now],
+    ['n-posted', 'POSTED', 'Fire drill', 'Friday 10am.', 'ncat-policy', 'u-pat', now, now],
+    ['n-withdrawn', 'WITHDRAWN', 'Old rota', 'Gone.', 'ncat-general', 'u-pat', now, now],
+  ]]);
+  await conn.query('ALTER TABLE `StaffNotice` MODIFY `categoryId` VARCHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL');
 }, 120_000);
 
 afterAll(async () => {
@@ -75,61 +80,41 @@ afterAll(async () => {
   await conn?.end();
 });
 
-describe('Start-up — the notice category list', () => {
-  it('on the first start, makes General (the default) to New students (built in) in order with their icons, colours and starting values, and puts every notice in General (AC-NB-42)', async () => {
+/** Everything about the old list and the notices' categories, to compare before and after a start. */
+const snapshot = async () => ({ list: await categories(), notices: await noticeCategory() });
+/** What the release before's start-up wrote about the list; this release's start-up writes none of it. */
+const OLD_LIST_LINES = ['Notice categories created', 'had no usable category', 'was missing', 'school events'];
+
+describe('Start-up — the old notice category list, left unused (ADR 0075)', () => {
+  it('on the first start, lets a notice have no category — and leaves the old list and every notice’s category exactly as they were', async () => {
+    expect(await categoryIdColumn()).toBe('NO'); // the release before: required
+    const before = await snapshot();
     const log = await startServer();
-    expect((await categories()).map(c => [c.name, c.icon, c.color, c.builtIn, !!c.newNoticesAskConfirm, !!c.newNoticesNoEnd, c.sortOrder])).toEqual([
-      ['General', 'faBullhorn', '#14b8a6', 'DEFAULT', false, false, 0],
-      ['Policy & procedure', 'faFileLines', '#3b82f6', null, true, true, 1],
-      ['Health & safety', 'faShieldHalved', '#ef4444', null, true, false, 2],
-      ['Holidays & closures', 'faCalendarXmark', '#22c55e', null, false, false, 3],
-      ['Events', 'faStar', '#ec4899', 'EVENTS', false, false, 4],
-      ['Meetings & training', 'faUsers', '#a855f7', null, false, false, 5],
-      ['Reminders & deadlines', 'faClock', '#f59e0b', null, false, false, 6],
-      ['New students', 'faChildren', '#84cc16', 'SCHOOL_NEWS', false, false, 7],
+    expect(await categoryIdColumn()).toBe('YES');
+    expect(await snapshot()).toEqual(before);
+    expect(before.notices).toEqual([
+      { id: 'n-draft', category: 'Events' }, { id: 'n-posted', category: 'Policy & procedure' }, { id: 'n-withdrawn', category: 'General' },
     ]);
-    expect(await noticeCategory()).toEqual([
-      { id: 'n-draft', category: 'General' }, { id: 'n-posted', category: 'General' }, { id: 'n-withdrawn', category: 'General' },
-    ]);
-    expect(log).toContain('[migrate] Notice categories created: General, Policy & procedure, Health & safety, Holidays & closures, Events, Meetings & training, Reminders & deadlines, New students');
+    for (const line of OLD_LIST_LINES) expect(log).not.toContain(line);
   }, 180_000);
 
-  it('afterwards every notice must have a category', async () => {
-    expect(await categoryIdColumn()).toBe('NO');
-  });
-
-  it('on a later start makes nothing again — a deleted Meetings & training doesn’t come back — and gives a notice in New students or in a category that’s gone the default, even renamed and moved, leaving one in Events where it is (AC-NB-42)', async () => {
-    const list = await categories();
-    const id = (name: string) => list.find(c => c.name === name)!.id;
-    // The school deletes Meetings & training, renames General and moves it to the bottom; one notice points at New
-    // students, one at a deleted category, one at Events (built in, but it holds ordinary notices).
-    await conn.query('DELETE FROM `StaffNoticeCategory` WHERE `id` = ?', [id('Meetings & training')]);
-    await conn.query('UPDATE `StaffNoticeCategory` SET `name` = \'Announcements\', `sortOrder` = 99 WHERE `id` = ?', [id('General')]);
-    await conn.query('UPDATE `StaffNotice` SET `categoryId` = ? WHERE `id` = ?', [id('New students'), 'n-posted']);
+  it('on a later start makes and repairs nothing — the list stays empty once emptied, and a notice with no category keeps none', async () => {
+    await conn.query('UPDATE `StaffNotice` SET `categoryId` = NULL WHERE `id` = ?', ['n-posted']);
     await conn.query('UPDATE `StaffNotice` SET `categoryId` = ? WHERE `id` = ?', ['ncat-gone', 'n-withdrawn']);
-    await conn.query('UPDATE `StaffNotice` SET `categoryId` = ? WHERE `id` = ?', [id('Events'), 'n-draft']);
-
+    await conn.query('DELETE FROM `StaffNoticeCategory`');
     const log = await startServer();
-    expect((await categories()).map(c => c.name)).toEqual([
-      'Policy & procedure', 'Health & safety', 'Holidays & closures', 'Events', 'Reminders & deadlines', 'New students', 'Announcements',
+    expect(await categories()).toEqual([]);
+    expect(await rows<{ id: string; categoryId: string | null }>('SELECT `id`, `categoryId` FROM `StaffNotice` ORDER BY `id`')).toEqual([
+      { id: 'n-draft', categoryId: 'ncat-events' }, { id: 'n-posted', categoryId: null }, { id: 'n-withdrawn', categoryId: 'ncat-gone' },
     ]);
-    expect(await noticeCategory()).toEqual([
-      { id: 'n-draft', category: 'Events' }, { id: 'n-posted', category: 'Announcements' }, { id: 'n-withdrawn', category: 'Announcements' },
-    ]);
-    expect(log).not.toContain('Notice categories created');
-    expect(log).not.toContain('was missing');
-    expect(log).not.toContain('school events');
-    expect(log).toContain('[migrate] 2 notice(s) had no usable category — given the default');
-    expect(await categoryIdColumn()).toBe('NO');
+    expect(await categoryIdColumn()).toBe('YES');
+    for (const line of OLD_LIST_LINES) expect(log).not.toContain(line);
   }, 180_000);
 
-  it('puts New students back, at the end of the list, when it’s missing from the list', async () => {
-    await conn.query('DELETE FROM `StaffNoticeCategory` WHERE `builtIn` = \'SCHOOL_NEWS\'');
-    const log = await startServer();
-    const list = await categories();
-    expect(list.at(-1)).toMatchObject({ name: 'New students', icon: 'faChildren', color: '#84cc16', builtIn: 'SCHOOL_NEWS', sortOrder: 100 });
-    expect(list.filter(c => c.builtIn === 'DEFAULT').map(c => c.name)).toEqual(['Announcements']);
-    expect(list.map(c => c.name)).not.toContain('Meetings & training');
-    expect(log).toContain('[migrate] Notice category SCHOOL_NEWS was missing — put back');
+  it('on a database without the old list, makes the table again, empty — so a fresh database still matches the release before', async () => {
+    await conn.query('DROP TABLE `StaffNoticeCategory`');
+    await startServer();
+    expect(await rows('SHOW TABLES LIKE \'StaffNoticeCategory\'')).toHaveLength(1);
+    expect(await categories()).toEqual([]);
   }, 180_000);
 });

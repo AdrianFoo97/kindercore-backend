@@ -67,6 +67,8 @@ const INDEXES = {
   PointsRequest_count_idx: { unique: false, columns: ['requesterTeacherId', 'teacherId', 'ruleId', 'sentMonth'] },
   PointsRequest_requester_idx: { unique: false, columns: ['requesterTeacherId', 'createdAt'] },
   PointsRequest_status_idx: { unique: false, columns: ['status', 'createdAt'] },
+  // Finding a request by its moment, for whoever reads moments (ADR 0080) — added through the start-up ALTER list.
+  PointsRequest_transaction_idx: { unique: false, columns: ['transactionId'] },
 };
 const everything = async () => ({
   rules: await rows('SELECT * FROM `PointsEarningRule` ORDER BY `id`'),

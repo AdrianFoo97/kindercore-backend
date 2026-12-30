@@ -252,8 +252,8 @@ export async function redeemReward(req: Request, res: Response): Promise<void> {
       return earlier && earlier.rewardId === rewardId ? { repeated: true, redemption: earlier } : requestIdUsed();
     }
     // The reward's checks are under the lock too, so a send that waited here sees what the one before it did. Read FOR
-    // SHARE, so a switch-off of its HR's OK (which locks it FOR UPDATE) can't commit between this copy and the insert.
-    const [item] = await tx.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, rewardId)).for('share');
+    // UPDATE (MariaDB refuses FOR SHARE, ADR 0040), so a switch-off of its HR's OK can't commit between this copy and the insert.
+    const [item] = await tx.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, rewardId)).for('update');
     if (!item || !item.active) return refuse(404, 'It was taken off the list. Nothing was spent.');
     if (item.stock === 'out') return refuse(409, 'It has just sold out. Nothing was spent.');
     // Nobody pays a price they didn't see (BR-PTS-204), and it isn't reported as too few points.

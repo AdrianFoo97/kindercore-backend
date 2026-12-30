@@ -158,10 +158,13 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   a script animation that must stop under Reduce Motion (CSS can't stop one) is tested by recording `element.animate` on
   `HTMLElement.prototype` and setting `matchMedia` with `vi.stubGlobal`, removing both in `finally` (`teacherTabBar` — the
   pill's stretch).
-- **A frontend page test lets no request reach a real server.** An unmocked request in jsdom goes to the dev backend if it
-  is up, which answers 401, and the app's sign-out on 401 (`api/client.ts`) removes the stored user mid-test — so a check on
-  "whose Home is this" passes or fails by timing. Mock every API the page calls, or stub `fetch` for the file
-  (`teacherHomeAvatarColor`: `vi.stubGlobal('fetch', …)` answering 404). A page that swaps in a loading placeholder from its
+- **A frontend page test lets no request reach a real server.** An unmocked request in jsdom goes to the configured API
+  base — the dev backend, or the real **test server** (`testapi.kindertech-cloud.com`, seen 2026-12-31) — which answers 401,
+  and the app's sign-out on 401 (`api/client.ts`) removes the stored user mid-test, often during a *later* test in the file,
+  since a real reply is slow under load. So a check on "whose Home is this" — or on a kept request id, which is filed under
+  the signed-in user (`grantPointsModal`: a new id on the second press) — passes alone and fails in the full run. Mock every
+  API the page calls (a query enabled only after a pick counts too: `fetchReceivedOfRule`), and stub `fetch` for the file
+  as a backstop (`teacherHomeAvatarColor`, `grantPointsModal`: `vi.stubGlobal('fetch', …)` answering 404). A page that swaps in a loading placeholder from its
   own module (Home's `HeroLoading`) doesn't show a mocked card until the data it waits for has come: wait for the card
   (`findBy…`) before reading the page's order (`teacherHomeComingUp`).
 - **A component given a state as a prop proves only the component.** `noticeBoardLook` hands the state card `busy` directly,
@@ -941,4 +944,5 @@ Proved able to fail (2026-12-24): `ownClaimRefusal` (3 tests red) and the visit 
   the frame are tested in `keepOpen`, the words in `subjectPeriod`); `EditTaskModal`'s per-task draft kept across ‹ ›; the task save reply
   written into `['planner-tasks']`; the medical claim pages rendered (`MedicalClaimsPage` only for its Staff filter; the form, Mark paid,
   Not paid and History pop-ups, `TeacherMyMedicalClaimsPage` and the Settings page aren't); `ClaimFormModal`'s new createKey when the
-  person changes; AC-NB-98's fresh start-up is covered only by `startup.noticeCategories` pinning the exact category list.
+  person changes; AC-NB-98's fresh start-up is no longer covered — `startup.noticeCategories` pinned the category list, which ADR 0075
+  retired: it now checks only that start-up leaves the old list alone and makes a notice's category optional.
