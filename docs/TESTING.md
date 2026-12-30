@@ -164,7 +164,9 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   since a real reply is slow under load. So a check on "whose Home is this" — or on a kept request id, which is filed under
   the signed-in user (`grantPointsModal`: a new id on the second press) — passes alone and fails in the full run. Mock every
   API the page calls (a query enabled only after a pick counts too: `fetchReceivedOfRule`), and stub `fetch` for the file
-  as a backstop (`teacherHomeAvatarColor`, `grantPointsModal`: `vi.stubGlobal('fetch', …)` answering 404). A page that swaps in a loading placeholder from its
+  as a backstop (`teacherHomeAvatarColor`, `grantPointsModal`, `teacherPayPools`: `vi.stubGlobal('fetch', …)` answering 404). To
+  test a failed refresh, refetch only the page's own key (`client.refetchQueries({ queryKey: [...] })`): a bare
+  `refetchQueries()` re-runs every query on the page, the unfaked ones too. A page that swaps in a loading placeholder from its
   own module (Home's `HeroLoading`) doesn't show a mocked card until the data it waits for has come: wait for the card
   (`findBy…`) before reading the page's order (`teacherHomeComingUp`).
 - **A component given a state as a prop proves only the component.** `noticeBoardLook` hands the state card `busy` directly,
