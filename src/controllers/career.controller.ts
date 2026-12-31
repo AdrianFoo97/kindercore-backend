@@ -103,15 +103,16 @@ const createSchema = z.object({
 });
 
 export async function createCareerRecord(req: Request, res: Response): Promise<void> {
-  const { teacherId } = req.params;
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
 
-  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId));
+  const [teacher] = await db.select().from(teachers).where(eq(teachers.id, req.params.teacherId));
   if (!teacher) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  // From here on, the id as stored: the address may spell it in capitals or with a trailing space (see storedTeacherId).
+  const teacherId = teacher.id;
   const ownMove = ownPositionRefusal(req, teacherId, teacher.positionId, parsed.data.positionId);
   if (ownMove) { res.status(403).json({ message: ownMove }); return; }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { monthPool, poolWeight, settingNum, splitPool } from '../../services/poolMath.service.js';
-import { publishedPoolProgress, quarterMonths, YEAR_MONTHS } from '../../services/payPools.service.js';
+import { poolPeriodPick, publishedPoolProgress, quarterMonths, YEAR_MONTHS } from '../../services/payPools.service.js';
 import { noStoreApi } from '../../middlewares/noStore.middleware.js';
 
 // Profit-sharing / annual-bonus pools are real RM paid to staff. The server
@@ -76,6 +76,61 @@ describe('Pools on the server — what a teacher is sent', () => {
     expect(publishedPoolProgress(published, [{ teacherId: 'me', months: octoberOnly }], quarterMonths(3), me).eligibility).toBe('eligible');
     expect(publishedPoolProgress(published, [{ teacherId: 'me', months: octoberOnly }], quarterMonths(0), me).eligibility).toBe('notThisPeriod');
     expect(publishedPoolProgress(published, [{ teacherId: 'me', months: octoberOnly }], YEAR_MONTHS, me).eligibility).toBe('eligible');
+  });
+});
+
+// Which period a staff member's pool read answers (ADR 0092; pay-pools.md BR-POOL-19, 53): the query as Express gives it
+// (strings, or a list when a name is sent twice), Malaysia's today ('YYYY-MM-DD') and the first year anything was published.
+// The server, not the phone, decides "now". 10 February 2027 is in Q1 2027; the last four quarters are Q2 2026 to Q1 2027.
+describe('Pools on the server — which period a staff member may open (ADR 0092; BR-POOL-53)', () => {
+  const FEB_10 = '2027-02-10';
+  const period = (year: number, quarterIdx: number) => ({ kind: 'period', year, quarterIdx });
+  const OUT_OF_RANGE = { kind: 'refused', message: 'Nothing is published for that period. Pick another one.' };
+  const UNREADABLE = { kind: 'refused', message: 'Pick a valid year and quarter.' };
+
+  it('opens this quarter in Malaysia when neither a year nor a quarter is asked for — even when only an earlier quarter has a published month (BR-POOL-14; AC-POOL-41)', () => {
+    expect(poolPeriodPick({}, FEB_10, 2025)).toEqual(period(2027, 0));
+    // 6 January 2027, with December 2026 the last month published: the new year and quarter, not Q4 2026.
+    expect(poolPeriodPick({}, '2027-01-06', 2026)).toEqual(period(2027, 0));
+    // 31 December 2026 is still Q4 2026.
+    expect(poolPeriodPick({}, '2026-12-31', 2026)).toEqual(period(2026, 3));
+  });
+
+  it('answers any quarter from the first year anything was published up to this one — Q1 2025 to Q1 2027 on 10 February 2027', () => {
+    for (const [year, quarter] of [[2025, 0], [2025, 1], [2025, 3], [2026, 0], [2026, 3], [2027, 0]]) {
+      expect(poolPeriodPick({ year: String(year), quarter: String(quarter) }, FEB_10, 2025), `${year} Q${quarter + 1}`).toEqual(period(year, quarter));
+    }
+  });
+
+  it('still answers each of the last four quarters while nothing has been published — the first year is then this year (BR-POOL-19)', () => {
+    for (const [year, quarter] of [[2026, 1], [2026, 2], [2026, 3], [2027, 0]]) {
+      expect(poolPeriodPick({ year: String(year), quarter: String(quarter) }, FEB_10, 2027), `${year} Q${quarter + 1}`).toEqual(period(year, quarter));
+    }
+  });
+
+  it('opens a year on its own on its last quarter — Q4 for an earlier year, this quarter for this year — so the phone’s clock never decides', () => {
+    expect(poolPeriodPick({ year: '2026' }, FEB_10, 2025)).toEqual(period(2026, 3));
+    expect(poolPeriodPick({ year: '2025' }, FEB_10, 2025)).toEqual(period(2025, 3));
+    expect(poolPeriodPick({ year: '2027' }, FEB_10, 2025)).toEqual(period(2027, 0));
+    // 5 August 2026 is in Q3: this year opens on Q3, not on a quarter still to come.
+    expect(poolPeriodPick({ year: '2026' }, '2026-08-05', 2025)).toEqual(period(2026, 2));
+  });
+
+  it('refuses a quarter after this one, a later year and anything before the first year with “Nothing is published for that period. Pick another one.”', () => {
+    for (const query of [
+      { year: '2027', quarter: '1' }, { year: '2028', quarter: '0' }, { year: '2030' }, { year: '2028' }, // after this quarter
+      { year: '2024', quarter: '3' }, { year: '2024' }, // before the first year anything was published
+    ]) expect(poolPeriodPick(query, FEB_10, 2025), JSON.stringify(query)).toEqual(OUT_OF_RANGE);
+    // With nothing published, a quarter before the last four is refused.
+    expect(poolPeriodPick({ year: '2026', quarter: '0' }, FEB_10, 2027)).toEqual(OUT_OF_RANGE);
+  });
+
+  it('refuses a year or quarter it can’t read — not a whole number, a quarter outside 0–3, a quarter with no year, a name sent twice — with “Pick a valid year and quarter.”', () => {
+    for (const query of [
+      { year: 'abc', quarter: '1' }, { year: '2026', quarter: '4' }, { year: '2026', quarter: '-1' }, { year: '2026', quarter: '1.5' },
+      { year: '2026.5' }, { year: '', quarter: '1' }, { year: '2026', quarter: '' }, { quarter: '0' },
+      { year: ['2026', '2027'], quarter: '1' }, { year: '2026', quarter: ['1', '2'] },
+    ]) expect(poolPeriodPick(query, FEB_10, 2025), JSON.stringify(query)).toEqual(UNREADABLE);
   });
 });
 

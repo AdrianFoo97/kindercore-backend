@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, min } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { annualBonusPublications, profitSharePublications, systemSettings, teacherAppraisals, teachers } from '../db/schema.js';
 import { periodAverages } from './appraisal.service.js';
@@ -162,16 +162,65 @@ export function lastQuarters(year: number, quarterIdx: number): { year: number; 
   return out;
 }
 
-/** The four quarters staff may pick on a Malaysian day ('YYYY-MM-DD'): the last four, ending with that day's quarter. */
-export const quartersShownOn = (today: string) => lastQuarters(Number(today.slice(0, 4)), Math.floor((Number(today.slice(5, 7)) - 1) / 3));
+export interface PoolQuarter { year: number; quarterIdx: number }
 
-/** The latest of these quarters that has at least one month Finance has published, or undefined. */
-export async function latestPublishedQuarter(quarters: { year: number; quarterIdx: number }[]) {
-  const years = [...new Set(quarters.map(q => q.year))];
-  const rows = await db.select().from(profitSharePublications).where(inArray(profitSharePublications.year, years));
-  const byYear = new Map(years.map(y => [y, publishedMonths(rows.map(poolPublicationRow), y)]));
-  return [...quarters].reverse().find(q => quarterMonths(q.quarterIdx).some(m => byYear.get(q.year)!.has(m)));
+/** Which period a staff pool read answers: a period (this quarter, or the one asked for), or a refusal. */
+export type PoolPeriodPick = ({ kind: 'period' } & PoolQuarter) | { kind: 'refused'; message: string };
+
+/** Refusal for a period after this quarter, or before the first year anything was published (BR-POOL-53). */
+export const PERIOD_OUT_OF_RANGE = 'Nothing is published for that period. Pick another one.';
+/** Refusal for a year or quarter that can't be read. */
+export const PERIOD_UNREADABLE = 'Pick a valid year and quarter.';
+
+const QUARTERS_IN_YEAR = 4;
+const LAST_QUARTER_IDX = QUARTERS_IN_YEAR - 1;
+const quarterNumber = (q: PoolQuarter) => q.year * QUARTERS_IN_YEAR + q.quarterIdx;
+const quarterOfNumber = (n: number): PoolQuarter => ({ year: Math.floor(n / QUARTERS_IN_YEAR), quarterIdx: n % QUARTERS_IN_YEAR });
+const quarterOfDay = (today: string): PoolQuarter => ({ year: Number(today.slice(0, 4)), quarterIdx: Math.floor((Number(today.slice(5, 7)) - 1) / 3) });
+
+/** The four quarters staff may pick on a Malaysian day ('YYYY-MM-DD'): the last four, ending with that day's quarter. */
+export const quartersShownOn = (today: string) => { const q = quarterOfDay(today); return lastQuarters(q.year, q.quarterIdx); };
+
+/** Whether a staff pool read names a year or a quarter (else it opens this quarter). */
+export const periodAskedFor = (query: { year?: unknown; quarter?: unknown }) => query.year !== undefined || query.quarter !== undefined;
+
+/** A query value as a whole number of digits, else null — so '', '1.5', '-1', a list (a name sent twice) can't be read. */
+const wholeNumber = (v: unknown): number | null => (typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null);
+
+/**
+ * The period a staff member's pool read answers (ADR 0092; BR-POOL-19, 53), from the query as Express gives it, Malaysia's
+ * today ('YYYY-MM-DD') and the first year anything was published. Nothing asked for: this quarter, always (BR-POOL-14,
+ * 21). Allowed: the last four quarters always, and any quarter from Q1 of `firstYear` up to this one. A year alone opens
+ * its last quarter — Q4, or this quarter for this year — so the server, not the phone's clock, decides "now".
+ */
+export function poolPeriodPick(query: { year?: unknown; quarter?: unknown }, today: string, firstYear: number): PoolPeriodPick {
+  if (!periodAskedFor(query)) return { kind: 'period', ...quarterOfDay(today) };
+  const year = wholeNumber(query.year);
+  const quarterIdx = query.quarter === undefined ? undefined : wholeNumber(query.quarter);
+  if (year === null || quarterIdx === null || (quarterIdx !== undefined && quarterIdx > LAST_QUARTER_IDX)) {
+    return { kind: 'refused', message: PERIOD_UNREADABLE };
+  }
+  const thisQuarter = quarterOfDay(today);
+  const now = quarterNumber(thisQuarter);
+  const yearAloneIdx = year === thisQuarter.year ? thisQuarter.quarterIdx : LAST_QUARTER_IDX;
+  const asked = year * QUARTERS_IN_YEAR + (quarterIdx ?? yearAloneIdx);
+  const earliest = Math.min(firstYear * QUARTERS_IN_YEAR, now - (QUARTERS_SHOWN - 1));
+  if (asked > now || asked < earliest) return { kind: 'refused', message: PERIOD_OUT_OF_RANGE };
+  return { kind: 'period', ...quarterOfNumber(asked) };
 }
+
+/** The earliest year with a team pool or annual bonus publish row, or `thisYear` when there are none (ADR 0092). */
+export async function firstPublishedYear(thisYear: number): Promise<number> {
+  const [[pool], [bonus]] = await Promise.all([
+    db.select({ year: min(profitSharePublications.year) }).from(profitSharePublications),
+    db.select({ year: min(annualBonusPublications.year) }).from(annualBonusPublications),
+  ]);
+  return Math.min(thisYear, pool?.year ?? thisYear, bonus?.year ?? thisYear);
+}
+
+/** The picker's quarters: the last four, with the quarter shown added first when it's older than them (ADR 0092). */
+export const quartersWithShown = (quarters: PoolQuarter[], shown: PoolQuarter): PoolQuarter[] =>
+  quarters.some(q => quarterNumber(q) === quarterNumber(shown)) ? quarters : [{ year: shown.year, quarterIdx: shown.quarterIdx }, ...quarters];
 
 /** A stored setting value: JSON when it parses, else as stored. */
 function parseSetting(v: unknown): unknown {

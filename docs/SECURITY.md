@@ -54,6 +54,11 @@
   - Only read-only reference data, or data the server filters to the caller (their own notifications, permissions, photo),
     may stay "any signed-in user", listed with a reason in `APPROVED_ANY_SIGNED_IN`.
 - **Never decide access by job title** — access roles (modules + functions) and the reporting line only.
+- **Compare ids from the address or body only after resolving them to the stored id.** MySQL matches `Teacher.id` /
+  `User.id` without regard to case or trailing spaces; JS `===` doesn't. A route whose path names a teacher has
+  `storedTeacherParam()` right after `authMiddleware` (404 for any other spelling; ADR 0093). For a body id, look it up
+  first and use the row's id. The caller's side is stored too: `req.user.teacherId` is the joined `Teacher.id`, never
+  the raw `User.teacherId`, and linking a user to a teacher saves the `storedTeacherId` result.
 
 ## Access roles
 - Built-in roles + the grantable *functions* live in `src/constants/accessRoles.ts` (ids `builtin:…`; `resolveGrants`

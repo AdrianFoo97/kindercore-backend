@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { careerRecords, notifications, positions, profitSharePublications, sensitiveAccessLogs, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { careerRecords, notifications, positions, profitSharePublications, sensitiveAccessLogs, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { BOARD_SWITCH_KEYS } from '../../services/noticeKinds.logic.js';
+import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
@@ -45,7 +47,13 @@ beforeAll(async () => {
   server = await startLiveServer();
   [fiona, pat, tina] = await Promise.all(['fiona', 'pat', 'tina'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
 }, 120_000);
-afterAll(async () => { vi.useRealTimers(); await server?.close(); await pool.end(); });
+afterAll(async () => {
+  vi.useRealTimers();
+  // The staff notice board reads the publications, of any year (ADR 0092): leave none behind for the next file.
+  await resetTables(notifications, profitSharePublications);
+  await server?.close();
+  await pool.end();
+});
 
 type Figures = { hit: boolean; pool: number };
 const overview = async (year: number) => (await fiona.call('GET', `/api/profit-sharing/publications?year=${year}`)).body;
@@ -89,7 +97,7 @@ describe('Profit sharing — publishing a month', () => {
     expect(publishedFlags((await tinasPools()).annualBonus.months).some(Boolean)).toBe(false);
 
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
-    expect(told.map(n => ({ kind: n.kind, link: n.link }))).toEqual([{ kind: 'PROFIT_SHARE_PUBLISHED', link: `/teachers/${TINA_TEACHER}/my-compensation/pools` }]);
+    expect(told.map(n => ({ kind: n.kind, link: n.link }))).toEqual([{ kind: 'PROFIT_SHARE_PUBLISHED', link: `/teachers/${TINA_TEACHER}/my-compensation/pools?quarter=${PAST_YEAR}-Q1` }]); // January's quarter (BR-POOL-53)
     expect(told[0].title).toBe(`Profit sharing for January ${PAST_YEAR} is published`);
     // No personal share is promised (BR-POOL-17): just where to look.
     expect(told[0].body).toBe('See the team pool on Pay.');
@@ -213,5 +221,35 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
       expect([r.status, r.body.message], JSON.stringify(body)).toEqual([409, 'Reload: the annual bonus is now published on its own page']);
     }
     expect(await monthRows(9)).toEqual([]);
+  });
+});
+
+// The Team pool row of an older year (ADR 0092; staff-noticeboard.md BR-NB-119, 136; AC-NB-153): Past notices keeps it
+// whatever the year, named with its year, and the quarter it opens answers — no longer only the last four quarters.
+describe('Profit sharing — an older month on the notice board, and the quarter it opens (ADR 0092; AC-NB-153)', () => {
+  const BOARD_SETTINGS = [BOARD_SWITCH_KEYS.TEAM_POOL, SHOW_DAYS_SETTING];
+  const poolRows = (items: any[]) => items.filter(i => i.type === 'TEAM_POOL').map(i => ({ year: i.year, month: i.month, quarter: i.quarter, title: i.title }));
+  afterAll(async () => {
+    vi.setSystemTime(TODAY);
+    await db.delete(systemSettings).where(inArray(systemSettings.key, BOARD_SETTINGS));
+    await resetTables(notifications, profitSharePublications); // May 2025 would stay in everyone's Past notices
+  });
+
+  it('keeps May 2025’s team pool in Past notices on 10 February 2027 — “May 2025’s team pool is published”, opening Q2 2025 — and that quarter answers with only the months published', async () => {
+    await resetTables(notifications, profitSharePublications);
+    await db.delete(systemSettings).where(inArray(systemSettings.key, BOARD_SETTINGS));
+    expect((await publish(fiona, PAST_YEAR, 4)).status).toBe(200); // May 2025, published in December 2025
+
+    vi.setSystemTime(new Date('2027-02-10T02:00:00Z')); // 10 AM, 10 February 2027 in Malaysia: the last four are Q2 2026 to Q1 2027
+    tina = await signIn(server.base, 'tina@kindertech.test', PASSWORD);
+    const board = await tina.call('GET', '/api/staff-notices');
+    const past = await tina.call('GET', '/api/staff-notices/past');
+    expect([board.status, past.status]).toEqual([200, 200]);
+    expect(poolRows(board.body)).toEqual([]);
+    expect(poolRows(past.body)).toEqual([{ year: 2025, month: 4, quarter: '2025-Q2', title: 'May 2025’s team pool is published' }]);
+
+    const q2 = await tina.call('GET', `/api/teachers/${TINA_TEACHER}/pay-pools?year=2025&quarter=1`);
+    expect([q2.status, q2.body.year, q2.body.quarterIdx]).toEqual([200, 2025, 1]);
+    expect(publishedFlags(q2.body.teamPool.months)).toEqual([false, true, false]);
   });
 });

@@ -28,3 +28,8 @@ export const activateSchema = z.object({
   password: z.string({ error: REQUIRED }).min(1, REQUIRED).min(8, 'Password must be at least 8 characters')
     .refine(p => Buffer.byteLength(p, 'utf8') <= PASSWORD_MAX_BYTES, 'Password is too long — please use a shorter one.'),
 });
+
+/** Linking an account to a staff record (PATCH /api/auth/users/:id/teacher): its id, or null (or empty) for none. */
+export const linkTeacherSchema = z.object({
+  teacherId: z.string().max(NAME_MAX).nullable(),
+});

@@ -119,7 +119,7 @@ describe('Shadowing — the list’s rules (BR-PLAN-133 to 135, 145)', () => {
       expect(await save('sue', 't-amy', [...ids]), message).toMatchObject({ status: 400, body: { message } });
     }
     expect(await linksOf('t-amy')).toEqual(['t-ben', 't-cat', 't-dan']);
-    expect(await save('sue', 't-nobody', ['t-ben'])).toMatchObject({ status: 404, body: { message: 'Staff member not found' } });
+    expect(await save('sue', 't-nobody', ['t-ben'])).toMatchObject({ status: 404, body: { message: 'This staff member is no longer there.' } });
     expect((await save('sue', 't-amy', [7] as never)).status).toBe(400);
   });
 

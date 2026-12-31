@@ -321,10 +321,11 @@ describe('Personal tasks — who may see and change them (AC-PTASK-8, 25, 26)', 
     expect(await db.select().from(personalTasks)).toEqual([expect.objectContaining({ id: 'doctor', title: 'Doctor 4 PM' })]);
   });
 
-  it('refuses a login with no staff record its own personal tasks — there is no “own” to write to', async () => {
+  it('refuses a login with no staff record its own personal tasks — there is no “own” to write to: “This staff member is no longer there.”', async () => {
     for (const who of [owen, root]) {
       for (const id of ['undefined', 'null']) {
-        expect((await who.call('POST', `/api/teachers/${id}/personal-tasks`, fields())).status).toBe(403);
+        const r = await who.call('POST', `/api/teachers/${id}/personal-tasks`, fields());
+        expect([r.status, r.body.message], id).toEqual([404, 'This staff member is no longer there.']);
       }
     }
     expect(await idsInDb()).toEqual([]);

@@ -76,10 +76,17 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('POST', '/api/incidents/:id/log')).toEqual(["requireView('OPERATION_INCIDENT_MANAGE')"]);
   });
 
-  // The access gate(s) only — not sign-in, and not the access-log recorder.
-  const gateOf = (method: string, path: string) =>
-    endpoints.find(e => e.method === method && e.path === path)?.middleware
+  // The access gate(s) only — not sign-in, and not the access-log recorder. A route that names a teacher first checks the
+  // id is the stored one (ADR 0093): that is asserted here, right after sign-in, and the gates after it are returned.
+  const storedCheckOf = (path: string) => (/\/:teacherId(\/|$)/.test(path) ? 'storedTeacherParam()' : /\/planner\/teachers\/:id$/.test(path) ? "storedTeacherParam('id')" : null);
+  const gateOf = (method: string, path: string) => {
+    const chain = endpoints.find(e => e.method === method && e.path === path)?.middleware
       .filter(m => m !== 'authMiddleware' && !m.startsWith('logSensitiveAccess(')) ?? null;
+    const stored = storedCheckOf(path);
+    if (!chain || !stored) return chain;
+    expect(chain[0], `${method} ${path}: the stored-id check comes first`).toBe(stored);
+    return chain.slice(1);
+  };
 
   it('every read of pay, finance, appraisal or applicant records is written to the access log', () => {
     const logged: [string, string, string][] = [
@@ -189,7 +196,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     const photo = '/api/points/board-photos/:teacherId/:photoId/:exp/:sig';
     expect(endpoints.filter(e => e.middleware.includes('boardPhotoLink()')).map(key)).toEqual([`GET ${photo}`]);
     // Sign-in comes first: the link is checked against the account, it never stands in for one.
-    expect(endpoints.find(e => e.path === photo)!.middleware).toEqual(['authMiddleware', 'boardPhotoLink()']);
+    expect(endpoints.find(e => e.path === photo)!.middleware).toEqual(['authMiddleware', 'storedTeacherParam()', 'boardPhotoLink()']);
   });
 
   it('HR’s redemptions list and its “To deliver” card are whole-school HR’s only, and the card’s address is registered before one redemption’s, so “summary” is never read as an id (B11)', () => {

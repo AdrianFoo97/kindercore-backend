@@ -224,14 +224,15 @@ const TICK_REFUSAL: Record<TickRefusal, string> = {
 };
 
 export async function updateTeacher(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
   const parsed = updateTeacherSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  const [existing] = await db.select().from(teachers).where(eq(teachers.id, id));
+  const [existing] = await db.select().from(teachers).where(eq(teachers.id, req.params.id));
   if (!existing) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  // From here on, the id as stored: the address may spell it in capitals or with a trailing space (see storedTeacherId).
+  const { id } = existing;
   // The medical own limit isn't a Teacher column: taken out first, so the field lists and `comparable` never see it.
   const { medicalOwnLimitSen, ...fields } = parsed.data;
   // Sent at all: refused unless a pay holder for this person, whatever the value — an equal value must not test a guess.

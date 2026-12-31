@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { computeFinanceMonths, type FinanceMonth } from '../services/finance.service.js';
-import { teacherPayPools, latestPublishedQuarter, quartersShownOn } from '../services/payPools.service.js';
+import {
+  firstPublishedYear, periodAskedFor, poolPeriodPick, quartersShownOn, quartersWithShown, teacherPayPools,
+} from '../services/payPools.service.js';
 import { malaysiaDate } from '../services/staffAccess.service.js';
 
 export type { FinanceMonth };
@@ -9,24 +11,23 @@ export type { FinanceMonth };
  * A teacher's own team-pool and annual-bonus progress (their Pay pages).
  * Only the team pool figures and whether they're in the split — no personal
  * share, no weights, never the school's finance numbers. Staff may look at the
- * last four quarters (Malaysia time, ADR 0064); with no quarter asked for, it's
- * the latest of them with a published month, else this quarter.
+ * last four quarters (Malaysia time, ADR 0064) and any quarter or year from the
+ * first year anything was published (ADR 0092; poolPeriodPick). With nothing
+ * asked for, it's this quarter (BR-POOL-14, 21): the cards move to the new
+ * quarter on its first day, before anything in it is published.
  */
 export async function getTeacherPayPools(req: Request, res: Response): Promise<void> {
-  const quarters = quartersShownOn(malaysiaDate(new Date()));
-  let pick: { year: number; quarterIdx: number } | undefined;
-  if (req.query.year === undefined && req.query.quarter === undefined) {
-    pick = await latestPublishedQuarter(quarters) ?? quarters[quarters.length - 1];
-  } else {
-    const year = Number(req.query.year);
-    const quarter = Number(req.query.quarter);
-    pick = quarters.find(q => q.year === year && q.quarterIdx === quarter);
-  }
-  if (!pick) {
-    res.status(400).json({ message: 'Pick one of the last four quarters.' });
+  const today = malaysiaDate(new Date());
+  const quarters = quartersShownOn(today);
+  const thisYear = quarters[quarters.length - 1].year;
+  // The first published year only bounds a period asked for; this quarter needs no lookup.
+  const firstYear = periodAskedFor(req.query) ? await firstPublishedYear(thisYear) : thisYear;
+  const pick = poolPeriodPick(req.query, today, firstYear);
+  if (pick.kind === 'refused') {
+    res.status(400).json({ message: pick.message });
     return;
   }
-  res.json({ ...(await teacherPayPools(req.params.teacherId, pick.year, pick.quarterIdx)), quarters });
+  res.json({ ...(await teacherPayPools(req.params.teacherId, pick.year, pick.quarterIdx)), quarters: quartersWithShown(quarters, pick) });
 }
 
 /** The school's finance summary for a year — Finance / Analysis only (see finance.routes). */

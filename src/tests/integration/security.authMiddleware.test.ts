@@ -145,9 +145,15 @@ describe('Security — sign-in check (authMiddleware)', () => {
 
   it('uses the account\'s current teacher link, not the one in the token', async () => {
     const token = sign(USER);
-    await db.update(users).set({ teacherId: 't-new' }).where(eq(users.id, USER.id));
-    const { request } = await runAuth(`Bearer ${token}`);
-    expect(request.user?.teacherId).toBe('t-new');
+    // The link is read through the staff record it names (a link to no record is no link), so the record must exist.
+    await db.insert(teachers).values({ id: 't-new', name: 'Nina New', color: '#7c3aed', createdAt: NOW, updatedAt: NOW });
+    try {
+      await db.update(users).set({ teacherId: 't-new' }).where(eq(users.id, USER.id));
+      const { request } = await runAuth(`Bearer ${token}`);
+      expect(request.user?.teacherId).toBe('t-new');
+    } finally {
+      await db.delete(teachers).where(eq(teachers.id, 't-new'));
+    }
   });
 });
 

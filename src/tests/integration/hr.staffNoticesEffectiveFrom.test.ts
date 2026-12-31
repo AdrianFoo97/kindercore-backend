@@ -2,8 +2,9 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
-  authRoleModules, authRoles, authRoleViews, departments, leads, notificationMutes, notifications, positions, schoolEvents, schoolNews,
-  staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, students, systemSettings, teachers, userAuthRoles, users,
+  annualBonusPublications, authRoleModules, authRoles, authRoleViews, departments, leads, notificationMutes, notifications, positions, schoolEvents, schoolNews,
+  profitSharePublications, staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, staffNotices, students, systemSettings, teachers,
+  userAuthRoles, users,
 } from '../../db/schema.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { staffMemberFor } from '../../services/staffAudience.service.js';
@@ -47,8 +48,10 @@ beforeAll(async () => {
   for (const who of ['pat', 'hana', 'anna'] as const) as[who] = await signIn(server.base, NB[who].email, NB_PASSWORD);
 }, 120_000);
 beforeEach(async () => {
-  // Nothing on the board but what each test puts there (school news, events and booked visits are board items too).
-  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents, students, leads);
+  // Nothing on the board but what each test puts there (school news, events, booked visits and the team pool and annual
+  // bonus lines — of any year, ADR 0092 — are board items too).
+  await resetTables(staffNotices, staffNoticeSeen, staffNoticeEvents, staffNoticeDeletions, schoolNews, notifications, notificationMutes, schoolEvents, students, leads,
+    profitSharePublications, annualBonusPublications);
   await db.delete(systemSettings).where(eq(systemSettings.key, SHOW_DAYS_SETTING));
   await db.delete(systemSettings).where(eq(systemSettings.key, NEWS_SHOW_DAYS_SETTING));
 });

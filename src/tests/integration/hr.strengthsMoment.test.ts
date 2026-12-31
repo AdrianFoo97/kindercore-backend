@@ -165,6 +165,24 @@ describe('A moment’s sheet — what the nominator wrote, and who reads it (ADR
     for (const [name, who] of [['tom', tom], ['mei', mei]] as const) expect((await sheet(who, notTold)).status, name).toBe(403);
   });
 
+  it('reads an admin’s own moment as its owner when the address spells their id in capitals or with a trailing space — no words they weren’t told (BR-PTS-356)', async () => {
+    // Zara (an admin with a staff record) reports to Siti for this test, so Siti can approve Mei's nomination of her.
+    await db.update(teachers).set({ reportsToTeacherId: 't-siti' }).where(eq(teachers.id, 't-zara'));
+    try {
+      const notTold = await approvedMoment(mei, 't-mei', { teacherId: 't-zara' });
+      expect(await sheet(zara, notTold, 't-zara'), 'as stored: her own, so not the words').toMatchObject({ status: 200, body: { note: null } });
+      for (const spelled of ['T-ZARA', 't-zara ']) {
+        const r = await sheet(zara, notTold, encodeURIComponent(spelled));
+        const label = `"${spelled}": ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`;
+        expect(JSON.stringify(r.body), label).not.toContain(NOTE);
+        expect([200, 404], label).toContain(r.status);
+        if (r.status === 200) expect(r.body.note, label).toBeNull();
+      }
+    } finally {
+      await db.update(teachers).set({ reportsToTeacherId: null }).where(eq(teachers.id, 't-zara'));
+    }
+  });
+
   it('still shows a manager in the line their own words, on a moment they nominated before they became the person’s manager (BR-PTS-371; AC-PTS-425)', async () => {
     const hers = await approvedMoment(mei, 't-mei', {});
     // Nurul now reports to Mei: Mei is in her line (no longer refused), not whole-school HR, and wrote the words.

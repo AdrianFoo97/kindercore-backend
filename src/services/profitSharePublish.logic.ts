@@ -106,17 +106,18 @@ const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 
 /**
  * The notice board's line for a published month (BR-NB-119, 153): "July’s team pool is published" — the month in full,
- * with its year only when that isn't the Malaysian year it was published in. Never an amount, hit or missed, or a reason.
+ * with its year only when that isn't the Malaysian year of `now`, the time of the read (ADR 0092), so a line gains its
+ * year on 1 January. Never an amount, hit or missed, or a reason.
  */
-function publishedText(what: string, year: number, monthIdx: number, publishedAt: Date): string {
-  const sameYear = Number(malaysiaDate(publishedAt).slice(0, 4)) === year;
+function publishedText(what: string, year: number, monthIdx: number, now: Date): string {
+  const sameYear = Number(malaysiaDate(now).slice(0, 4)) === year;
   return `${FULL_MONTHS[monthIdx]}${sameYear ? '' : ` ${year}`}’s ${what} is published`;
 }
 
-export const poolPublishedText = (year: number, monthIdx: number, publishedAt: Date) => publishedText('team pool', year, monthIdx, publishedAt);
+export const poolPublishedText = (year: number, monthIdx: number, now: Date) => publishedText('team pool', year, monthIdx, now);
 
 /** The annual bonus's board line (ADR 0090): "July’s annual bonus is published". */
-export const bonusPublishedText = (year: number, monthIdx: number, publishedAt: Date) => publishedText('annual bonus', year, monthIdx, publishedAt);
+export const bonusPublishedText = (year: number, monthIdx: number, now: Date) => publishedText('annual bonus', year, monthIdx, now);
 
 /** The line under it on the board. */
 export const POOL_PUBLISHED_BODY = 'See My Pay.';
@@ -126,11 +127,11 @@ export const quarterOf = (year: number, monthIdx: number): string => `${year}-Q$
 
 /**
  * The months published now (ADR 0075; BR-NB-136): of these rows, each calendar month whose latest row is PUBLISHED, with
- * that row (its id and time), the latest calendar month first. `inWindow` says which months count (the pool page's four
- * quarters). The first is the one the board shows; Past notices has the rest.
+ * that row (its id and time), the latest calendar month first, of every year (ADR 0092). The first is the one the board
+ * shows; Past notices has the rest.
  */
-export function publishedPerMonth<T extends Pick<PublicationRow, 'year' | 'month' | 'action' | 'createdAt'>>(rows: T[], inWindow: (year: number, monthIdx: number) => boolean): T[] {
-  const live = latestPerMonth(rows).filter(r => r.action === 'PUBLISHED' && inWindow(r.year, r.month));
+export function publishedPerMonth<T extends Pick<PublicationRow, 'year' | 'month' | 'action' | 'createdAt'>>(rows: T[]): T[] {
+  const live = latestPerMonth(rows).filter(r => r.action === 'PUBLISHED');
   return live.sort((a, b) => b.year * 12 + b.month - (a.year * 12 + a.month));
 }
 

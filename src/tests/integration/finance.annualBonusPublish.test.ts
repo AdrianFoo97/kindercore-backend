@@ -300,7 +300,7 @@ describe('Annual bonus — the bell (BR-POOL-48; AC-POOL-38, 39)', () => {
     const told = await db.select().from(notifications);
     expect(told.map(n => [n.userId, n.kind, n.title, n.body, n.link])).toEqual([[
       'u-tina', 'ANNUAL_BONUS_PUBLISHED', `Annual bonus for April ${PAST_YEAR} is published`, 'See the annual bonus pool on Pay.',
-      `/teachers/${TINA_TEACHER}/my-compensation/annual-bonus`,
+      `/teachers/${TINA_TEACHER}/my-compensation/annual-bonus?year=${PAST_YEAR}`, // on April’s year (BR-POOL-53)
     ]]);
     expect(JSON.stringify(told)).not.toMatch(/300|Agreed/);
   });

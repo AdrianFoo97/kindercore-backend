@@ -297,7 +297,7 @@ describe('Pay incentives — one person’s training and tier', () => {
     });
   });
 
-  it('reads a past semester when asked, refuses one that isn’t a semester or hasn’t started, and says “no longer exists” for someone not there', async () => {
+  it('reads a past semester when asked, refuses one that isn’t a semester or hasn’t started, and says “no longer there” for someone not there', async () => {
     const ids = await setUpTraining();
     await record(hana, 't-ann', LAST, [ids.montessori]);
     const past = await readPerson(hana, 't-ann', LAST);
@@ -305,7 +305,7 @@ describe('Pay incentives — one person’s training and tier', () => {
     expect((await readPerson(hana, 't-ann')).body.completedCourseIds).toEqual([]);
     expect(statusBody(await readPerson(hana, 't-ann', 'last-year'))).toEqual({ status: 400, body: { message: 'Choose a semester.' } });
     expect(statusBody(await readPerson(hana, 't-ann', NEXT))).toEqual({ status: 400, body: { message: 'Training can’t be recorded for a semester that hasn’t started.' } });
-    expect(statusBody(await readPerson(ada, 't-gone'))).toEqual({ status: 404, body: { message: 'This staff member no longer exists.' } });
+    expect(statusBody(await readPerson(ada, 't-gone'))).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
   });
 
   it('records the courses a person finished in a semester — the set sent replaces the one before — and answers with their record', async () => {
@@ -364,7 +364,7 @@ describe('Pay incentives — one person’s training and tier', () => {
     expect(statusBody(await giveTier(hana, 't-ann', 'made-up')))
       .toEqual({ status: 409, body: { message: 'That tier has been removed. Reload the page and choose again.' } });
     expect(await heldTiers()).toEqual([]);
-    expect(statusBody(await giveTier(ada, 't-gone', tiers.diploma))).toEqual({ status: 404, body: { message: 'This staff member no longer exists.' } });
+    expect(statusBody(await giveTier(ada, 't-gone', tiers.diploma))).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
   });
 
   it('lets only HR with pay for the person’s team, and admins, change their training or tier — HR without pay, another team’s HR, a supervisor and the person are refused, and nothing is written', async () => {
@@ -392,6 +392,26 @@ describe('Pay incentives — one person’s training and tier', () => {
     }
     expect(await completions()).toEqual([]);
     expect(await heldTiers()).toEqual([]);
+  });
+
+  it('never lets whole-school HR with pay or an admin change their own training or tier when the address spells their id in capitals or with a trailing space — and writes nothing', async () => {
+    const ids = await setUpTraining();
+    const tiers = await setUpTiers();
+    const answers: string[] = [];
+    const ownOrGone = (label: string, r: { status: number; body: unknown }) => {
+      answers.push(`${label}: ${r.status} ${JSON.stringify(r.body).slice(0, 80)}`);
+      const refusedAsOwn = r.status === 403 && (r.body as { message?: string }).message === OWN.body.message;
+      expect(refusedAsOwn || r.status === 404, answers.join('\n')).toBe(true);
+    };
+    for (const [who, id] of [[hana, 't-hana'], [ada, 't-ada']] as const) {
+      for (const spelled of [id.toUpperCase(), `${id} `]) {
+        ownOrGone(`"${spelled}" training`, await record(who, encodeURIComponent(spelled), CURRENT, [ids.firstAid]));
+        ownOrGone(`"${spelled}" tier`, await giveTier(who, encodeURIComponent(spelled), tiers.diploma));
+      }
+    }
+    expect(await completions()).toEqual([]);
+    expect(await heldTiers()).toEqual([]);
+    expect(await db.select().from(teacherAllowances)).toEqual([]);
   });
 });
 
@@ -472,7 +492,7 @@ describe('Pay incentives — a tier sets the person’s Qualification Allowance'
 
   it('refuses an allowance save for someone who no longer exists (404), and one that sends the same allowance twice (400) — nothing is saved', async () => {
     expect(statusBody(await saveAllowances(hana, 't-gone', [{ allowanceTypeId: 'at-meal', amount: 60 }])))
-      .toEqual({ status: 404, body: { message: 'This staff member no longer exists.' } });
+      .toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
     expect(await allowances('t-gone')).toEqual([]);
     await handTyped('t-ann', 'at-meal', 50);
     expect(statusBody(await saveAllowances(hana, 't-ann', [{ allowanceTypeId: 'at-meal', amount: 60 }, { allowanceTypeId: 'at-meal', amount: 70 }])))

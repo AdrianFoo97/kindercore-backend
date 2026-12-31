@@ -75,7 +75,7 @@ beforeAll(async () => {
   server = await startLiveServer();
   for (const [who] of accounts) as[who] = await signIn(server.base, `${who}@kindertech.test`, PASSWORD);
 }, 120_000);
-beforeEach(async () => { await resetTables(pointsTransactionChanges, pointsTransactions); });
+beforeEach(async () => { await resetTables(pointsTransactionChanges, pointsTransactions, notifications); });
 afterAll(async () => { await server?.close(); await pool.end(); });
 
 const grant = (who: Caller, teacherId: string, amount: number) =>
@@ -206,9 +206,9 @@ describe('Granting points — from above in the reporting line (ADR 0042)', () =
     }
   });
 
-  it('answers “Teacher not found” for a grant to someone not on the staff list — and writes nothing', async () => {
-    expect(await grant(as.ada, 't-nobody', 10)).toEqual({ status: 404, body: { message: 'Teacher not found' } });
-    expect(await grant(as.p, 't-nobody', 10)).toEqual({ status: 404, body: { message: 'Teacher not found' } });
+  it('answers “This staff member is no longer there.” for a grant to someone not on the staff list — and writes nothing', async () => {
+    expect(await grant(as.ada, 't-nobody', 10)).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
+    expect(await grant(as.p, 't-nobody', 10)).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
     expect((await db.select().from(pointsTransactions)).length).toBe(0);
   });
 });
@@ -235,6 +235,22 @@ describe('Granting points — admins, and people who have left', () => {
       expect(await grant(as.ada, 't-ada', amount), String(amount)).toEqual(OWN);
     }
     expect(await ledger('t-ada')).toEqual(['earned 50']);
+  });
+
+  it('refuses an admin who is also on the staff list granting themselves points when the address spells their id in capitals or with a trailing space — and nothing is added', async () => {
+    await existingGrant('ada-1', 't-ada', 50);
+    const answers: string[] = [];
+    for (const spelled of ['T-ADA', 't-ada ', 'T-Ada ']) {
+      for (const amount of [10, -10]) {
+        const r = await grant(as.ada, encodeURIComponent(spelled), amount);
+        answers.push(`"${spelled}" ${amount}: ${r.status} ${JSON.stringify(r.body).slice(0, 80)}`);
+        const refusedAsOwn = r.status === 403 && (r.body as { message?: string }).message === OWN.body.message;
+        expect(refusedAsOwn || r.status === 404, answers.join('\n')).toBe(true);
+      }
+    }
+    // The ledger compares ids case-blind, so a row filed under "T-ADA" would show here too.
+    expect(await ledger('t-ada')).toEqual(['earned 50']);
+    expect(await db.select().from(notifications)).toEqual([]);
   });
 
   it('lets an admin grant points to, or take points off, anyone else — whoever they report to (AC-PTS-137)', async () => {

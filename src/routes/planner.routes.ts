@@ -11,6 +11,7 @@ import { createTask, deleteTask, getTaskPlannedWhere, getTasks, updateTask } fro
 import { postSubjectPeriodCheck } from '../controllers/planner-subject-time.controller.js';
 import { createTaskCategory, deleteTaskCategory, listTaskCategories, reorderTaskCategories, updateTaskCategory } from '../controllers/task-categories.controller.js';
 import { authMiddleware, requireView } from '../middlewares/auth.middleware.js';
+import { storedTeacherParam } from '../middlewares/storedTeacherParam.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { plannerOrHr, wholeSchoolHr } from '../middlewares/teamAccess.middleware.js';
 
@@ -34,8 +35,8 @@ plannerRouter.post('/placeholders/:id/replace', authMiddleware, requireView('OPE
 plannerRouter.put('/placeholders/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(updatePlaceholder));
 plannerRouter.delete('/placeholders/:id', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(deletePlaceholder));
 plannerRouter.post('/teachers', authMiddleware, wholeSchoolHr(), asyncHandler(createTeacher));
-plannerRouter.put('/teachers/:id', authMiddleware, plannerOrHr(), asyncHandler(updateTeacher));
-plannerRouter.delete('/teachers/:id', authMiddleware, wholeSchoolHr(), asyncHandler(deleteTeacher));
+plannerRouter.put('/teachers/:id', authMiddleware, storedTeacherParam('id'), plannerOrHr(), asyncHandler(updateTeacher));
+plannerRouter.delete('/teachers/:id', authMiddleware, storedTeacherParam('id'), wholeSchoolHr(), asyncHandler(deleteTeacher));
 
 // Classrooms
 plannerRouter.get('/classrooms', authMiddleware, requireView('OPERATION_TIMETABLE_PLAN'), asyncHandler(getClassrooms));

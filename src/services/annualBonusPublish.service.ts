@@ -6,7 +6,6 @@ import { annualBonusPublications } from '../db/schema.js';
 import { livePools, tellEveryStaffMember, type LiveMonth, type PublishChoice } from './profitSharePublish.service.js';
 import { annualBonusPublishedMessage } from './notifications.logic.js';
 import { NOTICE_KINDS } from './noticeKinds.logic.js';
-import { malaysiaDate } from './staffAccess.service.js';
 import { nameOf } from './userNames.service.js';
 import {
   POOL_PUBLISHED_BODY, PublishError, bonusPublishedText, chosenOf, publishRefusal, publishedMonths, publishedPerMonth, sameFigures, suggestionOf,
@@ -34,18 +33,17 @@ async function isPublishedLocked(tx: Tx, year: number, month: number): Promise<b
 }
 
 /**
- * One Annual bonus row per month whose bonus is published now, of this Malaysian calendar year (the staff Annual Bonus
- * page's window; ADR 0090, BR-NB-151 to 155), the latest calendar month first — the first is the board's, Past notices
- * takes the others. Worked out on read, never stored; only the month, never an amount, hit, reason or who.
+ * One Annual bonus row per month whose bonus is published now, of any year (ADR 0090, 0092; BR-NB-151 to 156), the
+ * latest calendar month first — the first is the board's, Past notices takes the others. Each line names its year once
+ * that isn't the Malaysian year of `now`. Worked out on read, never stored; only the month, never an amount, hit, reason or who.
  */
 export async function bonusRowsFor(now = new Date()) {
-  const year = Number(malaysiaDate(now).slice(0, 4));
   const rows = await db.select({
     id: annualBonusPublications.id, year: annualBonusPublications.year, month: annualBonusPublications.month,
     action: annualBonusPublications.action, createdAt: annualBonusPublications.createdAt,
-  }).from(annualBonusPublications).where(eq(annualBonusPublications.year, year));
-  return publishedPerMonth(rows, () => true).map(r => ({
-    type: 'ANNUAL_BONUS' as const, id: r.id, title: bonusPublishedText(r.year, r.month, r.createdAt), body: POOL_PUBLISHED_BODY,
+  }).from(annualBonusPublications);
+  return publishedPerMonth(rows).map(r => ({
+    type: 'ANNUAL_BONUS' as const, id: r.id, title: bonusPublishedText(r.year, r.month, now), body: POOL_PUBLISHED_BODY,
     at: r.createdAt, year: r.year, month: r.month,
     category: NOTICE_KINDS.ANNUAL_BONUS, pinned: false as const, waiting: false as const, seen: true as const,
   }));

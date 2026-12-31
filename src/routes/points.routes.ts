@@ -14,6 +14,7 @@ import {
   getReceiptFile,
 } from '../controllers/redemptions.controller.js';
 import { authMiddleware, adminMiddleware } from '../middlewares/auth.middleware.js';
+import { storedTeacherParam } from '../middlewares/storedTeacherParam.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import {
   boardPhotoLink, ownTeacher, pointsCorrector, pointsGranter, pointsReader, selfOrTeam, selfOrWholeSchoolHr, strengthsReader,
@@ -56,37 +57,37 @@ pointsRouter.get('/points/received-this-month', authMiddleware, pointsCorrector(
 
 // Teacher-scoped points. Reading: the person or HR for their team. Spending (redeem, seen): the person only —
 // never a manager, HR or an admin on their behalf (BR-PTS-33; ADR 0037).
-pointsRouter.get('/teachers/:teacherId/points', authMiddleware, selfOrTeam(), asyncHandler(getTeacherPoints));
-pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, selfOrTeam(), asyncHandler(getStandings));
+pointsRouter.get('/teachers/:teacherId/points', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(getTeacherPoints));
+pointsRouter.get('/teachers/:teacherId/points/standings', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(getStandings));
 // My strengths (FB-116; ADR 0052): the person, those above them in the line, whole-school HR, admins.
-pointsRouter.get('/teachers/:teacherId/strengths/moments', authMiddleware, strengthsReader(), asyncHandler(getMoments));
+pointsRouter.get('/teachers/:teacherId/strengths/moments', authMiddleware, storedTeacherParam(), strengthsReader(), asyncHandler(getMoments));
 // A moment's sheet (ADR 0080): the nominator's words and the files, for the same readers as the list.
-pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId', authMiddleware, strengthsReader(), asyncHandler(getMoment));
-pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId/files/:fileId', authMiddleware, strengthsReader(), asyncHandler(getMomentFile));
-pointsRouter.get('/teachers/:teacherId/strengths', authMiddleware, strengthsReader(), asyncHandler(getStrengths));
+pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId', authMiddleware, storedTeacherParam(), strengthsReader(), asyncHandler(getMoment));
+pointsRouter.get('/teachers/:teacherId/strengths/moments/:momentId/files/:fileId', authMiddleware, storedTeacherParam(), strengthsReader(), asyncHandler(getMomentFile));
+pointsRouter.get('/teachers/:teacherId/strengths', authMiddleware, storedTeacherParam(), strengthsReader(), asyncHandler(getStrengths));
 // A photo on the Leaderboard: signed in, and only by the link the board gave this same account (BR-PTS-58; ADR 0038).
-pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, boardPhotoLink(), asyncHandler(getBoardPhoto));
-pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, selfOrTeam(), asyncHandler(listTransactions));
-pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, pointsGranter(), asyncHandler(grantPoints));
+pointsRouter.get('/points/board-photos/:teacherId/:photoId/:exp/:sig', authMiddleware, storedTeacherParam(), boardPhotoLink(), asyncHandler(getBoardPhoto));
+pointsRouter.get('/teachers/:teacherId/points/transactions', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(listTransactions));
+pointsRouter.post('/teachers/:teacherId/points/grant', authMiddleware, storedTeacherParam(), pointsGranter(), asyncHandler(grantPoints));
 // Where each rule with a received limit stands for them this month (ADR 0071): the same people as granting.
-pointsRouter.get('/teachers/:teacherId/points/received-this-month', authMiddleware, pointsGranter(), asyncHandler(getReceivedThisMonth));
+pointsRouter.get('/teachers/:teacherId/points/received-this-month', authMiddleware, storedTeacherParam(), pointsGranter(), asyncHandler(getReceivedThisMonth));
 // Acknowledge the new-grants banner on the teacher's Rewards hub.
-pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, ownTeacher(), asyncHandler(markPointsSeen));
+pointsRouter.post('/teachers/:teacherId/points/seen', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(markPointsSeen));
 // Correct or remove a grant or deduction, with a reason, logged (BR-PTS-8, 36, 119): the same people as granting — the
 // function here, the line on whose row it is in the controller (ADR 0042). Redemption, refund and lapse rows are refused.
 pointsRouter.patch('/transactions/:id', authMiddleware, pointsCorrector(), asyncHandler(updateTransaction));
 // A POST to an action path, as it carries the reason (a DELETE body may not survive a proxy).
 pointsRouter.post('/transactions/:id/remove', authMiddleware, pointsCorrector(), asyncHandler(removeTransaction));
 // The correction log: Whole-school HR and admins (BR-PTS-36).
-pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, wholeSchoolHr(), asyncHandler(listTransactionChanges));
+pointsRouter.get('/teachers/:teacherId/points/changes', authMiddleware, storedTeacherParam(), wholeSchoolHr(), asyncHandler(listTransactionChanges));
 
 // A points request for a colleague (ADR 0045): the person themselves asks, sees their own and withdraws one that waits.
 // `:teacherId` is the one asking, never the colleague.
-pointsRouter.get('/teachers/:teacherId/points/requests/options', authMiddleware, ownTeacher(), asyncHandler(requestOptions));
-pointsRouter.get('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), asyncHandler(listMyRequests));
+pointsRouter.get('/teachers/:teacherId/points/requests/options', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(requestOptions));
+pointsRouter.get('/teachers/:teacherId/points/requests', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(listMyRequests));
 // The gate runs before multer, so nobody else's upload reaches the disk (ADR 0054).
-pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, ownTeacher(), pointsRequestFilesUpload, asyncHandler(sendRequest));
-pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddleware, ownTeacher(), asyncHandler(withdrawRequest));
+pointsRouter.post('/teachers/:teacherId/points/requests', authMiddleware, storedTeacherParam(), ownTeacher(), pointsRequestFilesUpload, asyncHandler(sendRequest));
+pointsRouter.post('/teachers/:teacherId/points/requests/:id/withdraw', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(withdrawRequest));
 
 // Deciding a colleague's request (ADR 0045): the waiting list for whoever reads staff points; approve and decline for
 // whoever holds "Grant points" — whose request, the grant rule on its colleague, is the service's.
@@ -99,14 +100,14 @@ pointsRouter.get('/points/requests/:id/files/:fileId', authMiddleware, asyncHand
 pointsRouter.post('/points/request-files/:fileId/remove', authMiddleware, wholeSchoolHr(), asyncHandler(removeRequestFile));
 
 // Teacher-scoped rewards / redemptions
-pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, selfOrTeam(), asyncHandler(listRedemptions));
-pointsRouter.post('/teachers/:teacherId/rewards/redeem', authMiddleware, ownTeacher(), asyncHandler(redeemReward));
+pointsRouter.get('/teachers/:teacherId/rewards', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(listRedemptions));
+pointsRouter.post('/teachers/:teacherId/rewards/redeem', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(redeemReward));
 // Using a received reward: the owner asks (a day and a note, both optional) or takes the ask back while it waits.
 // A receipt reward's ask is multipart: the form in `data`, 1 to 3 receipt files under `files` (ADR 0073).
-pointsRouter.post('/teachers/:teacherId/rewards/:id/use', authMiddleware, ownTeacher(), rewardReceiptsUpload, asyncHandler(askToUseReward));
-pointsRouter.post('/teachers/:teacherId/rewards/:id/withdraw-use', authMiddleware, ownTeacher(), asyncHandler(withdrawUseRequest));
+pointsRouter.post('/teachers/:teacherId/rewards/:id/use', authMiddleware, storedTeacherParam(), ownTeacher(), rewardReceiptsUpload, asyncHandler(askToUseReward));
+pointsRouter.post('/teachers/:teacherId/rewards/:id/withdraw-use', authMiddleware, storedTeacherParam(), ownTeacher(), asyncHandler(withdrawUseRequest));
 // A reward receipt's file: its owner, whole-school HR or an admin; logged unless it's the owner's own read (BR-PTS-325).
-pointsRouter.get('/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId', authMiddleware, selfOrWholeSchoolHr(),
+pointsRouter.get('/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId', authMiddleware, storedTeacherParam(), selfOrWholeSchoolHr(),
   logSensitiveAccess('REWARD_RECEIPTS'), asyncHandler(getReceiptFile));
 // Whole-school HR's redemptions list (B11): ?view=open|delivered|cancelled&offset= — and its "To deliver" summary,
 // registered before /redemptions/:id so "summary" isn't read as an id.

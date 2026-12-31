@@ -6,7 +6,8 @@ import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { teachers, users } from '../db/schema.js';
 import { hasLeft, STAFF_LEFT_MESSAGE, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
-import { activateSchema, isInviteToken, loginSchema } from '../validators/auth.validator.js';
+import { activateSchema, isInviteToken, linkTeacherSchema, loginSchema } from '../validators/auth.validator.js';
+import { STAFF_GONE, storedTeacherId } from '../services/storedTeacherId.service.js';
 import { accessRolesProblem, rolesByUser, setUserRoles } from '../services/accessRoles.service.js';
 
 /** Same cost as real password hashes (activate uses 10 rounds), so a check against it takes as long. */
@@ -16,6 +17,17 @@ let dummy: Promise<string> | null = null;
 const dummyHash = () => (dummy ??= bcrypt.hash(randomBytes(32).toString('hex'), PASSWORD_HASH_ROUNDS));
 /** How many rows a MySQL UPDATE changed. */
 const affectedRows = (result: unknown) => (result as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
+
+/**
+ * The account's staff record as stored — its own id and last working day — or null when the link finds none. The id goes
+ * in the session and to the browser, never the link column: MySQL finds "T-MEI" as t-mei, but own-record checks and the
+ * app's addresses need the stored spelling (ADR 0093).
+ */
+async function linkedStaffOf(link: string | null) {
+  if (!link) return null;
+  const [staff] = await db.select({ id: teachers.id, resignedAt: teachers.resignedAt }).from(teachers).where(eq(teachers.id, link)).limit(1);
+  return staff ?? null;
+}
 
 export async function login(req: Request, res: Response): Promise<void> {
   const parsed = loginSchema.safeParse(req.body);
@@ -38,23 +50,22 @@ export async function login(req: Request, res: Response): Promise<void> {
 
   // Staff past their last working day can't sign in. Checked only after the
   // password, so this answer never reveals anything to someone guessing.
-  if (user.teacherId) {
-    const [staff] = await db.select({ resignedAt: teachers.resignedAt }).from(teachers).where(eq(teachers.id, user.teacherId));
-    if (hasLeft(staff?.resignedAt)) {
-      res.status(403).json({ message: STAFF_LEFT_MESSAGE, code: STAFF_LEFT_CODE });
-      return;
-    }
+  const staff = await linkedStaffOf(user.teacherId);
+  if (hasLeft(staff?.resignedAt)) {
+    res.status(403).json({ message: STAFF_LEFT_MESSAGE, code: STAFF_LEFT_CODE });
+    return;
   }
+  const teacherId = staff?.id ?? null;
 
   // The session goes in an httpOnly cookie — never in the response body,
   // so the page's scripts never hold it (see session.service).
-  issueSession(res, { id: user.id, email: user.email, role: user.role, teacherId: user.teacherId });
+  issueSession(res, { id: user.id, email: user.email, role: user.role, teacherId });
 
   const now = new Date();
   await db.update(users).set({ lastLoginAt: now, lastSeenAt: now }).where(eq(users.id, user.id));
 
   res.json({
-    user: { id: user.id, email: user.email, name: user.name, displayName: user.displayName ?? null, role: user.role, teacherId: user.teacherId },
+    user: { id: user.id, email: user.email, name: user.name, displayName: user.displayName ?? null, role: user.role, teacherId },
   });
 }
 
@@ -168,11 +179,12 @@ export async function activateAccount(req: Request, res: Response): Promise<void
   }).where(and(eq(users.id, user.id), eq(users.inviteToken, token), eq(users.activated, false)));
   if (affectedRows(result) === 0) { res.status(410).json({ message: 'This invite has already been used' }); return; }
 
-  // Signed straight in after setting a password (session cookie, as at login).
-  issueSession(res, { id: user.id, email: user.email, role: user.role, teacherId: user.teacherId });
+  // Signed straight in after setting a password (session cookie, as at login) — with the staff record's stored id.
+  const teacherId = user.teacherId ? await storedTeacherId(user.teacherId) : null;
+  issueSession(res, { id: user.id, email: user.email, role: user.role, teacherId });
 
   res.json({
-    user: { id: user.id, email: user.email, name, role: user.role, teacherId: user.teacherId },
+    user: { id: user.id, email: user.email, name, role: user.role, teacherId },
   });
 }
 
@@ -202,11 +214,11 @@ export async function listUsers(_req: Request, res: Response): Promise<void> {
 
 // ── Delete user ───────────────────────────────────────────────────────────
 export async function deleteUser(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  if (id === req.user!.id) { res.status(400).json({ message: 'Cannot delete your own account' }); return; }
-
-  const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  const [target] = await db.select().from(users).where(eq(users.id, req.params.id)).limit(1);
   if (!target) { res.status(404).json({ message: 'User not found' }); return; }
+  // The stored id: MySQL finds "U-SAM" or "u-sam " as u-sam, so the address's spelling can't tell own from not (ADR 0093).
+  const { id } = target;
+  if (id === req.user!.id) { res.status(400).json({ message: 'Cannot delete your own account' }); return; }
 
   // ADMIN can only delete USER
   if (req.user!.role === 'ADMIN' && target.role !== 'USER') {
@@ -227,11 +239,16 @@ export async function deleteUser(req: Request, res: Response): Promise<void> {
 // resolveGrants in auth.middleware.ts) — no automatic match is possible
 // since Teacher has no email column, so this is always a manual admin action.
 export async function updateUserTeacher(req: Request, res: Response): Promise<void> {
-  const { id } = req.params;
-  const { teacherId } = req.body as { teacherId: string | null };
+  const parsed = linkTeacherSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: 'Choose a staff record, or none.' }); return; }
 
-  const [target] = await db.select().from(users).where(eq(users.id, id)).limit(1);
+  const [target] = await db.select().from(users).where(eq(users.id, req.params.id)).limit(1);
   if (!target) { res.status(404).json({ message: 'User not found' }); return; }
+  const { id } = target;
+
+  // Saved as the staff record spells its id: "T-HANA" would find t-hana, then fail every own-record check (ADR 0093).
+  const teacherId = parsed.data.teacherId ? await storedTeacherId(parsed.data.teacherId) : null;
+  if (parsed.data.teacherId && !teacherId) { res.status(404).json({ message: STAFF_GONE }); return; }
 
   if (teacherId) {
     const [conflict] = await db.select().from(users).where(eq(users.teacherId, teacherId)).limit(1);
@@ -241,7 +258,7 @@ export async function updateUserTeacher(req: Request, res: Response): Promise<vo
     }
   }
 
-  await db.update(users).set({ teacherId: teacherId || null, updatedAt: new Date() }).where(eq(users.id, id));
+  await db.update(users).set({ teacherId, updatedAt: new Date() }).where(eq(users.id, id));
   res.json({ success: true });
 }
 

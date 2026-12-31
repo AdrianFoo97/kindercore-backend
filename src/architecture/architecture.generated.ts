@@ -268,6 +268,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/allowances",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeamPay()",
             "logSensitiveAccess('STAFF_PAY')"
           ],
@@ -279,6 +280,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/allowances",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "upsertTeacherAllowances",
@@ -1350,6 +1352,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/career-page",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getTeacherCareer",
@@ -1360,6 +1363,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/missions/:missionId/progress",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "upsertTeacherMissionProgress",
@@ -1370,6 +1374,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/missions/:missionId/target",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "setMissionTarget",
@@ -1396,6 +1401,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/career",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getCareerRecords",
@@ -1406,6 +1412,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/career",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "createCareerRecord",
@@ -2052,6 +2059,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/medical-benefit",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "getMyBenefit",
@@ -2103,6 +2111,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
           ],
@@ -2114,6 +2123,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/room",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
           ],
@@ -2125,6 +2135,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/limit",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
           ],
@@ -2136,6 +2147,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "medicalClaimFilesUpload"
           ],
@@ -2147,6 +2159,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "medicalClaimFilesUpload"
           ],
@@ -2158,6 +2171,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "removeClaim",
@@ -2168,6 +2182,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/paid",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "postPaid",
@@ -2178,6 +2193,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/not-paid",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "postNotPaid",
@@ -2188,6 +2204,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/history",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
           ],
@@ -2199,6 +2216,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/medical-claims/staff/:teacherId/claims/:claimId/files/:fileId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('MEDICAL')"
           ],
@@ -2646,6 +2664,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/pay-pools",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeamPay()",
             "logSensitiveAccess('STAFF_PAY')"
           ],
@@ -2693,6 +2712,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/pay-incentives",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeamPay()",
             "logSensitiveAccess('STAFF_PAY')"
           ],
@@ -2704,6 +2724,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/pay-incentives/training",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "putCompletions",
@@ -2714,6 +2735,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/pay-incentives/tier",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "putTier",
@@ -2730,6 +2752,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/personal-tasks",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrLineAbove()"
           ],
           "handler": "getPersonalTasks",
@@ -2740,6 +2763,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/personal-tasks",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "postPersonalTask",
@@ -2750,6 +2774,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/personal-tasks/:taskId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "patchPersonalTask",
@@ -2760,6 +2785,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/personal-tasks/:taskId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "removePersonalTask",
@@ -2875,6 +2901,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/teachers/:id",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam('id')",
             "plannerOrHr()"
           ],
           "handler": "updateTeacher",
@@ -2885,6 +2912,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/planner/teachers/:id",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam('id')",
             "wholeSchoolHr()"
           ],
           "handler": "deleteTeacher",
@@ -3420,6 +3448,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getTeacherPoints",
@@ -3430,6 +3459,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/standings",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getStandings",
@@ -3440,6 +3470,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/strengths/moments",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "strengthsReader()"
           ],
           "handler": "getMoments",
@@ -3450,6 +3481,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/strengths/moments/:momentId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "strengthsReader()"
           ],
           "handler": "getMoment",
@@ -3460,6 +3492,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/strengths/moments/:momentId/files/:fileId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "strengthsReader()"
           ],
           "handler": "getMomentFile",
@@ -3470,6 +3503,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/strengths",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "strengthsReader()"
           ],
           "handler": "getStrengths",
@@ -3480,6 +3514,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/points/board-photos/:teacherId/:photoId/:exp/:sig",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "boardPhotoLink()"
           ],
           "handler": "getBoardPhoto",
@@ -3490,6 +3525,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/transactions",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "listTransactions",
@@ -3500,6 +3536,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/grant",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "pointsGranter()"
           ],
           "handler": "grantPoints",
@@ -3510,6 +3547,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/received-this-month",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "pointsGranter()"
           ],
           "handler": "getReceivedThisMonth",
@@ -3520,6 +3558,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/seen",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "markPointsSeen",
@@ -3550,6 +3589,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/changes",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "listTransactionChanges",
@@ -3560,6 +3600,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/requests/options",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "requestOptions",
@@ -3570,6 +3611,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/requests",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "listMyRequests",
@@ -3580,6 +3622,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/requests",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()",
             "pointsRequestFilesUpload"
           ],
@@ -3591,6 +3634,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/points/requests/:id/withdraw",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "withdrawRequest",
@@ -3650,6 +3694,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "listRedemptions",
@@ -3660,6 +3705,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/redeem",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "redeemReward",
@@ -3670,6 +3716,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/:id/use",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()",
             "rewardReceiptsUpload"
           ],
@@ -3681,6 +3728,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/:id/withdraw-use",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "withdrawUseRequest",
@@ -3691,6 +3739,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/rewards/:id/receipts/:receiptId/files/:fileId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrWholeSchoolHr()",
             "logSensitiveAccess('REWARD_RECEIPTS')"
           ],
@@ -4088,6 +4137,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/salary/teachers/:teacherId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeamPay()",
             "logSensitiveAccess('STAFF_PAY')"
           ],
@@ -4121,6 +4171,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/salary/teachers/:teacherId/seniority",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()",
             "logSensitiveAccess('STAFF_PAY')"
           ],
@@ -4132,6 +4183,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/salary/teachers/:teacherId/seniority",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "teamPay()"
           ],
           "handler": "postSeniority",
@@ -4641,6 +4693,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/training",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getTeacherTraining",
@@ -4651,6 +4704,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/training/:observationId/trained",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "recordTrainingGiven",
@@ -5120,6 +5174,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/staff-onboarding/:teacherId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "getStaffOnboardingPage",
@@ -5130,6 +5185,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/onboarding/tick",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "tickHrTask",
@@ -5140,6 +5196,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/my-onboarding/tick",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "tickOwnTask",
@@ -5150,6 +5207,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/onboarding/mark-all",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "markAllDone",
@@ -5160,6 +5218,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/onboarding/update-steps",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "updateToLatestSteps",
@@ -5170,6 +5229,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/onboarding/complete",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "completeStaffOnboarding",
@@ -5180,6 +5240,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/onboarding/start",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "wholeSchoolHr()"
           ],
           "handler": "startStaffOnboarding",
@@ -5190,6 +5251,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/my-onboarding",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrTeam()"
           ],
           "handler": "getMyOnboardingPage",
@@ -5206,6 +5268,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/timetable",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrLineManager()"
           ],
           "handler": "getStaffTimetable",
@@ -5216,6 +5279,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/timetable/team",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrLineManager()"
           ],
           "handler": "getStaffTimetableTeam",
@@ -5226,6 +5290,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/timetable/shadowing",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "ownTeacher()"
           ],
           "handler": "getMyShadowing",
@@ -5246,6 +5311,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/staff-shadowing/:teacherId",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "shadowingSetter()"
           ],
           "handler": "putStaffShadowing",
@@ -5646,6 +5712,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/appraisals",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "selfOrModule(MODULES.HR)",
             "logSensitiveAccess('APPRAISALS')"
           ],
@@ -5657,6 +5724,7 @@ export const ARCHITECTURE: Architecture = {
           "path": "/api/teachers/:teacherId/appraisals",
           "middleware": [
             "authMiddleware",
+            "storedTeacherParam()",
             "requireModule(MODULES.HR)"
           ],
           "handler": "upsertAppraisal",
@@ -5885,7 +5953,8 @@ export const ARCHITECTURE: Architecture = {
       "services": [
         "accessRoles.service",
         "session.service",
-        "staffAccess.service"
+        "staffAccess.service",
+        "storedTeacherId.service"
       ],
       "controllers": [],
       "tables": [
@@ -6103,7 +6172,8 @@ export const ARCHITECTURE: Architecture = {
         "medicalClaims.logic",
         "medicalClaims.service",
         "medicalClaimsRead.service",
-        "privateUploads.service"
+        "privateUploads.service",
+        "storedTeacherId.service"
       ],
       "controllers": [],
       "tables": []
@@ -7884,6 +7954,14 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "Position",
         "StoredImage"
+      ]
+    },
+    {
+      "id": "storedTeacherId.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Teacher"
       ]
     },
     {

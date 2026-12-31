@@ -147,6 +147,6 @@ describe('The correction log — whole-school HR and admins only', () => {
   });
 
   it('answers 404 for someone who isn’t on the staff list', async () => {
-    expect(await hope.call('GET', '/api/teachers/t-nobody/points/changes')).toEqual({ status: 404, body: { message: 'Teacher not found' } });
+    expect(await hope.call('GET', '/api/teachers/t-nobody/points/changes')).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
   });
 });

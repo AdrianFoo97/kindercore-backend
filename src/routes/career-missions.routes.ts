@@ -4,6 +4,7 @@ import {
   getTeacherCareer, upsertTeacherMissionProgress, setMissionTarget, bulkUpdateMissions,
 } from '../controllers/career-missions.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { storedTeacherParam } from '../middlewares/storedTeacherParam.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { wholeSchoolHr, selfOrTeam } from '../middlewares/teamAccess.middleware.js';
 import { aiRequestLimit } from '../middlewares/aiLimit.middleware.js';
@@ -23,6 +24,6 @@ careerMissionsRouter.get('/career-missions/import/template', authMiddleware, who
 careerMissionsRouter.post('/career-missions/import/read', authMiddleware, wholeSchoolHr(), aiRequestLimit, missionFileUpload, asyncHandler(readMissionImport));
 careerMissionsRouter.post('/career-missions/import/apply', authMiddleware, wholeSchoolHr(), asyncHandler(applyMissionImportHandler));
 
-careerMissionsRouter.get('/teachers/:teacherId/career-page', authMiddleware, selfOrTeam(), asyncHandler(getTeacherCareer));
-careerMissionsRouter.put('/teachers/:teacherId/missions/:missionId/progress', authMiddleware, selfOrTeam(), asyncHandler(upsertTeacherMissionProgress));
-careerMissionsRouter.put('/teachers/:teacherId/missions/:missionId/target', authMiddleware, selfOrTeam(), asyncHandler(setMissionTarget));
+careerMissionsRouter.get('/teachers/:teacherId/career-page', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(getTeacherCareer));
+careerMissionsRouter.put('/teachers/:teacherId/missions/:missionId/progress', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(upsertTeacherMissionProgress));
+careerMissionsRouter.put('/teachers/:teacherId/missions/:missionId/target', authMiddleware, storedTeacherParam(), selfOrTeam(), asyncHandler(setMissionTarget));

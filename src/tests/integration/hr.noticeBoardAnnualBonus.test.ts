@@ -15,7 +15,8 @@ import { NB, NB_PASSWORD, nbRows } from '../fixtures/staffNotices.js';
 // over real HTTP: when a month's annual bonus is published on its own, every staff member's board says so — the month
 // only, "See My Pay.", never an amount — worked out from the bonus's own publish history on every load, as the Team pool
 // row is from the team pool's. It has its own switch in Settings → Staff notices ("Annual bonus published", on unless
-// saved off), and its window is the staff Annual Bonus page's: this Malaysian calendar year. Made-up people.
+// saved off). It stays in Latest for "Keep in Latest for", then in Past notices whatever the year, named with its year
+// once that isn't this Malaysian year (ADR 0092; BR-NB-153, 156). Made-up people.
 
 const SWITCH = 'notice_board_annual_bonus';
 const DAY = 24 * 60 * 60 * 1000;
@@ -183,19 +184,35 @@ describe('The Annual bonus row — its own switch, “Annual bonus published” 
   });
 });
 
-describe('The Annual bonus row — this Malaysian calendar year only (ADR 0090)', () => {
-  it('shows no month of last year — December 2025’s bonus published on 6 January 2026 is on neither the board nor Past notices in August', async () => {
-    await bonus(2025, 11, 'PUBLISHED', new Date('2026-01-06T02:00:00Z'));
+describe('The Annual bonus row — any year, with its year once it isn’t this year (ADR 0092; BR-NB-153, 156; AC-NB-151)', () => {
+  it('keeps December 2026’s bonus published on 6 January 2027 — “December 2026’s annual bonus is published” — in Latest for its days, then in Past notices, still there in 2028', async () => {
+    const dec = await bonus(2026, 11, 'PUBLISHED', new Date('2027-01-06T02:00:00Z')); // 10 AM, 6 January 2027 in Malaysia
+    await clockAt(new Date('2027-01-08T04:00:00Z'));
+    const latest = await bonusRowsOn(anna);
+    expect(latest.map(i => [i.id, i.year, i.month, i.title])).toEqual([[dec, 2026, 11, 'December 2026’s annual bonus is published']]);
+    await clockAt(new Date('2027-01-14T04:00:00Z')); // 8 days on: past the 7 of “Keep in Latest for”
     expect(await bonusRowsOn(anna)).toEqual([]);
-    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS')).toEqual([]);
+    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS').map(i => [i.id, i.title])).toEqual([[dec, 'December 2026’s annual bonus is published']]);
+    await clockAt(new Date('2028-03-01T04:00:00Z'));
+    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS').map(i => [i.id, i.title])).toEqual([[dec, 'December 2026’s annual bonus is published']]);
   });
 
-  it('keeps November 2026’s row until midnight in Malaysia on 31 December — and drops it at 00:30 on 1 January, while it is still 31 December in UTC', async () => {
+  it('names November 2026’s bonus with its year from 00:30 on 1 January in Malaysia, while it is still 31 December in UTC — and has it in Past notices on 10 January 2027', async () => {
     const nov = await bonus(2026, 10, 'PUBLISHED', new Date('2026-12-30T02:00:00Z'));
     await clockAt(new Date('2026-12-31T15:30:00Z')); // 23:30 on 31 December in Malaysia
-    expect((await bonusRowsOn(anna)).map(i => i.id)).toEqual([nov]);
+    expect((await bonusRowsOn(anna)).map(i => [i.id, i.title])).toEqual([[nov, 'November’s annual bonus is published']]);
     await clockAt(new Date('2026-12-31T16:30:00Z')); // 00:30 on 1 January 2027 in Malaysia
+    expect((await bonusRowsOn(anna)).map(i => [i.id, i.title])).toEqual([[nov, 'November 2026’s annual bonus is published']]);
+    await clockAt(new Date('2027-01-10T04:00:00Z'));
     expect(await bonusRowsOn(anna)).toEqual([]);
-    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS')).toEqual([]);
+    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS').map(i => [i.id, i.title])).toEqual([[nov, 'November 2026’s annual bonus is published']]);
+  });
+
+  it('moves last year’s December to Past notices at once when January’s bonus is published — each named as it reads in the new year', async () => {
+    const dec = await bonus(2026, 11, 'PUBLISHED', new Date('2027-01-06T02:00:00Z'));
+    const jan = await bonus(2027, 0, 'PUBLISHED', new Date('2027-01-08T02:00:00Z')); // the current month may be published (BR-POOL-4)
+    await clockAt(new Date('2027-01-09T04:00:00Z')); // December's 7 days aren't over
+    expect((await bonusRowsOn(anna)).map(i => [i.id, i.title])).toEqual([[jan, 'January’s annual bonus is published']]);
+    expect(ofType(await pastOf(anna), 'ANNUAL_BONUS').map(i => [i.id, i.title])).toEqual([[dec, 'December 2026’s annual bonus is published']]);
   });
 });

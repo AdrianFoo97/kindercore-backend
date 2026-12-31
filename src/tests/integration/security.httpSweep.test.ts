@@ -22,7 +22,8 @@ const MIN_ROUTES = 200; // guards against a vacuous pass if the route map ever c
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 /** Fill route parameters: a colleague's teacher id, otherwise a made-up id. */
-const fill = (path: string) => path.replace(/:(\w+)/g, (_m, name: string) => (name === 'teacherId' ? OWNER_TEACHER_ID : 'probe-id'));
+// A teacher in the address is a real colleague (any other id is 404 after sign-in, before any gate: ADR 0093).
+const fill = (path: string) => path.replace(/:(\w+)/g, (_m, name: string) => (name === 'teacherId' || (name === 'id' && /\/planner\/teachers\/:id$/.test(path)) ? OWNER_TEACHER_ID : 'probe-id'));
 
 /** Every route that answers the caller differently from `expected`. */
 async function sweep(caller: Caller, routes: typeof endpoints, expected: number): Promise<string[]> {

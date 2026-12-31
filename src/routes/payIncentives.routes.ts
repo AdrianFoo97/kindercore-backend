@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getPerson, getSettings, putCompletions, putTier, putTiers, putTraining } from '../controllers/payIncentives.controller.js';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
+import { storedTeacherParam } from '../middlewares/storedTeacherParam.middleware.js';
 import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { hrWithPay, selfOrTeamPay, teamPay } from '../middlewares/teamAccess.middleware.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
@@ -15,6 +16,6 @@ payIncentivesRouter.get('/pay-incentives/settings', authMiddleware, hrWithPay(),
 payIncentivesRouter.put('/pay-incentives/settings/training', authMiddleware, hrWithPay(), asyncHandler(putTraining));
 payIncentivesRouter.put('/pay-incentives/settings/tiers', authMiddleware, hrWithPay(), asyncHandler(putTiers));
 
-payIncentivesRouter.get('/teachers/:teacherId/pay-incentives', authMiddleware, selfOrTeamPay(), logSensitiveAccess('STAFF_PAY'), asyncHandler(getPerson));
-payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/training', authMiddleware, teamPay(), asyncHandler(putCompletions));
-payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/tier', authMiddleware, teamPay(), asyncHandler(putTier));
+payIncentivesRouter.get('/teachers/:teacherId/pay-incentives', authMiddleware, storedTeacherParam(), selfOrTeamPay(), logSensitiveAccess('STAFF_PAY'), asyncHandler(getPerson));
+payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/training', authMiddleware, storedTeacherParam(), teamPay(), asyncHandler(putCompletions));
+payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/tier', authMiddleware, storedTeacherParam(), teamPay(), asyncHandler(putTier));

@@ -200,6 +200,42 @@ describe('Medical claims — nobody acts on their own claim or limit, admins inc
     expect([await phoneOf('t-hana'), await phoneOf('t-ada')]).toEqual([null, null]);
   });
 
+  it('refuses HR and an admin limiting, recording, editing, deleting or paying their own when the address spells their id in capitals or with a trailing space — and nothing changes (BR-MED-20)', async () => {
+    await setLimit(20000, 'YEAR');
+    // A real claim on each, recorded by the other, so a write that slipped through would change it.
+    const hanas = await record(ada, 't-hana');
+    const adas = await record(hana, 't-ada');
+    expect([hanas.status, adas.status]).toEqual([201, 201]);
+    const before = [await claimRow(hanas.body.id), await claimRow(adas.body.id)];
+    const answers: string[] = [];
+    for (const [who, me, claim] of [[hana, 't-hana', hanas.body], [ada, 't-ada', adas.body]] as const) {
+      // The database compares ids without regard to case or trailing spaces, so these find their own record.
+      for (const spelled of [me.toUpperCase(), `${me} `]) {
+        const at = `/api/medical-claims/staff/${encodeURIComponent(spelled)}/claims`;
+        // One at a time, so a refusal is never hidden behind another write's version clash.
+        const writes: [string, () => Promise<{ status: number; body: any }>][] = [
+          ['own limit', () => setOwn(who, encodeURIComponent(spelled), 99999)],
+          ['record and phone', () => saveRecord(who, encodeURIComponent(spelled), { phone: '012-000 0000', medicalOwnLimitSen: 99999 })],
+          ['new claim', () => who.call('POST', at, claimBody())],
+          ['edit', () => who.call('PATCH', `${at}/${claim.id}`, { ...claimBody({ amountSen: 1000 }), version: claim.version })],
+          ['paid', () => who.call('POST', `${at}/${claim.id}/paid`, { paidOn: TODAY, reference: '', version: claim.version })],
+          ['not paid', () => who.call('POST', `${at}/${claim.id}/not-paid`, { reason: 'x', version: claim.version })],
+          ['delete', () => who.call('DELETE', `${at}/${claim.id}?version=${claim.version}`)],
+        ];
+        for (const [what, sent] of writes) {
+          const r = await sent();
+          answers.push(`${me} as "${spelled}" ${what}: ${r.status} ${r.body?.message ?? ''}`);
+        }
+      }
+    }
+    const slipped = answers.filter(a => !a.endsWith(`: 403 ${OWN_REFUSAL}`) && !/: 404 /.test(a));
+    expect(slipped, answers.join('\n')).toEqual([]);
+    expect(await ownLimits()).toEqual([]);
+    expect((await db.select().from(medicalClaims)).map(c => c.id).sort()).toEqual([hanas.body.id, adas.body.id].sort());
+    expect([await claimRow(hanas.body.id), await claimRow(adas.body.id)]).toEqual(before);
+    expect([await phoneOf('t-hana'), await phoneOf('t-ada')]).toEqual([null, null]);
+  });
+
   it('lets each record the other’s claim, and throws away the receipts of a refused own claim', async () => {
     await setLimit(20000, 'YEAR');
     expect((await record(ada, 't-hana')).status).toBe(201);

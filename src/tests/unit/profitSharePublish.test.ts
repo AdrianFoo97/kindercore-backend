@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  MAX_PUBLISH_AMOUNT, POOL_PUBLISHED_BODY, amountProblem, chosenProblem, poolPublishedText, publishedPerMonth, publishOverrideProblem, publishProblem, publishedMonths,
+  MAX_PUBLISH_AMOUNT, POOL_PUBLISHED_BODY, amountProblem, bonusPublishedText, chosenProblem, poolPublishedText, publishedPerMonth, publishOverrideProblem, publishProblem, publishedMonths,
   quarterOf, suggestionOf, toSen, unpublishProblem,
   type PublicationRow,
 } from '../../services/profitSharePublish.logic.js';
@@ -122,30 +122,34 @@ describe('Publishing a month with a chosen target and amount — the team pool o
 
 describe('The Team pool row on the notice board (ADR 0075; BR-NB-118 to 122; AC-NB-118 to 121)', () => {
   const pub = (year: number, month: number, action: PublicationRow['action'], at: string) => ({ ...row(month, action, at, action === 'PUBLISHED' ? 900 : null, true), year });
-  const always = () => true;
 
   it('lists each month still published once, the latest calendar month first — not the latest publish: republishing an older month doesn’t put it first (AC-NB-120; BR-NB-136)', () => {
     const rows = [pub(2026, 8, 'PUBLISHED', '2026-10-02T02:00:00Z'), pub(2026, 9, 'PUBLISHED', '2026-11-03T02:00:00Z'), pub(2026, 8, 'PUBLISHED', '2026-11-20T02:00:00Z')];
-    const months = publishedPerMonth(rows, always);
+    const months = publishedPerMonth(rows);
     expect(months.map(r => [r.month, r.createdAt.toISOString()])).toEqual([[9, '2026-11-03T02:00:00.000Z'], [8, '2026-11-20T02:00:00.000Z']]);
     // Across a year end, December 2026 comes after January 2027.
-    expect(publishedPerMonth([pub(2026, 11, 'PUBLISHED', '2027-01-05T02:00:00Z'), pub(2027, 0, 'PUBLISHED', '2027-02-03T02:00:00Z')], always).map(r => [r.year, r.month])).toEqual([[2027, 0], [2026, 11]]);
+    expect(publishedPerMonth([pub(2026, 11, 'PUBLISHED', '2027-01-05T02:00:00Z'), pub(2027, 0, 'PUBLISHED', '2027-02-03T02:00:00Z')]).map(r => [r.year, r.month])).toEqual([[2027, 0], [2026, 11]]);
   });
 
-  it('falls back to the month before when the latest is taken back, and shows nothing when none is published or in the window (AC-NB-121)', () => {
+  it('falls back to the month before when the latest is taken back, and shows nothing when none is published (AC-NB-121)', () => {
     const rows = [pub(2026, 8, 'PUBLISHED', '2026-10-02T02:00:00Z'), pub(2026, 9, 'PUBLISHED', '2026-11-03T02:00:00Z'), pub(2026, 9, 'UNPUBLISHED', '2026-11-05T02:00:00Z')];
-    expect(publishedPerMonth(rows, always).map(r => r.month)).toEqual([8]);
-    expect(publishedPerMonth([pub(2026, 9, 'PUBLISHED', '2026-11-03T02:00:00Z'), pub(2026, 9, 'UNPUBLISHED', '2026-11-05T02:00:00Z')], always)).toEqual([]);
-    expect(publishedPerMonth(rows, (_y, m) => m !== 8)).toEqual([]);
-    expect(publishedPerMonth([], always)).toEqual([]);
+    expect(publishedPerMonth(rows).map(r => r.month)).toEqual([8]);
+    expect(publishedPerMonth([pub(2026, 9, 'PUBLISHED', '2026-11-03T02:00:00Z'), pub(2026, 9, 'UNPUBLISHED', '2026-11-05T02:00:00Z')])).toEqual([]);
+    expect(publishedPerMonth([])).toEqual([]);
   });
 
-  it('names the month only — with its year only when published in another year — and points to My Pay, never an amount (BR-NB-119)', () => {
+  it('names the month only — with its year only when it isn’t this year where the reader is (Malaysia time) — and points to My Pay, never an amount (BR-NB-119, 153; ADR 0092)', () => {
+    // The last argument is when the board is read, not when the month was published: a line gains its year on 1 January.
     expect(poolPublishedText(2026, 6, new Date('2026-08-04T02:00:00Z'))).toBe('July’s team pool is published');
-    expect(poolPublishedText(2026, 11, new Date('2027-01-05T02:00:00Z'))).toBe('December 2026’s team pool is published');
-    // 31 Dec 2026 11 PM in Malaysia is still 2026 there, though 2027 nowhere yet — and 1 Jan 7 AM Malaysia is 2027.
-    expect(poolPublishedText(2026, 10, new Date('2026-12-31T15:00:00Z'))).toBe('November’s team pool is published');
-    expect(poolPublishedText(2026, 11, new Date('2026-12-31T23:00:00Z'))).toBe('December 2026’s team pool is published');
+    expect(poolPublishedText(2026, 4, new Date('2027-02-10T02:00:00Z'))).toBe('May 2026’s team pool is published'); // AC-NB-119
+    expect(poolPublishedText(2025, 4, new Date('2027-02-10T02:00:00Z'))).toBe('May 2025’s team pool is published'); // AC-NB-153
+    // 23:30 on 31 December in Malaysia is still 2026 there; at 00:30 on 1 January it is 2027, though UTC is still on 31 December.
+    expect(poolPublishedText(2026, 10, new Date('2026-12-31T15:30:00Z'))).toBe('November’s team pool is published');
+    expect(poolPublishedText(2026, 10, new Date('2026-12-31T16:30:00Z'))).toBe('November 2026’s team pool is published');
+    // The annual bonus's line follows the same rule, in any later year (AC-NB-151).
+    expect(bonusPublishedText(2026, 11, new Date('2027-01-06T02:00:00Z'))).toBe('December 2026’s annual bonus is published');
+    expect(bonusPublishedText(2026, 11, new Date('2028-03-01T02:00:00Z'))).toBe('December 2026’s annual bonus is published');
+    expect(bonusPublishedText(2027, 6, new Date('2027-08-05T04:00:00Z'))).toBe('July’s annual bonus is published');
     expect(POOL_PUBLISHED_BODY).toBe('See My Pay.');
     expect(`${poolPublishedText(2026, 6, new Date())} ${POOL_PUBLISHED_BODY}`).not.toMatch(/RM|\d+\.\d\d|hit|miss|share/i);
   });

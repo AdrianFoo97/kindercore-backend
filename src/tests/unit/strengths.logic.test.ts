@@ -33,19 +33,7 @@ describe('My strengths — counting', () => {
       grant('2026-12-03', [CARE], { createdByUserId: 'u-hr', suggestedByUserId: 'u-a' }), // suggested by u-a: u-a recognised them
       grant('2026-12-03', [CARE], { createdByUserId: 'u-a' }),           // u-a again that day: once
     ];
-    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 4], ['Growth', 1]]);
-  });
-
-  it('lists only values they have been recognised for, most moments first', () => {
-    const rows = [grant('2026-12-01', [GROW]), grant('2026-12-02', [GROW]), grant('2026-12-03', [TEAM])];
-    expect(strengthsOf(rows, COMPANY).map(s => s.id)).toEqual(['v-grow', 'v-team']);
-  });
-
-  it('breaks a tie by the latest moment, then by the company’s order', () => {
-    const latest = [grant('2026-12-01', [TEAM]), grant('2026-12-05', [GROW])];
-    expect(strengthsOf(latest, COMPANY).map(s => s.id)).toEqual(['v-grow', 'v-team']);
-    const sameMoment = [grant('2026-12-01', [TEAM, CARE], { createdAt: '2026-12-01T02:00:00.000Z' })];
-    expect(strengthsOf(sameMoment, COMPANY).map(s => s.id)).toEqual(['v-care', 'v-team']);
+    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 4], ['Growth', 1], ['Teamwork', 0]]);
   });
 
   it('puts a value no longer in the company list last, with the name of its latest moment, whatever its count — and never as the top value', () => {
@@ -55,9 +43,9 @@ describe('My strengths — counting', () => {
       grant('2026-12-01', [GROW]), grant('2026-12-02', [GROW]), grant('2026-12-03', [GROW]),
     ];
     const values = strengthsOf(rows, COMPANY);
-    expect(values.map(s => [s.id, s.count, s.removed])).toEqual([['v-grow', 3, false], ['v-old', 5, true]]);
-    expect(values[1].name).toBe('Kindness first');
-    expect(values.map(s => s.icon)).toEqual(['seedling', 'heart']);
+    expect(values.map(s => [s.id, s.count, s.removed])).toEqual([['v-grow', 3, false], ['v-care', 0, false], ['v-team', 0, false], ['v-old', 5, true]]);
+    expect(values[3].name).toBe('Kindness first');
+    expect(values.map(s => s.icon)).toEqual(['seedling', 'hand-heart', 'people', 'heart']);
     expect(topValueOf(values)?.id).toBe('v-grow');
     expect(topValueOf(strengthsOf(rows.slice(0, 5), COMPANY))).toBeNull();
   });
@@ -73,6 +61,64 @@ describe('My strengths — counting', () => {
     const rows = [grant('2026-12-03', [TEAM]), grant('2026-12-01', [CARE]), grant('2026-12-02', [CARE], { coreValues: JSON.stringify([CARE]) })];
     expect(strengthsOf(rows, COMPANY)).toEqual(strengthsOf([...rows].reverse(), COMPANY));
     expect(strengthsOf(rows, COMPANY)[0]).toMatchObject({ id: 'v-care', count: 2 });
+  });
+});
+
+// My values in action shows every school value (§6.28a; BR-PTS-372 to 376; AC-PTS-426 to 428): every current core value with
+// its count ("Not yet" at 0) and its place in Settings → Company, so the page can colour it as Settings does; removed values
+// last, only once recognised. The Known for value comes first; the rest most recognised first, equal counts and every
+// "Not yet" in the Settings order. The Known for value's own tie stays "recognised most recently" (BR-PTS-188).
+describe('My values in action — every school value (§6.28a)', () => {
+  const KINDNESS = { id: 'v-kind', name: 'Kindness', icon: 'hand-heart' };
+  const INTEGRITY = { id: 'v-int', name: 'Integrity', icon: 'scales' };
+  const TEAMWORK = { id: 'v-teamwork', name: 'Teamwork', icon: 'people' };
+  const LOVE = { id: 'v-love', name: 'Love', icon: 'heart' };
+  const RESPECT = { id: 'v-respect', name: 'Respect', icon: 'handshake' };
+  const SCHOOL = [KINDNESS, INTEGRITY, TEAMWORK, LOVE, RESPECT];
+  /** One moment a day for a value, from a different person each time, on these days of December. */
+  const onDays = (value: { id: string; name: string }, days: number[]) =>
+    days.map(d => grant(`2026-12-${String(d).padStart(2, '0')}`, [value]));
+  const listed = (values: ReturnType<typeof strengthsOf>) => values.map(s => [s.name, s.count, s.place]);
+
+  it('lists every school value with its place in Settings: the Known for value, then the most recognised, then equal counts and every “Not yet” in the Settings order — never by who was recognised most recently (AC-PTS-426)', () => {
+    // Love's moments are the latest, but Integrity comes before it in Settings, so it comes first.
+    const rows = [...onDays(KINDNESS, [1, 2, 3, 4]), ...onDays(INTEGRITY, [5, 6, 7]), ...onDays(LOVE, [10, 11, 12])];
+    const values = strengthsOf(rows, SCHOOL);
+    expect(listed(values)).toEqual([
+      ['Kindness', 4, 0], ['Integrity', 3, 1], ['Love', 3, 3], ['Teamwork', 0, 2], ['Respect', 0, 4],
+    ]);
+    expect(values.map(s => s.removed)).toEqual([false, false, false, false, false]);
+    expect(topValueOf(values)?.id).toBe('v-kind');
+  });
+
+  it('lists every value as “Not yet” in the Settings order for a new joiner with no moments, with no Known for value (AC-PTS-427)', () => {
+    const values = strengthsOf([], SCHOOL);
+    expect(listed(values)).toEqual([
+      ['Kindness', 0, 0], ['Integrity', 0, 1], ['Teamwork', 0, 2], ['Love', 0, 3], ['Respect', 0, 4],
+    ]);
+    expect(topValueOf(values)).toBeNull();
+  });
+
+  it('puts the Known for value first when two values are equal — the one recognised most recently, as before — and the other with the rest (BR-PTS-188)', () => {
+    // Integrity and Love both at 3; Love's are the latest, so Love is the Known for value though Integrity is first in Settings.
+    const rows = [...onDays(INTEGRITY, [1, 2, 3]), ...onDays(LOVE, [10, 11, 12])];
+    const values = strengthsOf(rows, SCHOOL);
+    expect(topValueOf(values)?.id).toBe('v-love');
+    expect(listed(values)).toEqual([
+      ['Love', 3, 3], ['Integrity', 3, 1], ['Kindness', 0, 0], ['Teamwork', 0, 2], ['Respect', 0, 4],
+    ]);
+  });
+
+  it('shows a removed value only once recognised, after every current value — “Not yet” ones too — most recognised first, with no place, and never as the Known for value (AC-PTS-428)', () => {
+    const PATIENCE = { id: 'v-patience', name: 'Patience' };
+    const GRIT = { id: 'v-grit', name: 'Grit' };
+    const CURIOSITY = { id: 'v-curious', name: 'Curiosity', icon: 'lightbulb' }; // added later: "Not yet"
+    const rows = [...onDays(GRIT, [1, 2]), ...onDays(PATIENCE, [3, 4, 5, 6]), ...onDays(KINDNESS, [7])];
+    const values = strengthsOf(rows, [KINDNESS, CURIOSITY]);
+    expect(values.map(s => [s.name, s.count, s.place, s.removed])).toEqual([
+      ['Kindness', 1, 0, false], ['Curiosity', 0, 1, false], ['Patience', 4, null, true], ['Grit', 2, null, true],
+    ]);
+    expect(topValueOf(values)).toBeNull();
   });
 });
 
@@ -123,7 +169,7 @@ describe('My strengths — nominating themselves (ADR 0055; Q43 b)', () => {
       grant('2026-12-01', [CARE], { selfRequested: true, createdByUserId: 'u-other-approver', suggestedByUserId: 'u-me' }),
       grant('2026-12-02', [CARE], { selfRequested: true, createdByUserId: 'u-approver', suggestedByUserId: 'u-me' }),
     ];
-    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 2]]);
+    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 2], ['Growth', 0], ['Teamwork', 0]]);
   });
 
   it('never counts the approver of their own nomination as the one who recognised them, so the approver’s own grant that day still counts', () => {
@@ -132,7 +178,7 @@ describe('My strengths — nominating themselves (ADR 0055; Q43 b)', () => {
       grant('2026-12-01', [CARE], { createdByUserId: 'u-approver' }),
       grant('2026-12-01', [CARE], { createdByUserId: 'u-hr', suggestedByUserId: 'u-colleague' }),
     ];
-    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 3]]);
+    expect(strengthsOf(rows, COMPANY).map(s => [s.name, s.count])).toEqual([['Care', 3], ['Growth', 0], ['Teamwork', 0]]);
   });
 });
 
@@ -145,7 +191,7 @@ describe('My strengths — Chinese names (ADR 0070; BR-PTS-282)', () => {
       grant('2026-12-01', [CARE, GROW, { id: 'v-gone', name: 'Kindness' }], { createdByUserId: 'u-a' }),
       grant('2026-12-02', [CARE], { createdByUserId: 'u-a' }),
     ];
-    expect(strengthsOf(rows, ZH_COMPANY).map(s => [s.name, s.nameZh])).toEqual([['Care', '关怀'], ['Growth', null], ['Kindness', null]]);
+    expect(strengthsOf(rows, ZH_COMPANY).map(s => [s.name, s.nameZh])).toEqual([['Care', '关怀'], ['Growth', null], ['Teamwork', null], ['Kindness', null]]);
   });
 
   it('names a moment’s value with today’s name and today’s Chinese name — never the old English with the new Chinese', () => {

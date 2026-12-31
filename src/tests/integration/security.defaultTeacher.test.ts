@@ -262,7 +262,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     const allowed: string[] = [];
     for (const [method, path, body] of MANAGER_ACTIONS) {
       const r = await dee.call(method, path, body);
-      if (r.status !== 403) allowed.push(`${method} ${path} → ${r.status}`);
+      // Refused (403) — or, for a made-up staff id in the address, “no longer there” before any gate (ADR 0093).
+      const goneId = r.status === 404 && r.body?.message === 'This staff member is no longer there.';
+      if (r.status !== 403 && !goneId) allowed.push(`${method} ${path} → ${r.status}`);
     }
     expect(allowed).toEqual([]);
   }, 60_000); // ~90 calls over HTTP — ~2 s alone, past the 5-second default when the machine is busy (timed out 2026-12-15, just after a MySQL restart)

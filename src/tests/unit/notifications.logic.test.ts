@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  NOTIFICATION_EVENTS, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
+  NOTIFICATION_EVENTS, annualBonusPublishedMessage, appraisalSignOffMessage, grantsAudience, notificationSettings, bugReportedMessage, facilityMessage, guideSuggestedMessage, incidentMessage,
   itemRequestedMessage, newApplicationMessage, newLeadMessage, newStaffJoinMessage, onboardingSelfDoneMessage,
   costsRecordedMessage, itemBoughtMessage, mayReceive, newStudentMessage, studentWithdrawnMessage,
   myAppraisalMessage, myPointsCorrectedMessage, myPointsDeductedMessage, myPointsMessage, myReportMessage, myRequestMessage, myRewardCancelledMessage, myRewardMessage, myRewardNotPaidMessage, myRewardPaidMessage, myRewardUseAnsweredMessage, rewardUseRequestedMessage, schoolEventMessage, schoolNewsMessage, staffNoticeMessage,
-  rewardRedeemedMessage, pointsRequestedMessage, myPointsRequestMessage,
+  rewardRedeemedMessage, pointsRequestedMessage, myPointsRequestMessage, profitSharePublishedMessage,
   shadowAddedMessage,
 } from '../../services/notifications.logic.js';
 
@@ -30,6 +30,19 @@ describe('Notifications — what each one says and where it opens', () => {
     expect(guideSuggestedMessage({ id: 'r1', title: 'Pick-up', byName: 'Tina', isNewGuide: false }).title).toBe('Guide change suggested: Pick-up');
     expect(guideSuggestedMessage({ id: 'r1', title: 'Pick-up', byName: 'Tina', isNewGuide: false, resubmitted: true }).link).toBe('/hr/sop-revisions/r1');
     expect(bugReportedMessage({ title: 'Save does nothing', reportedByName: 'Tina' }).link).toBe('/tools/bug-reports');
+  });
+
+  it('opens a published month on its own period — the team pool on the month’s quarter, the annual bonus on its year, whatever the year (BR-POOL-53; ADR 0092)', () => {
+    expect(profitSharePublishedMessage({ teacherId: 't 1', year: 2025, month: 4 })).toEqual({
+      kind: 'PROFIT_SHARE_PUBLISHED', title: 'Profit sharing for May 2025 is published', body: 'See the team pool on Pay.',
+      link: '/teachers/t%201/my-compensation/pools?quarter=2025-Q2',
+    });
+    expect(profitSharePublishedMessage({ teacherId: 't1', year: 2026, month: 11 }).link).toBe('/teachers/t1/my-compensation/pools?quarter=2026-Q4');
+    expect(profitSharePublishedMessage({ teacherId: 't1', year: 2027, month: 0 }).link).toBe('/teachers/t1/my-compensation/pools?quarter=2027-Q1');
+    expect(annualBonusPublishedMessage({ teacherId: 't 1', year: 2026, month: 11 })).toEqual({
+      kind: 'ANNUAL_BONUS_PUBLISHED', title: 'Annual bonus for December 2026 is published', body: 'See the annual bonus pool on Pay.',
+      link: '/teachers/t%201/my-compensation/annual-bonus?year=2026',
+    });
   });
 
   it('lists every event once, each under a category, for Settings → Notifications', () => {

@@ -3,6 +3,7 @@
 // one place.
 import { MODULES } from '../constants/authModules.js';
 import { happinessPointsText } from '../utils/bellText.js';
+import { quarterOf } from './profitSharePublish.logic.js';
 
 export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
@@ -558,7 +559,7 @@ export function annualBonusPublishedMessage(p: { teacherId: string; year: number
     kind: 'ANNUAL_BONUS_PUBLISHED',
     title: `Annual bonus for ${MONTH_NAMES[p.month]} ${p.year} is published`,
     body: 'See the annual bonus pool on Pay.',
-    link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/annual-bonus`,
+    link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/annual-bonus?year=${p.year}`, // on that month's year (BR-POOL-53)
   };
 }
 
@@ -568,7 +569,7 @@ export function profitSharePublishedMessage(p: { teacherId: string; year: number
     kind: 'PROFIT_SHARE_PUBLISHED',
     title: `Profit sharing for ${MONTH_NAMES[p.month]} ${p.year} is published`,
     body: 'See the team pool on Pay.',
-    link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/pools`,
+    link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/pools?quarter=${quarterOf(p.year, p.month)}`, // on that month's quarter (BR-POOL-53)
   };
 }
 

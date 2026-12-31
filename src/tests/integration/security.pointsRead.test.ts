@@ -244,6 +244,27 @@ describe('Who wrote each history row, and what a corrected grant said first (BR-
     }
   });
 
+  it('still reads whole-school HR’s and an admin’s own history as its owner when the address spells their id in capitals or with a trailing space — no note, no who, no first version', async () => {
+    await db.insert(pointsTransactions).values([
+      { id: 'tx-hope-own', teacherId: 't-hope', kind: 'earned', label: 'Great term', delta: 40, balanceAfter: 40, date: '2026-01-02', note: 'From the principal', createdBy: 'ada@kindertech.test', createdByName: 'Ada Admin', createdAt: NOW },
+      { id: 'tx-ada-own', teacherId: 't-ada', kind: 'earned', label: 'Great term', delta: 40, balanceAfter: 40, date: '2026-01-02', note: 'From HR', createdBy: 'hope@kindertech.test', createdByName: 'Hope HR', createdAt: NOW },
+    ]);
+    await db.insert(pointsTransactionChanges).values(['tx-hope-own', 'tx-ada-own'].map((transactionId, i) => ({
+      id: `ch-own-${i}`, transactionId, teacherId: i === 0 ? 't-hope' : 't-ada', action: 'corrected' as const, oldDelta: 50, newDelta: 40,
+      oldLabel: 'Great term', newLabel: 'Great term', reason: 'Typo', changedByName: 'Someone', changedAt: NOW,
+    })));
+    for (const [name, who, teacherId] of [['HR Manager', hope, 't-hope'], ['admin', ada, 't-ada']] as const) {
+      for (const spelled of [teacherId.toUpperCase(), `${teacherId} `]) {
+        const r = await who.call('GET', `/api/teachers/${encodeURIComponent(spelled)}/points/transactions`);
+        const label = `${name} as "${spelled}": ${r.status} ${JSON.stringify(r.body).slice(0, 160)}`;
+        if (r.status === 404) continue; // refused as not spelled as stored: nothing read
+        expect(r.status, label).toBe(200);
+        expect(r.body, label).toEqual([expect.objectContaining({ delta: 40, note: null, createdByName: null, was: null })]);
+        expect(r.body[0], label).not.toHaveProperty('createdBy');
+      }
+    }
+  });
+
   it('shows no “was” to HR for a row corrected back to exactly what it first said', async () => {
     const grant = await hope.call('POST', '/api/teachers/t-member/points/grant', { amount: 30, label: 'Helped at sports day' });
     await hope.call('PATCH', `/api/transactions/${grant.body.id}`, { amount: 20, reason: 'Only a half day' });

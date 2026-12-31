@@ -525,16 +525,20 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     }
   });
 
-  it('lets only whoever plans the timetable, whole-school HR and admins list or set who shadows whom — signed out is 401, everyone else 403 (ADR 0079)', async () => {
+  it('lets only whoever plans the timetable, whole-school HR and admins list or set who shadows whom — signed out is 401, everyone else 403; someone who isn’t there is 404 to anyone signed in (ADR 0079, 0093)', async () => {
     const read: Record<string, number> = {};
     const set: Record<string, number> = {};
+    const gone: Record<string, number> = {};
     for (const who of EVERYONE) {
       read[who] = (await callers[who].call('GET', '/api/staff-shadowing')).status;
-      // Someone who isn't there: those let in are told so (404); the rest are refused before anything is looked up.
-      set[who] = (await callers[who].call('PUT', '/api/staff-shadowing/matrix-no-such-person', { shadowedTeacherIds: [] })).status;
+      // A real person, set to shadow nobody: only those let in may (it writes nothing either way).
+      set[who] = (await callers[who].call('PUT', `/api/staff-shadowing/${OWNER}`, { shadowedTeacherIds: [] })).status;
+      // Someone who isn't there: anyone signed in is told so (404) before any gate (ADR 0093); signed out is still 401.
+      gone[who] = (await callers[who].call('PUT', '/api/staff-shadowing/matrix-no-such-person', { shadowedTeacherIds: [] })).status;
     }
     expect(read).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 200, finance: 403, analysis: 403, admin: 200 });
-    expect(set).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 404, finance: 403, analysis: 403, admin: 404 });
+    expect(set).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 204, finance: 403, analysis: 403, admin: 204 });
+    expect(gone).toEqual({ nobody: 401, teacher: 404, owner: 404, hr: 404, finance: 404, analysis: 404, admin: 404 });
     // Nor may staff set their own, or a colleague's.
     expect((await callers.owner.call('PUT', `/api/staff-shadowing/${OWNER}`, { shadowedTeacherIds: ['t-tina'] })).status).toBe(403);
     expect(await db.select().from(staffShadows).where(eq(staffShadows.teacherId, OWNER))).toEqual([]);

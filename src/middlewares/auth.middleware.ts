@@ -82,7 +82,9 @@ export async function authMiddleware(
   try {
     const [account] = await db
       .select({
-        id: users.id, email: users.email, role: users.role, teacherId: users.teacherId, activated: users.activated,
+        // The staff record's own id, not the link column: MySQL joins "T-HANA" to t-hana, and every own-record check
+        // compares the stored spelling (ADR 0093). A link to no record is no staff record.
+        id: users.id, email: users.email, role: users.role, teacherId: teachers.id, activated: users.activated,
         lastSeenAt: users.lastSeenAt, resignedAt: teachers.resignedAt,
       })
       .from(users)

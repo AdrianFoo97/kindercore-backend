@@ -79,6 +79,29 @@ describe('My strengths — what the person sees', () => {
   });
 });
 
+describe('My values in action — every school value (§6.28a; BR-PTS-372 to 377)', () => {
+  it('lists every school value for Mia — “Not yet” ones too, each with its place in Settings, a removed one she was recognised for last — and her manager, HR and an admin get the very same list (AC-PTS-426 to 429)', async () => {
+    const TEAM = { id: 'cv-team', name: 'Teamwork', icon: 'people' };
+    const KIND = { id: 'cv-kind', name: 'Kindness' };
+    await db.update(systemSettings).set({ value: [CARE, GROW, TEAM, KIND] as never }).where(eq(systemSettings.key, 'company_core_values'));
+    // Patience is no longer one of the school's values, but she was recognised for it once.
+    await db.insert(pointsTransactions).values([grant('t-member', '2026-12-06', [{ id: 'cv-patience', name: 'Patience' }])]);
+    const mine = await strengths('t-member');
+    expect(mine.status, JSON.stringify(mine.body)).toBe(200);
+    const listed = (body: { values: { id: string; count: number; place: number | null; removed: boolean }[] }) =>
+      body.values.map(v => [v.id, v.count, v.place, v.removed]);
+    expect(listed(mine.body)).toEqual([
+      ['cv-care', 3, 0, false], ['cv-grow', 1, 1, false], ['cv-team', 0, 2, false], ['cv-kind', 0, 3, false], ['cv-patience', 1, null, true],
+    ]);
+    expect(mine.body.top).toMatchObject({ id: 'cv-care', place: 0 });
+    for (const [name, by] of Object.entries({ lead: who.lead, hope: who.hope, ada: who.ada })) {
+      const theirs = await strengths('t-member', by);
+      expect(theirs.status, name).toBe(200);
+      expect([theirs.body.top, theirs.body.values], name).toEqual([mine.body.top, mine.body.values]);
+    }
+  });
+});
+
 describe('My strengths — who may read them (BR-PTS-195)', () => {
   it('lets the person, their manager above them, whole-school HR and an admin read them', async () => {
     for (const [name, by] of Object.entries({ mia: who.mia, lead: who.lead, hope: who.hope, ada: who.ada })) {

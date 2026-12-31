@@ -56,6 +56,9 @@ export interface Strength {
   icon: CoreValueIcon;
   /** Its Chinese name in the company list now (ADR 0070); null when it has none or was removed. */
   nameZh: string | null;
+  /** Its index in Settings → Company's core values, which gives its tile colours (BR-PTS-284); null once removed. */
+  place: number | null;
+  /** Moments for it; 0 is "Not yet" (BR-PTS-374). */
   count: number;
   level: StrengthLevel | null;
   next: { level: StrengthLevel; more: number } | null;
@@ -105,15 +108,15 @@ const recogniserOf = (row: CountRow) =>
   row.selfRequested ? THEMSELVES : row.suggestedByUserId ?? row.createdByUserId ?? row.createdBy ?? row.id;
 const stamp = (row: CountRow) => `${row.date}|${new Date(row.createdAt).toISOString()}`;
 
+interface Tally { count: number; latest: string; lastName: string }
+
 /**
- * Each value they've been recognised for, with its count: one moment per value on a grant (BR-PTS-184), and one person
- * counts once a day for the same value (BR-PTS-185). Values still in the company list first, removed ones last; then most
- * moments; ties by the latest moment, then the company order (BR-PTS-188). Only values with a moment — never one they
- * haven't been recognised for (BR-PTS-194).
+ * Each value's moments: one per value on a grant (BR-PTS-184), and one person counts once a day for the same value
+ * (BR-PTS-185). With the latest moment's time and the value's name then.
  */
-export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] {
+function tallyOf(rows: CountRow[]): Map<string, Tally> {
   const seen = new Set<string>();
-  const byValue = new Map<string, { count: number; latest: string; lastName: string }>();
+  const byValue = new Map<string, Tally>();
   // Oldest first, so the same answer whatever order the database returns the rows in.
   for (const row of [...rows].sort((a, b) => stamp(a).localeCompare(stamp(b)))) {
     for (const v of valuesOn(row)) {
@@ -121,23 +124,40 @@ export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] 
       if (seen.has(once)) continue;
       seen.add(once);
       const at = stamp(row);
-      const s = byValue.get(v.id) ?? { count: 0, latest: '', lastName: v.name };
-      s.count += 1;
-      if (at >= s.latest) { s.latest = at; s.lastName = v.name; }
-      byValue.set(v.id, s);
+      const t = byValue.get(v.id) ?? { count: 0, latest: '', lastName: v.name };
+      t.count += 1;
+      if (at >= t.latest) { t.latest = at; t.lastName = v.name; }
+      byValue.set(v.id, t);
     }
   }
-  const order = new Map(company.map((v, i) => [v.id, i]));
-  const gone = (id: string) => (order.has(id) ? 0 : 1);
-  return [...byValue.entries()]
-    .sort(([a, x], [b, y]) => gone(a) - gone(b) || y.count - x.count || y.latest.localeCompare(x.latest)
-      || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
-    .map(([id, s]) => {
-      const now = company.find(v => v.id === id);
-      return {
-        id, name: now?.name ?? s.lastName, icon: iconOf(now?.icon), nameZh: now?.nameZh ?? null, count: s.count, level: levelOf(s.count), next: nextOf(s.count), removed: !now,
-      };
-    });
+  return byValue;
+}
+
+const NO_MOMENTS: Tally = { count: 0, latest: '', lastName: '' };
+
+/**
+ * Every value of the school with its count, and each removed value they were recognised for (§6.28a; BR-PTS-372 to 376).
+ * The top value first (most moments once it has reached Starter; a tie by the latest moment, then the company order,
+ * BR-PTS-188); then the other current values, most moments first, equal counts and every "Not yet" in the company order
+ * (BR-PTS-373); then removed values, most moments first (BR-PTS-376). A removed value never recognised doesn't show.
+ */
+export function strengthsOf(rows: CountRow[], company: CoreValue[]): Strength[] {
+  const tally = tallyOf(rows);
+  const current = company.map((v, place) => ({ id: v.id, place, t: tally.get(v.id) ?? NO_MOMENTS }));
+  const top = current.filter(v => v.t.count >= TOP_VALUE_FROM)
+    .sort((a, b) => b.t.count - a.t.count || b.t.latest.localeCompare(a.t.latest) || a.place - b.place)[0];
+  const others = current.filter(v => v !== top).sort((a, b) => b.t.count - a.t.count || a.place - b.place);
+  const known = new Set(company.map(v => v.id));
+  const removed = [...tally.entries()].filter(([id]) => !known.has(id))
+    .map(([id, t]) => ({ id, place: null, t }))
+    .sort((a, b) => b.t.count - a.t.count || b.t.latest.localeCompare(a.t.latest));
+  return [...(top ? [top] : []), ...others, ...removed].map(({ id, place, t }) => {
+    const now = place === null ? undefined : company[place];
+    return {
+      id, name: now?.name ?? t.lastName, icon: iconOf(now?.icon), nameZh: now?.nameZh ?? null, place,
+      count: t.count, level: levelOf(t.count), next: nextOf(t.count), removed: !now,
+    };
+  });
 }
 
 /** The top value: the first of strengthsOf that's still in the list and has reached Starter; null otherwise. */
