@@ -82,11 +82,14 @@ describe('Pay incentives — reading the stored settings', () => {
         { name: 'No id' }, { id: 'c4' }, 'junk', null,
       ],
     };
+    // Stored without a frequency, positions or allowance tick, each course reads as Once a semester, All positions and
+    // counted (external training, BR-TRN-7).
+    const asBefore = { frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true };
     const want = {
       allowanceSen: 20000, minOptional: 1, courses: [
-        { id: 'c1', name: 'First aid', mandatory: true, removed: false },
-        { id: 'c2', name: 'Phonics', mandatory: false, removed: true },
-        { id: 'c3', name: 'Montessori', mandatory: false, removed: false },
+        { id: 'c1', name: 'First aid', mandatory: true, removed: false, ...asBefore },
+        { id: 'c2', name: 'Phonics', mandatory: false, removed: true, ...asBefore },
+        { id: 'c3', name: 'Montessori', mandatory: false, removed: false, ...asBefore },
       ],
     };
     expect(requiredTrainingOf(stored)).toEqual(want);
@@ -120,6 +123,32 @@ describe('Pay incentives — reading the stored settings', () => {
     ];
     expect(tiersOf(stored)).toEqual(want);
     expect(tiersOf(JSON.stringify(stored))).toEqual(want);
+  });
+});
+
+describe('External training — the course list stored before the release (AC-TRN-1)', () => {
+  // The `required_training` setting exactly as the release before stores it: no frequency, positions or allowance tick.
+  const LEGACY = {
+    allowanceSen: 10000, minOptional: 1, courses: [
+      { id: 'c-first-aid', name: 'First aid & CPR', mandatory: true },
+      { id: 'c-phonics', name: 'Phonics', mandatory: false },
+      { id: 'c-old', name: 'Old workshop', mandatory: false, removed: true },
+      { id: 'c-montessori', name: 'Montessori', mandatory: false },
+    ],
+  };
+
+  it('reads every course stored before the release as Once a semester, All positions and counted, keeping its name, mandatory or optional, removed flag and order — RM 100 and at least 1 optional, as stored', () => {
+    const want = {
+      allowanceSen: 10000, minOptional: 1, courses: [
+        { id: 'c-first-aid', name: 'First aid & CPR', mandatory: true, removed: false, frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true },
+        { id: 'c-phonics', name: 'Phonics', mandatory: false, removed: false, frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true },
+        { id: 'c-old', name: 'Old workshop', mandatory: false, removed: true, frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true },
+        { id: 'c-montessori', name: 'Montessori', mandatory: false, removed: false, frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true },
+      ],
+    };
+    expect(requiredTrainingOf(LEGACY)).toEqual(want);
+    // Stored as JSON text (as MariaDB hands it back), it reads the same.
+    expect(requiredTrainingOf(JSON.stringify(LEGACY))).toEqual(want);
   });
 });
 

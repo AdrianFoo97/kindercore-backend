@@ -276,24 +276,32 @@ The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2
 week without the planner rules. ADR 0039 adds only the "not planned" refusal to it. **Fix direction:** retire the
 endpoint and `copyWeek`. Keeping it means it needs the same checks as load.
 
-### `GET /api/salary/positions` sends pay to any signed-in user (to check)
-`salary.routes.ts` gates it with `authMiddleware` only. `getPositions` returns every Position row whole, including
-`basicSalary` and `payRangeMin` / `payRangeMax`. Its `securityPolicy.ts` reason says these are "the same bands the public job
-application form shows". That may be intended (Career Journey, recruitment), or it may leak pay to every staff member. The
-frontend callers (checked 2026-12-17) are HR, Candidates, Teachers and Settings pages; no staff-app `Teacher*` page calls it.
-**Fix direction:**
-1. Confirm with the user what a staff member may see.
-2. Then either shape the answer per caller (pay columns only with `hrWithPay()` or the module that shows them), or split it
-   into a name-and-order list for everyone and a pay list behind the gate.
+### Staff seeing a position's pay: fixed on `dev`, the rule awaits the user's confirmation
+*Was "`GET /api/salary/positions` sends pay to any signed-in user". Fixed on `dev`, not committed (checked 2027-01-01).*
+The rule is in `SECURITY.md` (What leaves the server, "A position's pay"). `GET /api/salary/positions` now sends the basic
+salary, pay range and access role only to whoever `seesPayroll`. The career page keeps the person's own ladder's pay.
+**Left:**
+- The fix for the career page (`career-missions.controller.ts`), which still sends the ladder's pay to a team lead or HR
+  without pay access who opens someone else's (`security.positionsPay.test.ts` holds the case).
+- **The user's confirmation** of the rule "staff see the basic salary and pay range only for their own career ladder".
+  Remove this entry once both are done.
 
-Raise it with the code-reviewer / security check.
+### `GET /api/salary/level-incentives` sends the whole level-incentive matrix to any signed-in user (security, open)
+*Code review, 2027-01-01; left open on purpose.* `salary.routes.ts` gates it with `authMiddleware` only, and
+`getLevelIncentives` (`salary.controller.ts`, about line 210) returns every row: the RM per position and level. With a
+position's basic salary now kept from staff, this is the pay-by-position figure still open to everyone. Its
+`securityPolicy.ts` reason ("reference data, not per person") predates the position-pay rule. Left as is because Grow my
+pay may need it for staff. **Awaiting the user's decision.** **Fix direction:** once decided, either send whoever lacks
+`seesPayroll` only the rows for their own position (as the own career ladder), or put the route behind `payrollAccess()`
+and give Grow my pay what it shows from the server. Then update the `securityPolicy.ts` reason and add a case to
+`security.positionsPay.test.ts`.
 
 ### A pay field sent unchanged lets HR without pay access test a guess (security, low)
 `updateTeacher` (`planner.controller.ts`) refuses a pay field (`PAY_EDIT_FIELDS`) only when it **changes** the stored value. A
 value equal to what's stored passes as "unchanged". So HR for that person without "See pay & salaries" can test a guess in
 one request: 200 = right, 403 = wrong. EPF / SOCSO / EIS are yes / no flags, so one request is enough to learn them. The
 reply never shows pay (`asSeenBy`). Found by the architect on 2026-12-24, while planning ADR 0061. The new medical field is
-refused whenever it is sent.
+refused whenever it is sent, and so are the training list's allowance fields (the rule: `SECURITY.md`).
 **Fix direction:** for a caller without pay access, refuse any pay field that is sent, whatever its value. First check that
 no screen of theirs sends pay fields it never received (the staff record's form for HR without pay). Add the rows to the
 security tests.
@@ -415,6 +423,16 @@ reads them. `SearchSelect` and `FilterMultiPill` share the type but ignore both,
 picked like any other there. Nothing passes them to those two today (checked 2026-12-18). **Fix direction:** when either is
 next touched, honour both the way `MultiSearchSelect` does (greyed after the pickable rows, never taken by Select all), or
 split the two flags into a type only `MultiSearchSelect` takes, so the compiler stops a caller relying on them.
+
+### The staff app's "pill over a select" is copied, not shared
+*Code review, 2027-01-01; a shared `StaffPillSelect` was suggested, not built.* The staff look for a choice (words and a
+chevron in a pill, with an invisible native `<select>` laid over it so a tap opens the phone's own picker, focus ring
+`kc-select-pill`) is drawn separately on each page. The review named three: the timetable, guides and notices. Found by
+`kc-select-pill` (frontend, checked 2027-01-01): `pages/timetable/TeacherTimetablePage.tsx` (whose timetable),
+`pages/operations/SopSortSelect.tsx` (`quiet`) and `pages/operations/guideView/SectionSelect.tsx` (staff), and also
+`pages/career/StaffMissionBoard.tsx`. The notices copy wasn't found by that class. **Fix direction:** one
+`StaffPillSelect` in `components/common/` (label, value, options, busy), with the ui-ux-designer. Move each copy to it
+when its page is next touched.
 
 ### `DeleteDialog`'s busy label is "…"
 While it works, the confirm button of frontend `components/common/DeleteDialog.tsx` reads only "…" (`loading ? '…' :

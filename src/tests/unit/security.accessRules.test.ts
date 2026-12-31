@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\(|selfOrWholeSchoolHr\(|shadowingSetter\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|trainingListAccess\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\(|selfOrWholeSchoolHr\(|shadowingSetter\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -146,6 +146,14 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/training')).toEqual(['teamPay()']);
     expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/tier')).toEqual(['teamPay()']);
     expect(incentives.filter(e => e.middleware.includes("logSensitiveAccess('STAFF_PAY')")).map(key)).toEqual(['GET /api/teachers/:teacherId/pay-incentives']);
+  });
+
+  it('the external training course list is read and saved only behind trainingListAccess() — the list function or pay, in the HR module, or an admin (ADR 0095)', () => {
+    const list = endpoints.filter(e => e.path.startsWith('/api/training/'));
+    expect(list.map(key).sort()).toEqual(['GET /api/training/courses', 'PUT /api/training/courses']);
+    for (const [m, p] of [['GET', '/api/training/courses'], ['PUT', '/api/training/courses']] as const) {
+      expect(gateOf(m, p), `${m} ${p}`).toEqual(['trainingListAccess()']);
+    }
   });
 
   it('the school\'s finance figures are Finance / Analysis only; a teacher gets just their own pool figures', () => {

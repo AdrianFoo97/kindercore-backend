@@ -46,8 +46,18 @@ export const ACCESS_FUNCTIONS: AccessFunction[] = [
   // An HR function (user, 2026-12-01; ADR 0019): it comes with the HR module, which also opens their team's staff records.
   { key: 'HR_NOTICES_POST', module: MODULES.HR, label: 'Post staff notices',
     description: 'Post notices to staff (everyone, or chosen branches / departments), ask them to confirm, see who has read them, and edit, withdraw or delete any notice. Comes with the HR module.' },
+  // External training (external-training.md BR-TRN-10 to 12; ADR 0095 §5). Neither needs "See pay & salaries"; the
+  // allowance fields of the list stay with it. Given once on release day to roles with HR and pay (externalTrainingGrant).
+  { key: 'HR_TRAINING_LIST_MANAGE', module: MODULES.HR, label: 'Manage the training list',
+    description: 'Add, rename, reorder and remove the external training courses, and set each one’s positions, how often it’s needed and whether it’s mandatory. The training allowance stays with “See pay & salaries”.' },
+  { key: 'HR_TRAINING_RECORD', module: MODULES.HR, label: 'Record staff training',
+    description: 'Tick external training done, and approve or reject the proofs staff send, for the people below them in the reporting line — everyone with Whole-school HR. Never their own. Shows no pay.' },
 ];
 export const ACCESS_FUNCTION_KEYS = ACCESS_FUNCTIONS.map(f => f.key);
+/** Manage the external-training list (ADR 0095 §5): checked by trainingListAccess(). */
+export const TRAINING_LIST_FUNCTION = 'HR_TRAINING_LIST_MANAGE';
+/** Record staff training — ticks and proof decisions for the people in their scope (ADR 0095 §5). */
+export const TRAINING_RECORD_FUNCTION = 'HR_TRAINING_RECORD';
 /** Plan the timetable (BR-PLAN-47): every planner gate checks this function, never the Tools module. */
 export const PLAN_TIMETABLE_VIEW = 'OPERATION_TIMETABLE_PLAN';
 /** Grant, deduct or correct points (BR-PTS-31, 113): checked by pointsChangeRefusal(), never the HR module alone. */
@@ -103,11 +113,13 @@ export const BUILT_IN_ROLES: BuiltInRole[] = [
   role('FRONT_DESK_OFFICER', 'Admissions & Students', 'Front Desk Officer',
     'Students: records, enrolment, onboarding and attendance.', [MODULES.STUDENTS]),
   role('TEAM_LEAD', 'HRMS', 'Team Lead',
-    'HRMS for the people under them in the reporting line — their records, appraisals, training and granting points. No pay.', [MODULES.HR], [POINTS_GRANT_VIEW]),
+    'HRMS for the people under them in the reporting line — their records, appraisals, recording their training and granting points. No pay.', [MODULES.HR], [POINTS_GRANT_VIEW, TRAINING_RECORD_FUNCTION]),
   role('HR_MANAGER', 'HRMS', 'HR Manager',
-    'All of HRMS for every staff member — recruitment, staff records, appraisals, staff notices — and granting points to the people below them. No pay.', [MODULES.HR], ['HR_SEE_ALL_STAFF', POINTS_GRANT_VIEW, 'HR_NOTICES_POST']),
+    'All of HRMS for every staff member — recruitment, staff records, appraisals, staff notices, the training list and recording training — and granting points to the people below them. No pay.', [MODULES.HR],
+    ['HR_SEE_ALL_STAFF', POINTS_GRANT_VIEW, 'HR_NOTICES_POST', TRAINING_LIST_FUNCTION, TRAINING_RECORD_FUNCTION]),
   role('HR_DIRECTOR', 'HRMS', 'HR Director',
-    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR], ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY', POINTS_GRANT_VIEW, 'HR_NOTICES_POST']),
+    'Everything an HR Manager can, plus salaries, allowances, pay settings and payroll.', [MODULES.HR],
+    ['HR_SEE_ALL_STAFF', 'HR_SEE_PAY', POINTS_GRANT_VIEW, 'HR_NOTICES_POST', TRAINING_LIST_FUNCTION, TRAINING_RECORD_FUNCTION]),
   role('ACCOUNTS_EXECUTIVE', 'Finance', 'Accounts Executive',
     'Finance: operating costs.', [MODULES.FINANCE]),
   role('FINANCE_MANAGER', 'Finance', 'Finance Manager',

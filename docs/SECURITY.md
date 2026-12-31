@@ -120,6 +120,17 @@ HR still places **other people** on positions, and so gives them that position's
   or HR shortcut. No claim rows, and never whether the limit is their own. The `PUT` takes `medicalOwnLimitSen`
   (ADR 0061). Sent at all, it is refused (403) for one's own record and for anyone the `teamPay()` rule refuses,
   even when the value is unchanged.
+- **A field the caller may not read is refused whenever it is sent, whatever its value** (403, the stored value too).
+  Accepting it unchanged would show it had been read, or let a guess be tested. As built: the medical own limit (above) and
+  the training list's allowance fields for a keeper without pay (`sendsPay` in `trainingChangeRefusal`,
+  `services/externalTraining.logic.ts`; ADR 0095 §5). Staff-record pay fields don't follow it yet (`KNOWN-DEBT.md`).
+- **A position's pay** (basic salary and pay range) **and the access role it gives** go only to whoever `seesPayroll`
+  (`middlewares/teamAccess.middleware.ts`, the one copy of who reads school-wide pay). Everyone else gets positions
+  through `positionWithoutPay` (`services/positionPay.logic.ts`): `GET /api/salary/positions`. One exception: the person
+  themselves keeps their own career ladder's pay, never its access roles (`positionWithoutAccessRole`; the career page,
+  `career-missions.controller.ts`). **Being fixed:** that page still sends the ladder's pay to others its gate lets in
+  without pay access (team leads, HR without "See pay & salaries"). `security.positionsPay.test.ts` holds both. A new reply
+  that carries positions goes through one of the two functions. Still open: `KNOWN-DEBT.md` (the level-incentive matrix).
 - **Who the Planner plans** (ADR 0039 / 0041). Planners never get a colleague's position, Last Working Day or HR field,
   except:
   - a planned person's **upcoming** last day (`GET /api/planner/staff`);
@@ -156,7 +167,9 @@ HR still places **other people** on positions, and so gives them that position's
 - **`GET /api/settings` goes to every signed-in user** — a setting staff could use to work out their own appraisal standing
   (today `talent_matrix`: box names, cut-offs, section tags) is kept off it, refused on `PATCH` (403) and served by its own
   gated endpoints (`GET` / `PUT /api/appraisal-analysis/matrix-setting` and `PUT …/matrix-setting/forms/:familyId`, all
-  `wholeSchoolHr()`; ADR 0028, 0030).
+  `wholeSchoolHr()`; ADR 0028, 0030). The external-training course list (`required_training`) is kept off too, since it
+  carries the training allowance: `PATCH` is 409, and its own `GET` / `PUT /api/training/courses` (`trainingListAccess()`)
+  sends and takes the allowance parts only with pay access (ADR 0095 §1, §5).
   HR's checklist for a new joiner (`staff_onboarding_tasks`) goes only to admins and whole-school HR, the people who may change
   it (`settingKeyAccess`). The joiner's own list (`staff_self_onboarding_tasks`) still goes to everyone.
 - **A new joiner is never sent HR's onboarding tasks about them** (ADR 0043). No staff row carries either onboarding list: a

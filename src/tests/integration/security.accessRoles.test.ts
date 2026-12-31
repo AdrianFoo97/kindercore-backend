@@ -41,7 +41,8 @@ describe('Access roles — built-in and your own', () => {
     await db.insert(users).values(await activeUser({ id: 'u-dir', email: 'dir@kindertech.test', role: 'USER', authRoleId: 'builtin:HR_DIRECTOR' }));
     const g = await resolveGrants('u-dir');
     expect([...g.modules]).toEqual(['HR']);
-    expect([...g.views].sort()).toEqual(['HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
+    // Since external training (ADR 0095 §5), the built-in HR Director also manages the training list and records training.
+    expect([...g.views].sort()).toEqual(['HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY', 'HR_TRAINING_LIST_MANAGE', 'HR_TRAINING_RECORD']);
   });
 
   it('refuses to change or delete a built-in role', async () => {
@@ -82,7 +83,7 @@ describe('Access roles — built-in and your own', () => {
     expect((await call(setUserAuthRoles, { authRoleIds: ['builtin:HR_DIRECTOR', 'builtin:FINANCE_MANAGER'] }, { id: 'u-p' })).statusCode).toBe(200);
     const g = await resolveGrants('u-p');
     expect([...g.modules].sort()).toEqual(['ANALYSIS', 'FINANCE', 'HR']);
-    expect([...g.views].sort()).toEqual(['ANALYSIS_BONUS_PUBLISH', 'ANALYSIS_PROFIT_PUBLISH', 'HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY']);
+    expect([...g.views].sort()).toEqual(['ANALYSIS_BONUS_PUBLISH', 'ANALYSIS_PROFIT_PUBLISH', 'HR_NOTICES_POST', 'HR_POINTS_GRANT', 'HR_SEE_ALL_STAFF', 'HR_SEE_PAY', 'HR_TRAINING_LIST_MANAGE', 'HR_TRAINING_RECORD']);
     // Taking one role off keeps the other; [] removes them all.
     await call(setUserAuthRoles, { authRoleIds: ['builtin:FINANCE_MANAGER'] }, { id: 'u-p' });
     expect((await resolveGrants('u-p')).modules.has('HR')).toBe(false);

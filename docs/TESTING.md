@@ -45,6 +45,16 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Backend tests that touch data use a real MySQL test DB, not a mocked `db`.** `src/tests/integration/` — `globalSetup.ts`
   rebuilds `kindercore_test` from `schema.sql` each run; tests load typed fixtures from `src/tests/fixtures/` and call
   `resetTables()` (refuses any DB not ending in `_test`). Locally this is the docker MySQL on port 3307 — dev data is never touched.
+- **Files side by side are opt-in: `TEST_WORKERS=N`** (default 1, `src/tests/integration/testWorkers.ts`) runs N files at
+  once, each worker on its own database (`kindercore_w1_test` …, built by `globalSetup.ts`) and upload folders. Only then
+  (`TEST_WORKERS` > 1) does `workerSetup.ts` run before each file: it points the file at its worker's database and folders and
+  empties that database first, so a file never sees what an earlier one in the same worker left behind. It keeps the run's
+  own settings in `KC_TEST_BASE_URL`, `KC_TEST_UPLOAD_ROOT` and `KC_TEST_PRIVATE_UPLOAD_ROOT`. **Never set those in your
+  shell**: a stale one would send every worker to the wrong database or folders. With 1 worker (the default, the test-server
+  runner and CI), nothing runs before each file. Everything is as before: `kindercore_test`, the run's own upload folders,
+  and each file's own `resetTables()` clean-up. Above 1 worker, test and hook timeouts are 20 s and 60 s (`vitest.config.ts`): on
+  2026-12-31 at 4 workers, the 5 s / 10 s defaults timed out 58 tests on a busy machine. Timing so far (whole backend):
+  105.7 min one at a time, 59.5 min at 4 workers — to be measured again on a quiet machine before it becomes the default.
 - **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
 - **Local and CI test URLs carry `?allowPublicKeyRetrieval=true`** (`vitest.config.ts`, `testDb.ts`, `test.yml`, `check-migrations.cjs`;
   the local `.env` too). From mysql2 3.26, MySQL 8's `caching_sha2_password` over plain TCP is refused
@@ -77,9 +87,12 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   Operations Manager (`oli`) and the Supervisor (`sam`) only **track**, so a second planner is `planner` (a school-made Plan-only
   role, no staff record) or, in `operation.schoolEvents`, `pia` (a second Principal with a staff record); `tracker` holds a
   Track-only role. A test of something only planners may do never uses `oli`.
-- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`, `startup.pointsRequests.test.ts`, `startup.lunchBreak.test.ts`, `startup.retiredNotifications.test.ts`): it builds its own
+- **Start-up migrations are tested on the real `src/server.ts`** (`startup.taskCategories.test.ts`, `startup.noticeCategories.test.ts`, `startup.eventsCategory.test.ts`, `startup.eventStages.test.ts`, `startup.eventStatuses.test.ts`, `startup.pointsKinds.test.ts`, `startup.scheduleBlockTeacherFk.test.ts`, `startup.staffToPlan.test.ts`, `startup.leaderboardFlag.test.ts`, `startup.pointsSettings.test.ts`, `startup.pointsRequests.test.ts`, `startup.lunchBreak.test.ts`, `startup.retiredNotifications.test.ts`, `startup.externalTraining.test.ts`): it builds its own
   `<test db>_startup_test` database from `schema.sql`, reshapes it to the release before, runs the server (`node --import tsx`)
   until "Server running", and drops the database at the end. The DB user must be able to create / drop it (as for `_test`).
+  To call the started server over HTTP, give it a free port and keep it running until the calls are done (`startup.externalTraining`
+  signs a staff member in on it, with a `User` row built from `activeUser()` and inserted by hand, since the app's `db` points at
+  the shared test database, not the scratch one).
 - **Two saves at the same moment** are ordered by the database, never by a pause: `waitingOrDone(request)` (`lockWaits.ts`) returns once a
   request is really waiting for a lock in the test database, or has finished. Where two sends must wait **together** (two at once against
   a request limit), the test holds the range in its own transaction, starts both, polls `performance_schema.data_locks` until both wait,
@@ -955,3 +968,30 @@ Proved able to fail (2026-12-24): `ownClaimRefusal` (3 tests red) and the visit 
   Not paid and History pop-ups, `TeacherMyMedicalClaimsPage` and the Settings page aren't); `ClaimFormModal`'s new createKey when the
   person changes; AC-NB-98's fresh start-up is no longer covered — `startup.noticeCategories` pinned the category list, which ADR 0075
   retired: it now checks only that start-up leaves the old list alone and makes a notice's category optional.
+
+External training, slice 1: the list and the allowance (external-training.md AC-TRN-1, 2, 11, 16; ADR 0095; backend: unit
+`externalTraining.logic` (`minOptionalFor`, `doneFor`, `trainingChangeRefusal`), `payIncentives.logic` (the release before's list read
+with the three defaults), `hr.externalTrainingList` (`PUT /api/training/courses` over HTTP), `startup.externalTraining` (release day on
+the real start-up)). Written red first, 2026-12-31. The refusal words ("Pay isn’t part of your access.", "Changing the training list
+isn’t part of your access.") were chosen by the tests: the requirement gives none. The start-up test reads "this semester" from the real
+clock in both the test and the server, so a run that crosses midnight Malaysia time on 30 June or 31 December could see two semesters.
+Not tested yet: a keeper without pay receiving none of the three allowance fields in any reply (AC-TRN-2's "sees no allowance amount,
+minimum or tick", server half); positions checked with `unknownPositionIds`; `PATCH /api/settings/required_training` answering 409 and the list leaving `GET
+/api/settings`; the per-person minimum for a position with fewer optional courses (AC-TRN-12); holders of the granted functions ticking as
+before (AC-TRN-16's last clause: ticking is slice 2); the grant failing half-way and being retried on the next start.
+Once built, the builder's own choices were pinned, after the code, not red first: a keeper's save lowers the stored minimum to the counted optional courses left; an untick that would remove a
+Done mark older than 5 semesters is a 409 with BR-TRN-17's words (`hr.payIncentives`). The code review (2027-01-01) reversed one
+choice, red first: a keeper without pay who sends the amount, the minimum or any tick is refused whatever the value, the stored one
+included (ADR 0095 §5: they "must not send them"; `externalTraining.logic`, `hr.externalTrainingList`). `GET /api/training/courses`
+has a `security.httpMatrix` row (HR with pay and admins). The older tests moved to the new save
+(`PUT /api/training/courses`) and words (`hr.payIncentives`, `security.accessRules`; frontend `settingsNav`, `incentiveWords`,
+`payIncentivesScreens`, whose settings page fakes `api/externalTraining` and its names-only positions). Not rendered: picking positions
+in the course list (`MultiSearchSelect` is tested on its own) and the wide one-line-per-course layout from 1200 px (jsdom is 1024 px).
+
+Positions carry pay (the security auditor's finding, 2026-12-31; `security.positionsPay`): `GET /api/salary/positions` sends basic
+salary, pay range and access role only to `seesPayroll` (admin, Finance, Analysis, HR with pay) — a teacher and HR without pay get
+none — and the career page sends no list of every position. The fix was on disk first: the two leak tests were seen red on HEAD in a
+scratch copy (`git archive`). The career page's `ladder`, `currentPosition` and `nextPosition` carry no `authRoleId` either (the
+ladder keeps salary and range): written red first, 2026-12-31. The ladder, current and next position keep salary and range only for
+the person themselves and `seesPayroll`: a Team Lead without pay (their team) and HR without pay (anyone) get none, red first
+2027-01-01. Not tested: other replies that may embed a whole position row.

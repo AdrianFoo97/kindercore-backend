@@ -535,7 +535,8 @@ describe('Appraisal forms — a new form is saved whole, or not at all', () => {
 
   it('lists positions in the Settings → Positions order, ties by id — the order the clash words name them in', async () => {
     const r = res();
-    await getPositions(reqWith({}), r);
+    // The list is the signed-in caller's (it carries pay only for whoever may read it): here the admin who builds the form.
+    await getPositions(reqWith({ user: { id: 'u-admin', email: 'admin@kindertech.test', role: 'ADMIN' } }), r);
     expect(r.body.map((p: any) => p.positionId)).toEqual(['P-CT', 'P-NONE', 'P-SEN', 'P-ASST', 'P-JUN']);
   });
 });

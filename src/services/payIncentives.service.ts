@@ -4,12 +4,15 @@ import { db } from '../db/client.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
 import { allowanceTypes, systemSettings, teacherAllowances, teacherQualificationTiers, teachers, trainingCompletions } from '../db/schema.js';
 import {
-  QUALIFICATION_TIERS_SETTING, REQUIRED_TRAINING_SETTING, recentSemesters, requiredTrainingOf, semesterOn, tiersOf,
-  type Course, type RequiredTraining, type Semester, type Tier,
+  QUALIFICATION_TIERS_SETTING, REQUIRED_TRAINING_SETTING, recentSemesters, recordSemesterProblem, requiredTrainingOf,
+  semesterOn, tiersOf, type Course, type RequiredTraining, type Semester, type Tier,
 } from './payIncentives.logic.js';
+import {
+  appliesTo, checkedList, doneFor, listToSave, minOptionalFor, recordsDoneFor, trainingChangeRefusal, type SentList, type TrainingListAccess,
+} from './externalTraining.logic.js';
 
-// Pay incentives HR sets up: the required-training list (setting `required_training`) with each person's completions per
-// semester (TrainingCompletion), and the qualification tiers (setting `qualification_tiers`) with each person's tier
+// Pay incentives HR sets up: the external-training course list (setting `required_training`; ADR 0095) with each person's
+// Done records (TrainingCompletion), and the qualification tiers (setting `qualification_tiers`) with each person's tier
 // (TeacherQualificationTier). A tier sets the person's "Qualification Allowance" (TeacherAllowance, RM a month — what pay
 // reads): picking a tier writes its amount, None removes it, and changing a tier's amount in Settings rewrites every
 // holder's — each in the same transaction as the change. Without a tier, that allowance stays as HR typed it. The
@@ -84,35 +87,47 @@ export async function tierHolderCount(q: Reader = db): Promise<number> {
 export const readRequiredTraining = async (q: Reader = db): Promise<RequiredTraining> => requiredTrainingOf(await readSetting(REQUIRED_TRAINING_SETTING, q));
 export const readTiers = async (q: Reader = db): Promise<Tier[]> => tiersOf(await readSetting(QUALIFICATION_TIERS_SETTING, q));
 
-/** Settings: the courses still listed (removed ones stay stored, hidden), the tiers, and how many people hold each tier. */
-export async function incentiveSettings(): Promise<{ training: RequiredTraining; tiers: Tier[]; holders: Record<string, number> }> {
-  const [training, tiers, held] = await Promise.all([
-    readRequiredTraining(),
+/** Settings: the tiers, and how many people hold each tier. The course list has its own read (GET /api/training/courses). */
+export async function incentiveSettings(): Promise<{ tiers: Tier[]; holders: Record<string, number> }> {
+  const [tiers, held] = await Promise.all([
     readTiers(),
     db.select({ tierId: teacherQualificationTiers.tierId, n: sql<number>`count(*)` }).from(teacherQualificationTiers).groupBy(teacherQualificationTiers.tierId),
   ]);
   const holders = Object.fromEntries(held.map(h => [h.tierId, Number(h.n)]));
-  return { training: { ...training, courses: training.courses.filter(c => !c.removed) }, tiers, holders };
+  return { tiers, holders };
 }
 
-export interface CourseInput { id?: string; name: string; mandatory: boolean }
+export type WriteRefusal = { status: number; message: string };
 
 /**
- * Saves the list as given, in its order. A course sent with its id keeps it (a rename keeps its completions); a stored
- * course left out is marked removed, never deleted, so its history stays.
+ * Saves the course list as given, in its order, after checking each part against what the caller may change
+ * (trainingChangeRefusal) — all under the setting's lock, so the check reads what's stored. A course sent with its id
+ * keeps it (a rename keeps its Done records); a stored course left out is marked removed, never deleted, so its history
+ * stays. Every course is stored with its frequency, positions and tick written out.
  */
-export async function saveRequiredTraining(next: { allowanceSen: number; minOptional: number; courses: CourseInput[] }, now = new Date()): Promise<RequiredTraining> {
+export async function saveTrainingCourses(next: SentList, access: TrainingListAccess, now = new Date()): Promise<{ training: RequiredTraining } | WriteRefusal> {
   return lockedTransaction(async tx => {
     const before = requiredTrainingOf(await lockSetting(tx, REQUIRED_TRAINING_SETTING, now));
+    const refusal = trainingChangeRefusal(before, next, access);
+    if (refusal) return { status: 403, message: refusal };
+    const checked = checkedList(listToSave(before, next, access));
+    if ('problem' in checked) return { status: 400, message: checked.problem };
+    const { list } = checked;
     const known = new Set(before.courses.map(c => c.id));
-    const kept: Course[] = next.courses.map(c => ({
-      id: c.id && known.has(c.id) ? c.id : randomUUID(), name: c.name.trim(), mandatory: c.mandatory, removed: false,
-    }));
-    const keptIds = new Set(kept.map(c => c.id));
-    const removed = before.courses.filter(c => !keptIds.has(c.id)).map(c => ({ ...c, removed: true }));
-    const saved: RequiredTraining = { allowanceSen: next.allowanceSen, minOptional: next.minOptional, courses: [...kept, ...removed] };
+    const used = new Set<string>();
+    const kept: Course[] = list.courses.map(c => {
+      // An id it doesn't know, or one sent twice, gets a new one.
+      const id = c.id && known.has(c.id) && !used.has(c.id) ? c.id : randomUUID();
+      used.add(id);
+      return {
+        id, name: c.name.trim(), mandatory: c.mandatory, removed: false, frequency: c.frequency,
+        positionIds: c.positionIds === 'ALL' ? 'ALL' : [...new Set(c.positionIds)], countsToAllowance: c.countsToAllowance,
+      };
+    });
+    const removed = before.courses.filter(c => !used.has(c.id)).map(c => ({ ...c, removed: true }));
+    const saved: RequiredTraining = { allowanceSen: list.allowanceSen, minOptional: list.minOptional, courses: [...kept, ...removed] };
     await tx.update(systemSettings).set({ value: saved, updatedAt: now }).where(eq(systemSettings.key, REQUIRED_TRAINING_SETTING));
-    return { ...saved, courses: kept };
+    return { training: { ...saved, courses: kept } };
   });
 }
 
@@ -166,8 +181,11 @@ export interface PersonIncentives {
   semesters: Semester[];
   allowanceSen: number;
   minOptional: number;
-  /** The courses still listed, then removed ones done in this semester (history; shown, not changed). */
-  courses: Course[];
+  /**
+   * The courses counting toward the allowance for their position, in the list's order — and, as history (`removed`:
+   * shown, never changed), counted ones removed or no longer for their position that are Done for the semester.
+   */
+  courses: PersonCourse[];
   completedCourseIds: string[];
   tiers: Tier[];
   tierId: string | null;
@@ -175,19 +193,28 @@ export interface PersonIncentives {
   qualificationAllowanceSen: number | null;
 }
 
-const exists = async (teacherId: string): Promise<boolean> =>
-  (await db.select({ id: teachers.id }).from(teachers).where(eq(teachers.id, teacherId))).length > 0;
+/** A course as a person's record shows it (Grow my pay's card, the Salary section's ticks): the reply's shape since 1.268.0. */
+export type PersonCourse = Pick<Course, 'id' | 'name' | 'mandatory' | 'removed'>;
 
-/** One person's training (for a semester, this one by default) and tier — null when there's no such staff member. */
+/** The courses that count toward a person's allowance and can be ticked on their record: listed, counted, for their position. */
+const allowanceCoursesFor = (training: RequiredTraining, positionId: string | null): Course[] =>
+  training.courses.filter(c => !c.removed && c.countsToAllowance && appliesTo(c, positionId));
+
+/**
+ * One person's required training for the allowance (for a semester, this one by default) and their tier — null when
+ * there's no such staff member. A course is Done by `doneFor` across its records (a yearly course done in either half of
+ * the year, a once-only one done in that semester or before), so the card and the ticks read every record the same way.
+ */
 export async function personIncentives(teacherId: string, semester: Semester | null, now = new Date()): Promise<PersonIncentives | null> {
-  if (!await exists(teacherId)) return null;
+  const [person] = await db.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId));
+  if (!person) return null;
   const current = semesterOn(now);
   const chosen = semester ?? current;
-  const [training, tiers, done, tierRow, typeId] = await Promise.all([
+  const [training, tiers, records, tierRow, typeId] = await Promise.all([
     readRequiredTraining(),
     readTiers(),
-    db.select({ courseId: trainingCompletions.courseId }).from(trainingCompletions)
-      .where(and(eq(trainingCompletions.teacherId, teacherId), eq(trainingCompletions.semester, chosen))),
+    db.select({ courseId: trainingCompletions.courseId, semester: trainingCompletions.semester }).from(trainingCompletions)
+      .where(eq(trainingCompletions.teacherId, teacherId)),
     db.select({ tierId: teacherQualificationTiers.tierId }).from(teacherQualificationTiers).where(eq(teacherQualificationTiers.teacherId, teacherId)),
     qualificationTypeId(),
   ]);
@@ -195,42 +222,64 @@ export async function personIncentives(teacherId: string, semester: Semester | n
     ? await db.select({ amount: teacherAllowances.amount }).from(teacherAllowances)
       .where(and(eq(teacherAllowances.teacherId, teacherId), eq(teacherAllowances.allowanceTypeId, typeId)))
     : [];
-  const doneIds = new Set(done.map(d => d.courseId));
-  const courses = training.courses.filter(c => !c.removed || doneIds.has(c.id));
+  const live = new Set(allowanceCoursesFor(training, person.positionId).map(c => c.id));
+  const shown = training.courses.flatMap(c => {
+    if (!c.countsToAllowance) return [];
+    const done = doneFor(chosen, c.frequency, records.filter(r => r.courseId === c.id));
+    return live.has(c.id) || done ? [{ course: { id: c.id, name: c.name, mandatory: c.mandatory, removed: !live.has(c.id) }, done }] : [];
+  });
   const tierId = tierRow[0]?.tierId ?? null;
   return {
     semester: chosen,
     semesters: recentSemesters(current),
     allowanceSen: training.allowanceSen,
-    minOptional: training.minOptional,
-    courses,
-    completedCourseIds: courses.filter(c => doneIds.has(c.id)).map(c => c.id),
+    minOptional: minOptionalFor(training, person.positionId),
+    courses: shown.map(s => s.course),
+    completedCourseIds: shown.filter(s => s.done).map(s => s.course.id),
     tiers,
     tierId: tiers.some(t => t.id === tierId) ? tierId : null,
     qualificationAllowanceSen: allowanceRows.length > 0 ? Math.round(allowanceRows.reduce((sum, r) => sum + r.amount, 0) * 100) : null,
   };
 }
 
-export type WriteRefusal = { status: number; message: string };
+const LIST_CHANGED: WriteRefusal = { status: 409, message: 'The course list has changed. Reload the page and try again.' };
 
 /**
- * Sets which listed courses a person finished in a semester. Removed courses' records are left as they are. Refuses a
- * course that isn't listed (the list changed since the page opened) rather than dropping it.
+ * Sets which of a person's allowance courses are Done for a semester — as a diff (ADR 0095 §2): a course ticked that
+ * isn't Done gets a record in that semester; a course unticked loses the records that make it Done for it (a yearly
+ * course's in that year, a once-only course's up to it). Records that don't change are left as they are, with who
+ * recorded them and how. A record older than the 5 semesters that can be recorded is never removed (409). Refuses a
+ * course that isn't one of theirs (the list changed since the page opened) rather than dropping it. Takes the setting's
+ * lock, then the person's.
  */
 export async function saveCompletions(teacherId: string, semester: Semester, courseIds: string[], byUserId: string, now = new Date()): Promise<WriteRefusal | null> {
-  if (!await exists(teacherId)) return { status: 404, message: 'This staff member no longer exists.' };
   return lockedTransaction(async tx => {
     const training = requiredTrainingOf(await lockSetting(tx, REQUIRED_TRAINING_SETTING, now));
-    const listed = new Set(training.courses.filter(c => !c.removed).map(c => c.id));
-    if (courseIds.some(id => !listed.has(id))) return { status: 409, message: 'The course list has changed. Reload the page and try again.' };
-    const listedIds = [...listed];
-    if (listedIds.length > 0) {
+    const [person] = await tx.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId)).for('update');
+    if (!person) return { status: 404, message: 'This staff member no longer exists.' };
+    const theirs = allowanceCoursesFor(training, person.positionId);
+    const wanted = new Set(courseIds);
+    if ([...wanted].some(id => !theirs.some(c => c.id === id))) return LIST_CHANGED;
+    if (theirs.length === 0) return null;
+    const records = await tx.select({ courseId: trainingCompletions.courseId, semester: trainingCompletions.semester }).from(trainingCompletions)
+      .where(and(eq(trainingCompletions.teacherId, teacherId), inArray(trainingCompletions.courseId, theirs.map(c => c.id))));
+    const added: string[] = [];
+    const removed: { courseId: string; semester: Semester }[] = [];
+    for (const c of theirs) {
+      const making = recordsDoneFor(semester, c.frequency, records.filter(r => r.courseId === c.id));
+      if (wanted.has(c.id) && making.length === 0) added.push(c.id);
+      if (!wanted.has(c.id)) removed.push(...making);
+    }
+    const current = semesterOn(now);
+    const tooOld = removed.map(r => recordSemesterProblem(r.semester, current)).find(Boolean);
+    if (tooOld) return { status: 409, message: tooOld };
+    for (const r of removed) {
       await tx.delete(trainingCompletions).where(and(
-        eq(trainingCompletions.teacherId, teacherId), eq(trainingCompletions.semester, semester), inArray(trainingCompletions.courseId, listedIds),
+        eq(trainingCompletions.teacherId, teacherId), eq(trainingCompletions.courseId, r.courseId), eq(trainingCompletions.semester, r.semester),
       ));
     }
-    if (courseIds.length > 0) {
-      await tx.insert(trainingCompletions).values([...new Set(courseIds)].map(courseId => ({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now })));
+    if (added.length > 0) {
+      await tx.insert(trainingCompletions).values(added.map(courseId => ({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now })));
     }
     return null;
   });

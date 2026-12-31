@@ -1290,7 +1290,10 @@ export const rewardPayments = mysqlTable('RewardPayment', {
   at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byReceipt: index('RewardPayment_receipt_idx').on(t.receiptId) }));
 
-/** HR's record that a staff member finished a required-training course in a semester (`2026-S1` = Jan–Jun). A row = done. */
+/**
+ * A staff member's Done record for an external-training course (ADR 0095 §2): `semester` is the semester it was done in
+ * (`2026-S1` = Jan–Jun) — the course's frequency decides which semesters that counts for. A row = done.
+ */
 export const trainingCompletions = mysqlTable('TrainingCompletion', {
   teacherId: varchar('teacherId', { length: 36 }).notNull(),
   /** The course's id in the `required_training` setting — kept when the course is renamed or removed. */
@@ -1298,6 +1301,12 @@ export const trainingCompletions = mysqlTable('TrainingCompletion', {
   semester: varchar('semester', { length: 7 }).notNull(),
   recordedBy: varchar('recordedBy', { length: 36 }).notNull(),
   recordedAt: datetime('recordedAt', { mode: 'date', fsp: 3 }).notNull(),
+  /** Ticked by a recorder, or approved from the person's proof. Every record before external training is a tick. */
+  source: mysqlEnum('source', ['TICK', 'PROOF']).notNull().default('TICK'),
+  /** The approved proof it came from (source PROOF). */
+  proofId: varchar('proofId', { length: 36 }),
+  /** The proof's date attended (source PROOF); a tick shows `recordedAt`. */
+  attendedOn: date('attendedOn', { mode: 'string' }),
 }, t => ({
   pk: primaryKey({ columns: [t.teacherId, t.courseId, t.semester] }),
   bySemester: index('TrainingCompletion_teacher_semester_idx').on(t.teacherId, t.semester),

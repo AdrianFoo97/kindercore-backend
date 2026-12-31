@@ -19,7 +19,16 @@ export const MAX_AMOUNT_SEN = 9_999_999;
 /** How many semesters back the staff record's picker goes. */
 export const PAST_SEMESTERS = 5;
 
-export interface Course { id: string; name: string; mandatory: boolean; removed: boolean }
+/** How often a course is needed (external-training.md BR-TRN-4): each semester, each calendar year, or once while employed. */
+export type Frequency = 'SEMESTER' | 'YEAR' | 'ONCE';
+export const FREQUENCIES: readonly Frequency[] = ['SEMESTER', 'YEAR', 'ONCE'];
+/** Every position, or the chosen ones (never none). */
+export type CoursePositions = 'ALL' | string[];
+
+export interface Course {
+  id: string; name: string; mandatory: boolean; removed: boolean;
+  frequency: Frequency; positionIds: CoursePositions; countsToAllowance: boolean;
+}
 export interface RequiredTraining { allowanceSen: number; minOptional: number; courses: Course[] }
 export interface Tier { id: string; name: string; condition: string; amountSen: number }
 
@@ -32,17 +41,32 @@ const parsed = (raw: unknown): unknown => {
 };
 const isAmount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_AMOUNT_SEN;
 
-/** The stored setting, or none set up when it isn't there or isn't readable (bad rows are dropped, never guessed at). */
+const frequencyOf = (v: unknown): Frequency => (FREQUENCIES.includes(v as Frequency) ? v as Frequency : 'SEMESTER');
+/** A stored list of position ids, or All positions for anything else (what every course stored before positions reads as). */
+const positionIdsOf = (v: unknown): CoursePositions =>
+  (Array.isArray(v) && v.length > 0 && v.every(id => typeof id === 'string') ? [...v] : 'ALL');
+
+/** The optional courses still listed that count toward the allowance — the most "at least N optional" can ask for. */
+export const countedOptional = (courses: Pick<Course, 'mandatory' | 'removed' | 'countsToAllowance'>[]): number =>
+  courses.filter(c => !c.removed && !c.mandatory && c.countsToAllowance).length;
+
+/**
+ * The stored setting, or none set up when it isn't there or isn't readable (bad rows are dropped, never guessed at).
+ * A course stored before external training reads as Once a semester, All positions and counted (BR-TRN-7) — nothing is
+ * rewritten. The minimum of optional courses is clamped to the counted optional ones still listed.
+ */
 export function requiredTrainingOf(raw: unknown): RequiredTraining {
   const v = parsed(raw);
   if (!isObject(v)) return NO_TRAINING;
   const courses = Array.isArray(v.courses) ? v.courses.flatMap((c): Course[] => (
     isObject(c) && typeof c.id === 'string' && typeof c.name === 'string'
-      ? [{ id: c.id, name: c.name, mandatory: c.mandatory === true, removed: c.removed === true }] : []
+      ? [{
+        id: c.id, name: c.name, mandatory: c.mandatory === true, removed: c.removed === true,
+        frequency: frequencyOf(c.frequency), positionIds: positionIdsOf(c.positionIds), countsToAllowance: c.countsToAllowance !== false,
+      }] : []
   )) : [];
-  const optional = courses.filter(c => !c.removed && !c.mandatory).length;
   const min = typeof v.minOptional === 'number' && Number.isInteger(v.minOptional) ? v.minOptional : 0;
-  return { allowanceSen: isAmount(v.allowanceSen) ? v.allowanceSen : 0, minOptional: Math.max(0, Math.min(min, optional)), courses };
+  return { allowanceSen: isAmount(v.allowanceSen) ? v.allowanceSen : 0, minOptional: Math.max(0, Math.min(min, countedOptional(courses))), courses };
 }
 
 export function tiersOf(raw: unknown): Tier[] {
@@ -72,8 +96,25 @@ function amountProblem(sen: unknown, what: string): string | null {
   return null;
 }
 
-/** What's wrong with the courses being saved (the ones still listed), or null. */
-export function requiredTrainingProblem(next: { allowanceSen: unknown; minOptional: unknown; courses: { name: string; mandatory: boolean }[] }): string | null {
+/** A course as it's checked before saving: a list from before external training has no positions or allowance tick. */
+export interface CourseToCheck { name: string; mandatory: boolean; positionIds?: CoursePositions; countsToAllowance?: boolean }
+
+/** "Choose the positions for “Phonics”, or All positions." — or "for course 4" while it has no name. */
+export const positionsMissingText = (name: string, index: number): string =>
+  `Choose the positions for ${name.trim() ? `“${name.trim()}”` : `course ${index + 1}`}, or All positions.`;
+
+/** "There are only 2 optional courses, so at most 2 can be needed." — "…courses that count…" when some optional ones don't. */
+export function tooManyOptionalText(counted: number, someDontCount: boolean): string {
+  const that = someDontCount ? (counted === 1 ? ' that counts' : ' that count') : '';
+  return counted === 1 ? `There’s only 1 optional course${that}, so at most 1 can be needed.`
+    : `There are only ${counted} optional courses${that}, so at most ${counted} can be needed.`;
+}
+
+/**
+ * What's wrong with the courses being saved (the ones still listed), or null. The minimum of optional courses is checked
+ * against the optional courses that count toward the allowance (a course without the tick counts, as before).
+ */
+export function requiredTrainingProblem(next: { allowanceSen: unknown; minOptional: unknown; courses: CourseToCheck[] }): string | null {
   const amount = amountProblem(next.allowanceSen, 'allowance');
   if (amount) return amount;
   if (next.courses.length > MAX_COURSES) return `List at most ${MAX_COURSES} courses.`;
@@ -82,13 +123,13 @@ export function requiredTrainingProblem(next: { allowanceSen: unknown; minOption
   if (long) return `Course names can be at most ${COURSE_NAME_MAX} characters.`;
   const twice = duplicateOf(next.courses.map(c => c.name));
   if (twice) return `Two courses are called “${twice}”.`;
-  const optional = next.courses.filter(c => !c.mandatory).length;
+  const noPositions = next.courses.findIndex(c => Array.isArray(c.positionIds) && c.positionIds.length === 0);
+  if (noPositions >= 0) return positionsMissingText(next.courses[noPositions].name, noPositions);
+  const optional = next.courses.filter(c => !c.mandatory);
+  const counted = optional.filter(c => c.countsToAllowance !== false).length;
   const min = next.minOptional;
   if (typeof min !== 'number' || !Number.isInteger(min) || min < 0) return 'Enter how many optional courses are needed, 0 or more.';
-  if (min > optional) {
-    return optional === 1 ? 'There’s only 1 optional course, so at most 1 can be needed.'
-      : `There are only ${optional} optional courses, so at most ${optional} can be needed.`;
-  }
+  if (min > counted) return tooManyOptionalText(counted, counted < optional.length);
   return null;
 }
 
@@ -117,7 +158,8 @@ export function semesterOn(now: Date = new Date()): Semester {
   return `${year}-S${month < 6 ? 1 : 2}`;
 }
 
-const indexOf = (s: Semester): number | null => {
+/** A semester as a count of half-years, so semesters compare and step; null when it isn't one. */
+export const semesterIndex = (s: Semester): number | null => {
   const m = SEMESTER.exec(s);
   return m ? Number(m[1]) * 2 + Number(m[2]) - 1 : null;
 };
@@ -125,15 +167,15 @@ const semesterAt = (i: number): Semester => `${Math.floor(i / 2)}-S${(i % 2) + 1
 
 /** This semester and the ones before it, newest first. */
 export function recentSemesters(current: Semester, back = PAST_SEMESTERS): Semester[] {
-  const at = indexOf(current);
+  const at = semesterIndex(current);
   if (at === null) return [current];
   return Array.from({ length: back + 1 }, (_, i) => semesterAt(at - i));
 }
 
 /** Why a semester can't be recorded, or null: it must be a real one, and not after this one. */
 export function semesterProblem(s: unknown, current: Semester): string | null {
-  if (typeof s !== 'string' || indexOf(s) === null) return 'Choose a semester.';
-  if (indexOf(s)! > indexOf(current)!) return 'Training can’t be recorded for a semester that hasn’t started.';
+  if (typeof s !== 'string' || semesterIndex(s) === null) return 'Choose a semester.';
+  if (semesterIndex(s)! > semesterIndex(current)!) return 'Training can’t be recorded for a semester that hasn’t started.';
   return null;
 }
 
@@ -141,7 +183,7 @@ export function semesterProblem(s: unknown, current: Semester): string | null {
 export function recordSemesterProblem(s: unknown, current: Semester): string | null {
   const problem = semesterProblem(s, current);
   if (problem) return problem;
-  if (indexOf(s as Semester)! < indexOf(current)! - PAST_SEMESTERS) return `Training can only be recorded for this semester and the ${PAST_SEMESTERS} before it.`;
+  if (semesterIndex(s as Semester)! < semesterIndex(current)! - PAST_SEMESTERS) return `Training can only be recorded for this semester and the ${PAST_SEMESTERS} before it.`;
   return null;
 }
 

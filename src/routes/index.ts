@@ -59,6 +59,7 @@ import { payPoolsRouter } from './pay-pools.routes.js';
 import { medicalClaimsRouter } from './medicalClaims.routes.js';
 import { payIncentivesRouter } from './payIncentives.routes.js';
 import { growMyPayRouter } from './growMyPay.routes.js';
+import { externalTrainingRouter } from './externalTraining.routes.js';
 
 export const router = Router();
 
@@ -126,3 +127,4 @@ router.use('/', payPoolsRouter);
 router.use('/', medicalClaimsRouter);
 router.use('/', payIncentivesRouter);
 router.use('/', growMyPayRouter);
+router.use('/', externalTrainingRouter);

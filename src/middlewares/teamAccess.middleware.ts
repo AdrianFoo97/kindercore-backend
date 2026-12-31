@@ -1,7 +1,8 @@
 import type { Request, Response, NextFunction } from 'express';
 import { asyncMiddleware } from '../utils/asyncHandler.js';
 import { MODULES } from '../constants/authModules.js';
-import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW } from '../constants/accessRoles.js';
+import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW, TRAINING_LIST_FUNCTION } from '../constants/accessRoles.js';
+import type { TrainingListAccess } from '../services/externalTraining.logic.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
 import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, lineBelow, staffScopeFor } from '../services/performanceScope.service.js';
 import { holdsGrantPoints, pointsActorOf, pointsTargetOf } from '../services/pointsAccess.service.js';
@@ -68,14 +69,20 @@ export const selfOrTeamPay = (param = 'teacherId') => teamRule({ self: true, pay
 export const teamPay = (param = 'teacherId') => teamRule({ self: false, pay: true }, param);
 
 /**
- * School-wide pay figures (payroll, staff cost): Finance and Analysis read
- * them for their reports; in HR only those with "See pay & salaries".
+ * Whether this user may read school-wide pay figures (payroll, staff cost, salary bands): admins, Finance and Analysis
+ * for their reports, and in HR only those with "See pay & salaries". The one copy behind payrollAccess() and the replies
+ * that leave pay out for everyone else (positions).
  */
+export async function seesPayroll(req: Request): Promise<boolean> {
+  if (isAdminRole(req.user?.role)) return true;
+  const { modules, views } = await resolveGrants(req.user!.id);
+  return modules.has(MODULES.FINANCE) || modules.has(MODULES.ANALYSIS) || (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW));
+}
+
+/** School-wide pay figures (payroll, staff cost): whoever seesPayroll. */
 export function payrollAccess() {
   return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (isAdminRole(req.user?.role)) { next(); return; }
-    const { modules, views } = await resolveGrants(req.user!.id);
-    if (modules.has(MODULES.FINANCE) || modules.has(MODULES.ANALYSIS) || (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW))) { next(); return; }
+    if (await seesPayroll(req)) { next(); return; }
     res.status(403).json({ message: NO_PAY });
   });
 }
@@ -126,6 +133,30 @@ export function hrWithPay() {
     const { modules, views } = await resolveGrants(req.user!.id);
     if (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW)) { next(); return; }
     res.status(403).json({ message: NO_PAY });
+  });
+}
+
+/**
+ * Which parts of the external-training list this user may change (ADR 0095 §5): the courses with "Manage the training
+ * list", the allowance with "See pay & salaries" — both in the HR module — and everything for an admin.
+ */
+export async function trainingListAccessOf(req: Request): Promise<TrainingListAccess> {
+  if (isAdminRole(req.user?.role)) return { manageList: true, seePay: true };
+  const { modules, views } = await resolveGrants(req.user!.id);
+  const hr = modules.has(MODULES.HR);
+  return { manageList: hr && views.has(TRAINING_LIST_FUNCTION), seePay: hr && views.has(SEE_PAY_VIEW) };
+}
+
+/**
+ * Settings → External training: admins, and the HR module with "Manage the training list" or "See pay & salaries". The
+ * caller's access is left in `res.locals.trainingAccess`; each part of a save is checked against it (trainingChangeRefusal).
+ */
+export function trainingListAccess() {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const access = await trainingListAccessOf(req);
+    if (!access.manageList && !access.seePay) { res.status(403).json({ message: 'The training list isn’t part of your access.' }); return; }
+    res.locals.trainingAccess = access;
+    next();
   });
 }
 

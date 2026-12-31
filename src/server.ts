@@ -35,6 +35,7 @@ import { closeLeaversRequests, purgeEndedRequests } from './services/pointsReque
 import { endRequestFiles } from './services/pointsRequestFilesJob.service.js';
 import { endRewardReceipts } from './services/rewardReceiptsJob.service.js';
 import { carryOverAnnualBonus } from './services/annualBonusCarryOver.service.js';
+import { grantExternalTrainingFunctions } from './services/externalTrainingGrant.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1979,6 +1980,11 @@ async function runMigrations() {
     `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`evidenceRequired\` TINYINT(1) NOT NULL DEFAULT 0`,
     // A notice's optional Effective from date (BR-NB-143): the day what it announces takes effect — none on older notices.
     `ALTER TABLE \`StaffNotice\` ADD COLUMN \`effectiveFrom\` DATE NULL`,
+    // External training (ADR 0095 §2): how each Done record was made. Every record before it is a tick (the default), so
+    // nothing is rewritten. No AFTER — it must work from any older schema.
+    `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`source\` ENUM('TICK','PROOF') NOT NULL DEFAULT 'TICK'`,
+    `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`proofId\` VARCHAR(36) NULL`,
+    `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`attendedOn\` DATE NULL`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */
@@ -3596,6 +3602,10 @@ async function runMigrations() {
     } catch (e: any) {
       console.warn('[migrate] Annual bonus carry-over skipped:', e.message);
     }
+
+    // External training (ADR 0095 §5): "Record staff training" and "Manage the training list" given once to every custom
+    // role with HR and "See pay & salaries", each marked done by its AuthView row — so neither key is in seededViews below.
+    await grantExternalTrainingFunctions(conn);
 
     // Views the code checks with requireView/hasView must exist in the
     // AuthView catalog, or an admin has nothing to tick in Admin → Views.

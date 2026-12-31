@@ -23,6 +23,10 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // Hana: whole-school HR with pay (her own record t-hana). Nora: whole-school HR without pay. Lena: HR with pay for her
 // team only (Ann reports to her). Fiona: Finance. Sam: Bob's supervisor, no HR. Ada: an admin with her own staff record.
 //
+// Since external training (ADR 0095) the course list has one save, PUT /api/training/courses, behind its own gate
+// (trainingListAccess: the HR module with "Manage the training list" or pay, or an admin); its part-by-part checks are in
+// hr.externalTrainingList. The old PUT /api/pay-incentives/settings/training answers 409 to a page left open.
+//
 // A tier sets the person's Qualification Allowance (user, 2026-12-24: "Tier sets the allowance"): the allowance type of
 // that name, written to the tier's amount; None takes it away only from someone who had a tier.
 
@@ -36,6 +40,7 @@ const NO_PAY = { status: 403, body: { message: 'Pay isn’t part of your access.
 const OUTSIDE = { status: 403, body: { message: 'That’s only for staff in your team.' } };
 const NOT_HR = { status: 403, body: { message: 'Forbidden: not your record' } };
 const OWN = { status: 403, body: { message: 'You can’t change your own training or tier.' } };
+const NO_LIST = { status: 403, body: { message: 'The training list isn’t part of your access.' } };
 
 // Many calls per test on a busy machine: room for them, so a slow test never runs on into the next one's data.
 vi.setConfig({ testTimeout: 30_000 });
@@ -56,6 +61,8 @@ beforeAll(async () => {
   await db.insert(authRoleViews).values([
     { id: 'arv-1', authRoleId: 'role-hr-pay', view: 'HR_SEE_ALL_STAFF', createdAt: NOW }, { id: 'arv-2', authRoleId: 'role-hr-pay', view: 'HR_SEE_PAY', createdAt: NOW },
     { id: 'arv-3', authRoleId: 'role-hr-nopay', view: 'HR_SEE_ALL_STAFF', createdAt: NOW }, { id: 'arv-4', authRoleId: 'role-hr-team-pay', view: 'HR_SEE_PAY', createdAt: NOW },
+    // HR with pay holds “Manage the training list” too, as the release-day grant gives it (external-training.md BR-TRN-12).
+    { id: 'arv-5', authRoleId: 'role-hr-pay', view: 'HR_TRAINING_LIST_MANAGE', createdAt: NOW }, { id: 'arv-6', authRoleId: 'role-hr-team-pay', view: 'HR_TRAINING_LIST_MANAGE', createdAt: NOW },
   ] as never);
   await db.insert(teachers).values([
     person('t-hana', 'Hana Hassan'), person('t-lena', 'Lena Lim'), person('t-ann', 'Ann Tan', { reportsToTeacherId: 't-lena' }),
@@ -92,9 +99,17 @@ afterAll(async () => {
   await pool.end();
 });
 
-type CourseIn = { id?: string; name: string; mandatory: boolean };
-const putTraining = (who: Caller, body: { allowanceSen: number; minOptional: number; courses: CourseIn[] }) =>
-  who.call('PUT', '/api/pay-incentives/settings/training', body);
+type CourseIn = { id?: string; name: string; mandatory: boolean; frequency?: 'SEMESTER' | 'YEAR' | 'ONCE'; positionIds?: 'ALL' | string[]; countsToAllowance?: boolean };
+/**
+ * Saves the course list through its one save (external training, ADR 0095 §1). Each course goes as Once a semester, All
+ * positions and counting toward the allowance unless said otherwise: how every course before external training reads.
+ */
+const putTraining = (who: Caller, body: { allowanceSen?: unknown; minOptional?: unknown; courses: CourseIn[] }) =>
+  who.call('PUT', '/api/training/courses', { ...body, courses: body.courses.map(c => ({ frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true, ...c })) });
+const readList = (who: Caller) => who.call('GET', '/api/training/courses');
+/** The list as read, without the positions to pick from (Position rows aren't this file's). */
+const listOf = (r: { body: { allowanceSen?: number; minOptional?: number; courses: unknown[] } }) =>
+  ({ allowanceSen: r.body.allowanceSen, minOptional: r.body.minOptional, courses: r.body.courses });
 const putTiers = (who: Caller, tiers: { id?: string; name: string; condition?: string; amountSen: number }[]) =>
   who.call('PUT', '/api/pay-incentives/settings/tiers', { tiers });
 const readPerson = (who: Caller, teacherId: string, semester?: string) =>
@@ -110,7 +125,7 @@ async function setUpTraining() {
     courses: [{ name: 'First aid', mandatory: true }, { name: 'Phonics', mandatory: false }, { name: 'Montessori', mandatory: false }],
   });
   expect(res.status).toBe(200);
-  const [firstAid, phonics, montessori] = res.body.training.courses as { id: string }[];
+  const [firstAid, phonics, montessori] = res.body.courses as { id: string }[];
   return { firstAid: firstAid.id, phonics: phonics.id, montessori: montessori.id };
 }
 /** Diploma (RM 100) and Degree (RM 300) — saved by Hana. */
@@ -126,9 +141,9 @@ const heldTiers = async () => (await db.select().from(teacherQualificationTiers)
 const statusBody = (r: { status: number; body: unknown }) => ({ status: r.status, body: r.body });
 
 describe('Pay incentives — the settings (Training & qualification)', () => {
-  it('starts with nothing set up: no allowance, no courses, no tiers', async () => {
+  it('starts with no qualification tiers and nobody holding one — and the training list is no longer part of this reply', async () => {
     expect(statusBody(await hana.call('GET', '/api/pay-incentives/settings')))
-      .toEqual({ status: 200, body: { training: { allowanceSen: 0, minOptional: 0, courses: [] }, tiers: [], holders: {} } });
+      .toEqual({ status: 200, body: { tiers: [], holders: {} } });
   });
 
   it('lets only HR with “See pay & salaries” and admins read or change the settings — HR without pay, Finance and staff are refused, and nothing is saved', async () => {
@@ -137,13 +152,16 @@ describe('Pay incentives — the settings (Training & qualification)', () => {
     for (const who of [hana, lena, ada]) expect((await who.call('GET', '/api/pay-incentives/settings')).status).toBe(200);
     for (const who of [nora, fiona, sam, ann]) {
       expect(statusBody(await who.call('GET', '/api/pay-incentives/settings'))).toEqual(NO_PAY);
-      expect(statusBody(await putTraining(who, training))).toEqual(NO_PAY);
+      // The course list's own gate (external training): neither the list function nor pay.
+      expect(statusBody(await readList(who))).toEqual(NO_LIST);
+      expect(statusBody(await putTraining(who, training))).toEqual(NO_LIST);
       expect(statusBody(await putTiers(who, tiers))).toEqual(NO_PAY);
     }
     expect((await anonymous(server.base).call('GET', '/api/pay-incentives/settings')).status).toBe(401);
     expect((await db.select().from(systemSettings).where(inArray(systemSettings.key, [REQUIRED_TRAINING_SETTING, QUALIFICATION_TIERS_SETTING]))).length).toBe(0);
     // An admin and HR with pay for her team only may.
     expect((await putTraining(ada, training)).status).toBe(200);
+    expect((await putTraining(lena, training)).status).toBe(200);
     expect((await putTiers(lena, tiers)).status).toBe(200);
   });
 
@@ -153,11 +171,13 @@ describe('Pay incentives — the settings (Training & qualification)', () => {
       courses: [{ name: '  First aid ', mandatory: true }, { name: 'Phonics', mandatory: false }, { name: 'Montessori', mandatory: false }],
     });
     expect(res.status).toBe(200);
-    const courses = res.body.training.courses as { id: string; name: string; mandatory: boolean; removed: boolean }[];
-    expect(courses.map(c => [c.name, c.mandatory, c.removed])).toEqual([['First aid', true, false], ['Phonics', false, false], ['Montessori', false, false]]);
+    const courses = res.body.courses as { id: string; name: string; mandatory: boolean; frequency: string; positionIds: unknown; countsToAllowance: boolean }[];
+    expect(courses.map(c => [c.name, c.mandatory, c.frequency, c.positionIds, c.countsToAllowance])).toEqual([
+      ['First aid', true, 'SEMESTER', 'ALL', true], ['Phonics', false, 'SEMESTER', 'ALL', true], ['Montessori', false, 'SEMESTER', 'ALL', true],
+    ]);
     expect(new Set(courses.map(c => c.id)).size).toBe(3);
-    const read = await hana.call('GET', '/api/pay-incentives/settings');
-    expect(read.body.training).toEqual({ allowanceSen: 20000, minOptional: 1, courses });
+    expect(listOf(res)).toEqual({ allowanceSen: 20000, minOptional: 1, courses });
+    expect(listOf(await readList(hana))).toEqual({ allowanceSen: 20000, minOptional: 1, courses });
   });
 
   it('keeps a renamed course’s id, and hides a removed one from the settings while keeping it stored', async () => {
@@ -167,9 +187,9 @@ describe('Pay incentives — the settings (Training & qualification)', () => {
       courses: [{ id: ids.phonics, name: 'Phonics & reading', mandatory: false }, { id: ids.firstAid, name: 'First aid', mandatory: true }],
     });
     expect(res.status).toBe(200);
-    expect(res.body.training.courses.map((c: { id: string; name: string }) => [c.id, c.name])).toEqual([[ids.phonics, 'Phonics & reading'], [ids.firstAid, 'First aid']]);
-    const read = await hana.call('GET', '/api/pay-incentives/settings');
-    expect(read.body.training.courses.map((c: { name: string }) => c.name)).toEqual(['Phonics & reading', 'First aid']);
+    expect(res.body.courses.map((c: { id: string; name: string }) => [c.id, c.name])).toEqual([[ids.phonics, 'Phonics & reading'], [ids.firstAid, 'First aid']]);
+    const read = await readList(hana);
+    expect(read.body.courses.map((c: { name: string }) => c.name)).toEqual(['Phonics & reading', 'First aid']);
     const [stored] = await db.select().from(systemSettings).where(eq(systemSettings.key, REQUIRED_TRAINING_SETTING));
     const value = (typeof stored.value === 'string' ? JSON.parse(stored.value) : stored.value) as { courses: { id: string; removed: boolean }[] };
     expect(value.courses.find(c => c.id === ids.montessori)?.removed).toBe(true);
@@ -179,28 +199,39 @@ describe('Pay incentives — the settings (Training & qualification)', () => {
     await setUpTraining();
     const res = await putTraining(hana, { allowanceSen: 0, minOptional: 0, courses: [{ id: 'made-up', name: 'Storytelling', mandatory: true }] });
     expect(res.status).toBe(200);
-    expect(res.body.training.courses[0].id).not.toBe('made-up');
+    expect(res.body.courses[0].id).not.toBe('made-up');
   });
 
   it('refuses a course list it can’t save, with the reason, and keeps what was saved', async () => {
     await setUpTraining();
-    const before = (await hana.call('GET', '/api/pay-incentives/settings')).body;
-    const cases: [Record<string, unknown>, string][] = [
+    const before = listOf(await readList(hana));
+    const cases: [{ allowanceSen?: unknown; minOptional?: unknown; courses: CourseIn[] }, string][] = [
       [{ allowanceSen: 100.5, minOptional: 0, courses: [] }, 'Enter the allowance in ringgit and sen.'],
       [{ allowanceSen: -1, minOptional: 0, courses: [] }, 'The allowance can’t be below RM 0.'],
       [{ allowanceSen: 10_000_000, minOptional: 0, courses: [] }, 'The allowance can’t be more than RM 99,999.99.'],
-      [{ minOptional: 0, courses: [] }, 'Enter the allowance.'],
+      [{ allowanceSen: '200', minOptional: 0, courses: [] }, 'Enter the allowance.'],
       [{ allowanceSen: 0, minOptional: 0, courses: [{ name: 'Phonics', mandatory: false }, { name: 'PHONICS', mandatory: true }] }, 'Two courses are called “PHONICS”.'],
       [{ allowanceSen: 0, minOptional: 0, courses: [{ name: '  ', mandatory: true }] }, 'Give every course a name.'],
       [{ allowanceSen: 0, minOptional: 0, courses: [{ name: 'x'.repeat(121), mandatory: true }] }, 'Course names can be at most 120 characters.'],
       [{ allowanceSen: 0, minOptional: 2, courses: [{ name: 'Phonics', mandatory: false }] }, 'There’s only 1 optional course, so at most 1 can be needed.'],
       [{ allowanceSen: 0, minOptional: -1, courses: [] }, 'Enter how many optional courses are needed, 0 or more.'],
+      [{ allowanceSen: 0, minOptional: 0, courses: [{ name: 'Phonics', mandatory: false, positionIds: [] }] }, 'Choose the positions for “Phonics”, or All positions.'],
       [{ allowanceSen: 0, minOptional: 0, courses: Array.from({ length: 101 }, (_, i) => ({ name: `C${i}`, mandatory: true })) }, 'List at most 100 courses.'],
     ];
     for (const [body, message] of cases) {
-      expect(statusBody(await hana.call('PUT', '/api/pay-incentives/settings/training', body)), message).toEqual({ status: 400, body: { message } });
+      expect(statusBody(await putTraining(hana, body)), message).toEqual({ status: 400, body: { message } });
     }
-    expect((await hana.call('GET', '/api/pay-incentives/settings')).body).toEqual(before);
+    expect(listOf(await readList(hana))).toEqual(before);
+  });
+
+  it('answers the course list’s old save with “This page is out of date. Reload it and try again.” (409) — the list has one save now — and changes nothing', async () => {
+    await setUpTraining();
+    const before = listOf(await readList(hana));
+    for (const who of [hana, ada]) {
+      expect(statusBody(await who.call('PUT', '/api/pay-incentives/settings/training', { allowanceSen: 0, minOptional: 0, courses: [{ name: 'Storytelling', mandatory: true }] })))
+        .toEqual({ status: 409, body: { message: 'This page is out of date. Reload it and try again.' } });
+    }
+    expect(listOf(await readList(hana))).toEqual(before);
   });
 
   it('saves the tiers in order with their conditions and amounts, keeps an id through a rename, and refuses tiers it can’t save', async () => {
@@ -349,6 +380,17 @@ describe('Pay incentives — one person’s training and tier', () => {
     expect(await completions()).toEqual([]);
     // 5 back is still open.
     expect((await record(hana, 't-ann', FIVE_BACK, [ids.firstAid])).status).toBe(200);
+  });
+
+  it('refuses to untick a once-only course whose Done mark is older than the 5 semesters that can be recorded (409, with why) — and keeps the mark', async () => {
+    const res = await putTraining(hana, { allowanceSen: 20000, minOptional: 0, courses: [{ name: 'Child protection', mandatory: true, frequency: 'ONCE' }] });
+    const course = res.body.courses[0].id as string;
+    await db.insert(trainingCompletions).values({ teacherId: 't-ann', courseId: course, semester: SIX_BACK, recordedBy: 'u-hana', recordedAt: NOW });
+    // Done once, six semesters ago: still Done now.
+    expect((await readPerson(hana, 't-ann')).body.completedCourseIds).toEqual([course]);
+    expect(statusBody(await record(hana, 't-ann', CURRENT, [])))
+      .toEqual({ status: 409, body: { message: 'Training can only be recorded for this semester and the 5 before it.' } });
+    expect(await completions()).toEqual([`t-ann ${course} ${SIX_BACK} by u-hana`]);
   });
 
   it('gives a person a tier, changes it, takes it away — and refuses a tier that’s been removed (409)', async () => {

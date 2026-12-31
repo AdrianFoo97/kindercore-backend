@@ -11,6 +11,8 @@ import { reportingProblem, type DepartmentHeads } from '../services/orgStructure
 import { payRangeProblem } from '../services/payRange.logic.js';
 import { accessRoleProblem } from '../services/accessRoles.service.js';
 import { isAdminRole } from '../middlewares/auth.middleware.js';
+import { seesPayroll } from '../middlewares/teamAccess.middleware.js';
+import { positionWithoutPay } from '../services/positionPay.logic.js';
 import { withoutOnboardingLists, withoutTeachingSetUp } from './staffRecordAccess.js';
 
 /** Every position's place in the organisation (for the reporting-line rules). */
@@ -91,10 +93,14 @@ export async function deleteDepartment(req: Request, res: Response): Promise<voi
 
 // ── Positions ────────────────────────────────────────────────────────────────
 
-export async function getPositions(_req: Request, res: Response): Promise<void> {
+/**
+ * Every position, for every signed-in person (pickers, recruitment, career). The salary, pay range and access role only
+ * for whoever may read school-wide pay (seesPayroll); everyone else gets the rest of each row.
+ */
+export async function getPositions(req: Request, res: Response): Promise<void> {
   // positionId breaks ties, so lists and messages name positions in one order (appraisal clash words match the server).
   const rows = await db.select().from(positions).orderBy(positions.sortOrder, positions.positionId);
-  res.json(rows);
+  res.json(await seesPayroll(req) ? rows : rows.map(positionWithoutPay));
 }
 
 const upsertPositionSchema = z.object({

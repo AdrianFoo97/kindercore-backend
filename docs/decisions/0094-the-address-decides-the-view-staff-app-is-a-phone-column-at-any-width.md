@@ -1,83 +1,87 @@
-# 0094. The address decides the view: the staff app is a phone column at any width, every other page is the admin desktop (or the phone's Manager view)
+# 0094. The address decides the view: on a computer one top bar in two modes (staff links or admin menus) with a view dropdown; sign-in opens the manager view for those who manage something
 
 - **Status:** Proposed 2026-12-31. Design by the architect, not built. Screens only: nothing on the server changes. The
   look is the designer's.
-  - **Requirement:** `requirements/staff-app-views.md` (BR-VIEW-1 to 21, AC-VIEW-1 to 16).
-  - **The user's answers:** "Same on a computer"; a linked admin opens on the "Staff app"; "Staff app only" for staff with
-    nothing to manage; Manager view goes to the "Manager view tiles page"; "Yes, add them" for the event tiles; "In the
-    account menu; staff links out"; the four defaults accepted; **no** idle sign-out on the computer staff look (Q9).
-  - **BA follow-up:** BR-VIEW-18 and AC-VIEW-13 are rejected by the user's Q9 "No" and need striking.
+  - **Requirement:** `requirements/staff-app-views.md`, as rewritten 2026-12-31 (BR-VIEW-1 to 22; BR-VIEW-8 removed).
+  - **The user's answers:** "Same on a computer", then changed the same day: no phone-width column. Staff pages stay full
+    width with a staff-links-only bar, admin pages have an admin-menus-only bar, and a view dropdown sits beside the
+    avatar. A linked person who manages something opens the manager view on a computer. Q6 "Staff app only", Q7 "Yes, add
+    them", the four defaults, Q9 "No" (no idle sign-out on staff pages). Q10: if access can't be read, open staff Home.
+  - *An earlier draft of this record (the same day) put the computer staff app in a 430 px phone column, with a width
+    context and column-hosted portals. That design was dropped by the user before it was built, and is not kept.*
 - **Recorded:** 2026-12-31
 
 ## Context
-Today the staff app's own chrome shows only on a phone (`App.tsx` `ProtectedLayout`):
-- `showTeacherChrome = teacherSurface && isMobile`;
-- the phone's Manager view header is `managerTeacherId = isMobile && !teacherSurface ? user.teacherId : null`.
+`App.tsx` `ProtectedLayout`:
+- On a phone, staff pages (`isTeacherSurface`) get the staff app's own chrome (`showTeacherChrome = teacherSurface &&
+  isMobile`), and other pages get `ManagerTopBar` for a linked account (`managerTeacherId`).
+- On a computer, every page gets `Navbar`. For a linked account it shows the staff links (`STAFF_LINKS`) and the admin
+  menus together.
 
-On a computer, staff pages render under the admin `Navbar` with `--teacher-content-top: 0px` and the footer. The Navbar
-adds the staff links (`STAFF_LINKS`: Home, Timetable, Notices, Ranking, Guides) for any linked account.
-
-The user wants a computer to work as a phone does: a linked account lives in its staff app, and switches to the manager
-side on purpose.
+Sign-in lands a linked account on its staff Home on every device (`utils/landingPath.ts`).
 
 ## Decision
-**1. The view comes only from the address; the width only changes the look.**
-- `isTeacherSurface(pathname, search)` (`src/teacherSurface.ts`) stays the one rule for "this is the staff app".
-- In `ProtectedLayout`:
-  - `showTeacherChrome = teacherSurface`, at any width;
-  - `managerTeacherId` stays phone-only (`isMobile && !teacherSurface`), so the phone's `ManagerTopBar` is unchanged;
-  - on a computer, every other page gets the `Navbar` (the admin desktop) as today.
-- `AppFooter` renders only when `!showTeacherChrome`.
-- Nothing is saved: no setting and no localStorage (BR-VIEW-15).
+**1. The address decides the view, as today** (`isTeacherSurface(pathname, search)`, `src/teacherSurface.ts`).
+- Phones are unchanged: `showTeacherChrome`, `managerTeacherId`, `TeacherTopBar`'s ⋯ "Manager view" and `ManagerTopBar`'s
+  "Staff view".
+- On a computer, `ProtectedLayout` still renders `Navbar` for every page. It passes `mode`:
+  - `'staff'` when `teacherSurface`;
+  - otherwise `'manager'`.
+- Nothing is saved (BR-VIEW-15).
 
-**2. On a computer, the staff app is a centred phone column.**
-The designer's spec, 2026-12-31 (`staff-desktop/SPEC.md`), is adopted as below.
-- **The column.** `staffColumn = teacherSurface && !isMobile` (the window's width, read in `ProtectedLayout` itself).
-  - It is 430 px wide, centred and full height, on `STAFF.surround` (`#E9E5F5`).
-  - It is a non-scrolling wrapper with `position: relative` and `transform: translateZ(0)`, so it is the containing block
-    for every `position: fixed` descendant. `TeacherTopBar`, `TeacherMobileNav` and any in-tree `fixed inset: 0` layer
-    (e.g. `TeacherCareerPage`'s) pin to the column with no change of their own.
-  - The `scrollRef` scroller sits **inside** the wrapper (`height: 100%`, `overflowY: auto`). A fixed child of a
-    transformed scroller would scroll away. `useScrollMemory` keeps the same element.
-  - There is no `Navbar`, `AppFooter` or `IdleSignOut` in this look.
-- **Portals that pin to an edge go into the column, not `<body>`.** These are `TeacherFab`, `NotificationBell`'s phone
-  panel and `ViewOnlyPill`'s sheet: `createPortal(x, host ?? document.body)`, with `host` from the context in §3.
-- **These stay on `<body>`**, because they centre or anchor in the window by design: `FormModal`, `DeleteDialog` /
-  `ConfirmDialog`, `StaffMoreMenu`, toasts and `PrivateFileViewer`, whose photo fills the window.
-  - The toast lane is capped at 398 px in this look.
-- **`100vw` maths inside the staff chrome** (`TeacherTopBar`'s title width, `ViewOnlyPill`'s max width) uses the
-  column's width from the context, else the window's.
-- **Polish:** the wheel over the surround is forwarded to the scroller (passive listener).
+**2. Navbar has two modes on a computer** (`components/common/Navbar.tsx`; BR-VIEW-4, 7, 17).
+- **Linked account, `mode === 'staff'`:**
+  - `STAFF_LINKS` only (Home, Timetable, Notices with its unread badge, Ranking, Guides with the Operation module);
+  - then the bell, the view dropdown and the avatar;
+  - no admin menus.
+  - In a View Staff App window (`viewedStaffId()`) the links point at the viewed person (`appTeacherId()`), not the
+    admin's own record (BR-VIEW-13).
+- **Linked account, `mode === 'manager'`:**
+  - the admin menus only, as for an unlinked account with the same roles: no `STAFF_LINKS`, no Notices query;
+  - the two `!user?.teacherId` special cases go (`hasOpsInsightsCluster`, `showLibrary` "How-To Guides").
+- **Unlinked accounts:** as today (admin menus, no dropdown).
+- The collapsed drawer (768 px up to the hamburger break) follows the same mode.
 
-**3. Width hooks follow the column, not the window.** A new `src/hooks/staffColumn.tsx`:
-- It exports `StaffColumnProvider` / `useStaffColumn() → { width: 430, host: HTMLElement } | null`.
-- Inside the provider, `useIsMobile()` returns `{ isMobile: true, isTablet: true, width: 430 }` and `useIsWide()` returns
-  false.
-- `ProtectedLayout` provides it on the column. Hooks called in `ProtectedLayout` itself read the window, since they decide
-  whether there is a column.
-- So the 214 files that read width keep working with no edits. The staff pages' `wide` branches (e.g.
-  `TeacherReportIncidentPage` `split={wide}`, `maxWidth: wide ? 960 : 640`) simply never fire inside the app.
-- React portals keep context, so pop-ups opened from a staff page take the phone form.
-- The only raw `window.innerWidth` reads in staff components are anchored menus (`StaffMoreMenu`, `ShortBlockButton`).
-  Their left/right clamps are against the window, which stays correct.
+**3. The view dropdown** (new `components/common/ViewSwitch.tsx`, beside the avatar; BR-VIEW-5, 12, 13).
+- It reads "Staff view ▾" or "Manager view ▾" from `mode`, and offers the two:
+  - **Staff view** → `/teachers/${user.teacherId}/home`;
+  - **Manager view** → `managerStartPath(perms, groups)` (§4).
+- **When it shows:**
+  - only for a linked account, and never when `viewedStaffId()` or on someone else's staff page (`isOthersStaffApp`);
+  - on a staff page, only when `canManage` (`useManagerAreas().groups.length > 0`);
+  - on an admin page, always. So a linked person with nothing to manage who opened an allowed admin page by its address
+    can choose "Staff view" to return (BR-VIEW-12). `/no-access` counts as an admin page.
+  - While access is loading or has failed, it doesn't show on staff pages (§5a).
 
-**4. The switches.**
-- **`TeacherTopBar`'s "Manager view" condition is unchanged:** `canManage && !othersApp` (`useManagerAreas`). It now also
-  shows on a computer, since the top bar does. It links to `MANAGER_HOME` (`/manage`), which isn't a staff page, so on a
-  computer it opens inside the admin desktop (Q1).
-- **"Staff view" on the admin desktop:**
-  - `Navbar`'s account menu gets "Staff view" as its first item (→ `/teachers/${user.teacherId}/home`), shown when
-    `user.teacherId && !viewedStaffId()`;
-  - the collapsed drawer gets the same item first, for the widths between 768 and the hamburger break;
-  - it doesn't depend on `canManage`. So a linked person with nothing to manage who opens an allowed admin page by its
-    address (BR-VIEW-12) always has the way back, and the same goes for `/no-access`.
-- **Navbar loses everything staff-specific (BR-VIEW-7, 17):**
-  - the `STAFF_LINKS` block;
-  - the Notices unread query (`noticeUnreadKey` in Navbar);
-  - `staffSeg` / `teacherNavMatch`;
-  - the two `!user?.teacherId` special cases (`hasOpsInsightsCluster`, `showLibrary` "How-To Guides"), so a linked
-    account's menus equal an unlinked account's with the same roles.
-- **The phone:** `ManagerTopBar` ("Staff view") and the phone's ⋯ are unchanged.
+**4. Where Manager view and sign-in go** (`utils/landingPath.ts`; BR-VIEW-3, 7, 15, 19; Q10).
+- **`adminStartPath(perms)`:** today's unlinked rule, `landingPathFor(perms, null)`: Admin gives `/leads`, otherwise the
+  first module's `MODULE_HOME`, else `NO_ACCESS_PATH`.
+- **`managerStartPath(perms, groups)`:**
+  - `adminStartPath(perms)`;
+  - but when that is `NO_ACCESS_PATH` while `groups` isn't empty (someone whose only manager areas are function-gated
+    Settings pages), it is the first tile's path. So "Manager view" never opens No access.
+- **`landingPathFor(perms, teacherId, device)`,** with `device` being `'phone' | 'computer'` from the window width at that
+  moment (`< 768` is a phone):
+  - linked on a phone: staff Home, as today;
+  - linked on a computer: `managerStartPath` when `visibleManagerGroups(...)` isn't empty, else staff Home;
+  - unlinked: unchanged.
+  - The `groups` come from the same pure `visibleManagerGroups({ hasModule, hasView, hasSettings })` the tiles use. They
+    are built from the permissions read, and `hasSettings` comes from the pure `visibleGroups(…, SETTINGS_GROUPS,
+    viewer)` with the viewer worked out from the same read, so there is one rule for "something to manage".
+- **`resolveLandingPath(teacherId, device)`:**
+  - for a linked account on a computer it now reads permissions (`fetchMyPermissions`), which it used to skip;
+  - if the read fails, it gives staff Home (Q10);
+  - on a phone, or unlinked, it is unchanged.
+- **Callers pass `device`:**
+  - `LoginPage` (both sign-in paths; a `nextPathFrom` return page still wins);
+  - `NoAccessPage`'s "back to my start";
+  - `PlannerHomePage`'s start link.
+- **Every `MODULE_HOME` must be an admin page** (the BA's point (b)). Checked against `isTeacherSurface`:
+  - `/leads`, `/students`, `/teachers` (no id), `/operations/operating-costs`, `/analysis/sales-marketing` and
+    `/tools/bug-reports` match nothing;
+  - `/operations/sops` (Operation, the Guides library) is a staff page only with `?app=teacher`, and `MODULE_HOME` has
+    none, so it opens as the admin library.
+  - A unit test pins this: no `MODULE_HOME` value is a teacher surface.
 
 **5. The Manager view tiles gain the two event pages** (`pages/manage/managerAreas.ts`, Planning group, after Planner),
 each on exactly its route's `RequireView` (`App.tsx` school-events routes):
@@ -88,53 +92,44 @@ The Upcoming Events guard is the track view **alone** (decided 2026-12-31, the d
 - Planners already hold it. The server expands `FUNCTION_INCLUDES` (`OPERATION_EVENTS_MANAGE` → `OPERATION_EVENTS_TRACK`,
   `constants/accessRoles.ts`) through `withIncluded` in `rolesHeldBy`, so `GET /me/permissions` lists both for a planner.
 - One gate then equals the route's, so `managerAreas.test.ts`'s "tile = guard" check holds.
-- An `anyView` would be a second copy of the include rule, which ADR 0026 says to avoid ("never a 'this or that' check of
-  your own").
+- An `anyView` would be a second copy of the include rule, which ADR 0026 says to avoid.
 - Navbar's `canTrackEvents = hasView(TRACK) || canPlanEvents` is the same kind of redundant copy. It is left as it is here.
 
-So someone whose only manager function is tracking events now has a non-empty `useManagerAreas`, and gets "Manager view"
-(AC-VIEW-16).
+So someone whose only manager function is tracking events counts as managing something (BR-VIEW-20, AC-VIEW-16).
 
-**5a. Manager view's failed access check is not "Nothing to manage"** (the designer's finding 3).
+**5a. A failed access check is not "Nothing to manage"** (BR-VIEW-22; the designer's finding 3).
 - `useManagerAreas` returns `failed` and `retry` from `usePermissions`.
 - `ManagerHomePage` shows the existing `AccessCheckFailed` (Couldn’t check your access, Retry) before its empty check.
-- `TeacherTopBar`'s `canManage` stays false while it has failed, so there is no switch until access is known.
+- `TeacherTopBar`'s `canManage` and the dropdown's stay false while it has failed, so there is no switch until access is
+  known.
 
-**6. Landing and links are unchanged.**
-- `utils/landingPath.ts` already sends a linked account to `/teachers/:id/home` (`landingPathFor`, `resolveLandingPath`),
-  whatever its roles, and `LoginPage`'s `nextPathFrom` return page already wins (BR-VIEW-3).
-- Bells and links open by address, so in their page's view (BR-VIEW-14).
-
-**7. Idle sign-out is unchanged:** `IdleSignOut` stays mounted only when `!teacherSurface` (the user's Q9 "No").
-
-**8. View Staff App (0067):** its pages are staff pages, so they get the staff look at any width (BR-VIEW-13). There is
-no switch there: `othersApp` turns off "Manager view", and `viewedStaffId()` hides "Staff view".
+**6. Unchanged:**
+- `IdleSignOut` stays mounted only when `!teacherSurface` (Q9 "No");
+- `/manage` (the tiles) still opens by its address on a computer, inside the manager mode;
+- bells and links open by address, in their page's view (BR-VIEW-14);
+- View Staff App stays read-only (0067).
 
 ## Consequences
-- One rule (the address) for the view, on both devices. Adding a staff page means adding it to `isTeacherSurface`, as
-  today.
-- **New pages must read width through `useIsMobile` / `useIsWide`, never `window.innerWidth` or a CSS width media query,
-  or they'll lay out as desktop inside the column.** Anchored-position clamps are the exception. ARCHITECTURE.md gets
-  this as a one-copy row.
-- The staff forms' two-column layouts (the "fits a 13-inch laptop" rule for staff forms) no longer show in the staff app.
-  That rule now applies to admin desktop forms only. The dead `wide` branches in staff pages go to `KNOWN-DEBT.md`, not
-  this change.
-- **Known gap, accepted with Q9:** someone working only in a staff tab can be signed out of an open admin tab after
-  15 minutes, because staff-tab activity doesn't count for `IdleSignOut`. This is as today.
-- The Navbar and `managerAreas.ts` still each hold the menu gates. Driving the Navbar from `MANAGER_AREA_GROUPS` would make
-  that one copy, but it is left out.
+- **One rule for the view (the address) and one for "something to manage" (`visibleManagerGroups`)**, shared by the
+  tiles, the ⋯ item, the dropdown and sign-in.
+- **Sign-in on a computer costs one permissions read for linked accounts.** The page reads it again on landing; React
+  Query may seed it.
+- **A linked admin gets different first pages on a phone and on a computer.** This is by design (BR-VIEW-3, 19); the width
+  at sign-in decides.
+- **Someone else's staff page opened by address on a computer** (HR opening `/teachers/<other>/home`) shows the staff-mode
+  bar with no dropdown and no admin menus. HR returns with Back. That's BR-VIEW-2 / 13. Pages HR reaches from records keep
+  their own `?view=hr` / admin addresses.
+- **The Navbar and `managerAreas.ts` still each hold the menu gates.** Driving the Navbar from `MANAGER_AREA_GROUPS` is
+  left out.
 - **Tests that change:**
-  - `tests/unit/navbarStaffLinks.test.tsx`: "Top bar — a staff member’s own links" (5) and "Top bar — Ranking" (2) are
-    replaced by staff-links-gone and "Staff view" tests. The Operation, Planner and Analysis describes stay.
-  - `tests/unit/staffLayoutBackground.test.tsx` "keeps the staff app page grey on a computer, where it has the admin bar"
-    flips to the column with no Navbar and no footer.
-  - `tests/unit/managerAreas.test.ts` gains the event tiles.
-  - Any test asserting "How-To Guides" hidden from a linked account's Operation menu.
+  - `tests/unit/navbarStaffLinks.test.tsx`: the staff-link describes run in staff mode, and gain manager-mode "no staff
+    links" cases. The Operation, Planner and Analysis describes run in manager mode.
+  - `landingPath` / `accessCheck` tests gain the computer cases.
+  - `managerAreas.test.ts` gains the event tiles.
 
 ## Alternatives rejected
-- **A responsive desktop staff app** (today's pages laid out wide). The user asked for "Same on a computer". Two layouts
-  per page would double the design and test work.
-- **A saved "current view" (localStorage or a setting).** The user accepted "the page decides". A saved view would
-  disagree with bell links and refreshes.
-- **Making each width-reading file column-aware.** That is 214 files. The context override is one place.
-- **A "Staff view" button in the menu bar itself.** The user chose the account menu (Q8).
+- **The 430 px phone column on a computer.** It was agreed and then dropped by the user the same day.
+- **One combined bar (today).** The user wants each view to show only its own links (BR-VIEW-17).
+- **Manager view opening the tiles page on a computer** (the earlier Q1 answer). Replaced by the admin start page
+  (BR-VIEW-7).
+- **A saved "current view".** The page decides (BR-VIEW-15).

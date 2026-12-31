@@ -1469,6 +1469,32 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "externalTraining.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/training/courses",
+          "middleware": [
+            "authMiddleware",
+            "trainingListAccess()"
+          ],
+          "handler": "getTrainingCourses",
+          "controller": "externalTraining.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/training/courses",
+          "middleware": [
+            "authMiddleware",
+            "trainingListAccess()"
+          ],
+          "handler": "putTrainingCourses",
+          "controller": "externalTraining.controller"
+        }
+      ]
+    },
+    {
       "id": "facility-issues.routes",
       "mount": "/api",
       "endpoints": [
@@ -5995,7 +6021,8 @@ export const ARCHITECTURE: Architecture = {
       "id": "career-missions.controller",
       "services": [
         "growMyPay.service",
-        "orgStructure.logic"
+        "orgStructure.logic",
+        "positionPay.logic"
       ],
       "controllers": [
         "teacher-appraisals.controller"
@@ -6035,6 +6062,17 @@ export const ARCHITECTURE: Architecture = {
         "Student",
         "StudentEnrollment"
       ]
+    },
+    {
+      "id": "externalTraining.controller",
+      "services": [
+        "externalTraining.logic",
+        "payIncentives.logic",
+        "payIncentives.service",
+        "positions.service"
+      ],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "facility-issues.controller",
@@ -6499,6 +6537,7 @@ export const ARCHITECTURE: Architecture = {
         "orgStructure.logic",
         "payRange.logic",
         "payroll.service",
+        "positionPay.logic",
         "seniority.logic",
         "seniority.service"
       ],
@@ -6582,6 +6621,7 @@ export const ARCHITECTURE: Architecture = {
         "medicalClaims.logic",
         "messageTemplates.logic",
         "noticeKinds.logic",
+        "payIncentives.logic",
         "poolMath.service",
         "schoolEventStages.logic",
         "schoolNews.logic",
@@ -7086,6 +7126,18 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "externalTraining.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "externalTrainingGrant.service",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "facilityAttachments.service",
       "services": [],
       "controllers": [],
@@ -7557,6 +7609,12 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "poolMath.service",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "positionPay.logic",
       "services": [],
       "controllers": [],
       "tables": []

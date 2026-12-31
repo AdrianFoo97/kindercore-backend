@@ -1,6 +1,10 @@
 import os from 'os';
 import path from 'path';
 import { defineConfig } from 'vitest/config';
+import { testWorkerCount } from './src/tests/integration/testWorkers';
+
+// TEST_WORKERS=N runs N test files side by side (default 1 = one at a time, as before).
+const TEST_WORKERS = testWorkerCount(process.env);
 
 // Integration tests (src/tests/integration) run against a real MySQL test
 // database — see src/tests/integration/testDb.ts. DATABASE_URL is pointed
@@ -23,9 +27,14 @@ export default defineConfig({
       DATABASE_URL: TEST_DATABASE_URL, TEST_DATABASE_URL, JWT_SECRET: 'test-jwt-secret',
       UPLOAD_ROOT: path.join(TEST_UPLOADS, 'public'), PRIVATE_UPLOAD_ROOT: path.join(TEST_UPLOADS, 'private'),
     },
-    // Test files share one database — run them one at a time so one
-    // file's resetTables() can't wipe another's fixtures mid-test.
-    fileParallelism: false,
+    // Default (TEST_WORKERS unset or 1): one file at a time on one database, exactly as before.
+    // TEST_WORKERS > 1: files run side by side, each worker on its own database and upload folders, emptied before each
+    // file (workerSetup.ts), with longer test and hook time limits for the busier machine (no check is weaker).
+    fileParallelism: TEST_WORKERS > 1,
+    poolOptions: { forks: { maxForks: TEST_WORKERS, minForks: 1 } },
+    ...(TEST_WORKERS > 1
+      ? { setupFiles: ['./src/tests/integration/workerSetup.ts'], testTimeout: 20_000, hookTimeout: 60_000 }
+      : {}),
     // Each test file in its own process, not a worker thread: pdf.js (P&L
     // import) loads a native module that crashes the run when a worker
     // thread shuts down. Separate processes exit cleanly.

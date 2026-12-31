@@ -1963,6 +1963,9 @@ CREATE TABLE `TrainingCompletion` (
   `semester` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
   `recordedBy` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `recordedAt` datetime(3) NOT NULL,
+  `source` enum('TICK','PROOF') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'TICK',
+  `proofId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `attendedOn` date DEFAULT NULL,
   PRIMARY KEY (`teacherId`,`courseId`,`semester`),
   KEY `TrainingCompletion_teacher_semester_idx` (`teacherId`,`semester`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

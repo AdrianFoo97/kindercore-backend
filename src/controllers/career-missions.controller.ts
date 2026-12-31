@@ -7,9 +7,11 @@ import {
   careerMissions, teacherMissionProgress, positions, teachers, careerRecords, missionCategories, departments,
 } from '../db/schema.js';
 import { careerLadder, nextOnLadder } from '../services/orgStructure.logic.js';
+import { positionWithoutAccessRole, positionWithoutPay } from '../services/positionPay.logic.js';
+import { seesPayroll } from '../middlewares/teamAccess.middleware.js';
 import { computeAverageAppraisal } from './teacher-appraisals.controller.js';
 import { promotionRules } from '../services/growMyPay.service.js';
-import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
+import { isAdminRole, isOwnTeacher, resolveGrants } from '../middlewares/auth.middleware.js';
 import { MODULES } from '../constants/authModules.js';
 import { patchOf } from '../validators/patchOf.js';
 
@@ -345,6 +347,11 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
     isCurrentInLadder,
   };
 
+  // The ladder's salary and pay range go to the person themselves (My Pay and the career map show them) and to whoever
+  // may read school-wide pay; a team lead or HR without pay gets the positions without them. Never the access role.
+  const seesLadderPay = isOwnTeacher(req) || await seesPayroll(req);
+  const shown = (p: typeof allPositions[number]) => (seesLadderPay ? positionWithoutAccessRole(p) : positionWithoutPay(p));
+
   res.json({
     teacher: {
       id: teacher.id,
@@ -353,10 +360,9 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
       positionId: teacher.positionId,
       level: teacher.level,
     },
-    positions: allPositions,
-    ladder,
-    currentPosition,
-    nextPosition,
+    ladder: ladder.map(shown),
+    currentPosition: currentPosition && shown(currentPosition),
+    nextPosition: nextPosition && shown(nextPosition),
     nextPositionRequirements,
     missions: missionsWithProgress,
     missionPct,

@@ -1,10 +1,10 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
-  MAX_COURSES, MAX_TIERS, ownIncentiveRefusal, recordSemesterProblem, requiredTrainingProblem, semesterOn, semesterProblem, tiersProblem,
+  MAX_COURSES, MAX_TIERS, ownIncentiveRefusal, recordSemesterProblem, semesterOn, semesterProblem, tiersProblem,
 } from '../services/payIncentives.logic.js';
 import {
-  incentiveSettings, personIncentives, saveCompletions, saveRequiredTraining, saveTier, saveTiers, type WriteRefusal,
+  incentiveSettings, personIncentives, saveCompletions, saveTier, saveTiers, type WriteRefusal,
 } from '../services/payIncentives.service.js';
 
 // Pay incentives (Settings → Training & qualification; the staff record's Salary section; the Earn more cards). The
@@ -15,12 +15,6 @@ import {
 const LOOSE = 1000;
 const id = z.string().min(1).max(60);
 
-const trainingSchema = z.object({
-  allowanceSen: z.number({ error: 'Enter the allowance.' }),
-  minOptional: z.number({ error: 'Enter how many optional courses are needed.' }),
-  courses: z.array(z.object({ id: id.optional(), name: z.string().max(LOOSE), mandatory: z.boolean() }), { error: 'Add the courses.' })
-    .max(MAX_COURSES, `List at most ${MAX_COURSES} courses.`),
-});
 const tiersSchema = z.object({
   tiers: z.array(z.object({ id: id.optional(), name: z.string().max(LOOSE), condition: z.string().max(LOOSE).default(''), amountSen: z.number({ error: 'Enter the amount.' }) }))
     .max(MAX_TIERS, `List at most ${MAX_TIERS} tiers.`),
@@ -42,13 +36,12 @@ export async function getSettings(_req: Request, res: Response): Promise<void> {
   res.json(await incentiveSettings());
 }
 
-export async function putTraining(req: Request, res: Response): Promise<void> {
-  const parsed = trainingSchema.safeParse(req.body);
-  if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const problem = requiredTrainingProblem(parsed.data);
-  if (problem) { res.status(400).json({ message: problem }); return; }
-  const training = await saveRequiredTraining(parsed.data);
-  res.json({ training });
+/**
+ * The course list’s save from before external training: it can’t say who may change which part, so it is refused — the
+ * list has one save, PUT /api/training/courses (ADR 0095 §1). A page still open from before is told to reload.
+ */
+export async function putTraining(_req: Request, res: Response): Promise<void> {
+  res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
 }
 
 export async function putTiers(req: Request, res: Response): Promise<void> {
