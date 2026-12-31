@@ -1,9 +1,9 @@
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { profitSharePublications, systemSettings, teacherAppraisals, teachers } from '../db/schema.js';
+import { annualBonusPublications, profitSharePublications, systemSettings, teacherAppraisals, teachers } from '../db/schema.js';
 import { periodAverages } from './appraisal.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
-import { publishedMonths, type PublishedMonth } from './profitSharePublish.logic.js';
+import { poolPublicationRow, publishedMonths, type PublishedMonth } from './profitSharePublish.logic.js';
 import { computeTeacherWeightsByMonth } from './payroll.service.js';
 import {
   DEFAULT_ANNUAL_BONUS_PERCENT, DEFAULT_EXPENSE_RATIO_TARGET, DEFAULT_PROFIT_SHARE_PERCENT,
@@ -65,7 +65,7 @@ type TeamWeights = { teacherId: string; months: (WeightMonth | undefined)[] }[];
  * pool and adds nothing — pure, so it's unit-tested.
  */
 export function publishedPoolProgress(
-  published: Map<number, Pick<PublishedMonth, 'poolAmount' | 'hit'>>,
+  published: Map<number, { poolAmount: number; hit: boolean }>,
   team: TeamWeights,
   monthIdxs: number[],
   viewer: PoolViewer,
@@ -107,11 +107,16 @@ export async function poolSettings() {
   };
 }
 
+/** What staff see of each published month: its frozen amount, and hit or missed. */
+const amountsOf = (published: Map<number, PublishedMonth>) =>
+  new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.amount, hit: p.hit }]));
+
 /** This quarter's team pool and this year's annual bonus, as one teacher sees them. */
 export async function teacherPayPools(teacherId: string, year: number, quarterIdx: number) {
-  const [weights, publications, [me], scores, minRows] = await Promise.all([
+  const [weights, poolRows, bonusRows, [me], scores, minRows] = await Promise.all([
     computeTeacherWeightsByMonth(year),
     db.select().from(profitSharePublications).where(eq(profitSharePublications.year, year)),
+    db.select().from(annualBonusPublications).where(eq(annualBonusPublications.year, year)),
     db.select({ excluded: teachers.excludeFromProfitShare }).from(teachers).where(eq(teachers.id, teacherId)),
     db.select({ year: teacherAppraisals.year, month: teacherAppraisals.month, score: teacherAppraisals.score })
       .from(teacherAppraisals).where(and(eq(teacherAppraisals.teacherId, teacherId), eq(teacherAppraisals.year, year))),
@@ -127,18 +132,19 @@ export async function teacherPayPools(teacherId: string, year: number, quarterId
   const yearAvg = periodAverages(scores, { year, month: lastMonth(11) }).year;
   const team = weights.teachers.map(t => ({ teacherId: t.teacherId, months: t.months }));
   const viewer: PoolViewer = { teacherId, excluded: !!me?.excluded };
-  const published = publishedMonths(publications, year);
+  // Each from its own publish (ADR 0090): the team pool on Analysis → Profit Sharing, the bonus on Analysis → Annual Bonus.
+  const teamPublished = amountsOf(publishedMonths(poolRows.map(poolPublicationRow), year));
+  const bonusPublished = amountsOf(publishedMonths(bonusRows, year));
   return {
     year,
     quarterIdx,
-    // Only what Finance has published (Analysis → Profit Sharing) — never a live estimate.
+    // Only what Finance has published — never a live estimate.
     teamPool: {
-      ...publishedPoolProgress(published, team, quarterMonths(quarterIdx), viewer),
+      ...publishedPoolProgress(teamPublished, team, quarterMonths(quarterIdx), viewer),
       appraisal: appraisalCheck(minOf(PROFIT_SHARE_MIN_APPRAISAL_SETTING), roundScore(quarterAvg)),
     },
     annualBonus: {
-      ...publishedPoolProgress(
-        new Map([...published].map(([mi, p]) => [mi, { poolAmount: p.annualBonusAmount, hit: p.hit }])), team, YEAR_MONTHS, viewer),
+      ...publishedPoolProgress(bonusPublished, team, YEAR_MONTHS, viewer),
       appraisal: appraisalCheck(minOf(ANNUAL_BONUS_MIN_APPRAISAL_SETTING), roundScore(yearAvg)),
     },
   };
@@ -163,7 +169,7 @@ export const quartersShownOn = (today: string) => lastQuarters(Number(today.slic
 export async function latestPublishedQuarter(quarters: { year: number; quarterIdx: number }[]) {
   const years = [...new Set(quarters.map(q => q.year))];
   const rows = await db.select().from(profitSharePublications).where(inArray(profitSharePublications.year, years));
-  const byYear = new Map(years.map(y => [y, publishedMonths(rows, y)]));
+  const byYear = new Map(years.map(y => [y, publishedMonths(rows.map(poolPublicationRow), y)]));
   return [...quarters].reverse().find(q => quarterMonths(q.quarterIdx).some(m => byYear.get(q.year)!.has(m)));
 }
 

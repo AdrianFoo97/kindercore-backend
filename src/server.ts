@@ -34,6 +34,7 @@ import { purgePersonalTasks } from './services/personalTasks.service.js';
 import { closeLeaversRequests, purgeEndedRequests } from './services/pointsRequestsJob.service.js';
 import { endRequestFiles } from './services/pointsRequestFilesJob.service.js';
 import { endRewardReceipts } from './services/rewardReceiptsJob.service.js';
+import { carryOverAnnualBonus } from './services/annualBonusCarryOver.service.js';
 
 // ── Auto-migrate: create tables if missing, then add new columns ─────────────
 async function runMigrations() {
@@ -1269,6 +1270,25 @@ async function runMigrations() {
       PRIMARY KEY (\`id\`),
       INDEX \`ProfitSharePublication_year_month_idx\` (\`year\`, \`month\`)
     )`,
+    // The annual bonus — each publish / unpublish of a month's contribution, on its own (ADR 0090; latest row = its state).
+    // copiedFromId: the joint ProfitSharePublication row it was carried over from at the split; null on every new row.
+    `CREATE TABLE IF NOT EXISTS \`AnnualBonusPublication\` (
+      \`id\` VARCHAR(36) NOT NULL,
+      \`year\` INT NOT NULL,
+      \`month\` INT NOT NULL,
+      \`action\` ENUM('PUBLISHED', 'UNPUBLISHED') NOT NULL,
+      \`amount\` DECIMAL(12,2) NULL,
+      \`hit\` TINYINT(1) NULL,
+      \`suggestedHit\` TINYINT(1) NULL,
+      \`suggestedAmount\` DECIMAL(12,2) NULL,
+      \`reason\` VARCHAR(500) NULL,
+      \`byUserId\` VARCHAR(36) NOT NULL,
+      \`byName\` VARCHAR(191) NOT NULL,
+      \`copiedFromId\` VARCHAR(36) NULL,
+      \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`),
+      INDEX \`AnnualBonusPublication_year_month_idx\` (\`year\`, \`month\`)
+    )`,
     // School news on Home — one post per source record (e.g. a new student).
     `CREATE TABLE IF NOT EXISTS \`SchoolNews\` (
       \`id\` VARCHAR(36) NOT NULL,
@@ -1665,8 +1685,6 @@ async function runMigrations() {
     `ALTER TABLE \`User\` ADD COLUMN \`photoImageId\` VARCHAR(36) NULL AFTER \`authRoleId\``,
     // User — the name the app shows them by (null = their full name).
     `ALTER TABLE \`User\` ADD COLUMN \`displayName\` VARCHAR(60) NULL AFTER \`photoImageId\``,
-    // User — their favourite icon on their Home card (ADR 0078; null = never chosen). After displayName, so it comes later.
-    `ALTER TABLE \`User\` ADD COLUMN \`profileIcon\` VARCHAR(40) NULL AFTER \`displayName\``,
     // School news by posting time (ADR 0075): the board, Past notices and the badge each read a postedAt range.
     `ALTER TABLE \`SchoolNews\` ADD INDEX \`SchoolNews_postedAt_idx\` (\`postedAt\`)`,
     // SopStep — an optional photo per How-To Guide step (StoredImage id).
@@ -3560,6 +3578,23 @@ async function runMigrations() {
       if (e.code !== 'ER_BAD_FIELD_ERROR') {
         console.warn('[migrate] AuthView.module backfill/drop skipped:', e.message);
       }
+    }
+
+    // User.profileIcon — the favourite icon on the Home card (ADR 0087), dropped with the feature (2026-12-31). Not
+    // DROP COLUMN IF EXISTS: MySQL 8 refuses it. ER_CANT_DROP_FIELD_OR_KEY = already gone (dropped, or never added).
+    try {
+      await conn.execute(`ALTER TABLE \`User\` DROP COLUMN \`profileIcon\``);
+      console.log('[migrate] Dropped User.profileIcon');
+    } catch (e: any) {
+      if (e.code !== 'ER_CANT_DROP_FIELD_OR_KEY') console.warn('[migrate] User.profileIcon drop skipped:', e.message);
+    }
+
+    // The annual bonus published on its own (ADR 0090): copies the joint publish rows and the publish function once, in one
+    // transaction marked done by its AuthView row — a failure leaves nothing half-done, and the next start tries again.
+    try {
+      await carryOverAnnualBonus(conn);
+    } catch (e: any) {
+      console.warn('[migrate] Annual bonus carry-over skipped:', e.message);
     }
 
     // Views the code checks with requireView/hasView must exist in the

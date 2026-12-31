@@ -10,6 +10,8 @@
   **Amends 0045** (sending for yourself was refused; one bell, not two; no bell on close), **0049** (a second limit, read for a
   self-request), **0052** (the recogniser of a self-requested grant is the person) and **0054** (who opens a self-request's
   files while it waits or once declined or closed). Follows 0004, 0009, 0042 and 0050.
+  **Amended by 0088** (2026-12-31, not built): "the staff list still never gets a limit" now has one exception, the
+  received limit (`receiveLimit`, 0071). `selfRequestLimit` stays HR-only.
 - **Recorded:** 2026-12-23
 
 ## Context

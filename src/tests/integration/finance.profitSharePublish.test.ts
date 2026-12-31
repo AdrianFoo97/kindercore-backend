@@ -6,9 +6,12 @@ import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
-// Analysis → Profit Sharing → publish a month, over real HTTP: only the
+// Analysis → Profit Sharing → publish a month's team pool, over real HTTP: only the
 // Finance Manager may publish or take back (not even the Principal); staff
 // see a month on Pay only once it's published, and are told when it is.
+// Since the annual bonus is published on its own (ADR 0090; BR-POOL-42, 52) this publishes
+// the target and the team pool only: a body still carrying the bonus is refused, and the
+// annual bonus on Pay follows its own publish (finance.annualBonusPublish), not this one.
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const PAST_YEAR = 2025; // every month finished
@@ -44,12 +47,12 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { vi.useRealTimers(); await server?.close(); await pool.end(); });
 
-type Figures = { hit: boolean; pool: number; bonus: number };
+type Figures = { hit: boolean; pool: number };
 const overview = async (year: number) => (await fiona.call('GET', `/api/profit-sharing/publications?year=${year}`)).body;
 /** The month's suggestion as the Finance panel shows it (ADR 0069). */
 const suggestionFor = async (year: number, month: number): Promise<Figures> => {
   const m = (await overview(year)).months[month];
-  return m ? { hit: m.liveHit, pool: m.livePool, bonus: m.liveBonus } : { hit: false, pool: 0, bonus: 0 };
+  return m ? { hit: m.liveHit, pool: m.livePool } : { hit: false, pool: 0 };
 };
 /** Publish as the panel does: the suggestion it showed as `seen`, and what was chosen (the suggestion unless changed). */
 const publish = async (who: Caller, year: number, month: number, choice: Partial<Figures> & { reason?: string | null; seen?: Figures } = {}) => {
@@ -74,7 +77,7 @@ describe('Profit sharing — publishing a month', () => {
     expect(await db.select().from(profitSharePublications)).toHaveLength(0);
   });
 
-  it('shows staff a month — team pool and annual bonus — only once it’s published, tells them, and hides it again when taken back', async () => {
+  it('shows staff a month’s team pool only once it’s published — the annual bonus not with it — tells them, and hides it again when taken back', async () => {
     expect((await tinasQuarter()).months.map((m: { published: boolean }) => m.published)).toEqual([false, false, false]);
 
     const r = await publish(fiona, PAST_YEAR, 0);
@@ -82,14 +85,14 @@ describe('Profit sharing — publishing a month', () => {
     expect(r.body.months[0].published).toMatchObject({ byName: 'Fiona Finance' });
     expect((await publish(fiona, PAST_YEAR, 0)).status).toBe(409); // already published
     expect((await tinasQuarter()).months.map((m: { published: boolean }) => m.published)).toEqual([true, false, false]);
-    // The annual bonus follows the same publish: January only.
-    expect(publishedFlags((await tinasPools()).annualBonus.months)).toEqual([true, ...Array(11).fill(false)]);
+    // The annual bonus has a publish of its own (BR-POOL-42, 47): publishing the team pool doesn't publish it.
+    expect(publishedFlags((await tinasPools()).annualBonus.months).some(Boolean)).toBe(false);
 
     const told = await db.select().from(notifications).where(eq(notifications.userId, 'u-tina'));
     expect(told.map(n => ({ kind: n.kind, link: n.link }))).toEqual([{ kind: 'PROFIT_SHARE_PUBLISHED', link: `/teachers/${TINA_TEACHER}/my-compensation/pools` }]);
     expect(told[0].title).toBe(`Profit sharing for January ${PAST_YEAR} is published`);
     // No personal share is promised (BR-POOL-17): just where to look.
-    expect(told[0].body).toBe('See the team pool and annual bonus on Pay.');
+    expect(told[0].body).toBe('See the team pool on Pay.');
 
     expect((await unpublish(fiona, PAST_YEAR, 0, '   ')).status).toBe(409); // a reason is needed
     expect((await unpublish(fiona, PAST_YEAR, 0, 'Costs were entered twice')).status).toBe(200);
@@ -129,28 +132,29 @@ describe('Profit sharing — publishing a month', () => {
 
 describe('Profit sharing — publishing with a chosen target and amounts (ADR 0069; AC-POOL-26 to 31)', () => {
   // With no money recorded for ${PAST_YEAR}, every month's suggestion is a miss at RM 0 (and RM 0 if Hit is picked).
-  const MISSED = { hit: false, pool: 0, bonus: 0 };
+  const MISSED = { hit: false, pool: 0 };
 
   it('publishes exactly the suggestion with no reason — the suggestion saved beside it, the same figures, not marked changed', async () => {
     expect(await suggestionFor(PAST_YEAR, 2)).toEqual(MISSED);
     const r = await publish(fiona, PAST_YEAR, 2);
     expect(r.status).toBe(200);
-    expect(r.body.months[2].published).toMatchObject({ hit: false, poolAmount: 0, annualBonusAmount: 0, reason: null, suggested: MISSED, overridden: false });
+    expect(r.body.months[2].published).toMatchObject({ hit: false, poolAmount: 0, reason: null, suggested: MISSED, overridden: false });
     const [row] = await monthRows(2);
+    // No bonus is written on a team pool published after the split (ADR 0090).
     expect(row).toMatchObject({
-      action: 'PUBLISHED', hit: false, poolAmount: '0.00', annualBonusAmount: '0.00',
-      suggestedHit: false, suggestedPoolAmount: '0.00', suggestedAnnualBonusAmount: '0.00', reason: null,
+      action: 'PUBLISHED', hit: false, poolAmount: '0.00', annualBonusAmount: null,
+      suggestedHit: false, suggestedPoolAmount: '0.00', suggestedAnnualBonusAmount: null, reason: null,
     });
   });
 
   it('publishes a missed month as Hit with Finance’s own amounts and a reason — and staff see that hit and amount on Pay (AC-POOL-27, 29)', async () => {
-    const r = await publish(fiona, PAST_YEAR, 3, { hit: true, pool: 1500, bonus: 300, reason: '  Late invoice counted in the wrong month  ' });
+    const r = await publish(fiona, PAST_YEAR, 3, { hit: true, pool: 1500, reason: '  Late invoice counted in the wrong month  ' });
     expect(r.status).toBe(200);
     expect(r.body.months[3].published).toMatchObject({
-      hit: true, poolAmount: 1500, annualBonusAmount: 300, reason: 'Late invoice counted in the wrong month', suggested: MISSED, overridden: true,
+      hit: true, poolAmount: 1500, reason: 'Late invoice counted in the wrong month', suggested: MISSED, overridden: true,
     });
     const [row] = await monthRows(3);
-    expect(row).toMatchObject({ hit: true, poolAmount: '1500.00', annualBonusAmount: '300.00', suggestedHit: false, suggestedPoolAmount: '0.00' });
+    expect(row).toMatchObject({ hit: true, poolAmount: '1500.00', annualBonusAmount: null, suggestedHit: false, suggestedPoolAmount: '0.00' });
     // April is in Q2: Tina sees it hit, with Finance's pool — never the suggestion.
     const q2 = (await tina.call('GET', `/api/teachers/${TINA_TEACHER}/pay-pools?year=${PAST_YEAR}&quarter=1`)).body.teamPool;
     expect(q2.months[0]).toMatchObject({ monthIdx: 3, hit: true, published: true });
@@ -159,18 +163,18 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
 
   it('refuses a change from the suggestion with no reason — 400, and nothing is saved (AC-POOL-28)', async () => {
     for (const reason of [undefined, null, '   ']) {
-      const r = await publish(fiona, PAST_YEAR, 4, { hit: true, pool: 100, bonus: 0, reason });
+      const r = await publish(fiona, PAST_YEAR, 4, { hit: true, pool: 100, reason });
       expect([r.status, r.body.message], String(reason)).toEqual([400, 'Give a reason for the change.']);
     }
     expect(await monthRows(4)).toEqual([]);
   });
 
   it('refuses with SUGGESTION_CHANGED when the suggestion moved since the panel showed it — and a miss with money in it (409, 400)', async () => {
-    const stale = await publish(fiona, PAST_YEAR, 4, { seen: { hit: true, pool: 900, bonus: 0 }, ...MISSED });
+    const stale = await publish(fiona, PAST_YEAR, 4, { seen: { hit: true, pool: 900 }, ...MISSED });
     expect([stale.status, stale.body]).toEqual([409, { code: 'SUGGESTION_CHANGED', message: 'The figures changed while you were publishing. Check the new suggestion.' }]);
-    const miss = await publish(fiona, PAST_YEAR, 4, { hit: false, pool: 50, bonus: 0, reason: 'Owner asked' });
+    const miss = await publish(fiona, PAST_YEAR, 4, { hit: false, pool: 50, reason: 'Owner asked' });
     expect([miss.status, miss.body.message]).toEqual([400, 'A missed month puts nothing in the pool.']);
-    const over = await publish(fiona, PAST_YEAR, 4, { hit: true, pool: 1_000_000.01, bonus: 0, reason: 'Typo' });
+    const over = await publish(fiona, PAST_YEAR, 4, { hit: true, pool: 1_000_000.01, reason: 'Typo' });
     expect([over.status, over.body.message]).toEqual([400, 'Up to RM 1,000,000.00.']);
     expect(await monthRows(4)).toEqual([]);
   });
@@ -178,7 +182,7 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
   it('keeps every publish and take-back in the history, each with its reason and whether it differed from the suggestion (AC-POOL-30)', async () => {
     expect((await publish(fiona, PAST_YEAR, 6)).status).toBe(200);
     expect((await unpublish(fiona, PAST_YEAR, 6, 'Costs were entered twice')).status).toBe(200);
-    expect((await publish(fiona, PAST_YEAR, 6, { hit: true, pool: 800.5, bonus: 120, reason: 'Agreed with the owner' })).status).toBe(200);
+    expect((await publish(fiona, PAST_YEAR, 6, { hit: true, pool: 800.5, reason: 'Agreed with the owner' })).status).toBe(200);
     const july = (await overview(PAST_YEAR)).history.filter((h: { month: number }) => h.month === 6);
     expect(july.map((h: { action: string; reason: string | null; overridden: boolean; poolAmount: number | null; hit: boolean | null }) =>
       [h.action, h.reason, h.overridden, h.poolAmount, h.hit])).toEqual([
@@ -191,10 +195,23 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
   it('publishes a month once when two publishes of it arrive at the same time — the other is told it’s already published (409)', async () => {
     const [a, b] = await Promise.all([
       publish(fiona, PAST_YEAR, 7, { seen: MISSED }),
-      publish(fiona, PAST_YEAR, 7, { seen: MISSED, hit: true, pool: 10, bonus: 0, reason: 'Second tab' }),
+      publish(fiona, PAST_YEAR, 7, { seen: MISSED, hit: true, pool: 10, reason: 'Second tab' }),
     ]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect([a, b].find(r => r.status === 409)!.body.message).toBe('This month is already published.');
     expect((await monthRows(7)).filter(r => r.action === 'PUBLISHED')).toHaveLength(1);
+  });
+
+  it('refuses a publish that still carries the annual bonus — a tab open from before the split — with “Reload…”, saving nothing (409)', async () => {
+    const seen = await suggestionFor(PAST_YEAR, 9);
+    for (const body of [
+      { ...seen, bonus: 0, seen: { ...seen, bonus: 0 } },
+      { ...seen, seen: { ...seen, bonus: 0 } },
+      { ...seen, bonus: 0, seen },
+    ]) {
+      const r = await fiona.call('POST', `/api/profit-sharing/publications/${PAST_YEAR}/9/publish`, body);
+      expect([r.status, r.body.message], JSON.stringify(body)).toEqual([409, 'Reload: the annual bonus is now published on its own page']);
+    }
+    expect(await monthRows(9)).toEqual([]);
   });
 });

@@ -4,6 +4,8 @@
   follow-up questions: "Per person received", and "No, the limit applies to everyone", so a manager can't grant past it
   either. Design by the architect, being built. The business analyst writes the rules in `requirements/points-rewards.md`
   at the same time). Follows 0044 (one grant write), and 0049 and 0055 (the nomination limits, unchanged).
+  **Amended by 0088** (2026-12-31, not built): staff's How to earn reply now carries `receiveLimit`, as foreseen under
+  Decision ("unless the BA's rules say so", BR-PTS-368 to 370).
 - **Recorded:** 2026-12-30
 
 ## Context

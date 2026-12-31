@@ -101,15 +101,21 @@ export interface OpenedMoment {
  * The sheet a moment opens, or null when it doesn't (not theirs, not a moment, or no approved nomination behind it). Never
  * who approved it, the points, the grant's own note or an account id. Not logged: not an appraisal (BR-PTS-199).
  */
-export async function momentFor(teacherId: string, momentId: string, reader: { isOwner: boolean; canRemoveFiles: boolean }): Promise<OpenedMoment | null> {
+export async function momentFor(
+  teacherId: string, momentId: string, reader: { userId: string; isOwner: boolean; isWholeSchoolHr: boolean },
+): Promise<OpenedMoment | null> {
   const moment = await momentGrantOf(teacherId, momentId);
   if (!moment) return null;
   const files = (await grantOwnedFiles([moment.id])).get(moment.id) ?? [];
-  const mayRead = mayReadMomentNote({ isOwner: reader.isOwner, selfRequested: moment.selfRequested, receiverSeesNote: moment.receiverSeesNote });
+  const mayRead = mayReadMomentNote({
+    isOwner: reader.isOwner, selfRequested: moment.selfRequested, receiverSeesNote: moment.receiverSeesNote,
+    isNominator: moment.suggestedByUserId != null && moment.suggestedByUserId === reader.userId, isWholeSchoolHr: reader.isWholeSchoolHr,
+  });
   return {
     id: moment.id, rule: moment.rule, date: moment.date, suggestedByName: moment.suggestedByName, selfRequested: moment.selfRequested,
     note: mayRead && moment.note.trim() ? moment.note : null,
-    files: files.map(file => sentFile(file, true)), canRemoveFiles: reader.canRemoveFiles,
+    // Whole-school HR (and admins) may also remove a file, as on the nomination itself.
+    files: files.map(file => sentFile(file, true)), canRemoveFiles: reader.isWholeSchoolHr,
   };
 }
 

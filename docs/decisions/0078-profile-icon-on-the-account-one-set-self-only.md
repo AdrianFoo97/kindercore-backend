@@ -1,6 +1,7 @@
 # 0078. A personal Home icon: a key on the person's own account, from one fixed set, set only by them
 
-- **Status:** Accepted 2026-12-31: built on `dev` 2026-12-30, not yet committed or released (the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "can allow user to select the icon they love in the my profile? then show
+- **Status:** **Superseded by 0087** (2026-12-31: the user dropped the feature; the routes, the set and `User.profileIcon`
+  are removed). Was Accepted 2026-12-31 and released in 1.269.0 (status corrected from git; built on `dev` 2026-12-30; the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "can allow user to select the icon they love in the my profile? then show
   it here", about the Home identity card. Their answers: the faded icon top-right; a friendly set of about 40; no colour
   choice, it stays violet. Design by the architect 2026-12-30; not built). Follows 0001, 0056 (one fixed set, parity test)
   and 0067 (View Staff App is read-only).

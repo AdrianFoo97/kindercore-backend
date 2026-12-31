@@ -9,27 +9,23 @@ import { poolSettings, quartersShownOn } from './payPools.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { NOTICE_KINDS } from './noticeKinds.logic.js';
 import { notifyPeople } from './notifications.service.js';
-import { profitSharePublishedMessage } from './notifications.logic.js';
+import { profitSharePublishedMessage, type NotificationMessage } from './notifications.logic.js';
 import { nameOf } from './userNames.service.js';
 import {
-  MONTHS_IN_YEAR, POOL_PUBLISHED_BODY, chosenProblem, poolPublishedText, publishOverrideProblem, publishProblem, publishedMonths, publishedPerMonth, quarterOf,
-  sameFigures, suggestionOf, toSen, unpublishProblem,
+  MONTHS_IN_YEAR, POOL_PUBLISHED_BODY, PublishError, chosenOf, poolPublicationRow, poolPublishedText, publishRefusal, publishedMonths, publishedPerMonth,
+  quarterOf, sameFigures, suggestionOf, toSen, unpublishProblem,
   type PublishFigures, type PublishedMonth,
 } from './profitSharePublish.logic.js';
 
-// Publishing a month's profit-sharing pool (Analysis → Profit Sharing).
-// The suggestion is worked out here, on the server, from the same pool maths
-// as the reports. Finance picks hit or missed and may change the amounts, with a
-// reason (ADR 0069); what's published is checked here and frozen, the
+// Publishing a month's team pool (Analysis → Profit Sharing). The annual bonus is published on its own since ADR 0090
+// (annualBonusPublish.service); rows from before the split still hold a bonus, which this side never reads as state.
+// The suggestion is worked out here, on the server, from the same pool maths as the reports. Finance picks hit or
+// missed and may change the amount, with a reason (ADR 0069); what's published is checked here and frozen, the
 // suggestion kept beside it.
 
-/** Refused: `status` 409 (the month's state, or the suggestion moved — `code`) or 400 (what was sent). */
-export class PublishError extends Error {
-  constructor(message: string, readonly status: 400 | 409 = 409, readonly code?: 'SUGGESTION_CHANGED') { super(message); }
-}
-
 async function rowsFor(year: number) {
-  return db.select().from(profitSharePublications).where(eq(profitSharePublications.year, year)).orderBy(asc(profitSharePublications.createdAt));
+  return (await db.select().from(profitSharePublications).where(eq(profitSharePublications.year, year))
+    .orderBy(asc(profitSharePublications.createdAt))).map(poolPublicationRow);
 }
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -39,11 +35,12 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * REPEATABLE READ this locks the range even with no rows yet, so a second publish or take-back of the month waits — or,
  * if both got in first, one deadlocks and lockedTransaction runs it again, when it sees the other's row.
  */
-const monthRowsLocked = (tx: Tx, year: number, month: number) => tx.select().from(profitSharePublications)
+const monthRowsLocked = async (tx: Tx, year: number, month: number) => (await tx.select().from(profitSharePublications)
   .where(and(eq(profitSharePublications.year, year), eq(profitSharePublications.month, month)))
-  .orderBy(asc(profitSharePublications.createdAt)).for('update');
+  .orderBy(asc(profitSharePublications.createdAt)).for('update')).map(poolPublicationRow);
 
-const isPublished = (rows: Awaited<ReturnType<typeof monthRowsLocked>>, year: number, month: number) => publishedMonths(rows, year).has(month);
+/** Whether the month is published now, under its lock. */
+const isPublishedLocked = async (tx: Tx, year: number, month: number) => publishedMonths(await monthRowsLocked(tx, year, month), year).has(month);
 
 /**
  * The notice board's team pool item (ADR 0075; BR-NB-118..125), worked out on read, never stored: the latest month of
@@ -72,7 +69,7 @@ export async function poolRowsFor(now = new Date()) {
   }));
 }
 
-/** The published months of a year — what staff may see. */
+/** The team pool's published months of a year — what staff may see. */
 export async function publishedMonthsOf(year: number): Promise<Map<number, PublishedMonth>> {
   return publishedMonths(await rowsFor(year), year);
 }
@@ -82,7 +79,7 @@ export async function publishedMonthsOf(year: number): Promise<Map<number, Publi
  * be if Finance picks Hit (`ifHitPool`, `ifHitBonus`: the month's revenue × the percentage). Not monthPool's
  * `projectedPool`: that is RM 0 whenever the month misses, so it can't say what Hit would put in on a missed month.
  */
-async function livePools(year: number) {
+export async function livePools(year: number) {
   const [{ months }, s] = await Promise.all([computeFinanceMonths(year), poolSettings()]);
   return Array.from({ length: MONTHS_IN_YEAR }, (_, mi) => {
     const pool = monthPool(mi, months[mi], s.expenseTarget, s.profitSharePct);
@@ -93,10 +90,13 @@ async function livePools(year: number) {
   });
 }
 
-type LiveMonth = Awaited<ReturnType<typeof livePools>>[number];
+export type LiveMonth = Awaited<ReturnType<typeof livePools>>[number];
 
-/** The month's suggestion: its live result, with the amounts that result gives, to the sen. */
-const suggestionFor = (m: LiveMonth): PublishFigures => ({ hit: m.hit, pool: toSen(m.pool), bonus: toSen(m.bonus) });
+/** The month's suggestion: its live result, with the team pool that result gives, to the sen. */
+const suggestionFor = (m: LiveMonth): PublishFigures => ({ hit: m.hit, amount: toSen(m.pool) });
+
+/** Figures as the Profit Sharing page sends and shows them: the amount is the team pool. */
+const asPool = (f: PublishFigures) => ({ hit: f.hit, pool: f.amount });
 
 /** Every month's state for the Profit Sharing page: live pool, whether it can be published, what's published, and the history. */
 export async function publicationOverview(year: number) {
@@ -110,30 +110,41 @@ export async function publicationOverview(year: number) {
         monthIdx: m.monthIdx,
         finished: !m.isForecast,
         livePool: toSen(m.pool),
-        liveBonus: toSen(m.bonus),
         liveHit: m.hit,
         // What Hit would put in, even when the figures say missed — the panel prefills it when Finance picks Hit.
-        suggestedIfHit: { pool: toSen(m.ifHitPool), bonus: toSen(m.ifHitBonus) },
+        suggestedIfHit: { pool: toSen(m.ifHitPool) },
         published: p ? {
-          poolAmount: p.poolAmount, annualBonusAmount: p.annualBonusAmount, hit: p.hit, publishedAt: p.publishedAt, byName: p.byName,
-          reason: p.reason, suggested: p.suggested, overridden: p.overridden,
+          poolAmount: p.amount, hit: p.hit, publishedAt: p.publishedAt, byName: p.byName,
+          reason: p.reason, suggested: asPool(p.suggested), overridden: p.overridden,
         } : null,
       };
     }),
     history: rows.map(r => {
       const suggested = suggestionOf(r);
-      const chosen = { hit: !!r.hit, pool: Number(r.poolAmount ?? 0), bonus: Number(r.annualBonusAmount ?? 0) };
+      const bonus = jointBonusOf(r);
       return {
-        month: r.month, action: r.action, poolAmount: r.poolAmount === null ? null : Number(r.poolAmount),
-        annualBonusAmount: r.annualBonusAmount === null ? null : Number(r.annualBonusAmount), hit: r.hit,
+        month: r.month, action: r.action, poolAmount: numberOrNull(r.poolAmount), annualBonusAmount: bonus?.amount ?? null, hit: r.hit,
         reason: r.reason, byName: r.byName, at: r.createdAt,
-        suggested, overridden: !!suggested && !sameFigures(chosen, suggested),
+        suggested: suggested && { ...asPool(suggested), ...(bonus ? { bonus: bonus.suggested } : {}) },
+        overridden: !!suggested && (!sameFigures(chosenOf(r), suggested) || (!!bonus && toSen(bonus.amount) !== toSen(bonus.suggested))),
       };
     }).reverse(),
   };
 }
 
-/** What Finance publishes: the result and amounts chosen, the suggestion their panel showed, and why they differ (if they do). */
+const numberOrNull = (v: string | null) => (v === null ? null : Number(v));
+
+/**
+ * A publish from before the split also published that month's bonus (ADR 0090): its amount and suggestion (the amount
+ * itself on a row from before ADR 0069), kept so the history reads as it happened. Null on every other row.
+ */
+function jointBonusOf(r: { action: string; annualBonusAmount: string | null; suggestedAnnualBonusAmount: string | null }) {
+  if (r.action !== 'PUBLISHED' || r.annualBonusAmount === null) return null;
+  const amount = Number(r.annualBonusAmount);
+  return { amount, suggested: r.suggestedAnnualBonusAmount === null ? amount : Number(r.suggestedAnnualBonusAmount) };
+}
+
+/** What Finance publishes: the result and amount chosen, the suggestion their panel showed, and why they differ (if they do). */
 export interface PublishChoice extends PublishFigures { reason?: string | null; seen: PublishFigures }
 
 /**
@@ -144,41 +155,40 @@ export interface PublishChoice extends PublishFigures { reason?: string | null; 
  * of one month at once run one after the other: the second sees the first's row. Staff are told only after it's saved.
  */
 export async function publishMonth(year: number, month: number, choice: PublishChoice, by: { id: string; email: string }): Promise<void> {
-  const chosen: PublishFigures = { hit: choice.hit, pool: choice.pool, bonus: choice.bonus };
-  const wrong = chosenProblem(chosen);
+  const chosen: PublishFigures = { hit: choice.hit, amount: choice.amount };
   // The live figures are read fresh for this request but outside the lock (they don't read this table, and are slow).
   const [live, byName] = await Promise.all([livePools(year), nameOf(by.id, by.email)]);
-  const pool = live[month];
-  const suggestion = suggestionFor(pool);
+  const suggestion = suggestionFor(live[month]);
   await lockedTransaction(async tx => {
-    const problem = publishProblem(isPublished(await monthRowsLocked(tx, year, month), year, month), pool.isForecast);
-    if (problem) throw new PublishError(problem);
-    if (wrong) throw new PublishError(wrong, 400);
-    if (!sameFigures(choice.seen, suggestion)) {
-      throw new PublishError('The figures changed while you were publishing. Check the new suggestion.', 409, 'SUGGESTION_CHANGED');
-    }
-    const override = publishOverrideProblem(chosen, suggestion, choice.reason);
-    if (override) throw new PublishError(override, 400);
+    const refused = publishRefusal({
+      isPublished: await isPublishedLocked(tx, year, month), isForecast: live[month].isForecast,
+      chosen, seen: choice.seen, suggestion, reason: choice.reason,
+    });
+    if (refused) throw refused;
+    // No bonus on a team pool published after the split (ADR 0090).
     await tx.insert(profitSharePublications).values({
       id: randomUUID(), year, month, action: 'PUBLISHED',
-      poolAmount: chosen.pool.toFixed(2), annualBonusAmount: chosen.bonus.toFixed(2), hit: chosen.hit,
-      suggestedHit: suggestion.hit, suggestedPoolAmount: suggestion.pool.toFixed(2), suggestedAnnualBonusAmount: suggestion.bonus.toFixed(2),
+      poolAmount: chosen.amount.toFixed(2), annualBonusAmount: null, hit: chosen.hit,
+      suggestedHit: suggestion.hit, suggestedPoolAmount: suggestion.amount.toFixed(2), suggestedAnnualBonusAmount: null,
       reason: choice.reason?.trim() || null,
       byUserId: by.id, byName, createdAt: new Date(),
     });
   });
+  await tellEveryStaffMember(teacherId => profitSharePublishedMessage({ teacherId, year, month }), by.id);
+}
+
+/** A publish's bell to every activated account with a staff record, each linking to their own page; muted ones are skipped by notifyPeople. */
+export async function tellEveryStaffMember(message: (teacherId: string) => NotificationMessage, actorUserId: string): Promise<void> {
   const staff = await db.select({ id: users.id, teacherId: users.teacherId }).from(users)
     .where(and(eq(users.activated, true), isNotNull(users.teacherId)));
-  for (const s of staff) {
-    await notifyPeople(profitSharePublishedMessage({ teacherId: s.teacherId!, year, month }), [s.id], { actorUserId: by.id });
-  }
+  for (const s of staff) await notifyPeople(message(s.teacherId!), [s.id], { actorUserId });
 }
 
 /** Take a published month back (with a reason) — staff stop seeing it until it's published again. Under the month's lock, as publishing. */
 export async function unpublishMonth(year: number, month: number, reason: string, by: { id: string; email: string }): Promise<void> {
   const byName = await nameOf(by.id, by.email);
   await lockedTransaction(async tx => {
-    const problem = unpublishProblem(isPublished(await monthRowsLocked(tx, year, month), year, month), reason);
+    const problem = unpublishProblem(await isPublishedLocked(tx, year, month), reason);
     if (problem) throw new PublishError(problem);
     await tx.insert(profitSharePublications).values({
       id: randomUUID(), year, month, action: 'UNPUBLISHED', poolAmount: null, annualBonusAmount: null, hit: null, reason: reason.trim(),

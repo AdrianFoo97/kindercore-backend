@@ -5,6 +5,7 @@ import { schoolNews, staffNoticeDeletions, staffNoticeEvents, staffNoticeSeen, s
 import { NOTICE_KINDS, type BoardSwitches } from './noticeKinds.logic.js';
 import { boardSwitches } from './noticeKinds.service.js';
 import { boardPoolFor, poolRowsFor } from './profitSharePublish.service.js';
+import { boardBonusFor, bonusRowsFor } from './annualBonusPublish.service.js';
 import { isAdminRole, resolveGrants } from '../middlewares/auth.middleware.js';
 import { fileStem } from './privateUploads.service.js';
 import { malaysiaDate } from './staffAccess.service.js';
@@ -16,7 +17,7 @@ import { boardVisitsFor } from './schoolVisits.service.js';
 import {
   SHOW_DAYS_SETTING, boardOrder, canConfirm, inAudience, lastConfirmedAt, latestEndedOn, noticeEndedOn, poolRowEndedOn, readList, remindable, showDays, stillShowing,
   stillOnBoard, unreadCount,
-  type NoticeAudience,
+  type BoardItem, type NoticeAudience,
 } from './staffNotices.logic.js';
 
 // Staff noticeboard — reading (requirement staff-noticeboard.md, ADR 0018). Staff see only notices whose audience
@@ -141,19 +142,21 @@ async function pastSchoolNews(on: boolean, cut: Date) {
 
 /**
  * The board for one staff member (BR-NB-9 / 11, 32–40; ADR 0075): notices whose audience includes them, school news,
- * school events and the team pool published — each kind only while its switch is on (events: only their pin) — that are
- * still on the board (stillOnBoard: waiting for them, pinned, or inside Show until and "Keep in Latest for"), in board
- * order, each with THEIR seen state as it was before this visit (reading never marks anything). Posters also get each
- * notice's counts. Without the booked school visits (boardFor adds them), so the tab badge never reads them.
+ * school events and the team pool published — each kind only while its switch is on (events always: their switch only
+ * pins the next 2, off they're Latest rows) — that are still on the board (stillOnBoard: waiting for them, pinned, or
+ * inside Show until and "Keep in Latest for"), in board order, each with THEIR seen state as it was before this visit
+ * (reading never marks anything). Posters also get each notice's counts. Without the booked school visits (boardFor
+ * adds them), so the tab badge never reads them.
  * `badge`: only what can be unread or waiting — school news in its pin window, no team pool row (never unread).
  */
 // Staff aren't sent who posted a notice (BR-NB-9, user 2026-12-01) — only those who may post are.
 async function noticeItemsFor(me: StaffMember | null, poster: boolean, now: Date, c: BoardContext, badge = false) {
   if (!me) return [];
   const { switches, latestDays, pinDays } = c;
-  const [notices, news, staff, pool] = await Promise.all([
+  const [notices, news, staff, pool, bonus] = await Promise.all([
     boardPosted(now), boardSchoolNews(switches.NEW_STUDENTS, badge ? newsShowsFrom(now, pinDays) : newsCut(now, c)),
     poster ? currentStaff(now) : Promise.resolve([]), switches.TEAM_POOL && !badge ? boardPoolFor(now) : Promise.resolve([]),
+    switches.ANNUAL_BONUS && !badge ? boardBonusFor(now) : Promise.resolve([]),
   ]);
   const mine = notices.filter(n => inAudience(me, audienceOf(n)));
   const [noticeSeen, newsSeen, counts] = await Promise.all([
@@ -188,6 +191,7 @@ async function noticeItemsFor(me: StaffMember | null, poster: boolean, now: Date
     // School events as themselves (BR-EV-22; ADR 0022), the next 2 pinned while Upcoming events is on (BR-NB-97).
     ...(await boardEventsFor(me, now, { pinUpcoming: switches.EVENTS })),
     ...pool,
+    ...bonus,
   ];
   return boardOrder(items.filter(i => stillOnBoard(i, now, latestDays)));
 }
@@ -228,7 +232,7 @@ export async function draftCount(): Promise<number> {
  * Past notices for one staff member (ADR 0075) — what their board no longer shows, cut by the board's own rules
  * (stillOnBoard, newsCut), the most recently ended first, each with `endedOn` (the Malaysian day it left the board):
  * - HR notices in their audience past their Show until or the Latest age limit — not pinned, not waiting for them;
- * - enrolment news before the board's cut date, and every team pool row the board doesn't show (one per month still
+ * - enrolment news before the board's cut date, and every team pool and annual bonus row the board doesn't show (one per month still
  *   published) — each while its switch is on;
  * - past and cancelled events (BR-EV-19, 21).
  */
@@ -237,9 +241,10 @@ export async function pastFor(me: StaffMember | null, now = new Date()) {
   const c = await boardContext();
   const [expired, live] = await Promise.all([pastPosted(now), boardPosted(now)]);
   const candidates = [...expired, ...live].filter(n => inAudience(me, audienceOf(n)));
-  const [seenNotices, events, news, poolRows] = await Promise.all([
+  const [seenNotices, events, news, poolRows, bonusRows] = await Promise.all([
     seenRows('NOTICE', candidates.map(n => n.id), me.id), pastEventsFor(me, now),
     pastSchoolNews(c.switches.NEW_STUDENTS, newsCut(now, c)), c.switches.TEAM_POOL ? poolRowsFor(now) : Promise.resolve([]),
+    c.switches.ANNUAL_BONUS ? bonusRowsFor(now) : Promise.resolve([]),
   ]);
   const seen = new Map(seenNotices.map(r => [r.itemId, r]));
   const confirmedAt = (id: string) => seen.get(id)?.confirmedAt ?? null;
@@ -253,8 +258,8 @@ export async function pastFor(me: StaffMember | null, now = new Date()) {
     seen: seen.has(n.id), confirmed: !!confirmedAt(n.id), attachmentCount: (n.attachments ?? []).length,
   })).sort(endedFirst).slice(0, PAST_LIMIT);
   // The latest calendar month is the board's while inside its days; every other month still published is here.
-  const pool = poolRows.flatMap((p, i) => (i === 0 && stillOnBoard(p, now, c.latestDays) ? [] : [{
-    ...p, endedOn: poolRowEndedOn(p.at, poolRows.slice(0, i).map(later => later.at), c.latestDays),
+  const pastMonths = <T extends BoardItem>(rows: T[]) => rows.flatMap((p, i) => (i === 0 && stillOnBoard(p, now, c.latestDays) ? [] : [{
+    ...p, endedOn: poolRowEndedOn(p.at, rows.slice(0, i).map(later => later.at), c.latestDays),
   }]));
   const items = [
     ...notices,
@@ -262,7 +267,8 @@ export async function pastFor(me: StaffMember | null, now = new Date()) {
       type: 'SCHOOL_NEWS' as const, id: p.id, title: p.title, body: p.body, at: p.postedAt, category: NOTICE_KINDS.NEW_STUDENTS,
       endedOn: latestEndedOn(p.postedAt, Math.max(c.pinDays, c.latestDays)), pinned: false, waiting: false, seen: true,
     })),
-    ...pool,
+    ...pastMonths(poolRows),
+    ...pastMonths(bonusRows),
     ...events,
   ];
   return items.sort(endedFirst).slice(0, PAST_LIMIT);

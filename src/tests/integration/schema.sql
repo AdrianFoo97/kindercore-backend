@@ -43,6 +43,26 @@ CREATE TABLE `AllowanceType` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `AnnualBonusPublication` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `year` int NOT NULL,
+  `month` int NOT NULL,
+  `action` enum('PUBLISHED','UNPUBLISHED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` decimal(12,2) DEFAULT NULL,
+  `hit` tinyint(1) DEFAULT NULL,
+  `suggestedHit` tinyint(1) DEFAULT NULL,
+  `suggestedAmount` decimal(12,2) DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `copiedFromId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `AnnualBonusPublication_year_month_idx` (`year`,`month`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `Appraisal` (
   `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
   `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -1964,7 +1984,6 @@ CREATE TABLE `User` (
   `authRoleId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `photoImageId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `displayName` varchar(60) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
-  `profileIcon` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `lastLoginAt` datetime(3) DEFAULT NULL,
   `lastSeenAt` datetime(3) DEFAULT NULL,
   PRIMARY KEY (`id`),

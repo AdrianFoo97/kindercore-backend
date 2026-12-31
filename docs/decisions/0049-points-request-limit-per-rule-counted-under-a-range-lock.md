@@ -6,6 +6,8 @@
   BR-PTS-220 to 226 and AC-PTS-250 to 258. Q39, answered by the user on 2026-12-21: a rule may also have **no limit**.
   **Supersedes 0045 in part:** the once-a-month unique key, and `onceMonth` being cleared on withdraw or close. Everything else
   in 0045 stands. Follows 0021.
+  **Noted by 0088** (2026-12-31, not built): staff's How to earn reply gains the received limit (`receiveLimit`, 0071)
+  only. `requestLimit` still never reaches it, so this record's "no `requestLimit`" stands.
 - **Recorded:** 2026-12-21
 
 ## Context

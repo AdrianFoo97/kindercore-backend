@@ -53,12 +53,13 @@ describe('School events — on the staff Notices board', () => {
     const id = await confirmedEvent();
     const item = await itemOf('anna', id);
     // Since §15: the month (null for a dated event, BR-EV-34). No order key since §15.1 — nothing is shared together any more.
+    // Since §24: `latest`, whether it's a Latest row — never while Upcoming events is on (BR-NB-138, 139).
     expect(Object.keys(item).sort()).toEqual([
-      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'firstDay', 'id', 'lastDay', 'month', 'phase', 'pinned', 'place', 'reason', 'seen',
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'firstDay', 'id', 'lastDay', 'latest', 'month', 'phase', 'pinned', 'place', 'reason', 'seen',
       'startMinute', 'status', 'title', 'type', 'upcomingRank', 'waiting',
     ]);
     expect(item).toMatchObject({
-      type: 'EVENT', pinned: true, upcomingRank: 0, title: 'Sports day', status: 'CONFIRMED', phase: 'UPCOMING', firstDay: '2026-12-20', startMinute: 540, place: 'Hall',
+      type: 'EVENT', pinned: true, upcomingRank: 0, latest: false, title: 'Sports day', status: 'CONFIRMED', phase: 'UPCOMING', firstDay: '2026-12-20', startMinute: 540, place: 'Hall',
       category: EVENTS_TAG, seen: false, changed: false, changedFrom: null, reason: null,
     });
   });
@@ -182,10 +183,10 @@ describe('School events — in Past notices', () => {
     await db.insert(schoolEvents).values(pastEvent('event 29 Nov', '2026-11-29'));
     const [item] = await pastOf('anna');
     expect(Object.keys(item).sort()).toEqual([
-      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'endedOn', 'firstDay', 'id', 'lastDay', 'month', 'phase', 'pinned', 'place', 'reason', 'seen',
+      'at', 'category', 'changed', 'changedFrom', 'endMinute', 'endedOn', 'firstDay', 'id', 'lastDay', 'latest', 'month', 'phase', 'pinned', 'place', 'reason', 'seen',
       'startMinute', 'status', 'title', 'type', 'waiting',
     ]);
-    expect(item).toMatchObject({ type: 'EVENT', status: 'CONFIRMED', phase: 'PAST', endedOn: '2026-11-29', category: EVENTS_TAG, seen: false });
+    expect(item).toMatchObject({ type: 'EVENT', status: 'CONFIRMED', phase: 'PAST', endedOn: '2026-11-29', category: EVENTS_TAG, seen: false, latest: false });
   });
 });
 

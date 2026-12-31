@@ -254,8 +254,8 @@ describe('Earning rules and Rewards — deleting one that was used', () => {
 });
 
 describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS-217; AC-PTS-240)', () => {
-  // Which kinds of nomination it allows, never their limits (ADR 0055).
-  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'staffCanRequest', 'staffCanRequestSelf', 'updatedAt'];
+  // Which kinds of nomination it allows and its received limit (BR-PTS-368, 369) — never its request limits or evidence choice (ADR 0055, 0081).
+  const STAFF_RULE = ['active', 'amount', 'coreValues', 'createdAt', 'description', 'icon', 'id', 'label', 'receiveLimit', 'staffCanRequest', 'staffCanRequestSelf', 'updatedAt'];
   // useWithinDays: how many days a received one can be used within (1.268.0) — a setting of the reward, about nobody.
   // With its three switches (ADR 0073) — HR's Settings and staff alike; staff also get upToRm, the RM value of a receipt reward only.
   const REWARD = ['active', 'category', 'cost', 'createdAt', 'icon', 'id', 'label', 'needsReceipt', 'needsUseApproval', 'readyAtOnce', 'stock', 'sub', 'updatedAt', 'useWithinDays'];
@@ -265,7 +265,7 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     await db.insert(rewardRedemptions).values(redemption('r-coffee', 'redeemed', '2026-12-01'));
   });
 
-  it('sends the staff lists with these fields and no others — never a rule’s request limit — and nothing switched off, to a teacher, a Team Lead who grants points, whole-school HR and an admin alike', async () => {
+  it('sends the staff lists with these fields and no others — a rule’s received limit but never its request limits or evidence choice — and nothing switched off, to a teacher, a Team Lead who grants points, whole-school HR and an admin alike (AC-PTS-421)', async () => {
     for (const name of ['mia', 'lead', 'hope', 'ada'] as const) {
       const rules = (await who[name].call('GET', '/api/points/rules')).body as Row[];
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2']);
@@ -281,11 +281,20 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     }
   });
 
+  it('sends staff each live rule’s received limit — the number HR set, or null for No limit — and the new one on the next read once HR changes it (BR-PTS-368 to 370; AC-PTS-421, 422)', async () => {
+    const limits = async () => Object.fromEntries(((await who.mia.call('GET', '/api/points/rules')).body as Row[]).map(r => [r.id, r.receiveLimit]));
+    expect(await limits()).toEqual({ 'rule-1': null, 'rule-2': null });
+    for (const [limit, expected] of [[4, 4], [1, 1], [31, 31], [null, null]] as const) {
+      expect((await who.hope.call('PATCH', '/api/points/rules/rule-1', { receiveLimit: limit })).status, `set ${limit}`).toBe(200);
+      expect(await limits(), `after ${limit}`).toEqual({ 'rule-1': expected, 'rule-2': null });
+    }
+  });
+
   it('sends HR’s Settings the same plus the uses — for a rule its request limits, its limit per person received and whether it needs evidence, for a reward its RM value and what waits — and never who they were', async () => {
     for (const name of ['hope', 'ada'] as const) {
       const rules = await manage('rules', who[name]);
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2', 'rule-off']);
-      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'evidenceRequired', 'receiveLimit', 'requestLimit', 'selfRequestLimit', 'usage'].sort());
+      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'evidenceRequired', 'requestLimit', 'selfRequestLimit', 'usage'].sort());
       // Every rule starts at 1 (ADR 0049), and with no limit per person received (ADR 0071).
       expect(rules.map(r => r.requestLimit), name).toEqual([1, 1, 1]);
       expect(rules.map(r => r.receiveLimit), name).toEqual([null, null, null]);

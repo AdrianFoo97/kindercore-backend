@@ -45,7 +45,7 @@ export const SETTING_KEY_ACCESS: Record<string, AccessNeed[]> = {
   // pinned, and what goes on the board (BR-NB-109, 110; ADR 0075).
   ...byKey([
     'staff_notice_show_days', 'school_news_show_days',
-    'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_visits', 'notice_board_events',
+    'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_annual_bonus', 'notice_board_visits', 'notice_board_events',
   ], [{ module: MODULES.HR, fn: 'HR_NOTICES_POST' }]),
   // Operation → School events — whoever may manage events (BR-EV-41).
   ...byKey(['school_events_in_charge_moves_stage'], [{ module: MODULES.OPERATION, fn: 'OPERATION_EVENTS_MANAGE' }]),

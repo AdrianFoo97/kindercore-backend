@@ -1,6 +1,7 @@
 # 0080. A nominated moment opens a sheet with the nominator's note and the files, read on open, for whoever may read the person's moments; the receiver now sees the note
 
-- **Status:** Accepted 2026-12-31: built on `dev` 2026-12-30, not yet committed or released (the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "if have attachment, allow user to click to view it. this is to encourage their
+- **Status:** **Superseded in part by 0089** (2026-12-31: on a moment the nominator's words go only to the person, the
+  nominator, and whole-school HR and admins; a line manager outside HR opens it without them). Accepted 2026-12-31: built on `dev` 2026-12-30, not yet committed or released (the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "if have attachment, allow user to click to view it. this is to encourage their
   positive behavior"; asked, "Note + who nominated" and "Only whoever can already see them"; the designer's data shape,
   UI-CONVENTIONS §5 "A moment opens"; design by the architect; **not built**, Proposed until built). The user answered both
   follow-ups the same day: **"Only new ones from now"** (which notes the receiver sees) and **"Yes, every nominated moment"**

@@ -283,6 +283,23 @@ describe('Staff notices — the board, unread count, Remind and the read list', 
     expect(unreadCount([])).toBe(0);
   });
 
+  it('counts every unopened event in Latest with Upcoming events switched off — never an opened one, nor one shown only in the Events view (BR-NB-140; AC-NB-135)', () => {
+    const e = (seen: boolean, latest: boolean) => ({ seen, type: 'EVENT' as const, pinned: false, latest });
+    // 2 unopened Latest events, 1 opened, and 1 further ahead that only the Events view shows (switch on).
+    expect(unreadCount([e(false, true), e(false, true), e(true, true), e(false, false)])).toBe(2);
+  });
+
+  it('places events in Latest with the other rows, newest told first, with Upcoming events switched off — below every group (BR-NB-139; AC-NB-135)', () => {
+    const items = [
+      { id: 'event-told-1-dec', type: 'EVENT' as const, at: at('2026-12-01'), pinned: false, waiting: false, latest: true },
+      { id: 'notice-3-dec', type: 'NOTICE' as const, at: at('2026-12-03'), pinned: false, waiting: false },
+      { id: 'hr-pinned', type: 'NOTICE' as const, at: at('2026-11-20'), pinned: true, waiting: false },
+      { id: 'event-told-4-dec', type: 'EVENT' as const, at: at('2026-12-04'), pinned: false, waiting: false, latest: true },
+      { id: 'to-confirm', type: 'NOTICE' as const, at: at('2026-11-15'), pinned: false, waiting: true },
+    ];
+    expect(boardOrder(items).map(i => i.id)).toEqual(['to-confirm', 'hr-pinned', 'event-told-4-dec', 'notice-3-dec', 'event-told-1-dec']);
+  });
+
   it('allows Remind once per Malaysian day — again only after midnight in Malaysia (AC-NB-17)', () => {
     expect(canRemind(null, myt('2026-12-01 10:00'))).toBe(true);
     expect(canRemind(myt('2026-12-01 00:05'), myt('2026-12-01 23:59'))).toBe(false);
@@ -327,7 +344,7 @@ describe('Staff notices — who may post, by default', () => {
   });
 
   it('lets only those with HR and “Post staff notices” change “Keep in Latest for”, “Pin new enrolments for” and the board switches — no longer the Students module (AC-NB-28, 112, 127)', () => {
-    for (const key of ['staff_notice_show_days', 'school_news_show_days', 'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_visits', 'notice_board_events']) {
+    for (const key of ['staff_notice_show_days', 'school_news_show_days', 'school_news_enrolments', 'notice_board_profit_sharing', 'notice_board_annual_bonus', 'notice_board_visits', 'notice_board_events']) {
       expect(SETTING_KEY_ACCESS[key], key).toEqual([{ module: 'HR', fn: 'HR_NOTICES_POST' }]);
     }
   });

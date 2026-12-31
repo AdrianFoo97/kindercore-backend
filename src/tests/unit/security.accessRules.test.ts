@@ -31,7 +31,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(Object.keys(APPROVED_ANY_SIGNED_IN).filter(k => !actual.has(k))).toEqual([]);
   });
 
-  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), moving the stage of an event you’re in charge of (the server checks who), or your own profile photo, display name and Home icon (ADR 0078)', () => {
+  it('nothing open to every signed-in user can change data, except filing a bug report or a feature request, an incident report, a facility issue, a purchase request (or editing your own), a guide proposal (or resending your own) and its step photos, choosing and reading your own notifications, seeing and confirming staff notices, seeing school news and marking a school event seen (your own records), moving the stage of an event you’re in charge of (the server checks who), or your own profile photo and display name', () => {
     const writes = signedInOnly.filter(e => e.method !== 'GET').map(key).sort();
     expect(writes).toEqual([
       'DELETE /api/auth/me/photo', 'DELETE /api/purchase-requests/:id', 'PATCH /api/purchase-requests/:id',
@@ -39,7 +39,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
       'POST /api/notifications/:id/read', 'POST /api/notifications/read-all', 'POST /api/purchase-requests',
       'POST /api/purchase-requests/:id/bought-myself', 'POST /api/school-events/:id/seen', 'POST /api/school-events/:id/stage', 'POST /api/school-news/seen', 'POST /api/sop-revisions', 'POST /api/sop-revisions/:id/resubmit', 'POST /api/sop-revisions/:id/submit', 'POST /api/sop-steps/images',
       'POST /api/staff-notices/:id/confirm', 'POST /api/staff-notices/:id/seen', 'POST /api/upload/bug-report-photos',
-      'PUT /api/auth/me/display-name', 'PUT /api/auth/me/icon', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
+      'PUT /api/auth/me/display-name', 'PUT /api/auth/me/photo', 'PUT /api/notifications/settings',
     ]);
   });
 
@@ -59,6 +59,17 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('PATCH', '/api/facility-issues/:id/status')).toEqual(["requireView('OPERATION_FACILITY_MANAGE')"]);
   });
 
+  it('only holders of “Publish the annual bonus” can publish or take back a month’s annual bonus, and only the Analysis module reads the months (ADR 0090)', () => {
+    expect(gateOf('GET', '/api/annual-bonus/publications')).toEqual(['requireModule(MODULES.ANALYSIS)']);
+    // One function gate each (which function is proven over HTTP: finance.annualBonusPublish — a role with only
+    // "Publish profit sharing" is refused).
+    for (const action of ['publish', 'unpublish']) {
+      const gate = gateOf('POST', `/api/annual-bonus/publications/:year/:month/${action}`);
+      expect(gate, action).toHaveLength(1);
+      expect(gate![0], action).toMatch(/^requireView\(/);
+    }
+  });
+
   it('only incident managers can see every incident report or follow one up', () => {
     expect(gateOf('GET', '/api/incidents')).toEqual(["requireView('OPERATION_INCIDENT_MANAGE')"]);
     expect(gateOf('PATCH', '/api/incidents/:id')).toEqual(["requireView('OPERATION_INCIDENT_MANAGE')"]);
@@ -72,7 +83,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
 
   it('every read of pay, finance, appraisal or applicant records is written to the access log', () => {
     const logged: [string, string, string][] = [
-      ['GET', '/api/finance/summary', 'FINANCE'], ['GET', '/api/profit-sharing/publications', 'FINANCE'],
+      ['GET', '/api/finance/summary', 'FINANCE'], ['GET', '/api/profit-sharing/publications', 'FINANCE'], ['GET', '/api/annual-bonus/publications', 'FINANCE'],
       ['POST', '/api/operating-cost/import/read', 'FINANCE'], ['GET', '/api/operating-cost/import/notices', 'FINANCE'], ['GET', '/api/operating-cost/import/history', 'FINANCE'],
       ['GET', '/api/salary/teachers', 'PAYROLL'], ['GET', '/api/salary/payroll-by-month', 'PAYROLL'],
       ['GET', '/api/salary/teacher-weights-by-month', 'PAYROLL'], ['GET', '/api/salary/employer-contributions', 'PAYROLL'],

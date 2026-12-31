@@ -89,8 +89,8 @@ afterAll(async () => {
 });
 
 describe('Notice kinds — a fixed list, not kept in Settings', () => {
-  it('gives every signed-in person the same kinds for the board filter — Announcement, Events, School visits, New students, Team pool — and nobody signed out (AC-NB-111)', async () => {
-    for (const who of ['anna', 'hana', 'admin'] as const) expect(await kindsOf(as[who]), who).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL']);
+  it('gives every signed-in person the same kinds for the board filter — Announcement, Events, School visits, New students, Team pool, Annual bonus — and nobody signed out (AC-NB-111)', async () => {
+    for (const who of ['anna', 'hana', 'admin'] as const) expect(await kindsOf(as[who]), who).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL', 'ANNUAL_BONUS']);
     const [first] = (await as.anna.call('GET', '/api/staff-notice-categories')).body.categories;
     expect(first).toEqual({ id: 'ANNOUNCEMENT', name: 'Announcement', icon: 'faBullhorn', color: '#14b8a6' });
     expect((await anonymous(server.base).call('GET', '/api/staff-notice-categories')).status).toBe(401);
@@ -105,7 +105,7 @@ describe('Notice kinds — a fixed list, not kept in Settings', () => {
     ] as const) {
       expect((await as.admin.call(method, url, body)).status, `${method} ${url}`).toBe(404);
     }
-    expect(await kindsOf(as.anna)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL']);
+    expect(await kindsOf(as.anna)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL', 'ANNUAL_BONUS']);
   });
 
   it('files every HR notice as an Announcement — a category sent by an older app is ignored, and nothing is stored for it (AC-NB-108, 109)', async () => {

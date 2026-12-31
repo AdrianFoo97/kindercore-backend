@@ -252,13 +252,14 @@ export async function eventHistory(eventId: string) {
 
 /**
  * An event as a Notices-board item (BR-EV-22): what staff were told, its status and their own seen state. `upcomingRank`:
- * its place among the pinned next events (BR-NB-97), when it's one of them.
+ * its place among the pinned next events (BR-NB-97), when it's one of them. `latest`: it's a Latest row, which only
+ * happens with Upcoming events switched off (BR-NB-139).
  */
-function boardItemOf(e: BoardRow, seen: boolean, today: string, upcomingRank?: number) {
+function boardItemOf(e: BoardRow, seen: boolean, today: string, upcomingRank?: number, latest = false) {
   const told = toldOf(e);
   return {
     type: 'EVENT' as const, id: e.id, title: e.title, at: e.lastToldAt ?? e.updatedAt, category: NOTICE_KINDS.EVENTS,
-    pinned: upcomingRank !== undefined, ...(upcomingRank !== undefined ? { upcomingRank } : {}), waiting: false as const,
+    pinned: upcomingRank !== undefined, ...(upcomingRank !== undefined ? { upcomingRank } : {}), latest, waiting: false as const,
     seen, status: e.status, phase: phaseOf({ ...e, ...told }, today), ...wireTold(told), changed: !!e.changedFrom,
     changedFrom: e.changedFrom ? wireTold(e.changedFrom) : null,
     reason: e.status === 'CANCELLED' ? e.reason : null,
@@ -283,7 +284,8 @@ const endedOnSql = sql<string>`CASE WHEN ${schoolEvents.status} = 'CANCELLED' TH
 /**
  * The events on a staff member's board (BR-EV-22): Confirmed and not ended, and Cancelled until its board day ends — each
  * with their own seen state. Bounded in SQL to what can still show. With `pinUpcoming` (the Upcoming events switch, ADR
- * 0075) the nearest 2 upcoming are pinned at the top (comingUp, the one copy); the rest sit in Latest by when staff were told.
+ * 0075) the nearest 2 upcoming are pinned at the top (comingUp, the one copy) and the rest show only in the Events view
+ * (BR-NB-138); switched off, none is pinned and every one is a Latest row, by when staff were told (BR-NB-139).
  */
 export async function boardEventsFor(me: StaffMember, now = new Date(), { pinUpcoming = true }: { pinUpcoming?: boolean } = {}) {
   const today = todayOf(now);
@@ -296,7 +298,7 @@ export async function boardEventsFor(me: StaffMember, now = new Date(), { pinUpc
     ? comingUp(shown.map(e => ({ ...e, audience: audienceOf(e) })), me, today).map((e, i) => [e.id, i] as const)
     : []);
   const seen = await seenBy(shown.map(e => e.id), me.id);
-  return shown.map(e => boardItemOf(e, seen.has(e.id), today, rankOf.get(e.id)));
+  return shown.map(e => boardItemOf(e, seen.has(e.id), today, rankOf.get(e.id), !pinUpcoming));
 }
 
 /** Past and cancelled events for Past notices (BR-EV-19, 21), the most recently ended first, with the day each ended. */

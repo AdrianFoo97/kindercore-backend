@@ -218,6 +218,22 @@ because an older server still running during a deploy reads it. **Fix direction:
 production, drop it in `server.ts` (and from the `CREATE TABLE`), then re-dump `schema.sql`. A reward's `category`
 (`PointsRewardItem`) is a different column and stays.
 
+### `StaffNoticeCategory` and `StaffNotice.categoryId` are unused and can be dropped
+Since ADR 0075 the board's kinds are fixed in code (`noticeKinds.logic.ts`), and nothing reads or writes the category list
+or a notice's `categoryId`. 0075 kept both one release, and it shipped in 1.269.0 (now on production), so they can go.
+What's still there:
+- `server.ts`: the table's `CREATE TABLE IF NOT EXISTS` (~line 1286), its `builtIn` enum step (~2248), the `StaffNotice`
+  `ADD COLUMN categoryId` and `ADD INDEX StaffNotice_categoryId_idx` steps (~1633–1634), and the NULL-able fix-up (~2316).
+- `db/schema.ts`: `staffNoticeCategories` and `StaffNotice.categoryId` with its index.
+- Six integration tests reset or import `staffNoticeCategories` (`hr.staffNotices`, `hr.staffNoticesSchoolNews`,
+  `hr.schoolVisitsBoard`, `operation.schoolEvents`, `schoolEventsHttp.ts`, `security.httpMatrix`).
+- `dbTableNotes.ts` marks the table "Unused — drop next release".
+
+**Fix direction:** in one release, remove them from `schema.ts`, the tests and the start-up `CREATE` / `ADD` steps, then
+drop the index, the column and the table with guarded steps that ignore only "already gone" (as 0087 does for
+`User.profileIcon`). Re-dump `schema.sql`, run `arch:gen`, and remove the `dbTableNotes.ts` line. A rollback re-creates
+them empty through the old release's start-up steps. The same overlap caveat as 0087 applies.
+
 ### A bell for "everyone who can act" checks each account's roles one at a time
 `notify` (`services/notifications.service.ts`) reads every activated account, then calls `rolesHeldBy` for each one in a
 loop (`may`). `rolesHeldBy` is 2–4 queries plus 3 per role held, so a school of 40 accounts with two roles each is about 400

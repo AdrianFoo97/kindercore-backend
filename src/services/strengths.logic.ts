@@ -83,12 +83,16 @@ export function momentOpens(m: { nominated: boolean }): boolean {
 }
 
 /**
- * Whether this reader gets the nominator's words in a moment's sheet (BR-PTS-356; ADR 0080). Those viewing (above them in
- * the line, whole-school HR, admins) already read every note on Staff points (BR-PTS-91). The person: their own
+ * Whether this reader gets the nominator's words in a moment's sheet. The person (BR-PTS-356; ADR 0080): their own
  * self-nomination always (the words are theirs); a colleague's only when it was sent after the form said they'd read it.
+ * Anyone else (BR-PTS-371; ADR 0089): only the nominator (their own words) and whole-school HR or an admin. A line manager
+ * without whole-school HR still sees the moment and "Nominated by", never the words.
  */
-export function mayReadMomentNote(f: { isOwner: boolean; selfRequested: boolean; receiverSeesNote: boolean }): boolean {
-  return !f.isOwner || f.selfRequested || f.receiverSeesNote;
+export function mayReadMomentNote(f: {
+  isOwner: boolean; selfRequested: boolean; receiverSeesNote: boolean; isNominator: boolean; isWholeSchoolHr: boolean;
+}): boolean {
+  if (f.isOwner) return f.selfRequested || f.receiverSeesNote;
+  return f.isNominator || f.isWholeSchoolHr;
 }
 
 /** Rows are one person's, so this stands for them as the recogniser of their own nominations — never an id. */

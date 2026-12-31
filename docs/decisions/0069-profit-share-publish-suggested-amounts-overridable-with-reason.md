@@ -1,6 +1,8 @@
 # 0069. Publishing a profit-sharing month: Finance picks hit or missed and may change the suggested amounts, with a reason; the suggestion is kept beside what was published
 
-- **Status:** Accepted (the user, 2026-12-29: "there should show a suggested amount, but user can enter their own amount,
+- **Status:** **Superseded in part by 0090** (2026-12-31): the annual bonus is published on its own (its own table,
+  function, bell and board line), so this publish keeps only the target and team pool. The suggestion, override and
+  reason rules here now apply to each kind on its own. Accepted (the user, 2026-12-29: "there should show a suggested amount, but user can enter their own amount,
   and select target hit or miss to put into the pool". On the follow-up questions: pool and bonus both editable; a miss
   means RM 0 for both, locked; a reason is required whenever anything differs from the suggestion. Design by the
   architect, being built). Amends 0007: the published amounts are no longer always the server's figure, but staff still

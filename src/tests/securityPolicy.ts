@@ -36,8 +36,6 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/school-news': 'School news on everyone\'s Home — only the celebratory text (a new child\'s class and start date) and the New students category\'s id, name, colour and icon (as every staff member sees on the board), never the child\'s name or record.',
   'GET /api/auth/me/photo': 'Your own profile photo — always the caller\'s, no user id in the address.',
   'PUT /api/auth/me/photo': 'Sets your own profile photo — always the caller\'s.',
-  'GET /api/auth/me/icon': 'Your own favourite Home icon (ADR 0078) — always the caller\'s, no user id in the address; a key from a fixed set, nothing sensitive.',
-  'PUT /api/auth/me/icon': 'Sets your own favourite Home icon — always the caller\'s; only a key from the fixed set is accepted.',
   'PUT /api/auth/me/display-name': 'Sets your own display name — always the caller\'s.',
   'DELETE /api/auth/me/photo': 'Removes your own profile photo — always the caller\'s.',
   'POST /api/notifications/read-all': 'Marks only the caller\'s own notifications read.',

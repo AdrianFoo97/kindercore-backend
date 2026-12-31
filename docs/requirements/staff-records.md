@@ -7,10 +7,11 @@
   built v1.232.0. **Not built:** the change log, so BR-STAFF-3, 18
   and 47 (with FB-8). No open questions. **§17 (one Edit page, Personal and Operations together): agreed 2026-12-24;
   released in the 1.268.0 batch** (on the production branch, checked in git 2026-12-30; its rules not audited one by one); the
-  Shadowing field on it: built on dev 2026-12-30, not released. **§19 (My icon on the Home identity card, set by the person on My Profile): agreed 2026-12-30; built on dev 2026-12-30, not released
-  (FB-156).**
-- **Owner (business):** HR (§19, My icon: the staff member themselves)
-- **Last updated:** 2026-12-30
+  Shadowing field on it: built on dev 2026-12-30, not released. **§19 (My icon on the Home identity card): Retired
+  2026-12-31 by the user's decision** (FB-156). It had been released in 1.269.0 and is on the test site (1.270.1) and on
+  production (1.270.0), checked in git 2026-12-31. Taking it out (BR-STAFF-71 to 73) is **built in 1.270.2** (on dev, not yet committed or released).
+- **Owner (business):** HR
+- **Last updated:** 2026-12-31
 
 > **Non-negotiables**
 > - Contract fields (employment type, working days and hours) are changed only by HR with the person in scope, or an admin.
@@ -18,7 +19,8 @@
 >   (`org-structure.md` BR-ORG-11). A saved line is **never changed by itself**; a broken one is flagged and HR picks again.
 > - A person's **team** is everyone below them in the reporting line (`decisions/0003`). Choosing someone's manager decides
 >   who can see their staff records, appraisals, points, training and timetable.
-> - **My icon** (§19) is the person's own: only they set it, and only their own Home card shows it.
+> - **My icon is retired** (§19, 2026-12-31): My Profile offers no icon to pick, and no personal or decorative icon shows
+>   on Home.
 
 ## 1. Business context and goal
 A staff record holds the person's contract terms: position and level, full- or part-time, working days and hours, and how
@@ -498,7 +500,29 @@ add form's line "Your managers can see your tasks." doesn't mention admins (a qu
 |---|---|---|---|---|
 | V1 | **Should the personal-task form also say admins may see tasks?** (BA, 2026-12-28.) It says "Your managers can see your tasks." or "Only you can see your tasks." (`personal-tasks.md` BR-PTASK-22); an admin can now see them too, through View Staff App. | a) Leave the line as it is; the staff privacy notice covers admins. b) Change it, e.g. "Your managers can see your tasks. Admins can too, when helping you." | **a**: the window is a support tool, every view is logged, and a longer line on every form adds noise; but "Only you can see your tasks." is then not quite true, so the privacy notice must say it | Open |
 
-## 19. My icon on the Home identity card (agreed 2026-12-30; built on dev 2026-12-30, not released; FB-156)
+## 19. My icon on the Home identity card (Retired 2026-12-31; had been released in 1.269.0; FB-156)
+**Retired 2026-12-31 by the user's decision**, passed on by the main session: "nevermind, remove the select favourite
+icon function, and no need this icon". The decision came during the Home card redesign. The card keeps its coloured
+fade, and the user wants no icon on it, and no icon as a background on any other Home card. **BR-STAFF-63 to 70 and
+AC-STAFF-50 to 55 no longer apply.** Their ids are kept and never reused. What the screens show now: §19.1.
+
+### 19.1 Now (from 2026-12-31; built in 1.270.2, not yet committed or released)
+
+| ID | Rule | Source |
+|---|---|---|
+| BR-STAFF-71 | **My Profile has no icon row.** It has no "Icon for your Home card" row, no icon picker and no words about an icon. This holds for every staff member, on a phone or a computer, and in View Staff App. | User 2026-12-31 ("remove the select favourite icon function") |
+| BR-STAFF-72 | **Home shows no personal or decorative icon.** The identity card has no icon at all. That means no icon the person picked, no seedling, no repeated icon pattern and no icon in a circle at the top right. No other Home card has an icon as a background decoration either. This holds for everyone (the High Performer's gold card too), whoever opens the Home page, and in View Staff App. Icons that say what a tile or card is (e.g. the Around school tiles) stay. The card's colours and fade are the designer's. | User 2026-12-31 ("no need this icon"; "no need the icon", about decorating cards such as Around school) |
+| BR-STAFF-73 | **Picks already made are not used.** Staff may have picked an icon while the feature was released (from 1.269.0 until it is removed). No screen shows or uses those picks, and nobody can make a new one. The business has no further use for them, so they don't need to be kept for a possible return. Whether, when and how the stored picks and the server's icon routes go is the architect's call (ADR 0087, which supersedes ADR 0078). | User 2026-12-31 (the feature goes); no need to keep: BA, following the PDPA 2010 Retention Principle ⚠ (personal data is kept no longer than its purpose needs; to confirm with JPDP guidance) |
+
+| ID | Given / When / Then | Rules |
+|---|---|---|
+| AC-STAFF-56 | Given any staff member, when they open My Profile on a phone or a computer, then there is no "Icon for your Home card" row and no icon picker. Given an admin opens that person's View Staff App, then its My Profile has none either. | 71 |
+| AC-STAFF-57 | Given a staff member who picked the paper plane before the removal, and a High Performer who never picked one, when each opens Home, then the identity card shows no icon at all: no paper plane, no seedling, no icon pattern and no circle at the top right. No Home card has an icon as a background. Given an admin opens either through View Staff App, or someone else opens their Home page, then it looks the same. The Around school tiles still show their own icons. | 72, 73 |
+
+**Data and privacy (now):** nothing new is recorded. Any stored icon key is a harmless preference that is no longer
+shown or used (BR-STAFF-73).
+
+### 19.2 As it was (retired 2026-12-31; kept for history)
 The user, 2026-12-30, of the faded seedling at the top right of the staff Home identity card: "can allow user to select
 the icon they love in the my profile? then show it here". Answers the same day, to the main session: it replaces **the
 faded icon top-right**; **a friendly set of about 40**; **no colour choice** ("No, keep violet"). It is a small personal
@@ -507,28 +531,28 @@ sets it.
 
 | ID | Rule | Source |
 |---|---|---|
-| BR-STAFF-63 | **My icon.** Each staff member may pick **one icon** as their "My icon", on **My Profile**. Until they pick one, it is the **seedling** (what the card shows today). They may change it at any time, as often as they like. Picking the seedling again goes back to the start. | User 2026-12-30 ("select the icon they love in the my profile"); seedling: as built today |
-| BR-STAFF-64 | **The set is fixed:** about **40 friendly Font Awesome solid icons**, the seedling included, each with a word label (what the picture is) for a screen reader and the picker. There are no uploads, no emoji and no typed icon names. The server stores only a key from the set and refuses any other. Which icons: the designer's. **None suggests an award or a rank**: no star, trophy, crown, medal, award or shield. On this card the star stands for level stars, the trophy for High performer and the shield for the rank badge, so such an icon would look earned. | User 2026-12-30 (Q: "A friendly set of about 40"); the set: the designer's; no award icons: BA default, not asked |
-| BR-STAFF-65 | **Where it shows:** **only on their own Home identity card**, at the top right, **in place of the faded seedling**, with the same size, angle and faintness. **No colour choice:** it takes the colour the seedling has today, **violet**, or **faint gold on a High Performer's gold card**, as the seedling does now. It is decoration only: a screen reader skips it on Home, as it does today. | User 2026-12-30 (Q: "The faded icon top-right"; "No, keep violet"); gold on the gold card: as built today (the BA's reading of "keep") |
-| BR-STAFF-66 | **Nobody else sees it.** It is not on the Leaderboard, colleagues' screens, the staff record, HR or admin pages, reports or notifications. If someone else opens that person's Home page (not through View Staff App), the card shows the seedling, as it shows their initial and not their photo. | BA default, not asked; follows the card's photo rule (as built) |
-| BR-STAFF-67 | **Only they set it.** Only the person changes their own icon, on My Profile. HR and admins can't set, change or reset it, and the server refuses a change from anyone but the person. Whether a pick saves at once or with a Save: the designer's. | User 2026-12-30 ("in the my profile"); only the person: BA default, not asked |
-| BR-STAFF-68 | **View Staff App** (§18): the window shows the person's own icon on their Home (what they see, BR-STAFF-56) and their pick on My Profile. Changing it there is refused with "View only — nothing can be changed here." (BR-STAFF-57). | Follows BR-STAFF-56, 57 |
-| BR-STAFF-69 | **An icon later taken out of the set** shows as the **seedling**, on Home and as their pick on My Profile. Nothing changes the stored pick by itself: if the icon comes back into the set, it shows again. The person may pick another at any time. | BA default (as `points-rewards.md` BR-PTS-278); no silent changes: house rule |
-| BR-STAFF-70 | **One pick, every device.** The pick is kept with the person's account, so it is the same on every phone or computer they sign in on, and it goes when their account goes. Staff with no app account have the seedling. | BA default, not asked |
+| ~~BR-STAFF-63~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **My icon.** Each staff member may pick **one icon** as their "My icon", on **My Profile**. Until they pick one, it is the **seedling** (what the card shows today). They may change it at any time, as often as they like. Picking the seedling again goes back to the start. | User 2026-12-30 ("select the icon they love in the my profile"); seedling: as built today |
+| ~~BR-STAFF-64~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **The set is fixed:** about **40 friendly Font Awesome solid icons**, the seedling included, each with a word label (what the picture is) for a screen reader and the picker. There are no uploads, no emoji and no typed icon names. The server stores only a key from the set and refuses any other. Which icons: the designer's. **None suggests an award or a rank**: no star, trophy, crown, medal, award or shield. On this card the star stands for level stars, the trophy for High performer and the shield for the rank badge, so such an icon would look earned. | User 2026-12-30 (Q: "A friendly set of about 40"); the set: the designer's; no award icons: BA default, not asked |
+| ~~BR-STAFF-65~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **Where it shows:** **only on their own Home identity card**, at the top right, **in place of the faded seedling**, with the same size, angle and faintness. **No colour choice:** it takes the colour the seedling has today, **violet**, or **faint gold on a High Performer's gold card**, as the seedling does now. It is decoration only: a screen reader skips it on Home, as it does today. | User 2026-12-30 (Q: "The faded icon top-right"; "No, keep violet"); gold on the gold card: as built today (the BA's reading of "keep") |
+| ~~BR-STAFF-66~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **Nobody else sees it.** It is not on the Leaderboard, colleagues' screens, the staff record, HR or admin pages, reports or notifications. If someone else opens that person's Home page (not through View Staff App), the card shows the seedling, as it shows their initial and not their photo. | BA default, not asked; follows the card's photo rule (as built) |
+| ~~BR-STAFF-67~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **Only they set it.** Only the person changes their own icon, on My Profile. HR and admins can't set, change or reset it, and the server refuses a change from anyone but the person. Whether a pick saves at once or with a Save: the designer's. | User 2026-12-30 ("in the my profile"); only the person: BA default, not asked |
+| ~~BR-STAFF-68~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **View Staff App** (§18): the window shows the person's own icon on their Home (what they see, BR-STAFF-56) and their pick on My Profile. Changing it there is refused with "View only — nothing can be changed here." (BR-STAFF-57). | Follows BR-STAFF-56, 57 |
+| ~~BR-STAFF-69~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **An icon later taken out of the set** shows as the **seedling**, on Home and as their pick on My Profile. Nothing changes the stored pick by itself: if the icon comes back into the set, it shows again. The person may pick another at any time. | BA default (as `points-rewards.md` BR-PTS-278); no silent changes: house rule |
+| ~~BR-STAFF-70~~ | *Retired 2026-12-31 (the user’s decision, §19): no longer applies; kept for history.* Was: **One pick, every device.** The pick is kept with the person's account, so it is the same on every phone or computer they sign in on, and it goes when their account goes. Staff with no app account have the seedling. | BA default, not asked |
 
 | ID | Given / When / Then | Rules |
 |---|---|---|
-| AC-STAFF-50 | Given a staff member who has never picked an icon, then their Home card shows the faded seedling top-right. When they pick the paper plane (any icon of the set; the paper plane is an example) on My Profile, then their Home card shows the paper plane in its place, the same size and violet, and it is still there after signing in on another phone. When they pick the seedling again, then the card shows the seedling. | 63, 65, 70 |
-| AC-STAFF-51 | Given My Profile's icon picker, then it offers only the fixed set, each icon with its word label, the seedling included, with no colour choice and no star, trophy, crown, medal, award or shield. Given the server is sent a key not in the set, then it refuses it and the pick doesn't change. | 64, 65 |
-| AC-STAFF-52 | Given a High Performer who picked the paper plane, then their gold card shows the paper plane in faint gold, where the seedling was. | 65 |
-| AC-STAFF-53 | Given A picked the paper plane, when a colleague views the Leaderboard, or HR opens A's staff record, then no icon of A's shows there. When someone else opens A's Home page outside View Staff App, then the card shows the seedling. Given HR or an admin sends a change to A's icon, then the server refuses it. | 66, 67 |
-| AC-STAFF-54 | Given an admin opens A's View Staff App, then A's Home shows the paper plane and My Profile shows it picked. When the admin picks another icon, then it is refused with "View only — nothing can be changed here." and A's pick doesn't change. | 68 |
-| AC-STAFF-55 | Given A picked an icon that is later taken out of the set, then A's Home card and My Profile show the seedling, and A can pick another. Given that icon is put back, then A's Home shows it again. | 69 |
+| ~~AC-STAFF-50~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given a staff member who has never picked an icon, then their Home card shows the faded seedling top-right. When they pick the paper plane (any icon of the set; the paper plane is an example) on My Profile, then their Home card shows the paper plane in its place, the same size and violet, and it is still there after signing in on another phone. When they pick the seedling again, then the card shows the seedling. | 63, 65, 70 |
+| ~~AC-STAFF-51~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given My Profile's icon picker, then it offers only the fixed set, each icon with its word label, the seedling included, with no colour choice and no star, trophy, crown, medal, award or shield. Given the server is sent a key not in the set, then it refuses it and the pick doesn't change. | 64, 65 |
+| ~~AC-STAFF-52~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given a High Performer who picked the paper plane, then their gold card shows the paper plane in faint gold, where the seedling was. | 65 |
+| ~~AC-STAFF-53~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given A picked the paper plane, when a colleague views the Leaderboard, or HR opens A's staff record, then no icon of A's shows there. When someone else opens A's Home page outside View Staff App, then the card shows the seedling. Given HR or an admin sends a change to A's icon, then the server refuses it. | 66, 67 |
+| ~~AC-STAFF-54~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given an admin opens A's View Staff App, then A's Home shows the paper plane and My Profile shows it picked. When the admin picks another icon, then it is refused with "View only — nothing can be changed here." and A's pick doesn't change. | 68 |
+| ~~AC-STAFF-55~~ | *Retired 2026-12-31 with BR-STAFF-63 to 70.* Was: Given A picked an icon that is later taken out of the set, then A's Home card and My Profile show the seedling, and A can pick another. Given that icon is put back, then A's Home shows it again. | 69 |
 
-**Data and privacy:** one icon key per person, or none. It is a harmless preference that only the person sees. It is not
-shown to others, not exported and not part of the HR record. Nothing is logged when it changes.
+**Data and privacy (as it was):** one icon key per person, or none. It is a harmless preference that only the person
+sees. It is not shown to others, not exported and not part of the HR record. Nothing is logged when it changes.
 
-**Edge cases:**
+**Edge cases (as they were; retired with the rules):**
 
 | Case | Outcome |
 |---|---|
@@ -565,3 +589,6 @@ shown to others, not exported and not part of the HR record. Nothing is logged w
 | 2026-12-30 | **§19 My icon and the §17 Shadowing cross-reference: built on dev 2026-12-30, not released** (next push to test, 1.269.x): status, heading and cross-reference updated. No rule changed. |
 | 2026-12-30 | **§17 status corrected from git:** the one Edit page (Personal and Operations together) shipped in the 1.268.0 batch (frontend 7becad3, backend 6ade7fb), which is on the test and production branches (checked 2026-12-30). Status and heading updated; the Shadowing field on it is built on dev, not released. Its rules weren't audited one by one. BACKLOG FB-143 moved to Recently released. |
 | 2026-12-30 | §18 privacy note: the personal-task form no longer warns about children's details (the user, `personal-tasks.md` BR-PTASK-22), so the note no longer says "as BR-PTASK-22 warns". No rule changed; V1 unchanged. |
+| 2026-12-31 | **§19 My icon retired by the user's decision** ("nevermind, remove the select favourite icon function, and no need this icon"; also "no need the icon" as a background on cards such as Around school). BR-STAFF-63 to 70 and AC-STAFF-50 to 55 retired, ids kept. New §19.1: BR-STAFF-71 (no icon row on My Profile), 72 (no personal or decorative icon on Home), 73 (stored picks unused; whether they and the icon routes go is the architect's, ADR 0078); AC-STAFF-56, 57. **Status corrected from git:** §19 had been released in 1.269.0 and is on the test site (1.270.1) and production (1.270.0), not "built on dev, not released". Non-negotiables box, owner line, README and GLOSSARY updated; BACKLOG FB-156 moved to Recently released, marked retired. |
+| 2026-12-31 | **§19.1 built in 1.270.2** (on dev, not yet committed or released): taking the icon out (BR-STAFF-71 to 73). Status line and the §19.1 heading updated. |
+| 2026-12-31 | BR-STAFF-73 now names ADR 0087 (the favourite icon removed; supersedes ADR 0078). No rule changed. |

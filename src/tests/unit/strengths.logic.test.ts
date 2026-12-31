@@ -163,20 +163,33 @@ describe('A moment opens (ADR 0080; BR-PTS-354 to 360)', () => {
     expect(momentOpens({ nominated: false })).toBe(false);
   });
 
+  /** Who is reading, as the sheet's reply knows them: the person, a whole-school HR desk or an admin, the nominator. */
+  const reader = (over: Partial<{ isOwner: boolean; isWholeSchoolHr: boolean; isNominator: boolean }> = {}) =>
+    ({ isOwner: false, isWholeSchoolHr: false, isNominator: false, ...over });
+
   it('shows the person a colleague’s words only when the nomination was sent after the form said so (Q51 a)', () => {
-    expect(mayReadMomentNote({ isOwner: true, selfRequested: false, receiverSeesNote: true })).toBe(true);
-    expect(mayReadMomentNote({ isOwner: true, selfRequested: false, receiverSeesNote: false })).toBe(false);
+    expect(mayReadMomentNote({ ...reader({ isOwner: true }), selfRequested: false, receiverSeesNote: true })).toBe(true);
+    expect(mayReadMomentNote({ ...reader({ isOwner: true }), selfRequested: false, receiverSeesNote: false })).toBe(false);
   });
 
   it('always shows the person their own self-nomination’s words, old ones too (BR-PTS-359)', () => {
-    expect(mayReadMomentNote({ isOwner: true, selfRequested: true, receiverSeesNote: false })).toBe(true);
+    expect(mayReadMomentNote({ ...reader({ isOwner: true }), selfRequested: true, receiverSeesNote: false })).toBe(true);
   });
 
-  it('always shows the words to those viewing someone else’s moments, who already read them on Staff points (BR-PTS-91)', () => {
+  it('always shows the words to whole-school HR and admins viewing someone’s moments, whatever the nomination (BR-PTS-371; AC-PTS-423, 424)', () => {
     for (const selfRequested of [false, true]) {
       for (const receiverSeesNote of [false, true]) {
-        expect(mayReadMomentNote({ isOwner: false, selfRequested, receiverSeesNote })).toBe(true);
+        expect(mayReadMomentNote({ ...reader({ isWholeSchoolHr: true }), selfRequested, receiverSeesNote })).toBe(true);
       }
     }
+  });
+
+  it('never shows the words to a manager in the line who isn’t whole-school HR or an admin — even on a self-nomination — unless they wrote them (BR-PTS-371; AC-PTS-423 to 425)', () => {
+    for (const selfRequested of [false, true]) {
+      for (const receiverSeesNote of [false, true]) {
+        expect(mayReadMomentNote({ ...reader(), selfRequested, receiverSeesNote }), `self ${selfRequested}, told ${receiverSeesNote}`).toBe(false);
+      }
+    }
+    expect(mayReadMomentNote({ ...reader({ isNominator: true }), selfRequested: false, receiverSeesNote: false })).toBe(true);
   });
 });

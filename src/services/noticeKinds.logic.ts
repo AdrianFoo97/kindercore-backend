@@ -4,7 +4,7 @@
 
 import { ENROLMENT_NEWS_SETTING } from './schoolNews.logic.js';
 
-export type NoticeKindId = 'ANNOUNCEMENT' | 'NEW_STUDENTS' | 'EVENTS' | 'SCHOOL_VISITS' | 'TEAM_POOL';
+export type NoticeKindId = 'ANNOUNCEMENT' | 'NEW_STUDENTS' | 'EVENTS' | 'SCHOOL_VISITS' | 'TEAM_POOL' | 'ANNUAL_BONUS';
 
 /** What every board item carries of its kind. */
 export interface CategoryTag { id: NoticeKindId; name: string; icon: string; color: string }
@@ -15,10 +15,12 @@ export const NOTICE_KINDS: Record<NoticeKindId, CategoryTag> = {
   SCHOOL_VISITS: { id: 'SCHOOL_VISITS', name: 'School visits', icon: 'faDoorOpen', color: '#3b82f6' },
   NEW_STUDENTS: { id: 'NEW_STUDENTS', name: 'New students', icon: 'faChildren', color: '#84cc16' },
   TEAM_POOL: { id: 'TEAM_POOL', name: 'Team pool', icon: 'faSackDollar', color: '#f59e0b' },
+  // Published on its own since ADR 0090 (BR-NB-151 to 155).
+  ANNUAL_BONUS: { id: 'ANNUAL_BONUS', name: 'Annual bonus', icon: 'faAward', color: '#10b981' },
 };
 
-/** The filter's order (UI-CONVENTIONS "Notice kinds"). */
-const KIND_ORDER: NoticeKindId[] = ['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL'];
+/** The kinds' order in the list the board reads (UI-CONVENTIONS "Notice kinds"). */
+const KIND_ORDER: NoticeKindId[] = ['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL', 'ANNUAL_BONUS'];
 
 /** The system kinds, each with its on/off switch in Settings → Staff notices. */
 export type SwitchedKind = Exclude<NoticeKindId, 'ANNOUNCEMENT'>;
@@ -27,6 +29,7 @@ export type SwitchedKind = Exclude<NoticeKindId, 'ANNOUNCEMENT'>;
 export const BOARD_SWITCH_KEYS: Record<SwitchedKind, string> = {
   NEW_STUDENTS: ENROLMENT_NEWS_SETTING,
   TEAM_POOL: 'notice_board_profit_sharing',
+  ANNUAL_BONUS: 'notice_board_annual_bonus',
   SCHOOL_VISITS: 'notice_board_visits',
   EVENTS: 'notice_board_events',
 };

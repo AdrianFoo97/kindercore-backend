@@ -92,22 +92,25 @@ export function noticeTextProblem(n: { title: string; body: string }, forPosting
  * `pinned` is HR's pin on a notice, and the server's on new enrolment news and the next 2 events (ADR 0075).
  */
 export interface BoardItem {
-  type: 'NOTICE' | 'SCHOOL_NEWS' | 'EVENT' | 'TEAM_POOL';
+  type: 'NOTICE' | 'SCHOOL_NEWS' | 'EVENT' | 'TEAM_POOL' | 'ANNUAL_BONUS';
   at: Date;
   pinned: boolean;
   /** Asks this person to confirm and they haven't yet. */
   waiting: boolean;
   /** A pinned upcoming event's place: 0 is the soonest. */
   upcomingRank?: number;
+  /** An event that's a Latest row — only with Upcoming events switched off (BR-NB-139). */
+  latest?: boolean;
   /** A notice's own end (BR-NB-19): past it, it leaves Latest even inside the age limit. */
   showUntil?: string | null;
 }
 
 /**
  * Is this item still on the board (ADR 0075; BR-NB-134, 137)? Waiting for my confirmation or pinned: yes, whatever its
- * age or Show until; otherwise only inside the Latest age limit and, for a notice, its Show until. Events are all sent —
- * the unfiltered board shows only the pinned 2, the Events filter every upcoming one. Past notices takes what this
- * leaves out, so an item is on exactly one of the two.
+ * age or Show until; otherwise only inside the Latest age limit and, for a notice, its Show until. Events are all sent,
+ * whatever their age, until they end (BR-NB-141): the whole board shows the pinned 2 (or, with Upcoming events off, every
+ * one in Latest), the Events view every upcoming one. Past notices takes what this leaves out, so an item is on exactly
+ * one of the two.
  */
 export const stillOnBoard = (i: BoardItem, now: Date, days: number): boolean =>
   i.type === 'EVENT' || i.pinned || i.waiting || (isCurrent(i.showUntil ?? null, now) && inLatest(i.at, now, days));
@@ -171,11 +174,12 @@ export function boardOrder<T extends BoardItem>(items: T[]): T[] {
 }
 
 /**
- * How many board items this person hasn't seen (the tab badge, BR-NB-12 / 39) — only what the unfiltered board shows:
- * an unpinned event is under the Events filter only, so it never counts (ADR 0075), as news past its pin never does.
+ * How many board items this person hasn't seen (the tab badge, BR-NB-12 / 39) — only what the whole board shows: an
+ * event neither pinned nor in Latest shows only in the Events view, so it doesn't count (ADR 0075; BR-NB-140), as news
+ * past its pin never does. With Upcoming events off every event is in Latest, so each counts until opened.
  */
-export const unreadCount = (items: (Pick<BoardItem, 'type' | 'pinned'> & { seen: boolean })[]) =>
-  items.filter(i => !i.seen && !(i.type === 'EVENT' && !i.pinned)).length;
+export const unreadCount = (items: (Pick<BoardItem, 'type' | 'pinned' | 'latest'> & { seen: boolean })[]) =>
+  items.filter(i => !i.seen && !(i.type === 'EVENT' && !i.pinned && !i.latest)).length;
 
 /** Remind at most once per Malaysian day per notice (BR-NB-18). */
 export const canRemind = (lastRemindedAt: Date | null, now: Date) => !lastRemindedAt || malaysiaDate(lastRemindedAt) < malaysiaDate(now);

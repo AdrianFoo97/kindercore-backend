@@ -182,6 +182,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     // Publishing (or taking back) a month's profit sharing — the Finance Manager's.
     ['POST', '/api/profit-sharing/publications/2025/0/publish'],
     ['POST', '/api/profit-sharing/publications/2025/0/unpublish', { reason: 'x' }],
+    // …and the annual bonus, on its own (ADR 0090).
+    ['POST', '/api/annual-bonus/publications/2025/0/publish', { hit: false, amount: 0, seen: { hit: false, amount: 0 } }],
+    ['POST', '/api/annual-bonus/publications/2025/0/unpublish', { reason: 'x' }],
     // Hiding school news — whoever runs enrolment (Students).
     ['POST', '/api/school-news/any/hide'],
     // Staff notices — posting, managing, reminding and seeing who read one need "Post staff notices"; so does its setting.
@@ -203,6 +206,7 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['PATCH', '/api/settings/school_news_show_days', { value: 5 }],
     ['PATCH', '/api/settings/school_news_enrolments', { value: false }],
     ['PATCH', '/api/settings/notice_board_profit_sharing', { value: false }],
+    ['PATCH', '/api/settings/notice_board_annual_bonus', { value: false }],
     ['PATCH', '/api/settings/notice_board_visits', { value: false }],
     ['PATCH', '/api/settings/notice_board_events', { value: false }],
     // School events — listing, checking, the staff picker, adding, changing, confirming, cancelling, deleting and the

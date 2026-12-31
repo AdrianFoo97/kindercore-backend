@@ -8,7 +8,7 @@ import { fileStem, sendPrivateFile } from '../services/privateUploads.service.js
 
 // My strengths (FB-116; BR-PTS-183 to 199). Who may read is the route's strengthsReader(). The replies carry no points, no
 // granter or approver and no account ids (BR-PTS-193); the nominator's words come only with a moment's sheet, to those
-// mayReadMomentNote allows (ADR 0080). Not an appraisal, so not logged as sensitive (BR-PTS-199).
+// mayReadMomentNote allows (ADR 0080, 0089). Not an appraisal, so not logged as sensitive (BR-PTS-199).
 
 export async function getStrengths(req: Request, res: Response): Promise<void> {
   const { teacherId } = req.params;
@@ -28,7 +28,7 @@ export async function getMoments(req: Request, res: Response): Promise<void> {
  */
 export async function getMoment(req: Request, res: Response): Promise<void> {
   const { teacherId, momentId } = req.params;
-  const moment = await momentFor(teacherId, momentId, { isOwner: isOwnTeacher(req), canRemoveFiles: await isWholeSchoolHr(req) });
+  const moment = await momentFor(teacherId, momentId, { userId: req.user!.id, isOwner: isOwnTeacher(req), isWholeSchoolHr: await isWholeSchoolHr(req) });
   if (!moment) { res.status(404).json({ message: 'Moment not found' }); return; }
   res.json(moment);
 }

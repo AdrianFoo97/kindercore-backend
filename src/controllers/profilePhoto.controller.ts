@@ -4,9 +4,8 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { users } from '../db/schema.js';
 import { profilePhoto, removeProfilePhoto, setProfilePhoto } from '../services/profilePhoto.service.js';
-import { PROFILE_ICON_PROBLEM, isProfileIcon, profileIconOf } from '../services/profileIcon.logic.js';
 
-// My Profile → photo, display name and favourite icon. Always the caller's own — there's no user id in these addresses.
+// My Profile → photo and display name. Always the caller's own — there's no user id in these addresses.
 
 export async function getMyPhoto(req: Request, res: Response): Promise<void> {
   const photo = await profilePhoto(req.user!.id);
@@ -27,22 +26,6 @@ export async function putMyPhoto(req: Request, res: Response): Promise<void> {
 export async function deleteMyPhoto(req: Request, res: Response): Promise<void> {
   await removeProfilePhoto(req.user!.id);
   res.json({ ok: true });
-}
-
-/** Your favourite icon for your Home card (ADR 0078): never chosen, or no account row — the seedling. */
-export async function getMyIcon(req: Request, res: Response): Promise<void> {
-  const [me] = await db.select({ profileIcon: users.profileIcon }).from(users).where(eq(users.id, req.user!.id));
-  res.json({ icon: profileIconOf(me?.profileIcon) });
-}
-
-const iconSchema = z.object({ icon: z.string() });
-
-/** Choose your icon — one from the set, or 400 and nothing changes. Back to the seedling = choose the seedling. */
-export async function putMyIcon(req: Request, res: Response): Promise<void> {
-  const parsed = iconSchema.safeParse(req.body);
-  if (!parsed.success || !isProfileIcon(parsed.data.icon)) { res.status(400).json({ message: PROFILE_ICON_PROBLEM }); return; }
-  await db.update(users).set({ profileIcon: parsed.data.icon }).where(eq(users.id, req.user!.id));
-  res.json({ icon: parsed.data.icon });
 }
 
 /** Longest display name — fits the account button and Home without cutting off. */

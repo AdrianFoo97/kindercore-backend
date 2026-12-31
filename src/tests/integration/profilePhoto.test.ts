@@ -68,4 +68,14 @@ describe('My Profile — your own photo', () => {
     expect((await put(tina, Buffer.from('%PDF-1.4'), 'application/pdf')).status).toBe(400);
     expect((await fetch(`${server.base}/api/auth/me/photo`)).status).toBe(401);
   });
+
+  // The Home card icon was retired (staff-records.md §19, BR-STAFF-73): no one can read a pick or make a new one.
+  it('has no favourite icon any more — reading it or choosing one finds nothing, even signed in', async () => {
+    const read = await tina.call('GET', '/api/auth/me/icon');
+    expect(read.status).toBe(404);
+    expect(read.body).not.toHaveProperty('icon');
+    const choose = await tina.call('PUT', '/api/auth/me/icon', { icon: 'rocket' });
+    expect(choose.status).toBe(404);
+    expect(choose.body).not.toHaveProperty('icon');
+  });
 });

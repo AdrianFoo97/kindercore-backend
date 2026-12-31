@@ -51,8 +51,6 @@ export const users = mysqlTable('User', {
   // What the app calls them (My Profile) — null = their full name. Records (requested by,
   // signed off by…) always keep the full name.
   displayName: varchar('displayName', { length: 60 }),
-  // Their favourite icon on their Home card (My Profile; ADR 0078): a key from profileIcon.logic's set — null = never chosen.
-  profileIcon: varchar('profileIcon', { length: 40 }),
   // Activity for Settings → Team Members: last successful sign-in, and the
   // last signed-in request (stamped by authMiddleware, at most once a minute).
   lastLoginAt: datetime('lastLoginAt', { mode: 'date', fsp: 3 }),
@@ -947,6 +945,30 @@ export const profitSharePublications = mysqlTable('ProfitSharePublication', {
   byName: varchar('byName', { length: 191 }).notNull(),
   createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
 }, t => ({ byMonth: index('ProfitSharePublication_year_month_idx').on(t.year, t.month) }));
+
+// The annual bonus, published month by month on its own (ADR 0090): one row per publish or take-back, shaped like
+// ProfitSharePublication; the latest row for a month is its state. New team-pool rows no longer carry the bonus.
+export const annualBonusPublications = mysqlTable('AnnualBonusPublication', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  year: int('year').notNull(),
+  /** 0 = January. */
+  month: int('month').notNull(),
+  action: mysqlEnum('action', ['PUBLISHED', 'UNPUBLISHED']).notNull(),
+  /** The month's annual-bonus contribution as published (RM): the suggestion, or what Finance chose instead; null on an unpublish. */
+  amount: decimal('amount', { precision: 12, scale: 2 }),
+  /** Whether the month met the expense target, as published for the bonus (its amount is RM 0 when it didn't). */
+  hit: boolean('hit'),
+  /** The suggestion shown when it was published; null on an unpublish (and on a carried-over row that had none). */
+  suggestedHit: boolean('suggestedHit'),
+  suggestedAmount: decimal('suggestedAmount', { precision: 12, scale: 2 }),
+  /** On an unpublish, why it was taken back (required). On a publish, why Finance changed the suggestion. */
+  reason: varchar('reason', { length: 500 }),
+  byUserId: varchar('byUserId', { length: 36 }).notNull(),
+  byName: varchar('byName', { length: 191 }).notNull(),
+  /** The joint ProfitSharePublication row it was carried over from at the split; null on every new row. Never sent to staff. */
+  copiedFromId: varchar('copiedFromId', { length: 36 }),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byMonth: index('AnnualBonusPublication_year_month_idx').on(t.year, t.month) }));
 
 // School news on everyone's Home (first kind: a new child enrols). Only safe,
 // celebratory text — the class and start date, never the child's name. One

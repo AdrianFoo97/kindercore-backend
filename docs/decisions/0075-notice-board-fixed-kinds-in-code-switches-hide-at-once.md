@@ -1,6 +1,8 @@
 # 0075. Notice board kinds are a fixed list in code; HR's notices are all "Announcement"; a Settings switch per system kind; new enrolments and the next 2 events are pinned by the server; "team pool published" is worked out on read
 
-- **Status:** Accepted 2026-12-31: built on `dev` 2026-12-30, not yet committed or released (the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "move this upcoming event to notice … always pin on the board for the
+- **Status:** **Superseded in part by 0086** (2026-12-31: no kind filter; with Upcoming events off, events are Latest
+  rows marked `latest` by the server and counted in the badge; the rest stands). Accepted 2026-12-31 and released in
+  1.269.0 (status corrected from git: in `384d9be`, on `origin/production`; built on `dev` 2026-12-30; the main session, with the user's go-ahead to decide overnight). Was Proposed (the user, 2026-12-30: "move this upcoming event to notice … always pin on the board for the
   upcoming 2 events" and "set it only system only notice … all these should be set in settings whether want to publish
   in notice or not. and for hr announcement, only give it 1 category". The user's answers the same day: one category,
   "Announcement", and the other five removed; switches for New enrolment, Profit sharing published, Competitions,

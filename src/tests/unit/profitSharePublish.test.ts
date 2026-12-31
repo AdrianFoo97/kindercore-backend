@@ -6,10 +6,12 @@ import {
 } from '../../services/profitSharePublish.logic.js';
 import { publishedPoolProgress } from '../../services/payPools.service.js';
 
-// Profit sharing — publishing a month: the rules on their own (no database).
+// Publishing a month — the rules on their own (no database). Since the annual bonus is published on its own (ADR 0090;
+// pay-pools.md BR-POOL-42 to 52) the same rules serve both kinds — the team pool and the annual bonus — each a month's
+// { hit, amount }: each service maps its own table's columns (poolAmount, or the bonus table's amount) in and out.
 
-const row = (month: number, action: PublicationRow['action'], at: string, poolAmount: number | null = null, hit: boolean | null = null): PublicationRow =>
-  ({ year: 2026, month, action, poolAmount, annualBonusAmount: poolAmount === null ? null : poolAmount / 2, hit, reason: action === 'UNPUBLISHED' ? 'Wrong costs' : null, byName: 'Fiona', createdAt: new Date(at) });
+const row = (month: number, action: PublicationRow['action'], at: string, amount: number | null = null, hit: boolean | null = null): PublicationRow =>
+  ({ year: 2026, month, action, amount, hit, reason: action === 'UNPUBLISHED' ? 'Wrong costs' : null, byName: 'Fiona', createdAt: new Date(at) });
 
 describe('Profit sharing — publishing a month', () => {
   it('counts a month as published only while its latest action is a publish, at the amount frozen then', () => {
@@ -20,7 +22,7 @@ describe('Profit sharing — publishing a month', () => {
     ];
     const p = publishedMonths(rows, 2026);
     expect([...p.keys()].sort()).toEqual([0, 2]);
-    expect(p.get(2)).toMatchObject({ poolAmount: 650, annualBonusAmount: 325, hit: true });
+    expect(p.get(2)).toMatchObject({ amount: 650, hit: true });
     expect(publishedMonths(rows, 2025).size).toBe(0);
   });
 
@@ -54,22 +56,22 @@ describe('Profit sharing — publishing a month', () => {
   });
 });
 
-describe('Profit sharing — publishing with a chosen target and amounts (ADR 0069; BR-POOL-34 to 41)', () => {
-  const SUGGESTION = { hit: true, pool: 1500, bonus: 300 };
+describe('Publishing a month with a chosen target and amount — the team pool or the annual bonus (ADR 0069, 0090; BR-POOL-34 to 41, 45, 46)', () => {
+  const SUGGESTION = { hit: true, amount: 1500 };
 
   it('needs no reason for publishing exactly the suggestion — to the sen — but keeps one given anyway', () => {
     expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, null)).toBeNull();
     expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, undefined)).toBeNull();
-    expect(publishOverrideProblem({ hit: true, pool: 1500.001, bonus: 300 }, SUGGESTION, null)).toBe('Enter an amount like 1500.00.');
+    expect(publishOverrideProblem({ hit: true, amount: 1500.001 }, SUGGESTION, null)).toBe('Enter an amount like 1500.00.');
     expect(publishOverrideProblem({ ...SUGGESTION }, SUGGESTION, 'Checked with the owner')).toBeNull();
   });
 
-  it('refuses a different target, pool or bonus without a reason — “Give a reason for the change.” — and takes it with one', () => {
-    const missed = { hit: false, pool: 0, bonus: 0 };
+  it('refuses a different target or amount without a reason — “Give a reason for the change.” — and takes it with one', () => {
+    const missed = { hit: false, amount: 0 };
     for (const [chosen, suggestion] of [
-      [{ hit: true, pool: 1500, bonus: 300 }, missed], // a missed month published as hit
-      [{ ...SUGGESTION, pool: 1400 }, SUGGESTION],
-      [{ ...SUGGESTION, bonus: 300.01 }, SUGGESTION],
+      [{ hit: true, amount: 1500 }, missed], // a missed month published as hit
+      [{ ...SUGGESTION, amount: 1400 }, SUGGESTION],
+      [{ ...SUGGESTION, amount: 1500.01 }, SUGGESTION], // a sen differs
       [missed, SUGGESTION], // a hit month published as missed
     ] as const) {
       expect(publishOverrideProblem(chosen, suggestion, null), JSON.stringify(chosen)).toBe('Give a reason for the change.');
@@ -79,7 +81,7 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
   });
 
   it('keeps a reason to 500 characters — 501 is refused, even when the figures match', () => {
-    const changed = { ...SUGGESTION, pool: 1000 };
+    const changed = { ...SUGGESTION, amount: 1000 };
     expect(publishOverrideProblem(changed, SUGGESTION, 'x'.repeat(500))).toBeNull();
     expect(publishOverrideProblem(changed, SUGGESTION, 'x'.repeat(501))).toBe('Keep the reason to 500 characters.');
     expect(publishOverrideProblem(SUGGESTION, SUGGESTION, 'x'.repeat(501))).toBe('Keep the reason to 500 characters.');
@@ -92,28 +94,29 @@ describe('Profit sharing — publishing with a chosen target and amounts (ADR 00
     expect(amountProblem(10_000_000)).toBe('Up to RM 1,000,000.00.');
   });
 
-  it('refuses a missed month with anything in the pool or the bonus — never set to 0 quietly — and checks both amounts', () => {
-    expect(chosenProblem({ hit: false, pool: 0, bonus: 0 })).toBeNull();
-    expect(chosenProblem({ hit: false, pool: 50, bonus: 0 })).toBe('A missed month puts nothing in the pool.');
-    expect(chosenProblem({ hit: false, pool: 0, bonus: 10 })).toBe('A missed month puts nothing in the pool.');
-    expect(chosenProblem({ hit: true, pool: 0, bonus: -1 })).toBe('Enter an amount like 1500.00.');
-    expect(publishOverrideProblem({ hit: false, pool: 50, bonus: 0 }, SUGGESTION, 'Owner said so')).toBe('A missed month puts nothing in the pool.');
+  it('refuses a missed month with any amount in it — never set to 0 quietly — and a wrong amount on a hit month', () => {
+    expect(chosenProblem({ hit: false, amount: 0 })).toBeNull();
+    expect(chosenProblem({ hit: false, amount: 50 })).toBe('A missed month puts nothing in the pool.');
+    expect(chosenProblem({ hit: false, amount: 0.01 })).toBe('A missed month puts nothing in the pool.');
+    expect(chosenProblem({ hit: true, amount: -1 })).toBe('Enter an amount like 1500.00.');
+    expect(publishOverrideProblem({ hit: false, amount: 50 }, SUGGESTION, 'Owner said so')).toBe('A missed month puts nothing in the pool.');
   });
 
   it('reads an old row’s suggestion as what it published, and a new row’s as stored — marking it changed only when they differ', () => {
     const base = { year: 2026, month: 3, action: 'PUBLISHED' as const, byName: 'Fiona', createdAt: new Date('2026-05-02'), reason: null };
-    const old: PublicationRow = { ...base, poolAmount: '1200.00', annualBonusAmount: '240.00', hit: true };
-    expect(suggestionOf(old)).toEqual({ hit: true, pool: 1200, bonus: 240 });
-    expect(publishedMonths([old], 2026).get(3)).toMatchObject({ suggested: { hit: true, pool: 1200, bonus: 240 }, overridden: false });
+    const old: PublicationRow = { ...base, amount: '1200.00', hit: true };
+    expect(suggestionOf(old)).toEqual({ hit: true, amount: 1200 });
+    expect(publishedMonths([old], 2026).get(3)).toMatchObject({ suggested: { hit: true, amount: 1200 }, overridden: false });
     const chosen: PublicationRow = {
-      ...base, poolAmount: '1500.00', annualBonusAmount: '300.00', hit: true, reason: 'Late invoice counted',
-      suggestedHit: false, suggestedPoolAmount: '0.00', suggestedAnnualBonusAmount: '0.00',
+      ...base, amount: '1500.00', hit: true, reason: 'Late invoice counted', suggestedHit: false, suggestedAmount: '0.00',
     };
     expect(publishedMonths([chosen], 2026).get(3)).toMatchObject({
-      poolAmount: 1500, hit: true, suggested: { hit: false, pool: 0, bonus: 0 }, overridden: true, reason: 'Late invoice counted',
+      amount: 1500, hit: true, suggested: { hit: false, amount: 0 }, overridden: true, reason: 'Late invoice counted',
     });
+    // A stored suggestion with no amount kept: the amount published stands in for it.
+    expect(suggestionOf({ ...base, amount: '900.00', hit: true, suggestedHit: true, suggestedAmount: null })).toEqual({ hit: true, amount: 900 });
     // A take-back has no suggestion.
-    expect(suggestionOf({ ...base, action: 'UNPUBLISHED', poolAmount: null, annualBonusAmount: null, hit: null })).toBeNull();
+    expect(suggestionOf({ ...base, action: 'UNPUBLISHED', amount: null, hit: null })).toBeNull();
   });
 });
 

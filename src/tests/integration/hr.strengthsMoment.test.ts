@@ -15,8 +15,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 // A moment opens (ADR 0080; points-rewards.md BR-PTS-354 to 361; AC-PTS-399 to 412), over real HTTP and the real login:
 // My strengths lists each moment with what it may open; a nominated one opens a sheet with its files and — for those who
 // may read it — what the nominator wrote. The person reads a colleague's words only when the form told the nominator they
-// would (receiverToldNote → receiverSeesNote); their own self-nomination's always; those above them, whole-school HR and
-// admins always. Made-up people:
+// would (receiverToldNote → receiverSeesNote); their own self-nomination's always; whole-school HR and admins always; a
+// manager above them who isn't whole-school HR only their own words (BR-PTS-371; ADR 0089). Made-up people:
 //
 //   Priya Prakash (t-priya, HR Manager: whole-school HR) ← Siti Rahman (t-siti, Team Lead) ← Nurul Aisyah (t-ai), Mei Ling
 //   (t-mei, who nominates). Tom Tan (t-tom, Team Lead outside Nurul's line). Zara Zain (t-zara) an admin with a staff record.
@@ -154,12 +154,26 @@ describe('A moment’s sheet — what the nominator wrote, and who reads it (ADR
     expect((await sheet(nurul, self)).body).toMatchObject({ selfRequested: true, note: 'Rearranged the book corner.' });
   });
 
-  it('always shows the words to a manager in the person’s line, whole-school HR and an admin — and refuses a colleague outside the line and the nominator (403)', async () => {
+  it('shows the words to whole-school HR and an admin, but not to a manager in the person’s line, who still gets the moment and who nominated — and refuses a colleague outside the line and the nominator (403) (BR-PTS-371; AC-PTS-423)', async () => {
     const notTold = await approvedMoment(mei, 't-mei', {});
-    for (const [name, who] of [['siti', siti], ['priya', priya], ['zara', zara]] as const) {
+    for (const [name, who] of [['priya', priya], ['zara', zara]] as const) {
       expect(await sheet(who, notTold), name).toMatchObject({ status: 200, body: { note: NOTE } });
     }
+    const asLineManager = await sheet(siti, notTold);
+    expect(asLineManager).toMatchObject({ status: 200, body: { id: notTold, rule: 'Love children', suggestedByName: 'Mei Ling', selfRequested: false, note: null } });
+    expect(JSON.stringify(asLineManager.body)).not.toContain(NOTE);
     for (const [name, who] of [['tom', tom], ['mei', mei]] as const) expect((await sheet(who, notTold)).status, name).toBe(403);
+  });
+
+  it('still shows a manager in the line their own words, on a moment they nominated before they became the person’s manager (BR-PTS-371; AC-PTS-425)', async () => {
+    const hers = await approvedMoment(mei, 't-mei', {});
+    // Nurul now reports to Mei: Mei is in her line (no longer refused), not whole-school HR, and wrote the words.
+    await db.update(teachers).set({ reportsToTeacherId: 't-mei' }).where(eq(teachers.id, 't-ai'));
+    try {
+      expect(await sheet(mei, hers)).toMatchObject({ status: 200, body: { suggestedByName: 'Mei Ling', note: NOTE } });
+    } finally {
+      await db.update(teachers).set({ reportsToTeacherId: 't-siti' }).where(eq(teachers.id, 't-ai'));
+    }
   });
 
   it('in View Staff App reads as the person: an admin viewing them gets no words the person may not read', async () => {

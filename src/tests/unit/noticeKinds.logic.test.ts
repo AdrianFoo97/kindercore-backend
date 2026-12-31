@@ -6,33 +6,39 @@ import {
 // The notice board's kinds and their switches (staff-noticeboard.md §20, BR-NB-104 to 117; ADR 0075): a fixed list in
 // code, each with its look; HR's notices are all Announcements; each system kind has a Settings switch, on unless saved off.
 
-const ALL_ON = { NEW_STUDENTS: true, TEAM_POOL: true, SCHOOL_VISITS: true, EVENTS: true };
+const ALL_ON = { NEW_STUDENTS: true, TEAM_POOL: true, ANNUAL_BONUS: true, SCHOOL_VISITS: true, EVENTS: true };
 
 describe('Notice kinds — the fixed list', () => {
-  it('has Announcement, Events, School visits, New students and Team pool, each with its own id, name, icon and colour (BR-NB-105)', () => {
+  it('has Announcement, Events, School visits, New students, Team pool and Annual bonus, each with its own id, name, icon and colour (BR-NB-105, 152)', () => {
     expect(NOTICE_KINDS.ANNOUNCEMENT).toEqual({ id: 'ANNOUNCEMENT', name: 'Announcement', icon: 'faBullhorn', color: '#14b8a6' });
     expect(NOTICE_KINDS.EVENTS).toEqual({ id: 'EVENTS', name: 'Events', icon: 'faStar', color: '#ec4899' });
     expect(NOTICE_KINDS.NEW_STUDENTS).toEqual({ id: 'NEW_STUDENTS', name: 'New students', icon: 'faChildren', color: '#84cc16' });
-    expect(Object.keys(NOTICE_KINDS).sort()).toEqual(['ANNOUNCEMENT', 'EVENTS', 'NEW_STUDENTS', 'SCHOOL_VISITS', 'TEAM_POOL']);
+    expect(NOTICE_KINDS.ANNUAL_BONUS).toMatchObject({ id: 'ANNUAL_BONUS', name: 'Annual bonus' });
+    expect(NOTICE_KINDS.ANNUAL_BONUS.icon).toMatch(/^fa[A-Z]/);
+    expect(NOTICE_KINDS.ANNUAL_BONUS.color).toMatch(/^#[0-9a-f]{6}$/i);
+    expect(Object.keys(NOTICE_KINDS).sort()).toEqual(['ANNOUNCEMENT', 'ANNUAL_BONUS', 'EVENTS', 'NEW_STUDENTS', 'SCHOOL_VISITS', 'TEAM_POOL']);
     for (const [id, k] of Object.entries(NOTICE_KINDS)) expect(k.id).toBe(id);
   });
 
-  it('offers in the filter, with every switch on: Announcement, Events, School visits, New students and Team pool, in that order (AC-NB-111)', () => {
-    expect(filterKinds(ALL_ON).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL']);
+  it('offers in the filter, with every switch on: Announcement, Events, School visits, New students, Team pool and Annual bonus, in that order (AC-NB-111)', () => {
+    expect(filterKinds(ALL_ON).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL', 'ANNUAL_BONUS']);
   });
 
   it('leaves a kind out of the filter while its switch is off — but Events stays, as its switch takes away only the pinned 2 (AC-NB-111, 115, 116, 123)', () => {
-    expect(filterKinds({ ...ALL_ON, TEAM_POOL: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS']);
-    expect(filterKinds({ ...ALL_ON, SCHOOL_VISITS: false, NEW_STUDENTS: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'TEAM_POOL']);
-    expect(filterKinds({ NEW_STUDENTS: false, TEAM_POOL: false, SCHOOL_VISITS: false, EVENTS: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS']);
+    expect(filterKinds({ ...ALL_ON, TEAM_POOL: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'ANNUAL_BONUS']);
+    expect(filterKinds({ ...ALL_ON, ANNUAL_BONUS: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'SCHOOL_VISITS', 'NEW_STUDENTS', 'TEAM_POOL']);
+    expect(filterKinds({ ...ALL_ON, SCHOOL_VISITS: false, NEW_STUDENTS: false, ANNUAL_BONUS: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS', 'TEAM_POOL']);
+    expect(filterKinds({ NEW_STUDENTS: false, TEAM_POOL: false, ANNUAL_BONUS: false, SCHOOL_VISITS: false, EVENTS: false }).map(k => k.id)).toEqual(['ANNOUNCEMENT', 'EVENTS']);
   });
 });
 
 describe('Notice kinds — the switches', () => {
-  it('keeps New enrolment on its old key, so a school that had switched it off stays off; the others get their own keys (AC-NB-113)', () => {
+  it('keeps New enrolment on its old key, so a school that had switched it off stays off; the others get their own keys — the annual bonus apart from the team pool (AC-NB-113; BR-NB-151)', () => {
     expect(BOARD_SWITCH_KEYS).toEqual({
-      NEW_STUDENTS: 'school_news_enrolments', TEAM_POOL: 'notice_board_profit_sharing', SCHOOL_VISITS: 'notice_board_visits', EVENTS: 'notice_board_events',
+      NEW_STUDENTS: 'school_news_enrolments', TEAM_POOL: 'notice_board_profit_sharing', ANNUAL_BONUS: 'notice_board_annual_bonus',
+      SCHOOL_VISITS: 'notice_board_visits', EVENTS: 'notice_board_events',
     });
+    expect(switchesOf(new Map([['notice_board_annual_bonus', false]]))).toEqual({ ...ALL_ON, ANNUAL_BONUS: false });
     expect(switchesOf(new Map([['school_news_enrolments', false]]))).toEqual({ ...ALL_ON, NEW_STUDENTS: false });
   });
 

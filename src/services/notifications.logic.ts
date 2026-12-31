@@ -8,7 +8,7 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'SHADOW_ADDED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'ANNUAL_BONUS_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'SHADOW_ADDED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
 
 /**
  * Kinds no longer sent. Medical claims are for HR only, so nothing about them reaches the staff app: rows already
@@ -92,7 +92,9 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'SCHOOL_EVENT', category: 'School', label: 'School events', description: 'A school event for you is confirmed, changed or cancelled — and reminders 7 days and 1 day before.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'TIMETABLE_PUBLISHED', category: 'School', label: 'New timetable', description: 'A new timetable goes live at a branch you work at — see your lessons and tasks.', audience: PERSONAL, source: 'Being on the staff' },
   { kind: 'SHADOW_ADDED', category: 'About you', label: 'Shadowing a colleague', description: 'You’re set to shadow a colleague — their lessons now show on your Timetable.', audience: PERSONAL },
-  { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s profit-sharing pool is published — see it on Pay.', audience: PERSONAL },
+  { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s team pool is published — see it on Pay.', audience: PERSONAL },
+  // Its own switch since the annual bonus is published on its own (ADR 0090; BR-POOL-48).
+  { kind: 'ANNUAL_BONUS_PUBLISHED', category: 'About you', label: 'Annual bonus published', description: 'A month’s annual bonus is published — see the annual bonus pool on Pay.', audience: PERSONAL },
   { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved, paid or cancelled.', audience: PERSONAL },
 ];
 export const NOTIFICATION_KINDS = NOTIFICATION_EVENTS.map(e => e.kind);
@@ -550,12 +552,22 @@ export function shadowAddedMessage(t: { teacherId: string; shadowedTeacherId: st
   };
 }
 
+/** The annual bonus's own bell (ADR 0090; BR-POOL-48) — like the team pool's, never an amount. `month` is 0–11. */
+export function annualBonusPublishedMessage(p: { teacherId: string; year: number; month: number }): NotificationMessage {
+  return {
+    kind: 'ANNUAL_BONUS_PUBLISHED',
+    title: `Annual bonus for ${MONTH_NAMES[p.month]} ${p.year} is published`,
+    body: 'See the annual bonus pool on Pay.',
+    link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/annual-bonus`,
+  };
+}
+
 /** `month` is 0–11 (0 = January). */
 export function profitSharePublishedMessage(p: { teacherId: string; year: number; month: number }): NotificationMessage {
   return {
     kind: 'PROFIT_SHARE_PUBLISHED',
     title: `Profit sharing for ${MONTH_NAMES[p.month]} ${p.year} is published`,
-    body: 'See the team pool and annual bonus on Pay.',
+    body: 'See the team pool on Pay.',
     link: `/teachers/${encodeURIComponent(p.teacherId)}/my-compensation/pools`,
   };
 }

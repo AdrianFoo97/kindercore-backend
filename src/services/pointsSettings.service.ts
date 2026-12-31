@@ -31,16 +31,18 @@ const staffRewardColumns = {
   needsUseApproval: pointsRewardItems.needsUseApproval, readyAtOnce: pointsRewardItems.readyAtOnce, needsReceipt: pointsRewardItems.needsReceipt,
 };
 const withLinks = { ...ruleColumns, coreValueIds: pointsEarningRules.coreValueIds };
-// HR's Settings also gets the request limits and the received limit; staff's How to earn doesn't (ADR 0049, 0055, 0071).
+// Staff's How to earn also gets the received limit ("Earn it up to 3 times a month"; ADR 0071).
+const staffColumns = { ...withLinks, receiveLimit: pointsEarningRules.receiveLimit };
+// HR's Settings also gets the request limits and whether evidence is required; staff's How to earn doesn't (ADR 0049, 0055).
 const managedColumns = {
-  ...withLinks, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit,
-  receiveLimit: pointsEarningRules.receiveLimit, evidenceRequired: pointsEarningRules.evidenceRequired,
+  ...staffColumns, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit,
+  evidenceRequired: pointsEarningRules.evidenceRequired,
 };
 
-/** The live rules as staff get them, newest first, with the names of their core values. */
+/** The live rules as staff get them, newest first, with the names of their core values and the monthly limit. */
 export async function staffRules() {
   const [rows, values] = await Promise.all([
-    db.select(withLinks).from(pointsEarningRules)
+    db.select(staffColumns).from(pointsEarningRules)
       .where(eq(pointsEarningRules.active, true)).orderBy(desc(pointsEarningRules.createdAt)),
     readCoreValues(),
   ]);

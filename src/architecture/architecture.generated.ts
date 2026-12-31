@@ -287,6 +287,43 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "annualBonusPublish.routes",
+      "mount": "/api",
+      "endpoints": [
+        {
+          "method": "GET",
+          "path": "/api/annual-bonus/publications",
+          "middleware": [
+            "authMiddleware",
+            "requireModule(MODULES.ANALYSIS)",
+            "logSensitiveAccess('FINANCE')"
+          ],
+          "handler": "getBonusPublications",
+          "controller": "annualBonusPublish.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/annual-bonus/publications/:year/:month/publish",
+          "middleware": [
+            "authMiddleware",
+            "requireView(BONUS_PUBLISH_FUNCTION)"
+          ],
+          "handler": "postBonusPublish",
+          "controller": "annualBonusPublish.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/annual-bonus/publications/:year/:month/unpublish",
+          "middleware": [
+            "authMiddleware",
+            "requireView(BONUS_PUBLISH_FUNCTION)"
+          ],
+          "handler": "postBonusUnpublish",
+          "controller": "annualBonusPublish.controller"
+        }
+      ]
+    },
+    {
       "id": "appraisal-rating-scales.routes",
       "mount": "/api",
       "endpoints": [
@@ -928,24 +965,6 @@ export const ARCHITECTURE: Architecture = {
             "authMiddleware"
           ],
           "handler": "deleteMyPhoto",
-          "controller": "profilePhoto.controller"
-        },
-        {
-          "method": "GET",
-          "path": "/api/auth/me/icon",
-          "middleware": [
-            "authMiddleware"
-          ],
-          "handler": "getMyIcon",
-          "controller": "profilePhoto.controller"
-        },
-        {
-          "method": "PUT",
-          "path": "/api/auth/me/icon",
-          "middleware": [
-            "authMiddleware"
-          ],
-          "handler": "putMyIcon",
           "controller": "profilePhoto.controller"
         },
         {
@@ -5735,6 +5754,15 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "annualBonusPublish.controller",
+      "services": [
+        "annualBonusPublish.service",
+        "profitSharePublish.logic"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "appraisal-analysis.controller",
       "services": [
         "performanceScope.service",
@@ -6109,6 +6137,14 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "monthPublishShared",
+      "services": [
+        "profitSharePublish.logic"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "notifications.controller",
       "services": [
         "notifications.logic",
@@ -6331,7 +6367,6 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "profilePhoto.controller",
       "services": [
-        "profileIcon.logic",
         "profilePhoto.service"
       ],
       "controllers": [],
@@ -6783,6 +6818,20 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "annualBonusCarryOver.service",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "annualBonusPublish.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "AnnualBonusPublication"
+      ]
+    },
+    {
       "id": "appraisal.service",
       "services": [],
       "controllers": [],
@@ -7166,6 +7215,7 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": [
+        "AnnualBonusPublication",
         "ProfitSharePublication",
         "SystemSetting",
         "Teacher",
@@ -7451,12 +7501,6 @@ export const ARCHITECTURE: Architecture = {
     },
     {
       "id": "privateUploads.service",
-      "services": [],
-      "controllers": [],
-      "tables": []
-    },
-    {
-      "id": "profileIcon.logic",
       "services": [],
       "controllers": [],
       "tables": []
@@ -7912,6 +7956,7 @@ export const ARCHITECTURE: Architecture = {
   "tables": [
     "AiRequest",
     "AllowanceType",
+    "AnnualBonusPublication",
     "Appraisal",
     "AppraisalAssignment",
     "AppraisalCriterion",

@@ -103,6 +103,8 @@ export interface MomentGrant {
   date: string;
   rule: string;
   suggestedByName: string | null;
+  /** The nominator's account id, to tell whether the reader wrote the words — never sent out. */
+  suggestedByUserId: string | null;
   selfRequested: boolean;
   note: string;
   /** Sent after the form told the nominator the receiver will read it. */
@@ -118,16 +120,16 @@ export interface MomentGrant {
 export async function momentGrantOf(teacherId: string, momentId: string): Promise<MomentGrant | null> {
   const [row] = await db.select({
     id: pointsTransactions.id, kind: pointsTransactions.kind, coreValues: pointsTransactions.coreValues, date: pointsTransactions.date,
-    rule: pointsTransactions.label, suggestedByName: pointsTransactions.suggestedByName, selfRequested: pointsTransactions.selfRequested,
-    note: pointsRequests.note, receiverSeesNote: pointsRequests.receiverSeesNote,
+    rule: pointsTransactions.label, suggestedByName: pointsTransactions.suggestedByName, suggestedByUserId: pointsTransactions.suggestedByUserId,
+    selfRequested: pointsTransactions.selfRequested, note: pointsRequests.note, receiverSeesNote: pointsRequests.receiverSeesNote,
   }).from(pointsTransactions)
     .innerJoin(pointsRequests, and(eq(pointsRequests.transactionId, pointsTransactions.id), eq(pointsRequests.status, 'APPROVED')))
     .where(and(eq(pointsTransactions.id, momentId), eq(pointsTransactions.teacherId, teacherId)))
     .limit(1);
   if (!row || !isMoment(row)) return null;
   return {
-    id: row.id, date: row.date, rule: row.rule, suggestedByName: row.suggestedByName, selfRequested: row.selfRequested,
-    note: row.note, receiverSeesNote: row.receiverSeesNote,
+    id: row.id, date: row.date, rule: row.rule, suggestedByName: row.suggestedByName, suggestedByUserId: row.suggestedByUserId,
+    selfRequested: row.selfRequested, note: row.note, receiverSeesNote: row.receiverSeesNote,
   };
 }
 
