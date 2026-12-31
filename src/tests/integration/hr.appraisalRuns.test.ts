@@ -312,5 +312,5 @@ describe('Appraisals with a form — who signs off, and a second one in a month'
     expect((await call(submitAppraisalRun, SAM, { id: second.id })).body.status).toBe('COMPLETED');
     const [month] = await db.select().from(teacherAppraisals).where(eq(teacherAppraisals.teacherId, 't-tina'));
     expect(month.score).toBe(45); // (90 + 0) / 2
-  });
+  }, 30_000); // about 3.6 s alone, many requests in a row: 5 s is too tight in a full run
 });

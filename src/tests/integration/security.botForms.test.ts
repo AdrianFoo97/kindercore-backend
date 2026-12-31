@@ -41,19 +41,19 @@ describe('Bots — spam floods on the public forms', () => {
     const statuses: number[] = [];
     for (let i = 0; i < 35; i++) statuses.push((await post('/api/leads', lead(i), { ...sameIp, Cookie: `${SESSION_COOKIE}=not-a-real-session`, [APP_REQUEST_HEADER]: APP_REQUEST_VALUE })).status);
     expect(statuses).toContain(429);
-  });
+  }, 30_000); // a flood of requests in a row (about 4 s alone): 5 s is too tight in a full run
 
   it('a made-up “Bearer” token doesn’t let a bot skip the job form’s limit', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 35; i++) statuses.push((await post('/api/candidates', application(), { 'X-Forwarded-For': '198.51.100.8', Authorization: 'Bearer junk' })).status);
     expect(statuses).toContain(429);
-  });
+  }, 30_000); // a flood of requests in a row (about 4 s alone): 5 s is too tight in a full run
 
   it('a bot can’t guess promo codes without limit', async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 70; i++) statuses.push((await fetch(`${server.base}/api/marketing-campaigns/check?code=GUESS${i}`, { headers: { 'X-Forwarded-For': '198.51.100.9' } })).status);
     expect(statuses).toContain(429);
-  });
+  }, 30_000); // a flood of requests in a row (about 4 s alone): 5 s is too tight in a full run
 });
 
 describe('Bots — junk and traps in what the forms store', () => {
