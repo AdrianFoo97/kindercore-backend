@@ -10,6 +10,7 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 let server: LiveServer;
 const as: Record<string, Caller> = {};
+let admin: Caller;
 const ROLES = {
   marketing: 'builtin:MARKETING_EXECUTIVE', finance: 'builtin:ACCOUNTS_EXECUTIVE', analyst: 'builtin:ANALYST', lead: 'builtin:TEAM_LEAD',
   hrm: 'builtin:HR_MANAGER', director: 'builtin:HR_DIRECTOR', teacher: 'builtin:TEACHER',
@@ -20,8 +21,10 @@ beforeAll(async () => {
   for (const [who, role] of Object.entries(ROLES)) {
     await db.insert(users).values(await activeUser({ id: `u-${who}`, email: `${who}@kindertech.test`, role: 'USER', authRoleId: role }));
   }
+  await db.insert(users).values(await activeUser({ id: 'u-admin', email: 'admin@kindertech.test', role: 'ADMIN' }));
   server = await startLiveServer();
   for (const who of Object.keys(ROLES)) as[who] = await signIn(server.base, `${who}@kindertech.test`, PASSWORD);
+  admin = await signIn(server.base, 'admin@kindertech.test', PASSWORD);
 }, 120_000);
 afterAll(async () => { await server?.close(); await pool.end(); });
 
@@ -77,4 +80,28 @@ describe('Settings — each area changes only its own settings', () => {
     expect((await as.teacher.call('POST', '/api/career-missions', {})).status).toBe(403);
     expect((await as.marketing.call('POST', '/api/operating-cost/groups', {})).status).toBe(403);
   });
+});
+
+// A setting's name comes from the address, so it can be one of the names every JavaScript object already has
+// (`constructor`, `toString`, `__proto__`). Looking it up must never find those: an unguarded error there stops the
+// whole server, for everyone.
+const BUILT_IN_NAMES = ['constructor', 'toString', '__proto__', 'hasOwnProperty'];
+
+describe('Settings — a setting named like something every object has', () => {
+  it('tells a staff member “That setting isn’t part of your access.” for constructor, toString, __proto__ and hasOwnProperty — and the server keeps answering', async () => {
+    for (const key of BUILT_IN_NAMES) {
+      const r = await save('marketing', key, 'x');
+      expect(r.status, key).toBe(403);
+      expect(r.body.message, key).toBe('That setting isn’t part of your access.');
+      expect((await as.marketing.call('GET', '/api/settings')).status, `after ${key}`).toBe(200);
+    }
+  }, 30_000);
+
+  it('gives an admin an ordinary answer for those names, never a server error — and the server keeps answering', async () => {
+    for (const key of BUILT_IN_NAMES) {
+      const r = await admin.call('PATCH', `/api/settings/${key}`, { value: 'x' });
+      expect(r.status, `${key}: ${JSON.stringify(r.body)}`).toBeLessThan(500);
+      expect((await admin.call('GET', '/api/settings')).status, `after ${key}`).toBe(200);
+    }
+  }, 30_000);
 });

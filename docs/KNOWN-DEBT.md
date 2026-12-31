@@ -5,6 +5,56 @@
 
 ## Debt
 
+### Seeded accounts with published passwords may still exist on a live database (security, critical if so)
+*Full security audit, 2026-12-31: findings 1 and 5, both conditional.* Two SQL files create sign-in accounts with fixed
+bcrypt hashes, and the repository also holds the passwords:
+- `database/setup_full.sql`, titled "Full Database Setup (Production)". Lines 212–214 insert `admin@kindercore.com` as an
+  activated `SUPERADMIN` and `staff@kinderCore.local` as an activated `STAFF`. The comment at line 211 gives both passwords.
+- `database/seed.sql`, lines 3–4: the same two emails, as `ADMIN` and `STAFF`. On an old install,
+  `migrate_add_invite_fields.sql` then activates every existing user, and `migrate_add_superadmin_role.sql` promotes
+  `admin@kindercore.com` to `SUPERADMIN`.
+- `scripts/seed.js` uses the same default admin password and prints both logins (lines 92 and 216).
+
+Sign-in only compares the hash and forces no change. So on a database built from these files, where the row is unchanged,
+anyone who reads the repository signs in as SUPERADMIN. **The owner is checking the live databases** (test and production).
+- **The check (read-only, never print the hashes):** does either email exist? With what role and `activated`? Does its
+  `passwordHash` still equal the seeded one? If so, change the password or remove the account, then look up the account in
+  the access log.
+- **Fix direction (open):**
+  - Remove the `User` inserts from both files. The first admin comes from an invite (`activated = 0` and a random token).
+  - Stop `scripts/seed.js` printing a password.
+  - Add a start-up check that refuses to start while a `User` row holds a seeded hash.
+
+### A 500 may send the error's message on test and production (G4 unconfirmed)
+*Full security audit, 2026-12-31: finding 62, conditional.* The error handler in `app.ts` hides the message only when
+`NODE_ENV === 'production'` (`isProd`). Nothing in the repository sets it:
+- `npm start` is `node dist/startup.js` (`package.json` line 8);
+- `.env.example` doesn't list `NODE_ENV`.
+
+If the hosting panel doesn't set it either, a 500 sends `err.message`. For example, Drizzle's "Failed query: … params: …"
+shows table names and the values sent. That breaks the threat model's G4 ("a 500 in production never sends the error
+message"). The `[STORAGE]` start-up warning (`server.ts` `warnIfUploadsInsideApp`) also fires only under
+`NODE_ENV=production`. **The owner should confirm** whether `NODE_ENV=production` is set on the test and production hosts.
+**Fix direction:** make the handler fail closed, sending the message only when `NODE_ENV` is `development` or `test`. Add
+`NODE_ENV` to `.env.example` with a note.
+
+### Open question: may HR with pay access change their own level and pay? (business-analyst and user)
+*Full security audit, 2026-12-31: finding 21; left open by ADR 0085.* I6 now stops anyone but an Admin moving
+their own **position** (`ownPositionRefusal`). The rest of their own pay record is still theirs to change, because
+whole-school HR's scope is everyone, themselves included:
+- **Their own level:** through a career step. `POST /api/teachers/:teacherId/career` is `teamPay()`, and `PUT` /
+  `DELETE /api/career/:id` are `wholeSchoolHr()` + `payrollAccess()`. Each copies the latest step's level onto the staff
+  record.
+- **Their own pay fields:** through the staff record. In `PUT /api/planner/teachers/:id` (`updateTeacher`), the pay check on
+  `PAY_EDIT_FIELDS` (`staffRecordAccess.ts`: salary, rate, salary type and the other pay fields, plus level) tests only pay
+  access, never whose record it is.
+
+That isn't access, so it falls outside I6. It is still pay with no second person approving it. The sibling pay writes already
+refuse one's own: the medical own limit (`ownClaimRefusal`, `medicalClaims.logic.ts`) and pay incentives
+(`ownIncentiveRefusal`, `payIncentives.logic.ts`). **To decide:** is there an own-record rule for level and pay ("nobody
+changes their own pay, admins excepted, or included")? If so, the business-analyst writes it as a business rule. It then
+becomes one shared check, like `ownPositionRefusal`, on every route that writes pay or level, with security test cases.
+
 ### The attendance reader key isn't set on test or production
 `POST /api/attendance/scan` (`readerOrStaffMiddleware`) is enforced only once a reader key exists. None is set on test or
 production (as of 2026-12-15), so the scan is open there: anyone with a card number can record attendance and gets back the

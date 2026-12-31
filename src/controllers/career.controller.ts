@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
 import { randomUUID } from 'crypto';
-import { eq, desc, and, gte, lte } from 'drizzle-orm';
+import { eq, desc, and, gte, lte, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import { careerRecords, teachers, positions } from '../db/schema.js';
+import { ownPositionRefusal } from './staffRecordAccess.js';
 
 // ── Get all career records for a teacher ─────────────────────────────────────
 
@@ -111,6 +112,8 @@ export async function createCareerRecord(req: Request, res: Response): Promise<v
 
   const [teacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId));
   if (!teacher) { res.status(404).json({ message: 'Teacher not found' }); return; }
+  const ownMove = ownPositionRefusal(req, teacherId, teacher.positionId, parsed.data.positionId);
+  if (ownMove) { res.status(403).json({ message: ownMove }); return; }
 
   const id = randomUUID();
   const now = new Date();
@@ -142,6 +145,12 @@ export async function createCareerRecord(req: Request, res: Response): Promise<v
   res.status(201).json(created);
 }
 
+/** The staff record's position now — what a career step's change is measured against (it may differ from the latest step). */
+async function staffPositionOf(teacherId: string): Promise<string | null> {
+  const [teacher] = await db.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId));
+  return teacher?.positionId ?? null;
+}
+
 // ── Update a career record ───────────────────────────────────────────────────
 
 const updateSchema = z.object({
@@ -161,6 +170,14 @@ export async function updateCareerRecord(req: Request, res: Response): Promise<v
 
   const [existing] = await db.select().from(careerRecords).where(eq(careerRecords.id, id));
   if (!existing) { res.status(404).json({ message: 'Record not found' }); return; }
+  // The staff record takes the latest step's position afterwards: this one as edited if it's the latest, else the latest.
+  const [latestStep] = await db.select({ id: careerRecords.id, positionId: careerRecords.positionId }).from(careerRecords)
+    .where(eq(careerRecords.teacherId, existing.teacherId))
+    .orderBy(desc(careerRecords.createdAt))
+    .limit(1);
+  const positionAfter = latestStep.id === id ? (parsed.data.positionId ?? existing.positionId) : latestStep.positionId;
+  const ownMove = ownPositionRefusal(req, existing.teacherId, await staffPositionOf(existing.teacherId), positionAfter);
+  if (ownMove) { res.status(403).json({ message: ownMove }); return; }
 
   const setData: any = {};
   if (parsed.data.positionId !== undefined) setData.positionId = parsed.data.positionId;
@@ -194,6 +211,13 @@ export async function deleteCareerRecord(req: Request, res: Response): Promise<v
   const { id } = req.params;
   const [existing] = await db.select().from(careerRecords).where(eq(careerRecords.id, id));
   if (!existing) { res.status(404).json({ message: 'Record not found' }); return; }
+  // Removing the latest record moves them back to the one before it (or to no position).
+  const [before] = await db.select({ positionId: careerRecords.positionId }).from(careerRecords)
+    .where(and(eq(careerRecords.teacherId, existing.teacherId), ne(careerRecords.id, id)))
+    .orderBy(desc(careerRecords.createdAt))
+    .limit(1);
+  const ownMove = ownPositionRefusal(req, existing.teacherId, await staffPositionOf(existing.teacherId), before?.positionId ?? null);
+  if (ownMove) { res.status(403).json({ message: ownMove }); return; }
 
   await db.delete(careerRecords).where(eq(careerRecords.id, id));
 

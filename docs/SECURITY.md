@@ -1,12 +1,13 @@
 # KinderCore — Security rules
 
 > Maintained by the **`architect` agent**. The *why* behind the big ones is in `decisions/` (0001 session,
-> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money, 0036 and 0038 signed links). The code-reviewer checks
-> every change against this file.
+> 0002 access by roles, 0003 team = reporting line, 0005 tests, 0007 server-side money, 0036 and 0038 signed links, 0084 async
+> gates, 0085 only an Admin grants access). The code-reviewer checks every change against this file.
 
 ## Non-negotiables
 - Every endpoint has `authMiddleware` + a "who" rule — or is listed with a reason in `src/tests/securityPolicy.ts`.
 - Access by access roles, functions and the reporting line — **never by job title**.
+- **Only an Admin grants access** (I6): roles, who holds them, a position's role, and one's own position.
 - Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims, reward receipts) call `logSensitiveAccess`.
 - The session is the httpOnly cookie — never localStorage; `secret.*` settings never leave the server.
 - **Never** build fixtures, demo data or examples from the root `test data/` folder (real personal data).
@@ -64,6 +65,33 @@
 - **A function may include another** (`FUNCTION_INCLUDES`: Plan school events → Track; ADR 0026), expanded only in
   `rolesHeldBy` — so gate the lesser action with a plain `requireView(lesser)`, never a "this or that" check of your own.
   One level, same module (unit-tested).
+
+## Only an Admin grants access (I6)
+A person's access is their own roles plus their position's role (`rolesHeldBy`), so each write below grants access (ADR 0085).
+HR still places **other people** on positions, and so gives them that position's role. That is by design.
+- **Roles and who holds them:** admin only (`adminMiddleware`). This covers `PUT /api/auth/users/:id/auth-roles`, every write
+  under `/api/auth-roles` (a role's modules and functions), `POST /api/auth/invite`, and `PATCH /api/auth/users/:id/teacher`.
+  Linking an account to a staff record gives the account that record's position.
+- **Which role a position gives** (`Position.authRoleId`): `PUT /api/salary/positions/:positionId` is `hrWithPay()` for names
+  and pay. A non-admin who changes the role gets 403 from `upsertPosition` (`salary.controller.ts`), and so does a new
+  position that comes with a role. Leaving the field out, or sending it unchanged, isn't a change. The frontend's
+  `PositionEditPage` locks the field for non-admins and doesn't send it.
+- **One's own position** (`Teacher.positionId`): nobody but an Admin changes their own. The one check is
+  `ownPositionRefusal` (`controllers/staffRecordAccess.ts`), which answers 403. It runs in:
+  - `PUT /api/planner/teachers/:id` (`updateTeacher`), before every field rule except the medical own-limit check, which
+    runs first;
+  - the career routes, which copy the latest career step (by `createdAt`, newest first) onto the staff record:
+    `POST /api/teachers/:teacherId/career`, `PUT /api/career/:id`, and `DELETE /api/career/:id` (back to the step before
+    it, or no position).
+    - `PUT` and `DELETE` check the position the change leaves the person on: the resulting latest step. They compare it with
+      the staff record's current position (`staffPositionOf`, `career.controller.ts`), never with the step's own old value.
+
+  New records (`POST /api/planner/teachers`, `POST /api/candidates/:id/hire`, `POST /api/staff-joins/:id/approve`) are never
+  the caller's own.
+- **A new route that writes any of these keeps I6.** Put role grants behind `adminMiddleware`. Refuse a change to a position's
+  role from a non-admin, as `upsertPosition` does. Send a staff record's position through `ownPositionRefusal`. Add the case
+  to `security.positionAccessRole.test.ts` (a role or a position's role) or `security.ownPosition.test.ts` (one's own
+  position).
 
 ## What leaves the server
 - **Send only what the screen shows.** No raw finance / pay data for the browser to compute from — work it out on the
@@ -136,6 +164,29 @@
   screen. Declined receipts are deleted after 30 days, withdrawn ones at once, and paid ones 7 years after the year paid,
   by the hourly job (`rewardReceiptsJob.service.ts`).
 
+## Untrusted input and handlers
+- **Check the type of every untrusted value before it reaches a query.** Use zod, or `typeof` for a public route's few
+  fields. MySQL and MariaDB compare a number with a text column as numbers. So `{ "token": 7 }` matched any invite token
+  that starts with "7", and anyone could take over a pending invite.
+  - A secret token is checked for its exact shape before any lookup: `isInviteToken` in `validators/auth.validator.ts` (64
+    lowercase hex characters). `GET /api/auth/invite/:token` answers 404 "Invalid invite link" for any other shape.
+    `POST /api/auth/activate` takes its body through `activateSchema` (same file). The token is checked there, the name
+    trimmed and 1–191 characters, and the password 8–72 UTF-8 bytes, because bcrypt reads only the first 72.
+  - The write that uses a token is conditional on it: activation updates only where `id`, `inviteToken` and
+    `activated = false` all match. If no row changed, the reply is 410.
+  - The text columns also ignore capitals and accents (see the setting-key rule above). The shape check stops a capitals
+    variant of a real token.
+- **Public token routes are rate-limited per IP:** `GET /api/auth/invite/:token` and `POST /api/auth/activate` each have
+  their own counter, 10 per 15 minutes (`INVITE_ATTEMPTS_PER_WINDOW`, `app.ts`). An Admin sending invites
+  (`POST /api/auth/invite`) isn't limited.
+- **A lookup table keyed by request text uses `Object.hasOwn` or a `Map`.** Never use `key in table` or a bare
+  `table[key]`: both also find `constructor`, `toString` and `__proto__` on the object's prototype. That is how
+  `PATCH /api/settings/constructor` crashed the process (`settingKeyAccess`, now `Object.hasOwn`).
+- **Every async middleware is wrapped in `asyncMiddleware`, and every async controller in `asyncHandler`** (both in
+  `utils/asyncHandler.ts`; ADR 0084). Express 4 drops a rejected promise. The request then hangs, or `startup.ts` exits the
+  whole process on the unhandled rejection. `authMiddleware` and `readerOrStaffMiddleware` are the exceptions: they catch
+  their own errors and pass them to `next`.
+
 ## Production hosting (Hostinger) — traps
 - Production sits behind **Hostinger's CDN**: any URL ending in a file extension (`.jpg`, `.png`…) is answered as a static file,
   and its CORS preflight drops credentials — so signed-in requests to it fail. **Never end a private / signed-in API route with a
@@ -143,7 +194,8 @@
   the extension before suspecting the code.
 - **Each deploy builds into a new folder**, so files written relative to the app vanish on the next deploy. Uploads live outside it:
   `PRIVATE_UPLOAD_ROOT` (private files) and `UPLOAD_ROOT` (public, e.g. bug-report images — must be set to its own folder outside
-  the build, never the same as the private one). Start-up logs a `[STORAGE]` warning when an upload folder is inside the app.
+  the build, never the same as the private one). Start-up logs a `[STORAGE]` warning when an upload folder is inside the app,
+  but only under `NODE_ENV=production`, which nothing in the repository sets (`KNOWN-DEBT.md`).
   Position badges are stored in the database (`StoredImage`).
 - **`information_schema` hides constraints from the app's DB user** (MariaDB, shared hosting). `TABLE_CONSTRAINTS` and
   `KEY_COLUMN_USAGE` return 0 rows, not even `PRIMARY`, yet the constraints are there: `ALTER TABLE ScheduleBlock DROP FOREIGN
@@ -210,3 +262,5 @@
   sensitive record and that responses hold nothing extra — **a new sensitive endpoint gets a row**.
 - `security.defaultTeacher.test.ts` signs in as a real-style teacher (Operation module, no functions): everyday work
   succeeds, every approve / decide / manage action is refused — **a new approval-type endpoint goes in `MANAGER_ACTIONS`**.
+- `security.positionAccessRole.test.ts` (a position's role) and `security.ownPosition.test.ts` (one's own position) prove
+  I6. **A new route that writes a role, a position's role or a position gets a case in one of them.** `security.activateInvite.test.ts` covers the invite token's type and shape, and the limiters.

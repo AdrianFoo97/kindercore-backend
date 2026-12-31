@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { asyncMiddleware } from '../utils/asyncHandler.js';
 import jwt from 'jsonwebtoken';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
@@ -185,7 +186,7 @@ export function isAdminRole(role: string | undefined): boolean {
 // Gates a route behind an AuthRole having the given Module granted.
 // ADMIN/SUPERADMIN bypass unconditionally, same as adminMiddleware.
 export function requireModule(module: string) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!grants.modules.has(module)) {
@@ -193,7 +194,7 @@ export function requireModule(module: string) {
       return;
     }
     next();
-  };
+  });
 }
 
 /**
@@ -202,7 +203,7 @@ export function requireModule(module: string) {
  * editing and approving guides keep their own gates.
  */
 export function guidesReader() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (req.user?.teacherId || isAdminRole(req.user?.role)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!grants.modules.has(MODULES.OPERATION)) {
@@ -210,14 +211,14 @@ export function guidesReader() {
       return;
     }
     next();
-  };
+  });
 }
 
 // Like requireModule, but any ONE of several modules is enough — for data
 // two areas legitimately share (e.g. operating cost: Finance enters it,
 // Analysis reports on it).
 export function requireAnyModule(...modules: string[]) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!modules.some(m => grants.modules.has(m))) {
@@ -225,7 +226,7 @@ export function requireAnyModule(...modules: string[]) {
       return;
     }
     next();
-  };
+  });
 }
 
 /** True when the request is about the signed-in user's own teacher record. */
@@ -239,7 +240,7 @@ export function isOwnTeacher(req: Request, param = 'teacherId'): boolean {
 // staff with the given module (e.g. HR), or an admin. Stops one teacher
 // reading or changing another's by editing the id in the URL.
 export function selfOrModule(module: string, param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role) || isOwnTeacher(req, param)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!grants.modules.has(module)) {
@@ -247,7 +248,7 @@ export function selfOrModule(module: string, param = 'teacherId') {
       return;
     }
     next();
-  };
+  });
 }
 
 // Gates a route behind an AuthRole having the given View granted — a
@@ -255,7 +256,7 @@ export function selfOrModule(module: string, param = 'teacherId') {
 // module that not every AuthRole sharing that module should get (e.g. the
 // Improvement Inbox's approve/reject action within the Operation module).
 export function requireView(view: string) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (!grants.views.has(view)) {
@@ -263,5 +264,5 @@ export function requireView(view: string) {
       return;
     }
     next();
-  };
+  });
 }

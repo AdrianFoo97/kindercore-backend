@@ -10,6 +10,9 @@ const NOW = new Date('2026-01-01T00:00:00Z');
 
 type UserRow = typeof users.$inferInsert;
 
+/** A waiting invite's token, in the shape createInvite makes it: 32 random bytes as 64 lowercase hex characters. */
+export const INVITE_TOKEN = '3c9e1f7a2b8d4e6f0a1c3e5b7d9f2a4c6e8b0d2f4a6c8e1b3d5f7a9c2e4b6d8f';
+
 /** An activated account that can log in with PASSWORD. */
 export async function activeUser(overrides: Partial<UserRow> = {}): Promise<UserRow> {
   return {
@@ -35,7 +38,7 @@ export function pendingInvite(overrides: Partial<UserRow> = {}): UserRow {
     passwordHash: '',
     role: 'USER',
     activated: false,
-    inviteToken: 'invite-token-123',
+    inviteToken: INVITE_TOKEN,
     inviteExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
     createdAt: NOW,
     updatedAt: NOW,

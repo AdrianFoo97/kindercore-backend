@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from 'express';
+import { asyncMiddleware } from '../utils/asyncHandler.js';
 import { MODULES } from '../constants/authModules.js';
 import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW } from '../constants/accessRoles.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
@@ -36,11 +37,11 @@ async function teamRefusal({ self, pay }: Rule, req: Request, teacherId: string)
 }
 
 function teamRule(rule: Rule, param: string) {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const refusal = await teamRefusal(rule, req, req.params[param]);
     if (refusal) { res.status(403).json({ message: refusal }); return; }
     next();
-  };
+  });
 }
 
 /**
@@ -71,12 +72,12 @@ export const teamPay = (param = 'teacherId') => teamRule({ self: false, pay: tru
  * them for their reports; in HR only those with "See pay & salaries".
  */
 export function payrollAccess() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const { modules, views } = await resolveGrants(req.user!.id);
     if (modules.has(MODULES.FINANCE) || modules.has(MODULES.ANALYSIS) || (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW))) { next(); return; }
     res.status(403).json({ message: NO_PAY });
-  };
+  });
 }
 
 /** HR with Whole-school HR, or an admin: what wholeSchoolHr() lets through, for a part of a reply that only they get. */
@@ -91,12 +92,12 @@ export async function isWholeSchoolHr(req: Request): Promise<boolean> {
  * above them in the reporting line, whole-school HR and admins. Not planners, not colleagues.
  */
 export function strengthsReader(param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param) || (await isWholeSchoolHr(req))) { next(); return; }
     const me = req.user?.teacherId;
     if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
-  };
+  });
 }
 
 /**
@@ -104,28 +105,28 @@ export function strengthsReader(param = 'teacherId') {
  * HR or a colleague. The handler then checks the receipt is this person's, with one 404 for every refusal.
  */
 export function selfOrWholeSchoolHr(param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param) || (await isWholeSchoolHr(req))) { next(); return; }
     res.status(404).json({ message: 'File not found' });
-  };
+  });
 }
 
 /** The school-wide HR desks (recruitment, new staff, onboarding, the reward workbench): HR with Whole-school HR. */
 export function wholeSchoolHr() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (await isWholeSchoolHr(req)) { next(); return; }
     res.status(403).json({ message: 'That’s for whole-school HR.' });
-  };
+  });
 }
 
 /** School-wide pay set-up (positions and their salaries, level incentives, allowance types): HR with "See pay & salaries". */
 export function hrWithPay() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const { modules, views } = await resolveGrants(req.user!.id);
     if (modules.has(MODULES.HR) && views.has(SEE_PAY_VIEW)) { next(); return; }
     res.status(403).json({ message: NO_PAY });
-  };
+  });
 }
 
 /**
@@ -134,14 +135,14 @@ export function hrWithPay() {
  * timetable (BR-PLAN-48) and whole-school HR; admins. Set by the reporting line — never by job title.
  */
 export function selfOrLineManager(param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role) || isOwnTeacher(req, param)) { next(); return; }
     const grants = await resolveGrants(req.user!.id);
     if (grants.views.has(PLAN_TIMETABLE_VIEW) || (grants.modules.has(MODULES.HR) && grants.views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
     const me = req.user!.teacherId;
     if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
-  };
+  });
 }
 
 /**
@@ -150,12 +151,12 @@ export function selfOrLineManager(param = 'teacherId') {
  * set-up is planners' only (ADR 0051); classes and subjects are read by planners only.
  */
 export function plannerOrHr() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const { modules, views } = await resolveGrants(req.user!.id);
     if (views.has(PLAN_TIMETABLE_VIEW) || modules.has(MODULES.HR)) { next(); return; }
     res.status(403).json({ message: 'Forbidden: module not permitted' });
-  };
+  });
 }
 
 /**
@@ -164,12 +165,12 @@ export function plannerOrHr() {
  * people themselves never get in.
  */
 export function shadowingSetter() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (await isWholeSchoolHr(req)) { next(); return; }
     const { views } = await resolveGrants(req.user!.id);
     if (views.has(PLAN_TIMETABLE_VIEW)) { next(); return; }
     res.status(403).json({ message: 'Only HR or someone who plans the timetable can set who shadows whom.' });
-  };
+  });
 }
 
 /**
@@ -177,13 +178,13 @@ export function shadowingSetter() {
  * "Grant points", or an admin — never your own or a leaver's points (pointsChangeRefusal, the one rule).
  */
 export function pointsGranter(param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const [actor, target] = await Promise.all([pointsActorOf(req.user!), pointsTargetOf(req.params[param])]);
     if (!target) { res.status(404).json({ message: 'Teacher not found' }); return; }
     const refusal = pointsChangeRefusal(actor, target);
     if (refusal) { res.status(403).json({ message: refusal }); return; }
     next();
-  };
+  });
 }
 
 /**
@@ -191,12 +192,12 @@ export function pointsGranter(param = 'teacherId') {
  * is their staff scope (staffPointsFor) — their team, or everyone with Whole-school HR.
  */
 export function pointsReader() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isAdminRole(req.user?.role)) { next(); return; }
     const { modules, views } = await resolveGrants(req.user!.id);
     if (modules.has(MODULES.HR) && (views.has(POINTS_GRANT_VIEW) || views.has(SEE_ALL_STAFF_VIEW))) { next(); return; }
     res.status(403).json({ message: 'Staff happiness points are for HR with “Grant happiness points” or whole-school HR.' });
-  };
+  });
 }
 
 /**
@@ -204,10 +205,10 @@ export function pointsReader() {
  * whose points they are, so the line rule (pointsChangeRefusal) is the controller's.
  */
 export function pointsCorrector() {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (await holdsGrantPoints(req.user!)) { next(); return; }
     res.status(403).json({ message: 'Granting happiness points isn’t part of your access.' });
-  };
+  });
 }
 
 /**
@@ -227,12 +228,12 @@ export function ownTeacher(param = 'teacherId') {
  * they get in only when they're above the person in the line.
  */
 export function selfOrLineAbove(param = 'teacherId') {
-  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param)) { next(); return; }
     const me = req.user?.teacherId;
     if (me && (await lineBelow(me)).has(req.params[param])) { next(); return; }
     res.status(403).json({ message: OUTSIDE_TEAM });
-  };
+  });
 }
 
 /** A photo on the Leaderboard: only by the link the board gave this same signed-in account (BR-PTS-58; ADR 0038). */

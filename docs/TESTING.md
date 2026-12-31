@@ -93,6 +93,13 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   server runs in the test's own process).
 - **Pure logic** (validators, date maths, rules) → `src/tests/unit/`. Over-HTTP checks → `liveServer.ts` + `signIn`.
 - **Never build fixtures from the root `test data/` folder** — real personal data; fixtures are committed to GitHub.
+- **Fixture values take the real shape**: an invite token is 64 lowercase hex characters (`INVITE_TOKEN` in `fixtures/users.ts`),
+  as `createInvite` makes it, so a format check on the server doesn't break tests built on a made-up value.
+- **Wrong JSON types are an attack, not a typo**: a body field the form sends as text gets a test sending a number, `true`,
+  a list and an object (`security.activateInvite` — MySQL compared the number 7 with every token starting "7"). A name from
+  the address gets `constructor`, `toString` and `__proto__` (`security.settingsAccess`, `unit/settingKeyAccess`).
+- **Seeing red when the fix is already on disk**: `git archive HEAD | tar -x` into the scratchpad, junction `node_modules`,
+  copy the new test files in and run them there — the app files being worked on are never touched.
 - **Never run two backend vitest runs at once** — they share `kindercore_test` and fail each other. That includes a run of one
   unit file: every run's global setup drops and rebuilds `kindercore_test`, so a second run started mid-way pulls the database
   from under the first ("Unknown database 'kindercore_test'"). Frontend runs don't use it and may run alongside.

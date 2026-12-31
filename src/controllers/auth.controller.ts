@@ -2,11 +2,11 @@ import { Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { clearSession, issueSession } from '../services/session.service.js';
 import { randomUUID, randomBytes } from 'crypto';
-import { eq, ne } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { teachers, users } from '../db/schema.js';
 import { hasLeft, STAFF_LEFT_MESSAGE, STAFF_LEFT_CODE } from '../services/staffAccess.service.js';
-import { loginSchema } from '../validators/auth.validator.js';
+import { activateSchema, isInviteToken, loginSchema } from '../validators/auth.validator.js';
 import { accessRolesProblem, rolesByUser, setUserRoles } from '../services/accessRoles.service.js';
 
 /** Same cost as real password hashes (activate uses 10 rounds), so a check against it takes as long. */
@@ -14,6 +14,8 @@ const PASSWORD_HASH_ROUNDS = 10;
 let dummy: Promise<string> | null = null;
 /** A hash no password matches — checked when there's no account, to keep login timing even. */
 const dummyHash = () => (dummy ??= bcrypt.hash(randomBytes(32).toString('hex'), PASSWORD_HASH_ROUNDS));
+/** How many rows a MySQL UPDATE changed. */
+const affectedRows = (result: unknown) => (result as [{ affectedRows?: number }])[0]?.affectedRows ?? 0;
 
 export async function login(req: Request, res: Response): Promise<void> {
   const parsed = loginSchema.safeParse(req.body);
@@ -122,6 +124,7 @@ export async function createInvite(req: Request, res: Response): Promise<void> {
 // ── Verify invite token ───────────────────────────────────────────────────
 export async function verifyInvite(req: Request, res: Response): Promise<void> {
   const { token } = req.params;
+  if (!isInviteToken(token)) { res.status(404).json({ message: 'Invalid invite link' }); return; }
   const [user] = await db.select().from(users).where(eq(users.inviteToken, token)).limit(1);
 
   if (!user) { res.status(404).json({ message: 'Invalid invite link' }); return; }
@@ -136,16 +139,12 @@ export async function verifyInvite(req: Request, res: Response): Promise<void> {
 
 // ── Activate account ──────────────────────────────────────────────────────
 export async function activateAccount(req: Request, res: Response): Promise<void> {
-  const { token, name, password } = req.body as { token: string; name: string; password: string };
-
-  if (!token || !name?.trim() || !password) {
-    res.status(400).json({ message: 'All fields are required' });
+  const parsed = activateSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ message: parsed.error.issues[0].message });
     return;
   }
-  if (password.length < 8) {
-    res.status(400).json({ message: 'Password must be at least 8 characters' });
-    return;
-  }
+  const { token, name, password } = parsed.data;
 
   const [user] = await db.select().from(users).where(eq(users.inviteToken, token)).limit(1);
   if (!user) { res.status(404).json({ message: 'Invalid invite link' }); return; }
@@ -158,20 +157,22 @@ export async function activateAccount(req: Request, res: Response): Promise<void
   const passwordHash = await bcrypt.hash(password, 10);
   const now = new Date();
 
-  await db.update(users).set({
-    name: name.trim(),
+  // Only this invite, only while it's unused: of two activations racing on one token, just one changes the row.
+  const result = await db.update(users).set({
+    name,
     passwordHash,
     activated: true,
     inviteToken: null,
     inviteExpiresAt: null,
     updatedAt: now,
-  }).where(eq(users.id, user.id));
+  }).where(and(eq(users.id, user.id), eq(users.inviteToken, token), eq(users.activated, false)));
+  if (affectedRows(result) === 0) { res.status(410).json({ message: 'This invite has already been used' }); return; }
 
   // Signed straight in after setting a password (session cookie, as at login).
   issueSession(res, { id: user.id, email: user.email, role: user.role, teacherId: user.teacherId });
 
   res.json({
-    user: { id: user.id, email: user.email, name: name.trim(), role: user.role, teacherId: user.teacherId },
+    user: { id: user.id, email: user.email, name, role: user.role, teacherId: user.teacherId },
   });
 }
 

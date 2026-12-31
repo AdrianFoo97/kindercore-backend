@@ -9,7 +9,7 @@ import { SESSION_COOKIE } from '../../services/session.service.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { resetTables } from './testDb.js';
 import { req, res } from './http.js';
-import { PASSWORD, activeUser, pendingInvite } from '../fixtures/users.js';
+import { INVITE_TOKEN, PASSWORD, activeUser, pendingInvite } from '../fixtures/users.js';
 
 // The real login + account-activation handlers, against the real (test)
 // MySQL database with test accounts from ../fixtures/users.ts. Replaces an
@@ -195,7 +195,7 @@ describe('Login — staff who have left', () => {
 describe('Account activation (setting a password from an invite)', () => {
   it('stores the new password hashed, never as plain text', async () => {
     const r = res();
-    await activateAccount(req({ token: 'invite-token-123', name: 'Nina Teacher', password: 'Brand-New-Pass1' }), r);
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Nina Teacher', password: 'Brand-New-Pass1' }), r);
     expect(r.statusCode).toBe(200);
     // Signed straight in — by cookie, never a token in the body.
     expect(r.cookies[SESSION_COOKIE]?.options).toMatchObject({ httpOnly: true });
@@ -209,7 +209,7 @@ describe('Account activation (setting a password from an invite)', () => {
   });
 
   it('lets the new account log in with the password chosen at activation', async () => {
-    await activateAccount(req({ token: 'invite-token-123', name: 'Nina Teacher', password: 'Brand-New-Pass1' }), res());
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Nina Teacher', password: 'Brand-New-Pass1' }), res());
 
     const r = res();
     await login(req({ email: 'new.teacher@kindertech.test', password: 'Brand-New-Pass1' }), r);
@@ -218,10 +218,10 @@ describe('Account activation (setting a password from an invite)', () => {
   });
 
   it('cannot be used twice with the same invite link', async () => {
-    await activateAccount(req({ token: 'invite-token-123', name: 'Nina Teacher', password: 'Brand-New-Pass1' }), res());
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Nina Teacher', password: 'Brand-New-Pass1' }), res());
 
     const again = res();
-    await activateAccount(req({ token: 'invite-token-123', name: 'Someone Else', password: 'Hijack-Attempt1' }), again);
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Someone Else', password: 'Hijack-Attempt1' }), again);
     expect(again.statusCode).not.toBe(200);
   });
 
@@ -230,13 +230,13 @@ describe('Account activation (setting a password from an invite)', () => {
     await db.insert(users).values(pendingInvite({ inviteExpiresAt: new Date(Date.now() - 60_000) }));
 
     const r = res();
-    await activateAccount(req({ token: 'invite-token-123', name: 'Nina Teacher', password: 'Brand-New-Pass1' }), r);
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Nina Teacher', password: 'Brand-New-Pass1' }), r);
     expect(r.statusCode).toBe(410);
   });
 
   it('refuses a password shorter than 8 characters', async () => {
     const r = res();
-    await activateAccount(req({ token: 'invite-token-123', name: 'Nina Teacher', password: 'short' }), r);
+    await activateAccount(req({ token: INVITE_TOKEN, name: 'Nina Teacher', password: 'short' }), r);
     expect(r.statusCode).toBe(400);
 
     const [row] = await db.select().from(users).where(eq(users.id, 'user-pending'));

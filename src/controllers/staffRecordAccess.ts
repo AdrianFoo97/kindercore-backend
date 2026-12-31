@@ -153,3 +153,13 @@ export function normalizeTeacher(row: typeof teachers.$inferSelect) {
     branchIds: parseJson(row.branchIds),
   };
 }
+
+/**
+ * A position carries an access role, and only an Admin grants access (invariant I6): nobody else moves their own staff
+ * record onto another position — whoever they may move otherwise. Why not, or null. Unsent (undefined) or unchanged isn't a move.
+ */
+export function ownPositionRefusal(req: Request, teacherId: string, current: string | null, next: string | null | undefined): string | null {
+  const moves = next !== undefined && next !== current;
+  const own = !!req.user?.teacherId && req.user.teacherId === teacherId;
+  return moves && own && !isAdminRole(req.user?.role) ? 'Only an Admin can change your own position.' : null;
+}

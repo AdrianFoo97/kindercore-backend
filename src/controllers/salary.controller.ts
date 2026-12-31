@@ -10,6 +10,7 @@ import { computeMonthlyPayroll, computeTeacherWeightsByMonth, isTeacherActiveInM
 import { reportingProblem, type DepartmentHeads } from '../services/orgStructure.logic.js';
 import { payRangeProblem } from '../services/payRange.logic.js';
 import { accessRoleProblem } from '../services/accessRoles.service.js';
+import { isAdminRole } from '../middlewares/auth.middleware.js';
 import { withoutOnboardingLists, withoutTeachingSetUp } from './staffRecordAccess.js';
 
 /** Every position's place in the organisation (for the reporting-line rules). */
@@ -116,6 +117,11 @@ const upsertPositionSchema = z.object({
   reportsToPositionId: z.string().max(10).nullable().optional(),
 });
 
+/** A position's access role grants app access, so changing it is an Admin's call; leaving it out or as it is isn't a change. */
+function changesAccessRole(sent: string | null | undefined, current: string | null | undefined): boolean {
+  return sent !== undefined && sent !== (current ?? null);
+}
+
 export async function upsertPosition(req: Request, res: Response): Promise<void> {
   const { positionId } = req.params;
   if (!positionId || positionId.length > 10) {
@@ -125,6 +131,11 @@ export async function upsertPosition(req: Request, res: Response): Promise<void>
   const parsed = upsertPositionSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
+    return;
+  }
+  const [existing] = await db.select().from(positions).where(eq(positions.positionId, positionId));
+  if (changesAccessRole(parsed.data.authRoleId, existing?.authRoleId) && !isAdminRole(req.user?.role)) {
+    res.status(403).json({ message: 'Only an Admin can change which access role a position gives.' });
     return;
   }
   const roleProblem = await accessRoleProblem(parsed.data.authRoleId);
@@ -139,7 +150,6 @@ export async function upsertPosition(req: Request, res: Response): Promise<void>
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
   const now = new Date();
-  const [existing] = await db.select().from(positions).where(eq(positions.positionId, positionId));
   if (existing) {
     await db.update(positions).set({ ...parsed.data, updatedAt: now }).where(eq(positions.positionId, positionId));
   } else {

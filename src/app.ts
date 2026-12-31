@@ -33,6 +33,7 @@ export interface AppOptions {
 /** Login limits: per IP, and per account (wrong passwords only). */
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const FAILED_LOGINS_PER_ACCOUNT = 10;
+const INVITE_ATTEMPTS_PER_WINDOW = 10;
 /** Promo-code checks per IP per window — plenty for a parent, too few to guess codes. */
 const PROMO_CHECK_WINDOW_MS = 15 * 60 * 1000;
 const PROMO_CHECKS_PER_WINDOW = 30;
@@ -90,6 +91,19 @@ export function createApp({ logRequests = true, limitLogins = true }: AppOptions
       legacyHeaders: false,
     });
     app.use('/api/auth/login', authLimiter, accountLimiter);
+    // Opening an invite link and setting a password from it: a person uses one link once; a bot guesses tokens. One
+    // counter each, so new hires on the school's one Wi-Fi address opening their links don't use up the tries to set a password.
+    const inviteAttemptLimiter = () => rateLimit({
+      windowMs: LOGIN_WINDOW_MS,
+      max: INVITE_ATTEMPTS_PER_WINDOW,
+      message: { message: 'Too many attempts. Please try again later.' },
+      standardHeaders: true,
+      legacyHeaders: false,
+    });
+    app.use('/api/auth/activate', inviteAttemptLimiter());
+    // Only the link check (GET /invite/:token) — an Admin sending invites (POST /invite) isn't limited.
+    const inviteCheckLimiter = inviteAttemptLimiter();
+    app.use('/api/auth/invite', (req, res, next) => (req.method === 'GET' ? inviteCheckLimiter(req, res, next) : next()));
   }
 
   const leadCreateLimiter = rateLimit({

@@ -6,6 +6,7 @@ import { randomUUID } from 'crypto';
 import { authMiddleware } from '../middlewares/auth.middleware.js';
 import { hrWithPay } from '../middlewares/teamAccess.middleware.js';
 import { BADGE_KIND, BADGE_URL_PREFIX, saveImage } from '../services/storedImage.service.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
 export const UPLOAD_ROOT = path.resolve(process.env.UPLOAD_ROOT || path.resolve(process.cwd(), 'uploads'));
 /** Private upload root — NOT served by the static `/uploads` route. Used
@@ -103,12 +104,12 @@ uploadRouter.post(
       next();
     });
   },
-  async (req, res) => {
+  asyncHandler(async (req, res) => {
     const file = (req as any).file as Express.Multer.File | undefined;
-    if (!file) return res.status(400).json({ message: 'No file uploaded' });
+    if (!file) { res.status(400).json({ message: 'No file uploaded' }); return; }
     const id = await saveImage(BADGE_KIND, file.mimetype, file.buffer);
     res.json({ url: `${BADGE_URL_PREFIX}${id}${EXT_BY_MIME[file.mimetype] ?? ''}` });
-  },
+  }),
 );
 
 uploadRouter.post(

@@ -34,7 +34,7 @@ import { savedFingerprint, weekFingerprint } from '../services/planner/workingCo
 // ══════════════════════════════════════════════════════════════════════════════
 
 import {
-  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, hrFor, PAY_TEACHER_FIELDS, PLANNER_EDIT_FIELDS, WORK_TERMS_FIELDS, asSeenBy, comparable, normalizeTeacher, parseJson, staffViewOf,
+  HR_ONLY_TEACHER_FIELDS, PAY_EDIT_FIELDS, hrFor, PAY_TEACHER_FIELDS, PLANNER_EDIT_FIELDS, WORK_TERMS_FIELDS, asSeenBy, comparable, normalizeTeacher, ownPositionRefusal, parseJson, staffViewOf,
 } from './staffRecordAccess.js';
 // Kept here too for older importers (tests, httpMatrix).
 export { HR_ONLY_TEACHER_FIELDS, PAY_TEACHER_FIELDS, WORK_HOURS_FIELDS } from './staffRecordAccess.js';
@@ -250,6 +250,8 @@ export async function updateTeacher(req: Request, res: Response): Promise<void> 
   if (fields.lunchParts === null) fields.lunchParts = 1;
   const changed = (names: readonly string[]) => names.filter(f =>
     f in fields && comparable((fields as Record<string, unknown>)[f]) !== comparable((existing as Record<string, unknown>)[f]));
+  const ownMove = ownPositionRefusal(req, id, existing.positionId, fields.positionId);
+  if (ownMove) { res.status(403).json({ message: ownMove }); return; }
   // The teaching set-up is Operation's: only a planner changes it, whatever their HR scope (BR-PLAN-91; ADR 0051).
   if (changed(PLANNER_EDIT_FIELDS).length && !view.planner) {
     res.status(403).json({ message: 'Only someone who plans the timetable can change what a teacher may teach or how their lunch is split.' });

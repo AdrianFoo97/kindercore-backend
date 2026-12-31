@@ -58,7 +58,8 @@ const PAY_PREFIXES = ['epf_', 'socso_', 'eis_'];
 
 /** Who may change this setting besides Admins, or null when it's Admin-only. */
 export function settingKeyAccess(key: string): AccessNeed[] | null {
-  if (key in SETTING_KEY_ACCESS) return SETTING_KEY_ACCESS[key];
+  // Own keys only: `in` would also find the prototype's ("constructor", "toString"…).
+  if (Object.hasOwn(SETTING_KEY_ACCESS, key)) return SETTING_KEY_ACCESS[key];
   if (PAY_PREFIXES.some(p => key.startsWith(p))) return HR_PAY;
   return null;
 }

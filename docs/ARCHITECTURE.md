@@ -75,7 +75,7 @@ branch; `test` and `production` are deployment branches. Production sits behind 
 
 | Layer | Folder | Does | Never does |
 |---|---|---|---|
-| **Route** | `src/routes/*.routes.ts` (mounted in `routes/index.ts`) | Path + middleware chain: `authMiddleware` → a "who" rule → `logSensitiveAccess` (sensitive reads) → `asyncHandler(controller)` | Logic |
+| **Route** | `src/routes/*.routes.ts` (mounted in `routes/index.ts`) | Path + middleware chain: `authMiddleware` → a "who" rule (an async one built with `asyncMiddleware`, ADR 0084) → `logSensitiveAccess` (sensitive reads) → `asyncHandler(controller)` | Logic |
 | **Controller** | `src/controllers/*.controller.ts` | Validate input (zod), call services, shape the response (send only what the screen shows) | Raw SQL, business rules |
 | **Service** | `src/services/*.service.ts` | Database work (Drizzle), orchestration, notifications | UI concerns |
 | **Logic** | `src/services/*.logic.ts` (+ a few pure services) | Pure rules and maths — no DB, no Express — unit-tested | I/O |
@@ -96,7 +96,7 @@ See ADR 0009.
 | Concern | Where | Notes |
 |---|---|---|
 | **Session** | `services/session.service.ts`, `middlewares/auth.middleware.ts`, `middlewares/csrf.middleware.ts` | httpOnly cookie `kc_session`; the account is re-read on every request (ADR 0001) |
-| **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002). Planning the timetable is a function (`PLAN_TIMETABLE_VIEW`), not the Tools module (ADR 0034) |
+| **Access** | `constants/authModules.ts` (modules), `constants/accessRoles.ts` (functions + built-in roles), `UserAuthRole` (a person's roles), `Position.authRoleId` | Module = a Navbar area; function = a finer action (`requireView`). Never by job title (ADR 0002). Only an Admin grants access: roles, who holds them, a position's role, one's own position (I6, `ownPositionRefusal`; ADR 0085, `SECURITY.md`). Planning the timetable is a function (`PLAN_TIMETABLE_VIEW`), not the Tools module (ADR 0034) |
 | **Team scope** | `services/appraisalScoring.service.ts` `teamOf()`, `services/performanceScope.service.ts` `staffScopeFor()`, `middlewares/teamAccess.middleware.ts` | Team = everyone below you in the reporting line (ADR 0003). A part of a reply that only whole-school HR and admins get asks `isWholeSchoolHr(req)` — the one test behind the `wholeSchoolHr()` gate |
 | **Access log** | `middlewares/accessLog.middleware.ts`, `services/accessLog.service.ts` | Every read of pay, finance, appraisal, applicant or medical claim records, and every View Staff App read (`VIEW_AS`), recorded under the admin. **Being built (ADR 0073):** reward receipts (`REWARD_RECEIPTS`): HR's redemptions list, a payment record, a receipt file |
 | **View Staff App (view-as)** | `services/viewAs.logic.ts` (`decideViewAs`), `middlewares/auth.middleware.ts`, the guard in `app.ts`; frontend `utils/staffAppWindow.ts`, `api/client.ts` | An admin's window sends `X-View-As: <teacherId>`; `authMiddleware` swaps the whole `req.user` to that person (admin kept on `req.viewAs`), so every read answers as them; anything but `GET` / `HEAD` is 403 before routing (ADR 0067). "Who am I" comes only from `req.user` |
