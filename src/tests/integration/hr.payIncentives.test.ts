@@ -63,6 +63,8 @@ beforeAll(async () => {
     { id: 'arv-3', authRoleId: 'role-hr-nopay', view: 'HR_SEE_ALL_STAFF', createdAt: NOW }, { id: 'arv-4', authRoleId: 'role-hr-team-pay', view: 'HR_SEE_PAY', createdAt: NOW },
     // HR with pay holds “Manage the training list” too, as the release-day grant gives it (external-training.md BR-TRN-12).
     { id: 'arv-5', authRoleId: 'role-hr-pay', view: 'HR_TRAINING_LIST_MANAGE', createdAt: NOW }, { id: 'arv-6', authRoleId: 'role-hr-team-pay', view: 'HR_TRAINING_LIST_MANAGE', createdAt: NOW },
+    // … and “Record staff training”, which ticks training now (external training slice 2, ADR 0095 §5).
+    { id: 'arv-7', authRoleId: 'role-hr-pay', view: 'HR_TRAINING_RECORD', createdAt: NOW }, { id: 'arv-8', authRoleId: 'role-hr-team-pay', view: 'HR_TRAINING_RECORD', createdAt: NOW },
   ] as never);
   await db.insert(teachers).values([
     person('t-hana', 'Hana Hassan'), person('t-lena', 'Lena Lim'), person('t-ann', 'Ann Tan', { reportsToTeacherId: 't-lena' }),
@@ -114,8 +116,13 @@ const putTiers = (who: Caller, tiers: { id?: string; name: string; condition?: s
   who.call('PUT', '/api/pay-incentives/settings/tiers', { tiers });
 const readPerson = (who: Caller, teacherId: string, semester?: string) =>
   who.call('GET', `/api/teachers/${teacherId}/pay-incentives${semester ? `?semester=${semester}` : ''}`);
-const record = (who: Caller, teacherId: string, semester: string, courseIds: string[]) =>
-  who.call('PUT', `/api/teachers/${teacherId}/pay-incentives/training`, { semester, courseIds });
+/** Ticks a person's training for a semester: the staff record's Training section (ADR 0095 §6; who may: hr.trainingRecords),
+ *  from a page showing the record as it is now — the save says so in `baseCourseIds` (stale saves: hr.trainingRecords). */
+const record = async (who: Caller, teacherId: string, semester: string, courseIds: string[]) => {
+  const path = `/api/teachers/${teacherId}/training/records`;
+  const read = await who.call('GET', `${path}?semester=${semester}`);
+  return who.call('PUT', path, { semester, courseIds, baseCourseIds: read.status === 200 ? read.body.doneCourseIds : [] });
+};
 const giveTier = (who: Caller, teacherId: string, tierId: string | null) => who.call('PUT', `/api/teachers/${teacherId}/pay-incentives/tier`, { tierId });
 
 /** First aid (mandatory), Phonics and Montessori (optional), at least 1 optional, RM 200 a semester — saved by Hana. */
@@ -339,16 +346,17 @@ describe('Pay incentives — one person’s training and tier', () => {
     expect(statusBody(await readPerson(ada, 't-gone'))).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
   });
 
-  it('records the courses a person finished in a semester — the set sent replaces the one before — and answers with their record', async () => {
+  it('records the courses a person finished in a semester — the set sent replaces the one before — and their Grow my pay record reads it', async () => {
     const ids = await setUpTraining();
-    const first = await record(hana, 't-ann', CURRENT, [ids.firstAid, ids.phonics]);
-    expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ semester: CURRENT, completedCourseIds: [ids.firstAid, ids.phonics] });
+    const done = async () => (await readPerson(hana, 't-ann')).body.completedCourseIds;
+    expect((await record(hana, 't-ann', CURRENT, [ids.firstAid, ids.phonics])).status).toBe(200);
+    expect(await done()).toEqual([ids.firstAid, ids.phonics]);
     expect(await completions()).toEqual([`t-ann ${ids.firstAid} ${CURRENT} by u-hana`, `t-ann ${ids.phonics} ${CURRENT} by u-hana`].sort());
-    const second = await record(lena, 't-ann', CURRENT, [ids.montessori]);
-    expect(second.body.completedCourseIds).toEqual([ids.montessori]);
+    expect((await record(lena, 't-ann', CURRENT, [ids.montessori])).status).toBe(200);
+    expect(await done()).toEqual([ids.montessori]);
     expect(await completions()).toEqual([`t-ann ${ids.montessori} ${CURRENT} by u-lena`]);
-    expect((await record(hana, 't-ann', CURRENT, [])).body.completedCourseIds).toEqual([]);
+    expect((await record(hana, 't-ann', CURRENT, [])).status).toBe(200);
+    expect(await done()).toEqual([]);
     expect(await completions()).toEqual([]);
   });
 
@@ -409,19 +417,14 @@ describe('Pay incentives — one person’s training and tier', () => {
     expect(statusBody(await giveTier(ada, 't-gone', tiers.diploma))).toEqual({ status: 404, body: { message: 'This staff member is no longer there.' } });
   });
 
-  it('lets only HR with pay for the person’s team, and admins, change their training or tier — HR without pay, another team’s HR, a supervisor and the person are refused, and nothing is written', async () => {
-    const ids = await setUpTraining();
+  // Who may tick training moved to "Record staff training" (hr.trainingRecords); a tier stays with pay.
+  it('lets only HR with pay for the person’s team, and admins, change their tier — HR without pay, another team’s HR, a supervisor and the person are refused, and nothing is written', async () => {
     const tiers = await setUpTiers();
     const refusals: [Caller, string, { status: number; body: unknown }][] = [
       [nora, 't-ann', NO_PAY], [lena, 't-bob', OUTSIDE], [sam, 't-bob', NOT_HR], [fiona, 't-ann', NOT_HR], [bob, 't-ann', NOT_HR], [ann, 't-ann', NOT_HR],
     ];
-    for (const [who, id, refusal] of refusals) {
-      expect(statusBody(await record(who, id, CURRENT, [ids.firstAid])), id).toEqual(refusal);
-      expect(statusBody(await giveTier(who, id, tiers.diploma)), id).toEqual(refusal);
-    }
-    expect(await completions()).toEqual([]);
+    for (const [who, id, refusal] of refusals) expect(statusBody(await giveTier(who, id, tiers.diploma)), id).toEqual(refusal);
     expect(await heldTiers()).toEqual([]);
-    expect((await record(ada, 't-ann', CURRENT, [ids.firstAid])).status).toBe(200);
     expect((await giveTier(ada, 't-bob', tiers.diploma)).status).toBe(200);
   });
 

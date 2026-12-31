@@ -1491,6 +1491,28 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "putTrainingCourses",
           "controller": "externalTraining.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/training/records",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "selfOrTrainingRecorder()"
+          ],
+          "handler": "getTrainingRecords",
+          "controller": "trainingRecords.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/teachers/:teacherId/training/records",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "trainingRecorder()"
+          ],
+          "handler": "putTrainingRecords",
+          "controller": "trainingRecords.controller"
         }
       ]
     },
@@ -6020,6 +6042,7 @@ export const ARCHITECTURE: Architecture = {
     {
       "id": "career-missions.controller",
       "services": [
+        "careerLadder.service",
         "growMyPay.service",
         "orgStructure.logic",
         "positionPay.logic"
@@ -6030,7 +6053,6 @@ export const ARCHITECTURE: Architecture = {
       "tables": [
         "CareerMission",
         "CareerRecord",
-        "Department",
         "MissionCategory",
         "Position",
         "Teacher",
@@ -6534,6 +6556,8 @@ export const ARCHITECTURE: Architecture = {
       "id": "salary.controller",
       "services": [
         "accessRoles.service",
+        "careerLadder.service",
+        "careerRecord.logic",
         "orgStructure.logic",
         "payRange.logic",
         "payroll.service",
@@ -6894,6 +6918,15 @@ export const ARCHITECTURE: Architecture = {
       "tables": []
     },
     {
+      "id": "trainingRecords.controller",
+      "services": [
+        "payIncentives.logic",
+        "payIncentives.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "visionBanner.controller",
       "services": [
         "visionBanner.service"
@@ -7085,6 +7118,23 @@ export const ARCHITECTURE: Architecture = {
         "SystemSetting",
         "Teacher"
       ]
+    },
+    {
+      "id": "careerLadder.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "CareerRecord",
+        "Department",
+        "Position",
+        "Teacher"
+      ]
+    },
+    {
+      "id": "careerRecord.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
     },
     {
       "id": "checklist.logic",
@@ -7329,7 +7379,8 @@ export const ARCHITECTURE: Architecture = {
         "Teacher",
         "TeacherAllowance",
         "TeacherQualificationTier",
-        "TrainingCompletion"
+        "TrainingCompletion",
+        "User"
       ]
     },
     {

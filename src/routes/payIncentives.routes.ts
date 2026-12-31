@@ -17,5 +17,7 @@ payIncentivesRouter.put('/pay-incentives/settings/training', authMiddleware, hrW
 payIncentivesRouter.put('/pay-incentives/settings/tiers', authMiddleware, hrWithPay(), asyncHandler(putTiers));
 
 payIncentivesRouter.get('/teachers/:teacherId/pay-incentives', authMiddleware, storedTeacherParam(), selfOrTeamPay(), logSensitiveAccess('STAFF_PAY'), asyncHandler(getPerson));
+// Gone — ticking moved to the Training section: answers 409, so a Salary section open from before reloads. Its gate stays
+// (only pay holders had that section), so nothing new opens to every signed-in user.
 payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/training', authMiddleware, storedTeacherParam(), teamPay(), asyncHandler(putCompletions));
 payIncentivesRouter.put('/teachers/:teacherId/pay-incentives/tier', authMiddleware, storedTeacherParam(), teamPay(), asyncHandler(putTier));

@@ -15,7 +15,7 @@ import { APPROVED_ANY_SIGNED_IN } from '../securityPolicy.js';
 // The approved list lives in ../securityPolicy.ts (shared with the live HTTP sweep).
 
 // …plus the HRMS team / pay rules (teamAccess.middleware).
-const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|trainingListAccess\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\(|selfOrWholeSchoolHr\(|shadowingSetter\()/;
+const GATES = /^(adminMiddleware|superadminMiddleware|requireModule\(|requireAnyModule\(|requireView\(|selfOrModule\(|selfOrTeam\(|selfOrLineManager\(|teamMember\(|selfOrTeamPay\(|teamPay\(|payrollAccess\(|wholeSchoolHr\(|hrWithPay\(|trainingListAccess\(|trainingRecorder\(|selfOrTrainingRecorder\(|settingKeyOwner\(|ownTeacher\(|selfOrLineAbove\(|plannerOrHr\(|pointsGranter\(|pointsCorrector\(|pointsReader\(|strengthsReader\(|boardPhotoLink\(|guidesReader\(|selfOrWholeSchoolHr\(|shadowingSetter\()/;
 const endpoints = ARCHITECTURE.routeGroups.flatMap(g => g.endpoints);
 const key = (e: { method: string; path: string }) => `${e.method} ${e.path}`;
 const signedInOnly = endpoints.filter(e => e.middleware.includes('authMiddleware') && !e.middleware.some(m => GATES.test(m)));
@@ -143,6 +143,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     }
     expect(gateOf('GET', '/api/teachers/:teacherId/pay-incentives')).toEqual(['selfOrTeamPay()']);
     // Changing them: never the person themselves — teamPay() lets no one through as "self"; the handler refuses admins' own too.
+    // The training ticks' old save stays behind teamPay() and answers 409 to everyone let in (ADR 0095 §6).
     expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/training')).toEqual(['teamPay()']);
     expect(gateOf('PUT', '/api/teachers/:teacherId/pay-incentives/tier')).toEqual(['teamPay()']);
     expect(incentives.filter(e => e.middleware.includes("logSensitiveAccess('STAFF_PAY')")).map(key)).toEqual(['GET /api/teachers/:teacherId/pay-incentives']);
@@ -154,6 +155,13 @@ describe('Security — every sensitive area is limited to the right role', () =>
     for (const [m, p] of [['GET', '/api/training/courses'], ['PUT', '/api/training/courses']] as const) {
       expect(gateOf(m, p), `${m} ${p}`).toEqual(['trainingListAccess()']);
     }
+  });
+
+  it('a person’s external training record is ticked only behind trainingRecorder() and read only behind selfOrTrainingRecorder() — “Record staff training” for their scope, or an admin; never pay (ADR 0095 §5)', () => {
+    const records = endpoints.filter(e => e.path === '/api/teachers/:teacherId/training/records');
+    expect(records.map(key).sort()).toEqual(['GET /api/teachers/:teacherId/training/records', 'PUT /api/teachers/:teacherId/training/records']);
+    expect(gateOf('PUT', '/api/teachers/:teacherId/training/records')).toEqual(['trainingRecorder()']);
+    expect(gateOf('GET', '/api/teachers/:teacherId/training/records')).toEqual(['selfOrTrainingRecorder()']);
   });
 
   it('the school\'s finance figures are Finance / Analysis only; a teacher gets just their own pool figures', () => {

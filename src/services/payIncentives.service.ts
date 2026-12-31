@@ -2,13 +2,14 @@ import { randomUUID } from 'crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
-import { allowanceTypes, systemSettings, teacherAllowances, teacherQualificationTiers, teachers, trainingCompletions } from '../db/schema.js';
+import { allowanceTypes, systemSettings, teacherAllowances, teacherQualificationTiers, teachers, trainingCompletions, users } from '../db/schema.js';
 import {
   QUALIFICATION_TIERS_SETTING, REQUIRED_TRAINING_SETTING, recentSemesters, recordSemesterProblem, requiredTrainingOf,
   semesterOn, tiersOf, type Course, type RequiredTraining, type Semester, type Tier,
 } from './payIncentives.logic.js';
 import {
-  appliesTo, checkedList, doneFor, listToSave, minOptionalFor, recordsDoneFor, trainingChangeRefusal, type SentList, type TrainingListAccess,
+  appliesTo, checkedList, doneCourseIdsFor, doneFor, latestRecord, listToSave, minOptionalFor, recordableCoursesFor, recordsDoneFor, sameIds, trainingChangeRefusal,
+  type SentList, type TrainingListAccess,
 } from './externalTraining.logic.js';
 
 // Pay incentives HR sets up: the external-training course list (setting `required_training`; ADR 0095) with each person's
@@ -97,7 +98,7 @@ export async function incentiveSettings(): Promise<{ tiers: Tier[]; holders: Rec
   return { tiers, holders };
 }
 
-export type WriteRefusal = { status: number; message: string };
+export type WriteRefusal = { status: number; message: string; code?: string };
 
 /**
  * Saves the course list as given, in its order, after checking each part against what the caller may change
@@ -243,26 +244,108 @@ export async function personIncentives(teacherId: string, semester: Semester | n
 }
 
 const LIST_CHANGED: WriteRefusal = { status: 409, message: 'The course list has changed. Reload the page and try again.' };
+/** A save from a page that showed a different Done set than the one stored now — someone else changed it meanwhile. */
+const RECORD_CHANGED: WriteRefusal = { status: 409, message: 'This record was changed since you opened it. Reload it and try again.', code: 'RECORD_CHANGED' };
+
+/** How a course's Done for the semester was recorded: a tick or an approved proof, when, by whom — null when not Done. */
+export interface RecordDone {
+  source: 'TICK' | 'PROOF';
+  /** The semester the record is in (a yearly or once-only course's may be an earlier one). */
+  semester: Semester;
+  recordedAt: Date;
+  /** Empty when the recorder's account is gone. */
+  recordedByName: string;
+  /** A proof's date attended. */
+  attendedOn: string | null;
+  /** In a semester older than the ones that can be recorded: it can't be unticked here. */
+  tooOld: boolean;
+}
+
+export type RecordCourseView = Pick<Course, 'id' | 'name' | 'mandatory' | 'frequency' | 'removed'> & { countsToAllowance?: boolean; done: RecordDone | null };
+
+/** One person's training as the staff record's Training section reads it, for a semester. */
+export interface TrainingRecord {
+  semester: Semester;
+  /** The semesters that can be recorded: this one first, then the ones before it. */
+  semesters: Semester[];
+  /**
+   * Every listed course for their position, in the list's order, counted toward the allowance or not — then, as history
+   * (`removed`), courses removed from the list or no longer for their position that are Done for the semester.
+   */
+  courses: RecordCourseView[];
+  doneCourseIds: string[];
+  /** With pay only: the allowance a semester, and how many optional counted courses this person needs (minOptionalFor). */
+  allowanceSen?: number;
+  minOptional?: number;
+}
+
+/** A record whose recorder's account is gone names no one (the screen then says “Ticked 3 Aug”). */
+const GONE_RECORDER = '';
 
 /**
- * Sets which of a person's allowance courses are Done for a semester — as a diff (ADR 0095 §2): a course ticked that
+ * A person's training record for a semester (this one by default) — null when there's no such staff member. The allowance,
+ * the minimum and each course's tick go only to a reader with pay (`withPay`); a recorder needs none.
+ */
+export async function trainingRecordOf(teacherId: string, semester: Semester | null, withPay: boolean, now = new Date()): Promise<TrainingRecord | null> {
+  const [person] = await db.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId));
+  if (!person) return null;
+  const current = semesterOn(now);
+  const chosen = semester ?? current;
+  const [training, records] = await Promise.all([
+    readRequiredTraining(),
+    db.select({
+      courseId: trainingCompletions.courseId, semester: trainingCompletions.semester, source: trainingCompletions.source,
+      recordedAt: trainingCompletions.recordedAt, attendedOn: trainingCompletions.attendedOn, byName: users.name,
+    }).from(trainingCompletions).leftJoin(users, eq(users.id, trainingCompletions.recordedBy)).where(eq(trainingCompletions.teacherId, teacherId)),
+  ]);
+  const live = new Set(recordableCoursesFor(training, person.positionId).map(c => c.id));
+  const shown = training.courses.flatMap(c => {
+    const making = recordsDoneFor(chosen, c.frequency, records.filter(x => x.courseId === c.id));
+    const r = latestRecord(making);
+    // Unticking removes every record making it Done, so one too old to change makes the course too old to change.
+    const done: RecordDone | null = r && {
+      source: r.source, semester: r.semester, recordedAt: r.recordedAt, recordedByName: r.byName ?? GONE_RECORDER,
+      attendedOn: r.attendedOn, tooOld: making.some(m => recordSemesterProblem(m.semester, current) !== null),
+    };
+    if (!live.has(c.id) && !done) return [];
+    return [{
+      id: c.id, name: c.name, mandatory: c.mandatory, frequency: c.frequency, removed: !live.has(c.id),
+      ...(withPay ? { countsToAllowance: c.countsToAllowance } : {}), done,
+    }];
+  });
+  // Listed courses first, then the history, each in the list's order.
+  const courses = [...shown.filter(c => !c.removed), ...shown.filter(c => c.removed)];
+  const record: TrainingRecord = {
+    semester: chosen,
+    semesters: recentSemesters(current),
+    courses,
+    doneCourseIds: courses.filter(c => c.done).map(c => c.id),
+  };
+  return withPay ? { ...record, allowanceSen: training.allowanceSen, minOptional: minOptionalFor(training, person.positionId) } : record;
+}
+
+/**
+ * Sets which of a person's courses (every listed one for their position, counted or not) are Done for a semester — as a diff (ADR 0095 §2): a course ticked that
  * isn't Done gets a record in that semester; a course unticked loses the records that make it Done for it (a yearly
  * course's in that year, a once-only course's up to it). Records that don't change are left as they are, with who
  * recorded them and how. A record older than the 5 semesters that can be recorded is never removed (409). Refuses a
  * course that isn't one of theirs (the list changed since the page opened) rather than dropping it. Takes the setting's
  * lock, then the person's.
  */
-export async function saveCompletions(teacherId: string, semester: Semester, courseIds: string[], byUserId: string, now = new Date()): Promise<WriteRefusal | null> {
+export async function saveTrainingRecords(
+  teacherId: string, semester: Semester, courseIds: string[], baseCourseIds: string[], byUserId: string, now = new Date(),
+): Promise<WriteRefusal | null> {
   return lockedTransaction(async tx => {
     const training = requiredTrainingOf(await lockSetting(tx, REQUIRED_TRAINING_SETTING, now));
     const [person] = await tx.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId)).for('update');
     if (!person) return { status: 404, message: 'This staff member no longer exists.' };
-    const theirs = allowanceCoursesFor(training, person.positionId);
+    const theirs = recordableCoursesFor(training, person.positionId);
     const wanted = new Set(courseIds);
     if ([...wanted].some(id => !theirs.some(c => c.id === id))) return LIST_CHANGED;
-    if (theirs.length === 0) return null;
     const records = await tx.select({ courseId: trainingCompletions.courseId, semester: trainingCompletions.semester }).from(trainingCompletions)
-      .where(and(eq(trainingCompletions.teacherId, teacherId), inArray(trainingCompletions.courseId, theirs.map(c => c.id))));
+      .where(eq(trainingCompletions.teacherId, teacherId));
+    // Under the same locks as the change: the page must have shown the Done set stored now, or a colleague's change is undone unseen.
+    if (!sameIds(doneCourseIdsFor(semester, training.courses, records), baseCourseIds)) return RECORD_CHANGED;
     const added: string[] = [];
     const removed: { courseId: string; semester: Semester }[] = [];
     for (const c of theirs) {
@@ -279,7 +362,7 @@ export async function saveCompletions(teacherId: string, semester: Semester, cou
       ));
     }
     if (added.length > 0) {
-      await tx.insert(trainingCompletions).values(added.map(courseId => ({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now })));
+      await tx.insert(trainingCompletions).values(added.map(courseId => ({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now, source: 'TICK' as const })));
     }
     return null;
   });

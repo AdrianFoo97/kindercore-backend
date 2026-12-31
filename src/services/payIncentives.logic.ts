@@ -187,7 +187,9 @@ export function recordSemesterProblem(s: unknown, current: Semester): string | n
   return null;
 }
 
+export const OWN_INCENTIVE_REFUSAL = 'You can’t change your own training or tier.';
+
 /** 403 wording when someone changes their own training or tier — admins included (as medical claims' ownClaimRefusal). */
 export function ownIncentiveRefusal(actorTeacherId: string | null | undefined, teacherId: string): string | null {
-  return actorTeacherId && actorTeacherId === teacherId ? 'You can’t change your own training or tier.' : null;
+  return actorTeacherId && actorTeacherId === teacherId ? OWN_INCENTIVE_REFUSAL : null;
 }

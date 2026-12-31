@@ -1,5 +1,5 @@
 import {
-  countedOptional, requiredTrainingProblem, semesterIndex,
+  countedOptional, ownIncentiveRefusal, requiredTrainingProblem, semesterIndex,
   type Course, type CoursePositions, type Frequency, type RequiredTraining, type Semester,
 } from './payIncentives.logic.js';
 
@@ -32,6 +32,26 @@ export function recordsDoneFor<R extends DoneRecord>(semester: Semester, frequen
     return when <= at;
   });
 }
+
+/** The latest of the records making a course Done — the one the staff record shows: its semester, then when it was made. */
+export function latestRecord<R extends DoneRecord & { recordedAt: Date }>(making: R[]): R | null {
+  return making.reduce<R | null>((best, r) => {
+    if (!best) return r;
+    const by = semesterIndex(r.semester)! - semesterIndex(best.semester)!;
+    return by > 0 || (by === 0 && r.recordedAt > best.recordedAt) ? r : best;
+  }, null);
+}
+
+/** The courses Done for `semester` by a person's records — removed ones and ones no longer for their position included. */
+export function doneCourseIdsFor(semester: Semester, courses: { id: string; frequency: Frequency }[], records: (DoneRecord & { courseId: string })[]): string[] {
+  return courses.filter(c => recordsDoneFor(semester, c.frequency, records.filter(r => r.courseId === c.id)).length > 0).map(c => c.id);
+}
+
+/** Do two lists hold the same ids, in any order? */
+export const sameIds = (a: string[], b: string[]): boolean => {
+  const set = new Set(a);
+  return set.size === new Set(b).size && b.every(id => set.has(id));
+};
 
 /** Whether a course is Done for `semester` — the one rule behind every screen and the allowance. */
 export const doneFor = (semester: Semester, frequency: Frequency, records: DoneRecord[]): boolean =>
@@ -121,3 +141,28 @@ export function checkedList(list: ListToSave): { list: CheckedList } | { problem
   // requiredTrainingProblem refuses an amount or minimum that isn't a whole number, so passing it is the narrowing.
   return problem ? { problem } : { list: list as CheckedList };
 }
+
+// ── Recording a person's training (ADR 0095 §5) ──────────────────────────────────────────────────────────────────
+
+export const NO_RECORD_REFUSAL = 'Recording staff training isn’t part of your access.';
+
+/** Why someone may not record a person's training: their own, no "Record staff training", or not in their team. */
+export type TrainingRecordRefusal = 'own' | 'noFunction' | 'outsideTeam';
+
+/** What the rule needs to know of the recorder. `inScope`: whether a person is in their staff scope (staffScopeFor). */
+export interface TrainingRecorderActor { isAdmin: boolean; teacherId: string | null; holdsRecordFunction: boolean; inScope: (teacherId: string) => boolean }
+
+/**
+ * The one "who may record" rule: nobody records their own training, admins included; admins record anyone else's;
+ * otherwise the HR module with "Record staff training", for the staff in their scope. It never needs pay (D3).
+ */
+export function trainingRecordRefusal(actor: TrainingRecorderActor, teacherId: string): TrainingRecordRefusal | null {
+  if (ownIncentiveRefusal(actor.teacherId, teacherId)) return 'own';
+  if (actor.isAdmin) return null;
+  if (!actor.holdsRecordFunction) return 'noFunction';
+  return actor.inScope(teacherId) ? null : 'outsideTeam';
+}
+
+/** The courses that can be recorded for a person: every listed course for their position, counted or not. */
+export const recordableCoursesFor = (training: RequiredTraining, positionId: string | null): Course[] =>
+  training.courses.filter(c => !c.removed && appliesTo(c, positionId));

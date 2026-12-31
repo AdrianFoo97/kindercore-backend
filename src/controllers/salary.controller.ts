@@ -7,18 +7,18 @@ import { z } from 'zod';
 import { db, pool } from '../db/client.js';
 import { positions, departments, levelIncentives, teachers, teacherAllowances, allowanceTypes, careerRecords, careerMissions, systemSettings, sopCategoryPositions } from '../db/schema.js';
 import { computeMonthlyPayroll, computeTeacherWeightsByMonth, isTeacherActiveInMonth } from '../services/payroll.service.js';
-import { reportingProblem, type DepartmentHeads } from '../services/orgStructure.logic.js';
+import { reportingProblem } from '../services/orgStructure.logic.js';
 import { payRangeProblem } from '../services/payRange.logic.js';
 import { accessRoleProblem } from '../services/accessRoles.service.js';
 import { isAdminRole } from '../middlewares/auth.middleware.js';
 import { seesPayroll } from '../middlewares/teamAccess.middleware.js';
-import { positionWithoutPay } from '../services/positionPay.logic.js';
+import { levelIncentivesSeen, positionWithoutPay } from '../services/positionPay.logic.js';
+import { departmentHeads, ownLadderPositionIds } from '../services/careerLadder.service.js';
+import { careerRecordInEffect } from '../services/careerRecord.logic.js';
 import { withoutOnboardingLists, withoutTeachingSetUp } from './staffRecordAccess.js';
 
 /** Every position's place in the organisation (for the reporting-line rules). */
 const orgPositions = () => db.select({ positionId: positions.positionId, reportsToPositionId: positions.reportsToPositionId, departmentId: positions.departmentId, titleWeight: positions.titleWeight }).from(positions);
-/** Each department's head position. */
-const departmentHeads = async (): Promise<DepartmentHeads> => new Map((await db.select({ id: departments.departmentId, head: departments.headPositionId }).from(departments)).map(d => [d.id, d.head]));
 /** The management departments (other departments' heads report into them). */
 const managementDepartments = async () => new Set((await db.select({ id: departments.departmentId, m: departments.isManagement }).from(departments)).filter(d => d.m).map(d => d.id));
 
@@ -207,9 +207,11 @@ export async function deletePosition(req: Request, res: Response): Promise<void>
 
 // ── Level Incentives ─────────────────────────────────────────────────────────
 
-export async function getLevelIncentives(_req: Request, res: Response): Promise<void> {
+/** The whole matrix to whoever may read school-wide pay; anyone else only their own career ladder's rows (ADR 0096). */
+export async function getLevelIncentives(req: Request, res: Response): Promise<void> {
   const rows = await db.select().from(levelIncentives);
-  res.json(rows);
+  const ladderIds = await seesPayroll(req) ? 'ALL' : await ownLadderPositionIds(req.user?.teacherId);
+  res.json(levelIncentivesSeen(rows, ladderIds));
 }
 
 const upsertMatrixSchema = z.object({
@@ -337,13 +339,9 @@ export async function getEmployerContributions(_req: Request, res: Response): Pr
     list.push(rec);
     careerByTeacher.set(rec.teacherId, list);
   }
-  for (const list of careerByTeacher.values()) list.sort((a, b) => new Date(b.effectiveDate).getTime() - new Date(a.effectiveDate).getTime());
 
   const now = new Date();
-  const getCareer = (id: string) => {
-    for (const rec of (careerByTeacher.get(id) ?? [])) if (new Date(rec.effectiveDate) <= now) return rec;
-    return null;
-  };
+  const getCareer = (id: string) => careerRecordInEffect(careerByTeacher.get(id) ?? [], now);
 
   let totalEpf = 0, totalSocso = 0, totalEis = 0;
   for (const t of allTeachers) {
@@ -404,18 +402,8 @@ async function teachersWithSalary(onlyTeacherId?: string) {
     list.push(rec);
     careerByTeacher.set(rec.teacherId, list);
   }
-  for (const list of careerByTeacher.values()) {
-    list.sort((a, b) => new Date(b.effectiveDate).getTime() - new Date(a.effectiveDate).getTime());
-  }
   const now = new Date();
-  const getEffectiveCareer = (teacherId: string) => {
-    const records = careerByTeacher.get(teacherId);
-    if (!records) return null;
-    for (const rec of records) {
-      if (new Date(rec.effectiveDate) <= now) return rec;
-    }
-    return null;
-  };
+  const getEffectiveCareer = (teacherId: string) => careerRecordInEffect(careerByTeacher.get(teacherId) ?? [], now);
 
   // Group allowances by teacher. Carry icon + isGuaranteed + parentId
   // through so the Compensation page can render each card using the

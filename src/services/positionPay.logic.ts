@@ -17,3 +17,11 @@ export function positionWithoutAccessRole<T extends { authRoleId?: unknown }>(ro
   const { authRoleId: _role, ...rest } = row;
   return rest;
 }
+
+/**
+ * The level-incentive rows a reader gets, in stored order: every row for whoever may read school-wide pay ('ALL'),
+ * otherwise only the rows for the positions on their own career ladder (none with no ladder).
+ */
+export function levelIncentivesSeen<T extends { positionId: string }>(rows: T[], ladderIds: Set<string> | 'ALL'): T[] {
+  return ladderIds === 'ALL' ? rows : rows.filter(r => ladderIds.has(r.positionId));
+}

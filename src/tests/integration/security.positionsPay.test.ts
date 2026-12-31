@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { db, pool } from '../../db/client.js';
-import { authRoleModules, authRoleViews, authRoles, departments, positions, teachers, users } from '../../db/schema.js';
+import { authRoleModules, authRoleViews, authRoles, careerRecords, departments, levelIncentives, positions, teachers, users } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
@@ -144,5 +144,118 @@ describe('Security — a position’s pay goes only to whoever may read pay', ()
         ['P-JT', 2500, 2400, 3600], ['P-ST', 3200, 3000, 4500], ['P-JT', 2500, 2400, 3600], ['P-ST', 3200, 3000, 4500],
       ]);
     }
+  });
+});
+
+// Level incentives (ADR 0096): GET /api/salary/level-incentives gives whoever seesPayroll the whole matrix, and anyone
+// else only the rows for the positions on their OWN career ladder — taken from their linked staff record, never the
+// address. No staff record, or no position: none. Two departments, each with a head:
+//   Academic: Junior Teacher → Senior Teacher → Supervisor (head) — Tina (Junior) and Lee (Senior, a Team Lead) are on it.
+//   Office:   Office Assistant → Office Manager (head) — Olive (HR without pay, an Office Assistant) is on it.
+// The Principal (Management) is on neither ladder. Pat is on the staff list with no position; Nora has no staff record.
+// Otto, an Office Manager, reports to Lee: Lee's team reaches another ladder, which Lee still doesn't get.
+// Cora is a Cook (Kitchen, no career path): her position is off every ladder but has level incentives, which her pay uses.
+// Max is paid as a Junior Teacher today, with a move to Office Assistant recorded for a later date: his staff record already
+// says Office Assistant, but his pay stays on Junior Teacher until that date.
+describe('Security — level incentives: the whole matrix to pay readers, otherwise only your own ladder (ADR 0096)', () => {
+  const MATRIX: [string, number, number][] = [
+    ['P-JT', 1, 50], ['P-JT', 2, 100], ['P-ST', 1, 150], ['P-ST', 2, 200], ['P-SV', 1, 300],
+    ['P-OA', 1, 40], ['P-OM', 1, 250], ['P-PR', 1, 500], ['P-CK', 1, 30], ['P-CK', 2, 60],
+  ];
+  const ACADEMIC_LADDER = MATRIX.filter(([p]) => ['P-JT', 'P-ST', 'P-SV'].includes(p));
+  const OFFICE_LADDER = MATRIX.filter(([p]) => ['P-OA', 'P-OM'].includes(p));
+  let olive: Caller, pat: Caller, alan: Caller, cora: Caller, max: Caller;
+
+  beforeAll(async () => {
+    await db.insert(departments).values([
+      { departmentId: 'ACADEMIC', name: 'Academic', sortOrder: 1, headPositionId: 'P-SV', createdAt: NOW, updatedAt: NOW },
+      { departmentId: 'OFFICE', name: 'Office', sortOrder: 2, headPositionId: 'P-OM', createdAt: NOW, updatedAt: NOW },
+      { departmentId: 'MGMT', name: 'Management', sortOrder: 3, createdAt: NOW, updatedAt: NOW },
+      { departmentId: 'KITCHEN', name: 'Kitchen', sortOrder: 4, hasCareerPath: false, createdAt: NOW, updatedAt: NOW },
+    ] as never);
+    await db.insert(positions).values([
+      { positionId: 'P-SV', departmentId: 'ACADEMIC', name: 'Supervisor', titleWeight: 3, basicSalary: 4500, payRangeMin: 4200, payRangeMax: 5600, sortOrder: 4, inCareerProgression: true },
+      { positionId: 'P-OA', departmentId: 'OFFICE', name: 'Office Assistant', titleWeight: 1, basicSalary: 2200, payRangeMin: 2000, payRangeMax: 2800, sortOrder: 5, inCareerProgression: true },
+      { positionId: 'P-OM', departmentId: 'OFFICE', name: 'Office Manager', titleWeight: 2, basicSalary: 3800, payRangeMin: 3500, payRangeMax: 4800, sortOrder: 6, inCareerProgression: true },
+      { positionId: 'P-CK', departmentId: 'KITCHEN', name: 'Cook', titleWeight: 1, basicSalary: 2000, payRangeMin: 1800, payRangeMax: 2500, sortOrder: 7, inCareerProgression: false },
+    ].map(p => ({ ...p, createdAt: NOW, updatedAt: NOW })) as never);
+    await resetTables(levelIncentives);
+    await db.insert(levelIncentives).values(MATRIX.map(([positionId, level, amount], i) => ({ id: `li-${i}`, positionId, level, amount, updatedAt: NOW })));
+    await db.insert(authRoles).values({ id: 'role-analysis', name: 'analysis', createdAt: NOW, updatedAt: NOW } as never);
+    await db.insert(authRoleModules).values({ id: 'arm-5', authRoleId: 'role-analysis', module: 'ANALYSIS', createdAt: NOW } as never);
+    await db.insert(teachers).values([
+      { id: 't-olive', name: 'Olive Ong', color: '#16a34a', branchIds: ['br-1'], positionId: 'P-OA', level: 1, isActive: true, createdAt: NOW, updatedAt: NOW },
+      { id: 't-pat', name: 'Pat Png', color: '#db2777', branchIds: ['br-1'], positionId: null, level: 1, isActive: true, createdAt: NOW, updatedAt: NOW },
+      { id: 't-otto', name: 'Otto Ooi', color: '#ca8a04', branchIds: ['br-1'], positionId: 'P-OM', level: 1, isActive: true, reportsToTeacherId: 't-lee', createdAt: NOW, updatedAt: NOW },
+      { id: 't-cora', name: 'Cora Chin', color: '#ea580c', branchIds: ['br-1'], positionId: 'P-CK', level: 1, isActive: true, createdAt: NOW, updatedAt: NOW },
+      { id: 't-max', name: 'Max Mah', color: '#4f46e5', branchIds: ['br-1'], positionId: 'P-OA', level: 1, isActive: true, createdAt: NOW, updatedAt: NOW },
+    ] as never);
+    // Max's steps: Junior Teacher since 2025, Office Assistant from 2099 — the staff record already shows the latest step.
+    await resetTables(careerRecords);
+    await db.insert(careerRecords).values([
+      { id: 'cr-max-1', teacherId: 't-max', positionId: 'P-JT', level: 1, effectiveDate: new Date('2025-01-01T00:00:00Z'), createdAt: new Date('2025-01-01T00:00:00Z') },
+      { id: 'cr-max-2', teacherId: 't-max', positionId: 'P-OA', level: 1, effectiveDate: new Date('2099-01-01T00:00:00Z'), createdAt: NOW },
+    ]);
+    const u = (id: string, email: string, name: string, over: Record<string, unknown>) => activeUser({ id, email, name, role: 'USER', ...over });
+    await db.insert(users).values([
+      await u('u-olive', 'olive@kindertech.test', 'Olive Ong', { teacherId: 't-olive', authRoleId: 'role-hr-nopay' }),
+      await u('u-pat', 'pat@kindertech.test', 'Pat Png', { teacherId: 't-pat' }),
+      await u('u-alan', 'alan@kindertech.test', 'Alan Analyst', { authRoleId: 'role-analysis' }),
+      await u('u-cora', 'cora@kindertech.test', 'Cora Chin', { teacherId: 't-cora' }),
+      await u('u-max', 'max@kindertech.test', 'Max Mah', { teacherId: 't-max' }),
+    ] as never);
+    [olive, pat, alan, cora, max] = await Promise.all(['olive', 'pat', 'alan', 'cora', 'max'].map(n => signIn(server.base, `${n}@kindertech.test`, PASSWORD)));
+  }, 120_000);
+
+  afterAll(async () => { await resetTables(levelIncentives, careerRecords); });
+
+  /** The rows a caller is sent, as [position, level, amount], in a fixed order. */
+  const incentivesFor = async (caller: Caller, path = '/api/salary/level-incentives') => {
+    const res = await caller.call('GET', path);
+    expect(res.status).toBe(200);
+    return (res.body as { positionId: string; level: number; amount: number }[])
+      .map((r): [string, number, number] => [r.positionId, r.level, r.amount])
+      .sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
+  };
+  const sorted = (rows: [string, number, number][]) => [...rows].sort((a, b) => a[0].localeCompare(b[0]) || a[1] - b[1]);
+
+  it('sends a plain teacher only the level incentives of their own career ladder — none from another department or above it', async () => {
+    expect(await incentivesFor(tina)).toEqual(sorted(ACADEMIC_LADDER));
+  });
+
+  it('takes the ladder from the teacher’s own staff record, never the address — asking for another department’s position changes nothing', async () => {
+    expect(await incentivesFor(tina, '/api/salary/level-incentives?positionId=P-OM&teacherId=t-olive')).toEqual(sorted(ACADEMIC_LADDER));
+  });
+
+  it('sends a Team Lead without pay and HR without “See pay & salaries” only their own ladder’s level incentives — not their team’s or anyone else’s', async () => {
+    expect(await incentivesFor(lee), 'Team Lead without pay').toEqual(sorted(ACADEMIC_LADDER));
+    expect(await incentivesFor(olive), 'HR without pay').toEqual(sorted(OFFICE_LADDER));
+  });
+
+  it('sends a staff member on a position off every career path that position’s level incentives — the ones their own pay uses', async () => {
+    expect(await incentivesFor(cora)).toEqual(sorted(MATRIX.filter(([p]) => p === 'P-CK')));
+  });
+
+  it('sends a staff member with a move to another department recorded for a later date the level incentives of the position they are paid on now, as well as their new ladder’s', async () => {
+    expect(await incentivesFor(max)).toEqual(sorted(MATRIX.filter(([p]) => ['P-JT', 'P-OA', 'P-OM'].includes(p))));
+  });
+
+  it('still sends an admin, Finance, Analysis and HR with “See pay & salaries” the whole level-incentive matrix', async () => {
+    for (const [who, caller] of [['admin', ada], ['Finance', fiona], ['Analysis', alan], ['HR with pay', hana]] as const) {
+      expect(await incentivesFor(caller), who).toEqual(sorted(MATRIX));
+    }
+  });
+
+  it('sends no level incentives to a signed-in account with no staff record, or to a staff member with no position', async () => {
+    expect(await incentivesFor(nora), 'no staff record').toEqual([]);
+    expect(await incentivesFor(pat), 'no position').toEqual([]);
+  });
+
+  it('sends a staff member with no position no salary or pay range on their own career page', async () => {
+    const res = await pat.call('GET', '/api/teachers/t-pat/career-page');
+    expect(res.status).toBe(200);
+    const shown = [...res.body.ladder, res.body.currentPosition, res.body.nextPosition].filter(Boolean) as Record<string, unknown>[];
+    expect(shown.length, 'the career map still shows the path').toBeGreaterThan(0);
+    expect(payFieldsOf(shown)).toEqual({});
   });
 });

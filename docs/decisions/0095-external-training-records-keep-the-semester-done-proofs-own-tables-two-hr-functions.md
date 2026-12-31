@@ -1,12 +1,48 @@
 # 0095. External training: the one course list gains positions, frequency and an allowance tick; a Done record keeps the semester it was done in and its period comes from the course; proofs in their own tables; two HR functions
 
-- **Status:** Proposed 2026-12-31. Design by the architect. Being built on `dev` (not committed, checked 2027-01-01): the
-  course list's fields, its own read and save, the allowance's per-part checks (§1, §5), `doneFor` and the per-person
-  minimum (§2, §6), the three new `TrainingCompletion` columns and the two functions' release-day grant (§5, §7). Not yet:
-  proofs and their tables (§3, §4), the diff tick and the recorder gates (§2, §5), and removing
-  `PUT /teachers/:id/pay-incentives/training` (§6).
+- **Status:** Accepted 2027-01-01 (proposed 2026-12-31; the user settled the design in the grilling rounds, D1 to D3
+  below). Design by the architect. Being built on `dev`.
+  - **Slice 1, committed (backend `70329aa`):** the course list's fields, its own read and save, the allowance's per-part
+    checks (§1, §5), `doneFor` and the per-person minimum (§2, §6), the three new `TrainingCompletion` columns and the two
+    functions' release-day grant (§5, §7).
+  - **Slice 2, built on `dev` (not committed, checked 2027-01-01):** the diff tick and the recorder gates (§2, §5), and the
+    staff record's Training section. As built:
+    - `GET` / `PUT /api/teachers/:teacherId/training/records` (`trainingRecords.controller.ts`), after
+      `storedTeacherParam()`: the read behind `selfOrTrainingRecorder()` (optional `?semester=`), the write behind
+      `trainingRecorder()`, body `{ semester, courseIds, baseCourseIds }`. Every listed course for the person's position can be ticked,
+      counted toward the allowance or not (`recordableCoursesFor`). `saveTrainingRecords` takes the setting's lock, then
+      the person's `Teacher` row, and adds and removes only what changes; a new record is written with `source 'TICK'`.
+    - Both gates answer from `trainingRecordRefusal`, checked in the order own → `noFunction` → `outsideTeam` (an admin
+      passes after the own check). A caller without the function gets 403 "Recording staff training isn’t part of your
+      access."
+    - Refusals: 409 "The course list has changed. Reload the page and try again." for a course that isn't the person's;
+      "Training can only be recorded for this semester and the 5 before it." as 400 for a semester asked for outside the
+      window, and as 409 when unticking would remove a record from before it.
+    - The allowance parts (each course's `countsToAllowance`, `allowanceSen`, `minOptional`) are sent only to a reader with
+      pay (admins, and the HR module with `HR_SEE_PAY`).
+    - **§6 as built:** `PUT /teachers/:id/pay-incentives/training` is kept behind its old `teamPay()` gate and answers 409
+      "This page is out of date. Reload it and try again.", as the old list save does (§1), so a page still open from
+      before is told to reload. Ticking has no other path.
+    - **The stale-page check and a wider read-only flag (from code review, 2027-01-01):**
+      - `baseCourseIds` is the Done courses the recorder's page showed for that semester. If it is missing, the answer is
+        400. Under the same locks as the change, the save compares it with the stored Done set
+        (`doneCourseIdsFor` over every course on the list, removed ones included, and `sameIds`, in any order). If they
+        differ, the answer is 409 "This record was changed since you opened it. Reload it and try again." with
+        `code: 'RECORD_CHANGED'` (`WriteRefusal` gained an optional `code`, sent by `trainingRecords.controller.ts`), and
+        nothing changes. Every 409 drops the screen's unsaved ticks. Only `RECORD_CHANGED` shows the "changed" band; the
+        other 409s (list changed, too old) show the server's words.
+      - The read sends each course's latest record that makes it Done (`latestRecord`) as its `done`, and removed
+        courses that are Done as history. A course's `tooOld` is true when **any** record that makes it Done is outside
+        the 5-semester window, so the page never offers an untick the save would refuse.
+    - **Unsaved ticks for one semester at a time (from code review, 2027-01-01).** Saving one semester can
+      change another's Done set (a yearly or once-only course). So the section keeps one draft per person, through
+      `useKeptDraft` in the shared in-memory store `utils/formDrafts.ts` (the `'training-record'` form, ADR 0091), with
+      base `{ semester, doneCourseIds }`. Changing the semester with unsaved ticks asks Save, Discard or Cancel
+      (`ConfirmDialog`'s new optional third button).
+  - **Not yet (slices 3 and 4):** proofs and their tables (§3, §4), including `TrainingHistory`: ticks write no history line yet.
   - **Amended 2027-01-01** (the main session, from code review): §1 names the list's own endpoints and what
-    `GET /api/pay-incentives/settings` still sends; §5 refuses a keeper without pay who sends any allowance field at all.
+    `GET /api/pay-incentives/settings` still sends; §5 refuses a keeper without pay who sends any allowance field at all;
+    §2 refuses a tick save from a page whose Done set is out of date (`baseCourseIds`).
   - **Requirement:** `requirements/external-training.md` (FB-163; BR-TRN-1 to 29, AC-TRN-1 to 17), Agreed 2026-12-31.
   - **The user's answers (§12):**
     - D1: any course may count toward the allowance. A yearly course counts for both semesters of its year, and a once-only
@@ -76,7 +112,14 @@ changes how its existing Done records count from then on (each record keeps its 
   keeps `source`, `proofId` and who recorded each unchanged row.
   - Unticking a course for *S* deletes the rows that make it Done for *S* (a yearly course's rows in that year; a once-only
     course's rows up to *S*).
-  - Any such row from a semester older than the 5-semester window is read-only (409, with the semester named).
+  - Any such row from a semester older than the 5-semester window is read-only: 409 "Training can only be recorded for
+    this semester and the 5 before it." (amended 2027-01-01 to match the code; the message names no semester). The screen
+    names it on the row instead ("Done Jan – Jun 2024, too long ago to change here", `pages/externalTraining/trainingWords.ts`)
+    and keeps that box ticked and off.
+  - **A save from a stale page changes nothing** (amended 2027-01-01). The save carries `baseCourseIds`, the Done set the
+    page showed for that semester (missing: 400). When the stored Done set differs, it is 409 "This record was changed
+    since you opened it. Reload it and try again." So a stale page can never quietly delete records a colleague added,
+    or, once proofs are built, a record an approved proof made.
 - **The period a screen shows** comes from the same frequency rule: *S* itself, *S*'s year, or "all time".
   - Its proofs are the course's proofs whose `semester` falls in that period.
   - "One proof waiting per course and period" (BR-TRN-14) is checked over that period.
@@ -156,7 +199,11 @@ changes how its existing Done records count from then on (each record keeps its 
   - A failure rolls back and only warns, and the next start tries again.
   - The two keys stay out of `server.ts`'s `seededViews` list, as `ANALYSIS_BONUS_PUBLISH` does. Otherwise seeding would
     add the marker after a failed grant, and the grant would never run.
-  - Built-in HR Director gets both in code. Further built-ins are the user's call (see the plan).
+  - **Built-in roles, in code** (`constants/accessRoles.ts`; decided by the main session while the user was away, under
+    their "I'll let you decide", BR-TRN-12):
+    - Team Lead gets "Record staff training" only.
+    - HR Manager, HR Director and Principal get both functions.
+    - Admins pass both without holding them.
 
 ### 6. Grow my pay reads the same records
 - `GET /teachers/:id/pay-incentives` keeps its gate, log and shape. `courses` becomes the counted courses for the person's

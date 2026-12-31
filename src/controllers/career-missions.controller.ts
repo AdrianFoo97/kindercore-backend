@@ -4,9 +4,10 @@ import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../db/client.js';
 import {
-  careerMissions, teacherMissionProgress, positions, teachers, careerRecords, missionCategories, departments,
+  careerMissions, teacherMissionProgress, positions, teachers, careerRecords, missionCategories,
 } from '../db/schema.js';
-import { careerLadder, nextOnLadder } from '../services/orgStructure.logic.js';
+import { nextOnLadder } from '../services/orgStructure.logic.js';
+import { careerLadderOf } from '../services/careerLadder.service.js';
 import { positionWithoutAccessRole, positionWithoutPay } from '../services/positionPay.logic.js';
 import { seesPayroll } from '../middlewares/teamAccess.middleware.js';
 import { computeAverageAppraisal } from './teacher-appraisals.controller.js';
@@ -203,17 +204,15 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
   const [teacher] = await db.select().from(teachers).where(eq(teachers.id, teacherId));
   if (!teacher) { res.status(404).json({ message: 'Teacher not found' }); return; }
 
-  const allPositions = await db.select().from(positions).orderBy(asc(positions.titleWeight));
+  // The career path (Journey Map + next promotion): the teacher's department by rank up to its head, then the
+  // head's reporting line upwards — e.g. Assistant EI → Junior EI → Senior EI → Supervisor → Shadow Principal →
+  // Principal. Positions off the career path (e.g. "Staff") are skipped. No position yet: every on-path position.
+  const { all: allPositions, ladder: ownLadder } = await careerLadderOf(teacher.positionId);
   const currentPosition = teacher.positionId
     ? allPositions.find(p => p.positionId === teacher.positionId) ?? null
     : null;
   const isCurrentInLadder = currentPosition?.inCareerProgression ?? false;
-
-  // The career path (Journey Map + next promotion): the teacher's department by rank up to its head, then the
-  // head's reporting line upwards — e.g. Assistant EI → Junior EI → Senior EI → Supervisor → Shadow Principal →
-  // Principal. Positions off the career path (e.g. "Staff") are skipped. No position yet: every on-path position.
-  const heads = new Map((await db.select({ id: departments.departmentId, head: departments.headPositionId }).from(departments)).map(d => [d.id, d.head]));
-  const ladder = currentPosition ? careerLadder(allPositions, heads, currentPosition.positionId) : allPositions.filter(p => p.inCareerProgression);
+  const ladder = currentPosition ? ownLadder : allPositions.filter(p => p.inCareerProgression);
 
   // "Next" is the step after the current one on that path (off the path: the first step above its rank).
   const nextPosition = currentPosition ? nextOnLadder(ladder, currentPosition) : ladder[0] ?? null;
@@ -349,7 +348,8 @@ export async function getTeacherCareer(req: Request, res: Response): Promise<voi
 
   // The ladder's salary and pay range go to the person themselves (My Pay and the career map show them) and to whoever
   // may read school-wide pay; a team lead or HR without pay gets the positions without them. Never the access role.
-  const seesLadderPay = isOwnTeacher(req) || await seesPayroll(req);
+  // Someone with no position has no ladder of their own, so they see the path without pay (ADR 0096).
+  const seesLadderPay = (isOwnTeacher(req) && !!currentPosition) || await seesPayroll(req);
   const shown = (p: typeof allPositions[number]) => (seesLadderPay ? positionWithoutAccessRole(p) : positionWithoutPay(p));
 
   res.json({

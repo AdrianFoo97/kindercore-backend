@@ -1,10 +1,10 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import {
-  MAX_COURSES, MAX_TIERS, ownIncentiveRefusal, recordSemesterProblem, semesterOn, semesterProblem, tiersProblem,
+  MAX_TIERS, ownIncentiveRefusal, semesterOn, semesterProblem, tiersProblem,
 } from '../services/payIncentives.logic.js';
 import {
-  incentiveSettings, personIncentives, saveCompletions, saveTier, saveTiers, type WriteRefusal,
+  incentiveSettings, personIncentives, saveTier, saveTiers, type WriteRefusal,
 } from '../services/payIncentives.service.js';
 
 // Pay incentives (Settings → Training & qualification; the staff record's Salary section; the Earn more cards). The
@@ -19,8 +19,9 @@ const tiersSchema = z.object({
   tiers: z.array(z.object({ id: id.optional(), name: z.string().max(LOOSE), condition: z.string().max(LOOSE).default(''), amountSen: z.number({ error: 'Enter the amount.' }) }))
     .max(MAX_TIERS, `List at most ${MAX_TIERS} tiers.`),
 });
-const completionsSchema = z.object({ semester: z.string({ error: 'Choose a semester.' }).max(10), courseIds: z.array(id).max(MAX_COURSES) });
 const tierSchema = z.object({ tierId: id.nullable() });
+
+const OUT_OF_DATE = 'This page is out of date. Reload it and try again.';
 
 const badRequest = (res: Response, error: z.ZodError) => res.status(400).json({ message: error.issues[0]?.message ?? 'Check the form and try again.' });
 const refuse = (res: Response, r: WriteRefusal) => res.status(r.status).json({ message: r.message });
@@ -41,7 +42,7 @@ export async function getSettings(_req: Request, res: Response): Promise<void> {
  * list has one save, PUT /api/training/courses (ADR 0095 §1). A page still open from before is told to reload.
  */
 export async function putTraining(_req: Request, res: Response): Promise<void> {
-  res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
+  res.status(409).json({ message: OUT_OF_DATE });
 }
 
 export async function putTiers(req: Request, res: Response): Promise<void> {
@@ -66,15 +67,12 @@ export async function getPerson(req: Request, res: Response): Promise<void> {
   res.json(person);
 }
 
-export async function putCompletions(req: Request, res: Response): Promise<void> {
-  if (refusedAsOwn(req, res)) return;
-  const parsed = completionsSchema.safeParse(req.body);
-  if (!parsed.success) { badRequest(res, parsed.error); return; }
-  const problem = recordSemesterProblem(parsed.data.semester, semesterOn());
-  if (problem) { res.status(400).json({ message: problem }); return; }
-  const refusal = await saveCompletions(req.params.teacherId, parsed.data.semester, parsed.data.courseIds, req.user!.id);
-  if (refusal) { refuse(res, refusal); return; }
-  res.json(await personIncentives(req.params.teacherId, parsed.data.semester));
+/**
+ * The Salary section's training ticks from before external training: ticking moved to the Training section
+ * (PUT /api/teachers/:teacherId/training/records; ADR 0095 §6). A page still open from before is told to reload.
+ */
+export async function putCompletions(_req: Request, res: Response): Promise<void> {
+  res.status(409).json({ message: OUT_OF_DATE });
 }
 
 export async function putTier(req: Request, res: Response): Promise<void> {

@@ -47,6 +47,9 @@
     changing someone's points (ADR 0042): `pointsGranter()` — "Grant points" and above them in the line, or an admin;
     never one's own or a leaver's; whole-school HR doesn't widen it — and `pointsCorrector()`, a pre-gate on the function
     whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`);
+    recording someone's training (ADR 0095 §5): `trainingRecorder()` (writes) and `selfOrTrainingRecorder()` (reads, also
+    the person), both on the one rule `trainingRecordRefusal` — "Record staff training" and their staff scope, or an
+    admin; never one's own; no pay needed, and the allowance parts go only to a reader with pay;
     `boardPhotoLink()` (a colleague's photo on the Leaderboard, ADR 0038): only by the signed link the board gave this same
     account;
     **being built (ADR 0073):** `selfOrWholeSchoolHr()` (a reward receipt's file: the owner, or whole-school HR and admins —
@@ -124,13 +127,17 @@ HR still places **other people** on positions, and so gives them that position's
   Accepting it unchanged would show it had been read, or let a guess be tested. As built: the medical own limit (above) and
   the training list's allowance fields for a keeper without pay (`sendsPay` in `trainingChangeRefusal`,
   `services/externalTraining.logic.ts`; ADR 0095 §5). Staff-record pay fields don't follow it yet (`KNOWN-DEBT.md`).
-- **A position's pay** (basic salary and pay range) **and the access role it gives** go only to whoever `seesPayroll`
-  (`middlewares/teamAccess.middleware.ts`, the one copy of who reads school-wide pay). Everyone else gets positions
-  through `positionWithoutPay` (`services/positionPay.logic.ts`): `GET /api/salary/positions`. One exception: the person
-  themselves keeps their own career ladder's pay, never its access roles (`positionWithoutAccessRole`; the career page,
-  `career-missions.controller.ts`). **Being fixed:** that page still sends the ladder's pay to others its gate lets in
-  without pay access (team leads, HR without "See pay & salaries"). `security.positionsPay.test.ts` holds both. A new reply
-  that carries positions goes through one of the two functions. Still open: `KNOWN-DEBT.md` (the level-incentive matrix).
+- **A position's pay** (basic salary, pay range, level-incentive amounts) **and the access role it gives** go only to
+  whoever `seesPayroll` (`middlewares/teamAccess.middleware.ts`, the one copy of who reads school-wide pay; ADR 0096).
+  Everyone else gets positions through `positionWithoutPay` (`services/positionPay.logic.ts`): `GET /api/salary/positions`,
+  and the career page when someone else opens it (`career-missions.controller.ts`). One exception: the person themselves
+  keeps their own career ladder's pay, never its access roles (`positionWithoutAccessRole`), and
+  `GET /api/salary/level-incentives` sends them only their own rows (`levelIncentivesSeen` over `ownLadderPositionIds`,
+  `services/careerLadder.service.ts`: the ladder of their position, that position, and the one their pay uses today;
+  from their linked staff record, never the address or query). Someone with no position gets no ladder pay on the career
+  page, and no level incentives unless a career record in effect today gives them a position to be paid on. A new reply
+  that carries positions or level incentives goes through these functions. `security.positionsPay.test.ts` holds the
+  cases. Hiring is the one exception: HR without pay still sets the offered salary.
 - **Who the Planner plans** (ADR 0039 / 0041). Planners never get a colleague's position, Last Working Day or HR field,
   except:
   - a planned person's **upcoming** last day (`GET /api/planner/staff`);

@@ -250,6 +250,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     ['PUT', '/api/pay-incentives/settings/tiers', { tiers: [] }],
     ['GET', `/api/teachers/${COLLEAGUE}/pay-incentives`],
     ['PUT', `/api/teachers/${COLLEAGUE}/pay-incentives/training`, { semester: '2026-S2', courseIds: [] }],
+    // External training (ADR 0095 §5): a colleague's training record is ticked and read only by whoever records for them.
+    ['PUT', `/api/teachers/${COLLEAGUE}/training/records`, { semester: '2026-S2', courseIds: [], baseCourseIds: [] }],
+    ['GET', `/api/teachers/${COLLEAGUE}/training/records`],
     ['PUT', `/api/teachers/${COLLEAGUE}/pay-incentives/tier`, { tierId: null }],
     ['PATCH', '/api/settings/required_training', { value: [] }],
     ['PATCH', '/api/settings/qualification_tiers', { value: [] }],

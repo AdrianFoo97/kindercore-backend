@@ -276,25 +276,16 @@ The frontend has `copyWeek` in `api/planner.ts`, but no page calls it (checked 2
 week without the planner rules. ADR 0039 adds only the "not planned" refusal to it. **Fix direction:** retire the
 endpoint and `copyWeek`. Keeping it means it needs the same checks as load.
 
-### Staff seeing a position's pay: fixed on `dev`, the rule awaits the user's confirmation
-*Was "`GET /api/salary/positions` sends pay to any signed-in user". Fixed on `dev`, not committed (checked 2027-01-01).*
-The rule is in `SECURITY.md` (What leaves the server, "A position's pay"). `GET /api/salary/positions` now sends the basic
-salary, pay range and access role only to whoever `seesPayroll`. The career page keeps the person's own ladder's pay.
-**Left:**
-- The fix for the career page (`career-missions.controller.ts`), which still sends the ladder's pay to a team lead or HR
-  without pay access who opens someone else's (`security.positionsPay.test.ts` holds the case).
-- **The user's confirmation** of the rule "staff see the basic salary and pay range only for their own career ladder".
-  Remove this entry once both are done.
-
-### `GET /api/salary/level-incentives` sends the whole level-incentive matrix to any signed-in user (security, open)
-*Code review, 2027-01-01; left open on purpose.* `salary.routes.ts` gates it with `authMiddleware` only, and
-`getLevelIncentives` (`salary.controller.ts`, about line 210) returns every row: the RM per position and level. With a
-position's basic salary now kept from staff, this is the pay-by-position figure still open to everyone. Its
-`securityPolicy.ts` reason ("reference data, not per person") predates the position-pay rule. Left as is because Grow my
-pay may need it for staff. **Awaiting the user's decision.** **Fix direction:** once decided, either send whoever lacks
-`seesPayroll` only the rows for their own position (as the own career ladder), or put the route behind `payrollAccess()`
-and give Grow my pay what it shows from the server. Then update the `securityPolicy.ts` reason and add a case to
-`security.positionsPay.test.ts`.
+### Payroll works out "the career record in effect" twice more, by its own copy
+*Found while building ADR 0096, 2027-01-01.* The one copy is pure `careerRecordInEffect` (`services/careerRecord.logic.ts`;
+ARCHITECTURE.md §4), used by `salary.controller.ts` and `ownLadderPositionIds`. `services/payroll.service.ts` still has two
+copies of its own, each grouping the records by person, sorting them newest first and taking the first one started by
+then (`getEffectiveCareer`): in `computeMonthlyPayroll` (about lines 95–113) and in `computeTeacherWeightsByMonth` (about
+lines 265–282). They give the same answer today, so nothing is wrong yet, but a change to the rule (e.g. two records on
+one day) would have to be made in three places. **Fix direction:** group the records once, then call
+`careerRecordInEffect(list, asOf)` in both places (the rule has its own unit test, `careerRecord.logic.test.ts`).
+`hr.payroll.test.ts` covers the monthly payroll (a promotion from the month it takes effect). The profit-share weights
+copy needs a weights test first, with a promotion inside the year, before it is moved.
 
 ### A pay field sent unchanged lets HR without pay access test a guess (security, low)
 `updateTeacher` (`planner.controller.ts`) refuses a pay field (`PAY_EDIT_FIELDS`) only when it **changes** the stored value. A

@@ -69,6 +69,9 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   { what: 'The school’s required training and qualification tiers, with their amounts (settings)', path: '/api/pay-incentives/settings', allowed: ['hr', 'admin'] },
   // Settings → External training (ADR 0095 §5): HR with "Manage the training list" or "See pay & salaries" (the HR persona), and admins.
   { what: 'The external training list, with the allowance amount and which courses count toward it', path: '/api/training/courses', allowed: ['hr', 'admin'] },
+  // One person's external training record (ADR 0095 §5): the person, whoever holds "Record staff training" for them (no persona
+  // here does — the HR persona has pay but not that function) and admins.
+  { what: 'One person’s external training record — what they’ve done, by whom and how', path: `/api/teachers/${OWNER}/training/records`, allowed: ['owner', 'admin'] },
   { what: 'One person’s own medical limit, used and left — themselves only (ADR 0065)', path: `/api/teachers/${OWNER}/medical-benefit`, allowed: ['owner'] },
   { what: 'One person\'s own pay record', path: `/api/salary/teachers/${OWNER}`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person’s pay increments and when the next is due (not their own: BR-STAFF-37)', path: `/api/salary/teachers/${OWNER}/seniority`, allowed: ['hr', 'admin'] },

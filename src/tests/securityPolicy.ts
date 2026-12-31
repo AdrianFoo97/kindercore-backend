@@ -62,7 +62,7 @@ export const APPROVED_ANY_SIGNED_IN: Record<string, string> = {
   'GET /api/planner/teachers': 'Staff list — the handler returns colleagues as name/colour only; a planning row (never phone, date of birth or pay) to whoever may plan the timetable; full rows only to HR in scope, Finance or Analysis, and each person their own (BR-PLAN-53).',
   'GET /api/salary/departments': 'Department names (reference data).',
   'GET /api/salary/positions': 'Positions for pickers, recruitment and career pages — names, ranks and career details for every signed-in person; the basic salary, pay range and access role only to whoever may read school-wide pay (seesPayroll: admin, Finance, Analysis, HR with “See pay & salaries”; security.positionsPay).',
-  'GET /api/salary/level-incentives': 'Level incentive table (reference data, not per person).',
+  'GET /api/salary/level-incentives': 'Level incentives by position and level — the whole matrix to whoever may read school-wide pay (seesPayroll: admin, Finance, Analysis, HR with “See pay & salaries”); anyone else only the rows for their own career ladder, from their linked staff record, never the address; no staff record or no position: none (ADR 0096; security.positionsPay).',
   'GET /api/sop-templates': 'How-to guide library every staff member reads — the handler leaves out guides whose categories are closed to the reader\'s position (ADR 0076).',
   'GET /api/sop-templates/:id': 'One how-to guide — 404 when it is missing or its categories are closed to the reader, unless they are its trainee or trainer (then trainingOnly; ADR 0076).',
   'GET /api/sop-steps': 'Steps of one how-to guide — 404 when the reader may not open it (ADR 0076).',

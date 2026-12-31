@@ -1,7 +1,8 @@
 # 0091. A half-written staff form is kept in memory until the page reloads: one shared draft store, keyed by person, form and record
 
-- **Status:** Proposed 2026-12-31 (the user: "keep it until refresh"; answer "Every staff app form"; FB-160). Design by the
-  architect, not built. It generalises 0054 amendment A (the Nominate form's in-memory draft) to every staff app form.
+- **Status:** Accepted 2027-01-01, built (checked in the code 2027-01-01: `utils/formDrafts.ts`, `hooks/useKeptDraft.ts` and
+  every form in the table below). Proposed 2026-12-31 (the user: "keep it until refresh"; answer "Every staff app form";
+  FB-160). Design by the architect. It generalises 0054 amendment A (the Nominate form's in-memory draft) to every staff app form.
   Requirement: the business analyst's, written in parallel. **The user's answers, the same day:**
   - "Cancel clears it";
   - an edit whose record changed starts from the new version, with one line: "Start from the new version + one line".
@@ -38,6 +39,7 @@ The staff app's forms, from the code:
 | Post or edit a notice (posters) | `pages/staffNotices/NoticeFormPage.tsx` | new, and `…/notices/:noticeId/edit` | `files`, plus `keep` |
 | Report a bug | `pages/TeacherReportBugPage.tsx` | new | photos uploaded on pick (URLs) |
 | Request a feature | `pages/featureRequests/TeacherRequestFeaturePage.tsx` | new | none |
+| Display name (added as built) | `pages/profile/DisplayNameEditor.tsx` | edit, one per person (`recordId` `'mine'`) | none |
 
 These are left out:
 - Record training given (`TeacherMyTrainingPage` `RecordTrainingSheet`): one date that starts as today, so nothing is typed.
@@ -51,12 +53,24 @@ These are left out:
 - It never touches localStorage, sessionStorage or the server, and there is no endpoint.
 - Its functions take everything they need as arguments, so they are unit-tested without React:
   - `draftKey({ userId, staffId, form, recordId })`, where `form` is a fixed name per form (`'incident'`, `'facility'`,
-    `'purchase'`, `'nominate'`, `'reward-receipt'`, `'personal-task'`, `'guide'`, `'notice'`, `'bug'`, `'feature'`) and
+    `'purchase'`, `'nominate'`, `'reward-receipt'`, `'personal-task'`, `'guide'`, `'notice'`, `'bug'`, `'feature'`,
+    `'display-name'`; the list is the `DraftForm` type) and
     `recordId` is `'new'` for a new one. A new personal task's `recordId` is `new:<dayOfWeek>:<startMinute>`, from the
     slot that was tapped, so only tapping that same day and start time again brings it back;
   - `keepDraft(key, value, base)`;
   - `readDraft<T>(key, base) → { value: T } | { changed: true } | null`;
   - `dropDraft(key)`.
+- **Added 2027-01-01, built: the `'training-record'` form,** the staff record's Training section
+  (`pages/externalTraining/StaffTrainingSection.tsx`, ADR 0095). It is a staff record section, not a staff app form. It
+  uses the same store and the one hook, `useKeptDraft`, so there is one copy.
+  - **One draft per person on the record, for one semester at a time.** Saving one semester can change another's Done set
+    (a yearly or once-only course), so the section never keeps ticks for two semesters.
+  - The value is the ticked course ids. The `base` is `{ semester, doneCourseIds }`, the semester and the Done set the
+    page read. If the Done set read later differs, the draft is dropped and the line is shown once, as for any edit draft.
+  - **Changing the semester with unsaved ticks asks first:** Save, Discard or Cancel. `ConfirmDialog` gains an optional
+    third button for this (`altLabel` / `onAlt` / `altDestructive`).
+  - A `keptDraftsOf` lookup (every kept draft of a form, by record id) was briefly added for one draft per semester. It
+    has been removed, and the store keeps only the functions above.
 - The key holds the signed-in user's id as well as the page's staff id. So even a switch of account without a reload
   could never show one person's draft to another.
 
@@ -78,7 +92,9 @@ These are left out:
 **Edit drafts are tied to the record as it was.** `base` is the record's own version:
 - `Notice.version` for a notice;
 - `updatedAt` for a purchase request or a guide revision;
-- for a personal task (no stamp), the JSON of `draftOf(task)`.
+- for a personal task (no stamp), the JSON of `draftOf(task)`;
+- for the display name, the name as shown. Its line has its own words, `DISPLAY_NAME_CHANGED` in `DisplayNameEditor.tsx`:
+  "Your display name was changed since you left it, so your changes weren’t kept."
 
 If the record's base differs when the form opens, or the record can no longer be edited (a purchase no longer
 `REQUESTED`), `readDraft` drops the draft and returns `changed`. The form starts from the record **as it is now** and
