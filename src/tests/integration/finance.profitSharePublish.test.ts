@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
-import { careerRecords, notifications, positions, profitSharePublications, sensitiveAccessLogs, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
+import { careerRecords, leads, notifications, operatingCosts, packages, positions, profitSharePublications, sensitiveAccessLogs, studentEnrollments, students, systemSettings, teachers, userAuthRoles, users } from '../../db/schema.js';
 import { BOARD_SWITCH_KEYS } from '../../services/noticeKinds.logic.js';
 import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
 import { resetTables } from './testDb.js';
@@ -31,6 +31,9 @@ let tina: Caller; // Teacher
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
   vi.setSystemTime(TODAY);
+  // A finished month with no revenue misses its target (MISSED below): clear the children, fees and costs other files
+  // leave behind, or their 2025 revenue turns this file's suggestions into a hit.
+  await resetTables(studentEnrollments, students, leads, packages, operatingCosts);
   await resetTables(notifications, profitSharePublications, sensitiveAccessLogs, userAuthRoles, users, careerRecords, teachers, positions);
   await db.insert(positions).values({ positionId: 'P-T', name: 'Teacher', createdAt: NOW, updatedAt: NOW } as never);
   await db.insert(teachers).values({ id: TINA_TEACHER, name: 'Tina Teacher', color: '#7c3aed', positionId: 'P-T', createdAt: NOW, updatedAt: NOW } as never);
