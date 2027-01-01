@@ -12,10 +12,12 @@ import { rmText } from '../utils/bellText.js';
 export const DELIVERED_STATUSES = ['delivered', 'use_requested', 'used'] as const;
 
 /** A reward's three switches, as on the reward and as copied onto a redemption (ADR 0073 §1). */
-export interface RewardSwitches { needsUseApproval: boolean; readyAtOnce: boolean; needsReceipt: boolean }
+export interface RewardSwitches { needsUseApproval: boolean; readyAtOnce: boolean; needsReceipt: boolean; noMoneyValue?: boolean }
 
 export const SWITCH_NEEDS_OK = 'Turn on Needs HR’s OK to use first.';
 export const RECEIPT_NEEDS_RM = 'Set an RM value above RM 0.00 to need a receipt.';
+/** A receipt is paid back up to the RM value, so a reward with none can't take one (BR-PTS-405). */
+export const NO_MONEY_NO_RECEIPT = 'A reward with no money value can’t need a receipt. Turn off Needs a receipt, or give it an RM value.';
 
 /** "15", "15.50" → whole sen; null when there's no RM value (or it isn't one). The one conversion (ADR 0073 §4). */
 export function rmToSen(rm: string | number | null | undefined): number | null {
@@ -30,6 +32,7 @@ export function rmToSen(rm: string | number | null | undefined): number | null {
  */
 export function rewardSwitchProblem(s: RewardSwitches, rmValue: string | number | null | undefined): string | null {
   if (!s.needsUseApproval && (s.readyAtOnce || s.needsReceipt)) return SWITCH_NEEDS_OK;
+  if (s.noMoneyValue && s.needsReceipt) return NO_MONEY_NO_RECEIPT;
   if (s.needsReceipt && !((rmToSen(rmValue) ?? 0) > 0)) return RECEIPT_NEEDS_RM;
   return null;
 }

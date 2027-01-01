@@ -9,6 +9,7 @@ import {
   staffNotices, storedImages, systemSettings, teachers, trainingProofFiles, trainingProofs, users,
 } from '../../db/schema.js';
 import { REQUIRED_TRAINING_SETTING } from '../../services/payIncentives.logic.js';
+import { POINTS_VALUE_SETTING } from '../../services/pointsValue.logic.js';
 import { TRAINING_PROOF_FILES_DIR } from '../../services/trainingProofs.service.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
@@ -105,6 +106,8 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // Every earning rule and reward, live or not (Settings): whole-school HR and admins. Staff read only the live ones.
   { what: 'Every earning rule, retired ones included', path: '/api/points/manage/rules', allowed: ['hr', 'admin'] },
   { what: 'Every reward, retired ones included', path: '/api/points/manage/rewards', allowed: ['hr', 'admin'] },
+  // What a happiness point is worth and the monthly budget (ADR 0098 §1; BR-PTS-381): never to staff, whoever they are.
+  { what: 'The point value and the monthly reward budget', path: '/api/points/value', allowed: ['hr', 'admin'] },
   // The teaching set-up's lists (ADR 0051): those who plan and admins only — HR no longer (no persona here plans but the admin).
   { what: 'The subject list, with each class’s preferred days', path: '/api/planner/subjects', allowed: ['admin'] },
   { what: 'The class list', path: '/api/planner/classrooms', allowed: ['admin'] },
@@ -267,12 +270,49 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     }
   });
 
+  it('lets only whole-school HR and admins set the point value and the monthly budget — signed out is 401, everyone else 403 (ADR 0098 §1)', async () => {
+    // Half a pair: those let in are told why, and nothing is saved.
+    const answers: Record<string, number> = {};
+    for (const who of EVERYONE) answers[who] = (await callers[who].call('PUT', '/api/points/value', { pointValueSen: 5, budgetSen: null })).status;
+    expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: 400, finance: 403, analysis: 403, admin: 400 });
+  });
+
+  it('keeps the point value and the monthly budget off the general settings every signed-in person reads, and out of its save (BR-PTS-381, 403)', async () => {
+    await db.delete(systemSettings).where(eq(systemSettings.key, POINTS_VALUE_SETTING));
+    await db.insert(systemSettings).values({ id: 'set-matrix-points-value', key: POINTS_VALUE_SETTING, updatedAt: new Date(),
+      value: { pointValueSen: 5, budgetSen: 4000, changedByName: 'Matrix HR', changedAt: '2027-01-01T00:00:00.000Z' } as never });
+    try {
+      for (const who of ['teacher', 'owner', 'hr', 'admin'] as const) {
+        const settings = (await callers[who].call('GET', '/api/settings')).body as Record<string, unknown>;
+        expect(settings, who).not.toHaveProperty(POINTS_VALUE_SETTING);
+        expect(JSON.stringify(settings), who).not.toMatch(/pointValueSen|budgetSen/);
+      }
+      const r = await callers.admin.call('PATCH', `/api/settings/${POINTS_VALUE_SETTING}`, { value: { pointValueSen: 1, budgetSen: 1 } });
+      expect(r.status).toBe(409);
+      expect((await callers.hr.call('GET', '/api/points/value')).body).toMatchObject({ pointValueSen: 5, budgetSen: 4000 });
+    } finally {
+      await db.delete(systemSettings).where(eq(systemSettings.key, POINTS_VALUE_SETTING));
+    }
+  });
+
   it('lets only whole-school HR and admins set rewards’ RM values — signed out is 401, everyone else 403', async () => {
     // A reward that isn't there: those let in are told so, and nothing is changed.
     const body = { values: [{ id: 'matrix-no-such-reward', rmValue: '15' }] };
     const answers: Record<string, unknown> = {};
     for (const who of EVERYONE) {
       const r = await callers[who].call('POST', '/api/points/manage/rewards/rm-values', body);
+      answers[who] = r.status === 200 ? r.body : r.status;
+    }
+    const done = { set: [], kept: [], gone: ['matrix-no-such-reward'] };
+    expect(answers).toEqual({ nobody: 401, teacher: 403, owner: 403, hr: done, finance: 403, analysis: 403, admin: done });
+  });
+
+  it('lets only whole-school HR and admins update rewards’ costs to their suggestion — signed out is 401, everyone else 403 (ADR 0098 §5)', async () => {
+    // A reward that isn't there: those let in are told so, and nothing is changed.
+    const body = { rewards: [{ id: 'matrix-no-such-reward', cost: 100, suggested: 200 }] };
+    const answers: Record<string, unknown> = {};
+    for (const who of EVERYONE) {
+      const r = await callers[who].call('POST', '/api/points/manage/rewards/costs', body);
       answers[who] = r.status === 200 ? r.body : r.status;
     }
     const done = { set: [], kept: [], gone: ['matrix-no-such-reward'] };

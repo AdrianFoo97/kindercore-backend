@@ -290,17 +290,17 @@ describe('Earning rules and Rewards — exactly what each person is sent (BR-PTS
     }
   });
 
-  it('sends HR’s Settings the same plus the uses — for a rule its request limits, its limit per person received and whether it needs evidence, for a reward its RM value and what waits — and never who they were', async () => {
+  it('sends HR’s Settings the same plus the uses — for a rule its Chinese name, request limits, limit per person received and whether it needs evidence, for a reward its RM value or “No money value”, its suggested cost and whether its cost was typed by hand, and what waits — and never who they were', async () => {
     for (const name of ['hope', 'ada'] as const) {
       const rules = await manage('rules', who[name]);
       expect(rules.map(r => r.id).sort(), name).toEqual(['rule-1', 'rule-2', 'rule-off']);
-      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'evidenceRequired', 'requestLimit', 'selfRequestLimit', 'usage'].sort());
+      for (const r of rules) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...STAFF_RULE, 'evidenceRequired', 'labelZh', 'requestLimit', 'selfRequestLimit', 'usage'].sort());
       // Every rule starts at 1 (ADR 0049), and with no limit per person received (ADR 0071).
       expect(rules.map(r => r.requestLimit), name).toEqual([1, 1, 1]);
       expect(rules.map(r => r.receiveLimit), name).toEqual([null, null, null]);
       const rewards = await manage('rewards', who[name]);
       expect(rewards.map(r => r.id).sort(), name).toEqual(['r-coffee', 'r-lunch', 'r-off']);
-      for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...REWARD, 'rmValue', 'usage', 'waiting'].sort());
+      for (const r of rewards) expect(Object.keys(r).sort(), `${name} ${r.id}`).toEqual([...REWARD, 'costByHand', 'noMoneyValue', 'rmValue', 'suggestedCost', 'usage', 'waiting'].sort());
       for (const r of [...rules, ...rewards]) expect(Object.keys(r.usage).sort()).toEqual(['last12Months', 'lastOn', 'total']);
       for (const person of ['Mia', 't-member', 'Hope', 'Private note']) expect(JSON.stringify([rules, rewards]), `${name}: ${person}`).not.toContain(person);
     }

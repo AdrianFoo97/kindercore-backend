@@ -29,6 +29,7 @@ import { meetsAny, settingKeyAccess } from '../constants/settingKeyAccess.js';
 import { MEDICAL_CLAIM_LIMIT_SETTING } from '../services/medicalClaims.logic.js';
 import { GROW_MY_PAY_SETTING } from '../services/growMyPay.logic.js';
 import { REQUIRED_TRAINING_SETTING } from '../services/payIncentives.logic.js';
+import { POINTS_VALUE_SETTING } from '../services/pointsValue.logic.js';
 import { ANNUAL_BONUS_MIN_APPRAISAL_SETTING, PROFIT_SHARE_MIN_APPRAISAL_SETTING, minAppraisalProblem } from '../services/poolMath.service.js';
 
 const updateSettingSchema = z.object({
@@ -67,6 +68,8 @@ export async function getSettings(req: Request, res: Response): Promise<void> {
     if (row.key === MEDICAL_CLAIM_LIMIT_SETTING) continue;
     // The external-training course list: read through its own endpoint, with the allowance only for pay (ADR 0095 §1).
     if (row.key === REQUIRED_TRAINING_SETTING) continue;
+    // What one happiness point is worth and the monthly budget: HR's own endpoint; staff never see them (ADR 0098 §1).
+    if (row.key === POINTS_VALUE_SETTING) continue;
     const val = row.value;
     result[row.key] = typeof val === 'string' ? (() => { try { return JSON.parse(val); } catch { return val; } })() : val;
   }
@@ -101,8 +104,9 @@ export async function updateSetting(req: Request, res: Response): Promise<void> 
   // Grow my pay too: its own PUT checks each card (Settings → Grow my pay).
   // The vision banner too: only its upload sets it, so it can never point at another image (ADR 0077).
   // The external-training course list too: its own PUT checks each part against the caller’s access (ADR 0095 §1).
+  // The point value too: its own PUT checks the pair and stamps who changed it (ADR 0098 §1).
   if (key === CORE_VALUES_SETTING || key === MEDICAL_CLAIM_LIMIT_SETTING || key === GROW_MY_PAY_SETTING || key === VISION_BANNER_SETTING
-    || key === REQUIRED_TRAINING_SETTING) {
+    || key === REQUIRED_TRAINING_SETTING || key === POINTS_VALUE_SETTING) {
     res.status(409).json({ message: 'This page is out of date. Reload it and try again.' });
     return;
   }

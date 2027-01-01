@@ -3444,6 +3444,26 @@ export const ARCHITECTURE: Architecture = {
         },
         {
           "method": "GET",
+          "path": "/api/points/value",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "getPointsValue",
+          "controller": "pointsValue.controller"
+        },
+        {
+          "method": "PUT",
+          "path": "/api/points/value",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "putPointsValue",
+          "controller": "pointsValue.controller"
+        },
+        {
+          "method": "GET",
           "path": "/api/points/manage/rewards",
           "middleware": [
             "authMiddleware",
@@ -3460,6 +3480,16 @@ export const ARCHITECTURE: Architecture = {
             "wholeSchoolHr()"
           ],
           "handler": "setRmValues",
+          "controller": "points.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/points/manage/rewards/costs",
+          "middleware": [
+            "authMiddleware",
+            "wholeSchoolHr()"
+          ],
+          "handler": "setSuggestedRewardCosts",
           "controller": "points.controller"
         },
         {
@@ -6574,6 +6604,16 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "pointsValue.controller",
+      "services": [
+        "pointsValue.logic",
+        "pointsValue.service",
+        "userNames.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "profilePhoto.controller",
       "services": [
         "profilePhoto.service"
@@ -6725,6 +6765,7 @@ export const ARCHITECTURE: Architecture = {
         "messageTemplates.logic",
         "noticeKinds.logic",
         "payIncentives.logic",
+        "pointsValue.logic",
         "poolMath.service",
         "schoolEventStages.logic",
         "schoolNews.logic",
@@ -7758,6 +7799,20 @@ export const ARCHITECTURE: Architecture = {
         "PointsTransaction",
         "Teacher",
         "User"
+      ]
+    },
+    {
+      "id": "pointsValue.logic",
+      "services": [],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "pointsValue.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "SystemSetting"
       ]
     },
     {

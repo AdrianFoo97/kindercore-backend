@@ -123,6 +123,26 @@ describe('Grow my pay — reading and saving the cards', () => {
     expect(await stored()).toBeNull();
   });
 
+  it('saves the drive card with no allowance a day, refuses a drive bonus below RM 0 with the reason, and never touches the daily allowance saved before nor sends it back (AC-GMP-7, 22)', async () => {
+    // Saved before the change (2027-01-01): RM 25.00 a day, which nothing shows or pays any more.
+    await db.insert(systemSettings).values({
+      id: 'ss-grow', key: GROW_MY_PAY_SETTING, updatedAt: NOW,
+      value: { trainingDay: { enabled: true, description: null, note: null, perDaySen: 2500, driveBonusSen: 6000, conditions: null } },
+    } as never);
+    const drive = { enabled: true, description: null, note: null, driveBonusSen: 7500, conditions: null };
+    expect(statusBody(await put(hana, 'trainingDay', { ...drive, driveBonusSen: -1 })))
+      .toEqual({ status: 400, body: { message: 'The drive bonus can’t be below RM 0.00.' } });
+    const saved = await put(hana, 'trainingDay', drive);
+    expect(saved.status).toBe(200);
+    expect((await read(ann)).body.cards.trainingDay.driveBonusSen).toBe(7500);
+    // The old allowance stays in the stored row but never goes out: not in the save's reply, nor in what staff or HR read.
+    for (const [what, reply] of [['the save', saved], ['staff', await read(ann)], ['HR', await read(hana)]] as const) {
+      expect(JSON.stringify(reply.body), what).not.toContain('perDaySen');
+    }
+    expect((await put(hana, 'trainingDay', { ...drive, driveBonusSen: 0 })).status).toBe(200);
+    expect((await stored() as { trainingDay: { perDaySen: number } }).trainingDay.perDaySen, 'the old daily allowance, as saved').toBe(2500);
+  });
+
   it('refuses writing Grow my pay through the general settings save with 409 — only its own save checks each card', async () => {
     const r = await ada.call('PATCH', `/api/settings/${GROW_MY_PAY_SETTING}`, { value: { promotion: { appraisalRequired: 1 } } });
     expect([r.status, r.body.message]).toEqual([409, 'This page is out of date. Reload it and try again.']);

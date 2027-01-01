@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { GROW_LIMITS, growCardProblem, isGrowCardKey, type GrowCardKey, type GrowCards } from '../services/growMyPay.logic.js';
-import { readGrowMyPay, saveGrowCard } from '../services/growMyPay.service.js';
+import { readGrowMyPay, saveGrowCard, type GrowMyPay } from '../services/growMyPay.service.js';
 
 // Settings → Grow my pay. Any signed-in person reads the cards (My pay draws them); HR with "See pay & salaries" saves
 // one card at a time (hrWithPay on the route). Each card is sent whole.
@@ -28,7 +28,6 @@ const schemas: Record<GrowCardKey, z.ZodType> = {
   level: z.object(base),
   trainingDay: z.object({
     ...base,
-    perDaySen: sen('Enter the allowance a day.'),
     driveBonusSen: sen('Enter the drive bonus, or 0 for none.'),
     conditions: lines,
   }),
@@ -45,7 +44,13 @@ const schemas: Record<GrowCardKey, z.ZodType> = {
 };
 
 export async function getGrowMyPay(_req: Request, res: Response): Promise<void> {
-  res.json(await readGrowMyPay());
+  res.json(shown(await readGrowMyPay()));
+}
+
+/** What the screens get: the old allowance a day stays in the stored row but is sent nowhere (BR-GMP-10). */
+function shown(g: GrowMyPay): GrowMyPay {
+  const { perDaySen: _kept, ...trainingDay } = g.cards.trainingDay;
+  return { ...g, cards: { ...g.cards, trainingDay } };
 }
 
 export async function putGrowCard(req: Request, res: Response): Promise<void> {
@@ -56,5 +61,5 @@ export async function putGrowCard(req: Request, res: Response): Promise<void> {
   const card = parsed.data as GrowCards[typeof key];
   const problem = growCardProblem(key, card);
   if (problem) { res.status(400).json({ message: problem }); return; }
-  res.json(await saveGrowCard(key, card));
+  res.json(shown(await saveGrowCard(key, card)));
 }

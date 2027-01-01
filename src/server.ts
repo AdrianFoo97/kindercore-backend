@@ -755,6 +755,7 @@ async function runMigrations() {
       \`id\` VARCHAR(36) NOT NULL,
       \`icon\` VARCHAR(40) NOT NULL,
       \`label\` VARCHAR(191) NOT NULL,
+      \`labelZh\` VARCHAR(191) NULL,
       \`description\` TEXT NULL,
       \`amount\` INT NOT NULL,
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
@@ -775,6 +776,8 @@ async function runMigrations() {
       \`sub\` VARCHAR(191) NULL,
       \`cost\` INT NOT NULL,
       \`rmValue\` DECIMAL(10,2) NULL,
+      \`noMoneyValue\` TINYINT(1) NOT NULL DEFAULT 0,
+      \`costByHand\` TINYINT(1) NOT NULL DEFAULT 0,
       \`stock\` ENUM('in','limited','out') NOT NULL DEFAULT 'in',
       \`category\` VARCHAR(20) NOT NULL DEFAULT 'other',
       \`useWithinDays\` INT NULL,
@@ -2007,6 +2010,12 @@ async function runMigrations() {
     `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`source\` ENUM('TICK','PROOF') NOT NULL DEFAULT 'TICK'`,
     `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`proofId\` VARCHAR(36) NULL`,
     `ALTER TABLE \`TrainingCompletion\` ADD COLUMN \`attendedOn\` DATE NULL`,
+    // An activity's optional Chinese name (ADR 0099 §1): none on the existing ones.
+    `ALTER TABLE \`PointsEarningRule\` ADD COLUMN \`labelZh\` VARCHAR(191) NULL`,
+    // Reward prices (ADR 0098 §5): every existing reward has a money value and no cost marked by hand, so when a point value
+    // is first set each one is offered under Update costs (the user, 2027-01-01).
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`noMoneyValue\` TINYINT(1) NOT NULL DEFAULT 0`,
+    `ALTER TABLE \`PointsRewardItem\` ADD COLUMN \`costByHand\` TINYINT(1) NOT NULL DEFAULT 0`,
   ];
 
   /** Every table uses this — the collation of the core tables (see Phase 1b). */

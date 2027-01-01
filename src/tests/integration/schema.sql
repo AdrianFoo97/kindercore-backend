@@ -941,6 +941,7 @@ CREATE TABLE `PointsEarningRule` (
   `selfRequestLimit` int DEFAULT '1',
   `receiveLimit` int DEFAULT NULL,
   `evidenceRequired` tinyint(1) NOT NULL DEFAULT '0',
+  `labelZh` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1016,6 +1017,8 @@ CREATE TABLE `PointsRewardItem` (
   `needsUseApproval` tinyint(1) NOT NULL DEFAULT '1',
   `readyAtOnce` tinyint(1) NOT NULL DEFAULT '0',
   `needsReceipt` tinyint(1) NOT NULL DEFAULT '0',
+  `noMoneyValue` tinyint(1) NOT NULL DEFAULT '0',
+  `costByHand` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;

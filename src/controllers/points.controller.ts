@@ -13,8 +13,8 @@ import { knownForOf } from '../services/strengths.service.js';
 import { readCoreValues } from '../services/coreValues.service.js';
 import { grantValuesWithIcons } from '../services/coreValues.logic.js';
 import {
-  createEarningRule, createRewardItem, managedRewards, managedRules, setMissingRmValues, staffRewards, staffRules, updateEarningRule,
-  updateRewardItem, type MissingRmValue, type RewardFields, type RuleSave,
+  createEarningRule, createRewardItem, managedRewards, managedRules, setMissingRmValues, setSuggestedCosts, staffRewards, staffRules, updateEarningRule,
+  updateRewardItem, type MissingRmValue, type ShownCost, type RewardFields, type RuleSave,
 } from '../services/pointsSettings.service.js';
 import { staffPointsFor } from '../services/pointsStaff.service.js';
 import { notifyOwner } from '../services/notifications.service.js';
@@ -59,6 +59,9 @@ const requestLimitField = z.number().int().min(REQUEST_LIMIT_MIN).max(REQUEST_LI
 const ruleSchema = z.object({
   icon: z.string().min(1).max(40),
   label: z.string().min(1).max(191),
+  // Optional Chinese name (ADR 0099 §1); blank is stored as none.
+  labelZh: z.string().max(191, 'Keep the Chinese name to 191 characters.').nullable().optional()
+    .transform(v => (v === undefined ? undefined : v?.trim() || null)),
   description: z.string().max(2000).nullable().optional(),
   amount: z.number().int().min(RULE_MIN).max(RULE_MAX),
   coreValueIds: z.array(z.string().min(1).max(36)).max(100).optional(),
@@ -76,20 +79,21 @@ const ruleSchema = z.object({
 
 export async function createRule(req: Request, res: Response): Promise<void> {
   const parsed = ruleSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
+  if (!parsed.success) { sendRuleInvalid(res, parsed.error.issues); return; }
   sendSavedRule(res, await createEarningRule(parsed.data), 201);
 }
 
 export async function updateRule(req: Request, res: Response): Promise<void> {
   const parsed = patchOf(ruleSchema).safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
-    return;
-  }
+  if (!parsed.success) { sendRuleInvalid(res, parsed.error.issues); return; }
   sendSavedRule(res, await updateEarningRule(req.params.id, parsed.data), 200);
+}
+
+/** A rule that can't be saved. The Chinese name's limit says so in words (ADR 0099 §1); the rest as before. */
+function sendRuleInvalid(res: Response, issues: z.core.$ZodIssue[]): void {
+  const zh = issues.find(i => i.path[0] === 'labelZh');
+  if (zh) { res.status(400).json({ message: zh.message }); return; }
+  res.status(400).json({ message: 'Validation error', errors: issues });
 }
 
 function sendSavedRule(res: Response, result: RuleSave, status: 200 | 201): void {
@@ -138,10 +142,17 @@ const rewardSchema = z.object({
 // The RM value as typed ("15", "15.5") or a number: kept as typed, refused when it isn't RM 0.00 or more with 2 decimals at most.
 const rmValueField = z.union([z.string(), z.number()]).transform(v => String(v).trim())
   .refine(isRmValue, 'Give the RM value as RM 0.00 or more, with at most 2 decimals.');
-// A new reward needs one; an edit may leave it out (a reward made before B9 saves without one) but never clears it.
-const newRewardSchema = rewardSchema.extend({ rmValue: rmValueField });
+// On an edit, null (a cleared RM value) is only taken with "No money value" ticked in the same save; alone it's refused (never blanked).
+const clearedOnlyWithTick = (r: { rmValue?: string | null; noMoneyValue?: boolean }) => r.rmValue !== null || r.noMoneyValue === true;
+const CLEARED_ISSUE = { message: 'Give the RM value as RM 0.00 or more, with at most 2 decimals.', path: ['rmValue'] };
+// A new reward needs one unless ticked "No money value" (ADR 0098 §5); an edit may leave it out (a reward made before B9
+// saves without one). Only the tick clears it.
+const newRewardSchema = rewardSchema.extend({ rmValue: rmValueField.nullable().optional(), noMoneyValue: z.boolean().optional() })
+  // One reason only: this check also refuses a cleared RM value without the tick.
+  .refine(r => r.noMoneyValue || r.rmValue != null, { message: 'Give the RM value, or tick No money value.', path: ['rmValue'] });
 // Switching HR's OK off carries the number of redeemed ones it frees, as confirmed (ADR 0073 §2).
-const rewardPatchSchema = patchOf(rewardSchema).extend({ rmValue: rmValueField.optional(), expectedFreed: z.number().int().min(0).max(1_000_000).optional() });
+const rewardPatchSchema = patchOf(rewardSchema).extend({ rmValue: rmValueField.nullable().optional(), noMoneyValue: z.boolean().optional(), expectedFreed: z.number().int().min(0).max(1_000_000).optional() })
+  .refine(clearedOnlyWithTick, CLEARED_ISSUE);
 
 export async function createReward(req: Request, res: Response): Promise<void> {
   const parsed = newRewardSchema.safeParse(req.body);
@@ -149,8 +160,7 @@ export async function createReward(req: Request, res: Response): Promise<void> {
     res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
     return;
   }
-  // Zod types a transformed field as optional while the project isn't in strict mode; the schema does require it.
-  const saved = await createRewardItem(parsed.data as RewardFields & { rmValue: string });
+  const saved = await createRewardItem(parsed.data as RewardFields);
   if ('message' in saved) { res.status(saved.status).json({ message: saved.message, ...saved.extra }); return; }
   const [created] = await managedRewards(saved.id);
   res.status(201).json(created);
@@ -185,6 +195,21 @@ export async function setRmValues(req: Request, res: Response): Promise<void> {
   }
   // Zod types a transformed field as optional while the project isn't in strict mode; the schema does require it.
   res.json(await setMissingRmValues(parsed.data.values as MissingRmValue[]));
+}
+
+const suggestedCostsSchema = z.object({
+  rewards: z.array(z.object({ id: z.string().min(1).max(36), cost: z.number().int().min(0).max(10_000_000), suggested: z.number().int().min(0).max(10_000_000) })).min(1).max(500)
+    .refine(list => new Set(list.map(v => v.id)).size === list.length, 'Each reward can be listed only once.'),
+});
+
+/** Settings → Rewards → Update costs: moves only the costs HR confirmed, while each is still the one HR saw. */
+export async function setSuggestedRewardCosts(req: Request, res: Response): Promise<void> {
+  const parsed = suggestedCostsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Validation error', errors: parsed.error.issues });
+    return;
+  }
+  res.json(await setSuggestedCosts(parsed.data.rewards as ShownCost[]));
 }
 
 /** How many redeemed ones switching this reward's HR's OK off would free now, for the confirm (ADR 0073 §2). */

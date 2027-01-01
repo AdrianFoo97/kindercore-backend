@@ -9,13 +9,18 @@ import { EARNED_KIND } from './points.logic.js';
 import { usageOf, usageSince } from './pointsSettings.logic.js';
 import { malaysiaDate } from './staffAccess.service.js';
 import { refuse, type Refusal } from './pointsLedger.service.js';
-import { rewardSwitchProblem } from './rewardUse.logic.js';
+import { rewardSwitchProblem, rmToSen } from './rewardUse.logic.js';
+import { suggestedCost, type PointsValue } from './pointsValue.logic.js';
+import { readPointsValue } from './pointsValue.service.js';
 import { freeOnSwitchOff } from './rewardUse.service.js';
 
 // The earning rules and rewards HR sets up in Settings, with how often each is used (points-rewards.md §6.13, 6.16; ADR
 // 0044, 0046), and the earning rules staff read on How to earn. Staff are never sent the uses, so their list is its own.
 
 // A rule as it's sent to anyone: named one by one, so a column added later stays private until someone adds it here.
+/** Refusal when an RM value comes with "No money value" ticked (ADR 0098 §5): the value is never dropped quietly. */
+export const NO_MONEY_WITH_RM = 'A reward with No money value can’t have an RM value. Untick No money value, or clear the RM value.';
+
 const ruleColumns = {
   id: pointsEarningRules.id, icon: pointsEarningRules.icon, label: pointsEarningRules.label,
   description: pointsEarningRules.description, amount: pointsEarningRules.amount, active: pointsEarningRules.active,
@@ -37,6 +42,8 @@ const staffColumns = { ...withLinks, receiveLimit: pointsEarningRules.receiveLim
 const managedColumns = {
   ...staffColumns, requestLimit: pointsEarningRules.requestLimit, selfRequestLimit: pointsEarningRules.selfRequestLimit,
   evidenceRequired: pointsEarningRules.evidenceRequired,
+  // Its Chinese name is HR's only for now: staff see the English name everywhere (ADR 0099 §1).
+  labelZh: pointsEarningRules.labelZh,
 };
 
 /** The live rules as staff get them, newest first, with the names of their core values and the monthly limit. */
@@ -62,13 +69,27 @@ export async function managedRules(id?: string) {
 
 /** Every reward, on or off, as HR's Settings gets it: newest first, with its uses and how many wait to be delivered. */
 export async function managedRewards(id?: string) {
-  const [rows, uses] = await Promise.all([
+  const [rows, uses, value] = await Promise.all([
     db.select(getTableColumns(pointsRewardItems)).from(pointsRewardItems)
       .where(id ? eq(pointsRewardItems.id, id) : undefined).orderBy(desc(pointsRewardItems.createdAt)),
     rewardUses(id),
+    readPointsValue(),
   ]);
-  return rows.map(r => ({ ...r, usage: usageOf(uses.get(r.id)), waiting: Number(uses.get(r.id)?.waiting ?? 0) }));
+  return rows.map(r => ({
+    ...r, usage: usageOf(uses.get(r.id)), waiting: Number(uses.get(r.id)?.waiting ?? 0),
+    // What it would cost at today's point value (ADR 0098 §4–5): HR's only, never staff's. Null until both are set.
+    suggestedCost: suggestedFor(r.rmValue, value),
+  }));
 }
+
+const suggestedFor = (rmValue: string | number | null | undefined, v: PointsValue): number | null =>
+  suggestedCost(rmToSen(rmValue), v.pointValueSen, v.budgetSen);
+
+/** True when a suggestion exists and the cost saved isn't it (ADR 0098 §5) — set by the server on every save. */
+const costByHandFor = (cost: number, rmValue: string | number | null | undefined, v: PointsValue): boolean => {
+  const suggested = suggestedFor(rmValue, v);
+  return suggested !== null && cost !== suggested;
+};
 
 /**
  * The live rewards as staff get them, newest first — never the uses or what's waiting (BR-PTS-26, 217), and the RM value
@@ -108,6 +129,8 @@ const namedRule = <T extends { coreValueIds: unknown }>({ coreValueIds, ...rule 
 
 export interface RuleFields {
   icon: string; label: string; description?: string | null; amount: number; active?: boolean; coreValueIds?: string[];
+  /** Its optional Chinese name; null = none (ADR 0099 §1). */
+  labelZh?: string | null;
   staffCanRequest?: boolean;
   /** Null = no limit (ADR 0049). */
   requestLimit?: number | null;
@@ -161,16 +184,22 @@ export interface RewardFields {
   icon: string; label: string; sub?: string | null; cost: number; rmValue?: string; stock?: 'in' | 'limited' | 'out';
   category?: string; active?: boolean; useWithinDays?: number | null;
   needsUseApproval?: boolean; readyAtOnce?: boolean; needsReceipt?: boolean;
+  /** No RM value; the cost typed by hand (ADR 0098 §5). Ticking it clears the RM value. */
+  noMoneyValue?: boolean;
 }
 
 /** Makes a reward; refused with the reason when its switches don't go together (rewardSwitchProblem). HR's OK starts on. */
-export async function createRewardItem(f: RewardFields & { rmValue: string }, now = new Date()): Promise<Refusal | { id: string }> {
+export async function createRewardItem(f: RewardFields, now = new Date()): Promise<Refusal | { id: string }> {
+  const noMoneyValue = f.noMoneyValue ?? false;
+  if (noMoneyValue && f.rmValue != null) return refuse(400, NO_MONEY_WITH_RM);
+  const rmValue = noMoneyValue ? null : f.rmValue ?? null;
   const switches = { needsUseApproval: f.needsUseApproval ?? true, readyAtOnce: f.readyAtOnce ?? false, needsReceipt: f.needsReceipt ?? false };
-  const problem = rewardSwitchProblem(switches, f.rmValue);
+  const problem = rewardSwitchProblem({ ...switches, noMoneyValue }, rmValue);
   if (problem) return refuse(400, problem);
   const id = randomUUID();
+  const costByHand = costByHandFor(f.cost, rmValue, await readPointsValue());
   await db.insert(pointsRewardItems).values({
-    id, icon: f.icon, label: f.label, sub: f.sub ?? null, cost: f.cost, rmValue: f.rmValue, stock: f.stock ?? 'in',
+    id, icon: f.icon, label: f.label, sub: f.sub ?? null, cost: f.cost, rmValue, noMoneyValue, costByHand, stock: f.stock ?? 'in',
     category: f.category ?? 'other', useWithinDays: f.useWithinDays ?? null, active: f.active ?? true, ...switches,
     createdAt: now, updatedAt: now,
   });
@@ -192,8 +221,15 @@ export async function updateRewardItem(id: string, patch: Partial<RewardFields>,
       readyAtOnce: patch.readyAtOnce ?? item.readyAtOnce,
       needsReceipt: patch.needsReceipt ?? item.needsReceipt,
     };
-    const problem = rewardSwitchProblem(switches, patch.rmValue ?? item.rmValue);
+    // Ticking "No money value" clears the RM value (ADR 0098 §5); unticking needs one in the same save.
+    const noMoneyValue = patch.noMoneyValue ?? item.noMoneyValue;
+    if (item.noMoneyValue && !noMoneyValue && patch.rmValue === undefined) return refuse(400, 'Give the RM value to untick No money value.');
+    // A typed RM value is never dropped quietly: with the tick on, it's refused with the reason.
+    if (noMoneyValue && patch.rmValue != null) return refuse(400, NO_MONEY_WITH_RM);
+    const rmValue = noMoneyValue ? null : patch.rmValue ?? item.rmValue;
+    const problem = rewardSwitchProblem({ ...switches, noMoneyValue }, rmValue);
     if (problem) return refuse(400, problem);
+    if (noMoneyValue) patch = { ...patch, rmValue: undefined };
     if (item.needsUseApproval && !switches.needsUseApproval) {
       if (expectedFreed === undefined) {
         return refuse(400, 'Confirm how many redeemed rewards this frees, then save again.', { code: 'FREED_COUNT_REQUIRED' });
@@ -205,15 +241,54 @@ export async function updateRewardItem(id: string, patch: Partial<RewardFields>,
       }
     }
     const fields = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
-    await tx.update(pointsRewardItems).set({ ...fields, updatedAt: now }).where(eq(pointsRewardItems.id, id));
+    const priceChanged = patch.cost !== undefined || patch.rmValue !== undefined || noMoneyValue !== item.noMoneyValue;
+    const price = priceChanged ? { rmValue, costByHand: costByHandFor(patch.cost ?? item.cost, rmValue, await readPointsValue()) } : {};
+    await tx.update(pointsRewardItems).set({ ...fields, ...price, updatedAt: now }).where(eq(pointsRewardItems.id, id));
     return null;
+  });
+}
+
+/** A cost HR confirmed: the cost and the suggestion they saw. */
+export interface ShownCost { id: string; cost: number; suggested: number }
+
+/**
+ * What happened to each cost HR confirmed: moved to its suggestion; kept, with today's cost and suggestion, when either
+ * changed since HR saw them (or there is no suggestion now); or no such reward.
+ */
+export interface SuggestedCostsSave { set: string[]; kept: { id: string; label: string; cost: number; suggestedCost: number | null }[]; gone: string[] }
+
+/**
+ * Settings → Rewards → Update costs (ADR 0098 §5, AC-PTS-439, 453): moves each reward HR confirmed to the suggested cost,
+ * only while both its cost and its suggestion are still the ones HR saw, so nobody sets a cost they didn't see. Nothing
+ * moves by itself; past redemptions and balances keep what they were.
+ */
+export async function setSuggestedCosts(shown: ShownCost[], now = new Date()): Promise<SuggestedCostsSave> {
+  return lockedTransaction(async tx => {
+    const rewards = await tx.select({ id: pointsRewardItems.id, label: pointsRewardItems.label, cost: pointsRewardItems.cost, rmValue: pointsRewardItems.rmValue })
+      .from(pointsRewardItems).where(inArray(pointsRewardItems.id, shown.map(v => v.id)))
+      .orderBy(asc(pointsRewardItems.id)).for('update');
+    const byId = new Map(rewards.map(r => [r.id, r]));
+    const value = await readPointsValue();
+    const result: SuggestedCostsSave = { set: [], kept: [], gone: [] };
+    for (const { id, cost, suggested: seen } of shown) {
+      const reward = byId.get(id);
+      if (!reward) { result.gone.push(id); continue; }
+      const suggested = suggestedFor(reward.rmValue, value);
+      if (reward.cost !== cost || suggested === null || suggested !== seen) {
+        result.kept.push({ id, label: reward.label, cost: reward.cost, suggestedCost: suggested });
+        continue;
+      }
+      await tx.update(pointsRewardItems).set({ cost: suggested, costByHand: false, updatedAt: now }).where(eq(pointsRewardItems.id, id));
+      result.set.push(id);
+    }
+    return result;
   });
 }
 
 export interface MissingRmValue { id: string; rmValue: string }
 
 /** What happened to each value sent: saved; not needed, as the reward had one by then (its own is kept); or no such reward. */
-export interface MissingRmValuesSave { set: string[]; kept: { id: string; label: string; rmValue: string }[]; gone: string[] }
+export interface MissingRmValuesSave { set: string[]; kept: { id: string; label: string; rmValue: string | null }[]; gone: string[] }
 
 /**
  * Set the RM value of rewards that have none, all together or not at all. One that someone else valued or deleted
@@ -221,7 +296,7 @@ export interface MissingRmValuesSave { set: string[]; kept: { id: string; label:
  */
 export async function setMissingRmValues(values: MissingRmValue[], now = new Date()): Promise<MissingRmValuesSave> {
   return lockedTransaction(async tx => {
-    const rewards = await tx.select({ id: pointsRewardItems.id, label: pointsRewardItems.label, rmValue: pointsRewardItems.rmValue })
+    const rewards = await tx.select({ id: pointsRewardItems.id, label: pointsRewardItems.label, rmValue: pointsRewardItems.rmValue, noMoneyValue: pointsRewardItems.noMoneyValue })
       .from(pointsRewardItems).where(inArray(pointsRewardItems.id, values.map(v => v.id)))
       .orderBy(asc(pointsRewardItems.id)).for('update');
     const byId = new Map(rewards.map(r => [r.id, r]));
@@ -231,6 +306,8 @@ export async function setMissingRmValues(values: MissingRmValue[], now = new Dat
       if (!reward) { result.gone.push(id); continue; }
       // A receipt reward always has an RM value above 0 (rewardSwitchProblem), so it is always kept here, never set.
       if (reward.rmValue !== null) { result.kept.push({ id, label: reward.label, rmValue: reward.rmValue }); continue; }
+      // Ticked "No money value" (ADR 0098 §5): it has none on purpose, so it's kept as it is, never given one here.
+      if (reward.noMoneyValue) { result.kept.push({ id, label: reward.label, rmValue: null }); continue; }
       await tx.update(pointsRewardItems).set({ rmValue, updatedAt: now }).where(eq(pointsRewardItems.id, id));
       result.set.push(id);
     }

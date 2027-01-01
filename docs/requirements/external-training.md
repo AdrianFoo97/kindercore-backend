@@ -64,7 +64,7 @@ with a photo. HR, team leads and admins record it once, and the allowance reads 
 **Out / later:**
 - Paying the allowance automatically. It stays display only, as built: nothing in payroll reads these records.
 - Booking courses, course dates, providers, costs or certificates' expiry dates.
-- The "Attend approved training" card on Grow my pay (allowance a day, drive bonus). It is separate and unchanged.
+- The "Drive to approved training" card on Grow my pay (*renamed 2027-01-01* from "Attend approved training"; now the drive bonus only, no allowance a day: `grow-my-pay.md` BR-GMP-10, 24). It is separate from the courses here.
 - The school's own SOP training (Trainee / Trainer on My training), which is unchanged.
 - A queue page of all waiting proofs, for recorders: later (FB-164; The main session, 2026-12-31 (the user: "I'll let you decide"; ADR 0095)). Until then the notification and the staff record lead to each proof.
 - Reports across the school (who is missing what). *Default:* later. The staff record and the recorder's view (UC-TRN-3)

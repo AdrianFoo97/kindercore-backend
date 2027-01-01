@@ -435,6 +435,8 @@ export const pointsEarningRules = mysqlTable('PointsEarningRule', {
   id: varchar('id', { length: 36 }).primaryKey(),
   icon: varchar('icon', { length: 40 }).notNull(),
   label: varchar('label', { length: 191 }).notNull(),
+  // Its optional Chinese name (ADR 0099 §1): kept for a later EN / 中文 switch; staff see the English name everywhere.
+  labelZh: varchar('labelZh', { length: 191 }),
   description: text('description'),
   amount: int('amount').notNull(),
   // The core values it's linked to, by id (ADR 0044); null = none. The database still has an unused `category` column:
@@ -523,8 +525,14 @@ export const pointsRewardItems = mysqlTable('PointsRewardItem', {
   sub: varchar('sub', { length: 191 }),
   cost: int('cost').notNull(),
   // What it's worth in ringgit (BR-PTS-26): Whole-school HR and admins only, never sent to staff. Null on a reward made
-  // before B9 until HR sets it; once set it can't be cleared.
+  // before B9 until HR sets it; once set, only ticking "No money value" clears it.
   rmValue: decimal('rmValue', { precision: 10, scale: 2 }),
+  // "No money value" (ADR 0098 §5): no RM value, the cost typed by hand (half-day leave). Ticking it clears the RM value —
+  // the one way to; past redemptions keep theirs. Never with a receipt.
+  noMoneyValue: boolean('noMoneyValue').notNull().default(false),
+  // Set by the server on save: the cost saved isn't the suggested cost (both settings and an RM value set). Nothing
+  // reprices by itself (BR-PTS-392).
+  costByHand: boolean('costByHand').notNull().default(false),
   stock: mysqlEnum('stock', ['in', 'limited', 'out']).notNull().default('in'),
   category: varchar('category', { length: 20 }).notNull().default('other'),
   // Days a received one may be used within (1–3650), counted from the day it's delivered; null = no limit. Delivering

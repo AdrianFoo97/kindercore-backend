@@ -16,7 +16,9 @@ describe('Grow my pay — reading the setting (BR-GMP-6, 18; AC-GMP-4, 13)', () 
   it('gives every card on, the default words and the numbers My pay showed before, when nothing is stored', () => {
     for (const raw of [null, undefined, '', 'not json', 42, [], 'null']) expect(growCardsOf(raw), String(raw)).toEqual(DEFAULT_GROW_CARDS);
     expect(DEFAULT_GROW_CARDS.promotion).toEqual({ enabled: true, description: null, note: null, appraisalRequired: 75, needsSupervisorApproval: false });
-    expect(DEFAULT_GROW_CARDS.trainingDay).toMatchObject({ perDaySen: 2000, driveBonusSen: 6000, conditions: null });
+    // The drive card: RM 60 a trip, and no allowance a day at all since 2027-01-01 (BR-GMP-10).
+    expect(DEFAULT_GROW_CARDS.trainingDay).toEqual({ enabled: true, description: null, note: null, driveBonusSen: 6000, conditions: null });
+    expect(growCardsOf(null).trainingDay).not.toHaveProperty('perDaySen');
     expect(DEFAULT_GROW_CARDS.enrolment.tiers).toEqual(DEFAULT_TIERS);
     expect(GROW_CARD_KEYS).toEqual(['promotion', 'level', 'trainingDay', 'enrolment', 'requiredTraining', 'qualification']);
   });
@@ -50,7 +52,9 @@ describe('Grow my pay — reading the setting (BR-GMP-6, 18; AC-GMP-4, 13)', () 
     expect(cards.enrolment).toEqual(DEFAULT_GROW_CARDS.enrolment);
     expect(growCardsOf({ promotion: { appraisalRequired: 101 } }).promotion.appraisalRequired).toBe(75);
     expect(growCardsOf({ promotion: { appraisalRequired: 1 } }).promotion.appraisalRequired).toBe(1);
-    expect(growCardsOf({ trainingDay: { perDaySen: 10_000_000 } }).trainingDay.perDaySen).toBe(2000);
+    // A broken stored allowance a day is dropped, never replaced by a made-up one; a sound one is kept as saved (AC-GMP-22).
+    expect(growCardsOf({ trainingDay: { perDaySen: 10_000_000 } }).trainingDay).not.toHaveProperty('perDaySen');
+    expect(growCardsOf({ trainingDay: { perDaySen: 2500 } }).trainingDay.perDaySen).toBe(2500);
   });
 
   it('replaces a bad tier list whole with the default tiers — never half of one', () => {
@@ -90,12 +94,13 @@ describe('Grow my pay — the checks a card must pass (BR-GMP-4, 5, 8, 10, 12 to
     for (const ok of [1, 70, 100]) expect(growCardProblem('promotion', promotion({ appraisalRequired: ok }))).toBeNull();
   });
 
-  it('needs an allowance a day above RM 0 and a drive bonus of RM 0 or more, both at most RM 99,999.99 (AC-GMP-7)', () => {
-    expect(growCardProblem('trainingDay', training({ perDaySen: 0 }))).toBe('Enter the allowance a day.');
-    expect(growCardProblem('trainingDay', training({ perDaySen: 10_000_000 }))).toBe('Use RM 99,999.99 or less for the allowance a day.');
+  it('needs only a drive bonus of RM 0 or more, at most RM 99,999.99 — no allowance a day, whatever one holds (AC-GMP-7)', () => {
+    const { perDaySen: _gone, ...noDaily } = training();
+    expect(growCardProblem('trainingDay', noDaily as GrowCards['trainingDay']), 'no allowance a day at all').toBeNull();
+    expect(growCardProblem('trainingDay', training({ perDaySen: 0 })), 'an allowance a day of RM 0').toBeNull();
     expect(growCardProblem('trainingDay', training({ driveBonusSen: -1 }))).toBe('The drive bonus can’t be below RM 0.00.');
     expect(growCardProblem('trainingDay', training({ driveBonusSen: 10_000_000 }))).toBe('Use RM 99,999.99 or less for the drive bonus.');
-    expect(growCardProblem('trainingDay', training({ perDaySen: 9_999_999, driveBonusSen: 0 }))).toBeNull();
+    for (const ok of [0, 6000, 9_999_999]) expect(growCardProblem('trainingDay', training({ driveBonusSen: ok })), String(ok)).toBeNull();
   });
 
   it('checks the condition lines: none is fine, an empty line or one over 120 characters is not, and at most 10 (AC-GMP-10)', () => {
@@ -122,6 +127,16 @@ describe('Grow my pay — the checks a card must pass (BR-GMP-4, 5, 8, 10, 12 to
     expect(tiersProblem(tiers([1, 12.345]))).toBe('Use at most 2 decimal places for the commission.');
     expect(tiersProblem(tiers([1, 12.5], [2, 100]))).toBeNull();
     expect(growCardProblem('enrolment', enrolment({ tiers: tiers([2, 20], [1, 15]) }))).toBe('Each tier needs more enrolments than the one above.');
+  });
+});
+
+describe('Grow my pay — the drive card’s default words (BR-GMP-14, 25; AC-GMP-19)', () => {
+  it('reads “Drive your own vehicle…” with the note “Submit trip details to HR.” and the lines “Drives own vehicle” and “Carpools with other teachers” — nothing about attending', () => {
+    expect(GROW_DEFAULTS.trainingDay).toEqual({
+      description: 'Drive your own vehicle to approved training and carpool with other teachers to earn a bonus for each trip, paid above petrol cost.',
+      note: 'Submit trip details to HR.',
+    });
+    expect(GROW_DEFAULTS.trainingDayConditions).toEqual(['Drives own vehicle', 'Carpools with other teachers']);
   });
 });
 

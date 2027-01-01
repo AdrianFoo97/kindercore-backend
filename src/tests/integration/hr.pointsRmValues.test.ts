@@ -82,6 +82,14 @@ describe('Rewards — setting the missing RM values in one go', () => {
     expect(await all()).toEqual(before.map(x => (x.id === 'r-1' ? { ...x, rmValue: '9.90', updatedAt: expect.any(Date) } : x)));
   });
 
+  it('skips a reward ticked “No money value” — it keeps no RM value and stays ticked, said by name — while the others are saved (ADR 0098 §5)', async () => {
+    await db.insert(pointsRewardItems).values({ id: 'r-leave', icon: 'mug', label: 'Half-day leave', cost: 500, rmValue: null, noMoneyValue: true, active: true, createdAt: NOW, updatedAt: NOW });
+    const before = (await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, 'r-leave')))[0];
+    const r = await set([{ id: 'r-leave', rmValue: '50' }, { id: 'r-1', rmValue: '15' }]);
+    expect(r).toEqual({ status: 200, body: { set: ['r-1'], kept: [{ id: 'r-leave', label: 'Half-day leave', rmValue: null }], gone: [] } });
+    expect((await db.select().from(pointsRewardItems).where(eq(pointsRewardItems.id, 'r-leave')))[0], 'not touched at all').toEqual(before);
+  });
+
   it('never fills in a past redemption: those two still have none, and the next one has the new value (AC-PTS-236)', async () => {
     await db.insert(pointsTransactions).values({
       id: 'tx-mia', teacherId: 't-member', kind: 'earned', label: 'Great term', delta: 500, balanceAfter: 500, date: '2026-01-02', createdAt: NOW,

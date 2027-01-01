@@ -35,7 +35,10 @@ export async function saveGrowCard<K extends GrowCardKey>(key: K, card: GrowCard
       .onDuplicateKeyUpdate({ set: { key: sql`${systemSettings.key}` } });
     const [row] = await tx.select({ value: systemSettings.value }).from(systemSettings)
       .where(eq(systemSettings.key, GROW_MY_PAY_SETTING)).for('update');
-    const cards: GrowCards = { ...growCardsOf(row?.value ?? null), [key]: storedGrowCard(key, card) };
+    const before = growCardsOf(row?.value ?? null);
+    // The old allowance a day is never sent any more; whatever was saved before stays as it was.
+    const sent = key === 'trainingDay' ? { ...card, perDaySen: before.trainingDay.perDaySen } : card;
+    const cards: GrowCards = { ...before, [key]: storedGrowCard(key, sent as GrowCards[K]) };
     await tx.update(systemSettings).set({ value: cards, updatedAt: now }).where(eq(systemSettings.key, GROW_MY_PAY_SETTING));
     return { cards, defaults: GROW_DEFAULTS };
   });

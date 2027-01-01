@@ -10,7 +10,7 @@ import { patchOf } from '../validators/patchOf.js';
 const ALLOWED_ICONS = [
   'faRoad', 'faClipboardCheck', 'faCalendarDays', 'faPeopleArrows', 'faStar',
   'faBookOpen', 'faGraduationCap', 'faChalkboardUser', 'faShieldHalved',
-  'faHeart', 'faTrophy', 'faMedal',
+  'faHeart', 'faTrophy', 'faMedal', 'faSchool',
 ] as const;
 
 export const upsertCategorySchema = z.object({

@@ -4,7 +4,7 @@ import { logSensitiveAccess } from '../middlewares/accessLog.middleware.js';
 import { Router } from 'express';
 import {
   listRules, listAllRules, createRule, updateRule, deleteRule,
-  listRewards, listAllRewards, createReward, updateReward, deleteReward, setRmValues, getFreedByUseApprovalOff,
+  listRewards, listAllRewards, createReward, updateReward, deleteReward, setRmValues, setSuggestedRewardCosts, getFreedByUseApprovalOff,
   getTeacherPoints, listTransactions, grantPoints, getReceivedOfRule, getReceivedThisMonth, markPointsSeen,
   updateTransaction, removeTransaction, listTransactionChanges, getStandings, getBoardPhoto, listStaffPoints,
 } from '../controllers/points.controller.js';
@@ -22,6 +22,7 @@ import {
 } from '../middlewares/teamAccess.middleware.js';
 import { testEnvOnly } from '../middlewares/testEnv.middleware.js';
 import { seedDummyPoints } from '../controllers/pointsDummy.controller.js';
+import { getPointsValue, putPointsValue } from '../controllers/pointsValue.controller.js';
 import { getMoment, getMomentFile, getMoments, getStrengths } from '../controllers/strengths.controller.js';
 import {
   approveRequest, declineRequest, getRequestFile, removeRequestFile, listMyRequests, listWaitingRequests, requestOptions, sendRequest, withdrawRequest,
@@ -34,8 +35,12 @@ export const pointsRouter = Router();
 // Settings → Test → Dummy points (dev and the test site only — never production).
 pointsRouter.post('/points/seed-dummy', authMiddleware, adminMiddleware, testEnvOnly, asyncHandler(seedDummyPoints));
 pointsRouter.get('/points/manage/rules', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRules));
+// What one point is worth and the monthly budget: whole-school HR only, never on GET /api/settings (ADR 0098 §1).
+pointsRouter.get('/points/value', authMiddleware, wholeSchoolHr(), asyncHandler(getPointsValue));
+pointsRouter.put('/points/value', authMiddleware, wholeSchoolHr(), asyncHandler(putPointsValue));
 pointsRouter.get('/points/manage/rewards', authMiddleware, wholeSchoolHr(), asyncHandler(listAllRewards));
 pointsRouter.post('/points/manage/rewards/rm-values', authMiddleware, wholeSchoolHr(), asyncHandler(setRmValues));
+pointsRouter.post('/points/manage/rewards/costs', authMiddleware, wholeSchoolHr(), asyncHandler(setSuggestedRewardCosts));
 pointsRouter.get('/points/rules', authMiddleware, asyncHandler(listRules));
 pointsRouter.post('/points/rules', authMiddleware, wholeSchoolHr(), asyncHandler(createRule));
 pointsRouter.patch('/points/rules/:id', authMiddleware, wholeSchoolHr(), asyncHandler(updateRule));

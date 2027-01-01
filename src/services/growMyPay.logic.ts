@@ -16,7 +16,9 @@ export interface CommissionTier { enrolments: number; ratePct: number }
 export interface GrowCards {
   promotion: GrowCardBase & { appraisalRequired: number; needsSupervisorApproval: boolean };
   level: GrowCardBase;
-  trainingDay: GrowCardBase & { perDaySen: number; driveBonusSen: number; conditions: string[] | null };
+  // perDaySen: the old allowance a day, no longer paid (BR-GMP-10, 2027-01-01). Never asked for or shown; a value saved
+  // before is kept as it was, untouched.
+  trainingDay: GrowCardBase & { perDaySen?: number; driveBonusSen: number; conditions: string[] | null };
   enrolment: GrowCardBase & { tiers: CommissionTier[]; conditions: string[] | null };
   requiredTraining: GrowCardBase;
   qualification: GrowCardBase;
@@ -42,8 +44,8 @@ export const GROW_DEFAULTS: GrowDefaults = {
     note: 'Applied at the next review cycle.',
   },
   trainingDay: {
-    description: 'Earn an allowance for each approved training day. Teachers who drive and carpool with others earn an additional bonus per trip — paid above petrol cost.',
-    note: 'Submit attendance and trip details to HR.',
+    description: 'Drive your own vehicle to approved training and carpool with other teachers to earn a bonus for each trip, paid above petrol cost.',
+    note: 'Submit trip details to HR.',
   },
   enrolment: {
     description: 'Earn commission for each successfully enrolled student who has made full payment.',
@@ -57,7 +59,7 @@ export const GROW_DEFAULTS: GrowDefaults = {
     description: 'A monthly allowance for an early childhood education qualification, for as long as you hold it.',
     note: 'Submit qualification documents to HR for verification.',
   },
-  trainingDayConditions: ['Attended approved training', 'Drives own vehicle (for drive bonus)', 'Carpools with other teachers (for drive bonus)'],
+  trainingDayConditions: ['Drives own vehicle', 'Carpools with other teachers'],
   enrolmentConditions: ['Successfully enrolled student', 'Full payment received'],
 };
 
@@ -67,7 +69,7 @@ const BASE: GrowCardBase = { enabled: true, description: null, note: null };
 export const DEFAULT_GROW_CARDS: GrowCards = {
   promotion: { ...BASE, appraisalRequired: 75, needsSupervisorApproval: false },
   level: { ...BASE },
-  trainingDay: { ...BASE, perDaySen: 2000, driveBonusSen: 6000, conditions: null },
+  trainingDay: { ...BASE, driveBonusSen: 6000, conditions: null },
   enrolment: {
     ...BASE, conditions: null,
     tiers: [{ enrolments: 1, ratePct: 15 }, { enrolments: 2, ratePct: 20 }, { enrolments: 3, ratePct: 25 }, { enrolments: 4, ratePct: 30 }],
@@ -115,7 +117,7 @@ export function growCardsOf(raw: unknown): GrowCards {
     level: baseOf(card('level')),
     trainingDay: {
       ...baseOf(t),
-      perDaySen: wholeIn(t.perDaySen, 1, GROW_LIMITS.maxSen) ? t.perDaySen : d.trainingDay.perDaySen,
+      ...(wholeIn(t.perDaySen, 1, GROW_LIMITS.maxSen) ? { perDaySen: t.perDaySen } : null),
       driveBonusSen: wholeIn(t.driveBonusSen, 0, GROW_LIMITS.maxSen) ? t.driveBonusSen : d.trainingDay.driveBonusSen,
       conditions: linesOrNull(t.conditions),
     },
@@ -173,8 +175,6 @@ export function growCardProblem<K extends GrowCardKey>(key: K, card: GrowCards[K
   }
   if (key === 'trainingDay') {
     const t = card as GrowCards['trainingDay'];
-    if (!Number.isInteger(t.perDaySen) || t.perDaySen <= 0) return 'Enter the allowance a day.';
-    if (t.perDaySen > GROW_LIMITS.maxSen) return 'Use RM 99,999.99 or less for the allowance a day.';
     if (!Number.isInteger(t.driveBonusSen) || t.driveBonusSen < 0) return 'The drive bonus can’t be below RM 0.00.';
     if (t.driveBonusSen > GROW_LIMITS.maxSen) return 'Use RM 99,999.99 or less for the drive bonus.';
     return conditionsProblem(t.conditions);
@@ -217,7 +217,10 @@ export function storedGrowCard<K extends GrowCardKey>(key: K, card: GrowCards[K]
     }
     case 'trainingDay': {
       const t = card as GrowCards['trainingDay'];
-      return { ...base, perDaySen: t.perDaySen, driveBonusSen: t.driveBonusSen, conditions: storedLines(t.conditions, GROW_DEFAULTS.trainingDayConditions) } as GrowCards[K];
+      return {
+        ...base, ...(t.perDaySen !== undefined ? { perDaySen: t.perDaySen } : null),
+        driveBonusSen: t.driveBonusSen, conditions: storedLines(t.conditions, GROW_DEFAULTS.trainingDayConditions),
+      } as GrowCards[K];
     }
     case 'enrolment': {
       const e = card as GrowCards['enrolment'];

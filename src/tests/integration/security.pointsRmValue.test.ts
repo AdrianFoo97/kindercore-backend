@@ -11,8 +11,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 // A reward's RM value (FB-102 B9; points-rewards.md BR-PTS-11, 15, 26 a–g, 30; AC-PTS-31, 94, 95), over real HTTP,
 // through the real login:
-//   • HR saves it as typed (RM 0.00 or more, at most 2 decimals); a new reward needs one; once set it can be changed,
-//     never cleared; a reward made before release saves other changes and keeps none;
+//   • HR saves it as typed (RM 0.00 or more, at most 2 decimals); a new reward needs one unless ticked “No money value”; once set it can be
+//     changed, and cleared only by ticking “No money value” (ADR 0098 §5); a reward made before release saves other changes and keeps none;
 //   • each redemption keeps the value of the day it was redeemed — none if the reward had none, even after HR sets one;
 //   • staff are never sent it: not in the catalogue, someone's rewards list, one redemption or the redeem reply — not
 //     to the owner, their Team Lead, HR or an admin reading through those staff endpoints. Nor who delivered or
@@ -97,7 +97,7 @@ describe('A reward’s RM value — what HR can save (BR-PTS-26 a, b, c; AC-PTS-
     expect((await db.select().from(pointsRewardItems)).length).toBe(before);
   });
 
-  it('lets HR change a reward’s RM value but never clear it — an empty or no value is refused and the reward keeps its RM 15.00 (AC-PTS-94)', async () => {
+  it('lets HR change a reward’s RM value but never blank it — an empty or no value is refused and the reward keeps its RM 15.00; only ticking “No money value” clears it (AC-PTS-94, 454)', async () => {
     for (const rmValue of [null, '']) {
       const r = await hope.call('PATCH', '/api/points/rewards/r-coffee', { label: 'Coffee voucher', rmValue });
       expect(r.status, String(rmValue)).toBe(400);
@@ -107,6 +107,9 @@ describe('A reward’s RM value — what HR can save (BR-PTS-26 a, b, c; AC-PTS-
     const changed = await hope.call('PATCH', '/api/points/rewards/r-coffee', { rmValue: '18.5' });
     expect(changed.status).toBe(200);
     expect(changed.body.rmValue).toBe('18.50');
+    const ticked = await hope.call('PATCH', '/api/points/rewards/r-coffee', { noMoneyValue: true });
+    expect([ticked.status, ticked.body.rmValue, ticked.body.noMoneyValue]).toEqual([200, null, true]);
+    expect((await storedReward('r-coffee')).rmValue).toBeNull();
   });
 
   it('saves a name change to a reward made before release without asking for an RM value, and it still has none (AC-PTS-94)', async () => {
