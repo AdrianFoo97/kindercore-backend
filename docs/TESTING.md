@@ -221,6 +221,11 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Pin the clock when a date's look depends on today** (`vi.useFakeTimers({ toFake: ['Date'] })` + `vi.setSystemTime(…)`, put
   back with `vi.useRealTimers()`): a date shown without its year only in the current year reads differently the day the year turns
   (a New Year run failed on the year suffix). Build such a fixture's dates from the pinned `now`, never from the real clock.
+  **`shouldAdvanceTime` moves the fake clock only in 20 ms steps**: two writes inside one step get the same time, and a history
+  read in time order can't tell which came last (a publish and its quick take-back failed on GitHub's faster runner). Move the
+  clock on yourself before each write that order depends on (`aSecondLater()` in the pool publish tests).
+- **A refused upload's file is deleted just after the answer goes out** (`discardUploads`, best effort): check the folder with
+  `await vi.waitFor(…)`, not straight after the reply.
 - **Frontend tests run on a UTC device clock** (`src/tests/setup.ts` sets `process.env.TZ = 'UTC'`, as GitHub's runners are):
   the app shows Malaysian days whatever the device's zone, so a date formatted without `timeZone: 'Asia/Kuala_Lumpur'` fails
   on every machine — not only on GitHub, as the Planner's "Publishes on" pill did on 2027-01-01 while passing on laptops in Malaysia.

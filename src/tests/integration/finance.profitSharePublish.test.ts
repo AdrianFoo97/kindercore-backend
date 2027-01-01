@@ -18,7 +18,8 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 const NOW = new Date('2026-01-01T00:00:00Z');
 const PAST_YEAR = 2025; // every month finished
 // Staff may look at the last four quarters only (ADR 0064): the clock starts in December 2025, so Q1 2025 is one of them.
-// It keeps running (shouldAdvanceTime): a publish and its take-back must get different times, or which came last is a guess.
+// It keeps running (shouldAdvanceTime), and each publish or take-back moves it a second on (aSecondLater): a publish and its
+// take-back must get different times, or which came last is a guess.
 const TODAY = new Date('2025-12-15T02:00:00Z');
 const FUTURE_YEAR = 2099; // no month finished
 const TINA_TEACHER = 't-tina';
@@ -65,15 +66,22 @@ const suggestionFor = async (year: number, month: number): Promise<Figures> => {
   const m = (await overview(year)).months[month];
   return m ? { hit: m.liveHit, pool: m.livePool } : { hit: false, pool: 0 };
 };
+/** Each write a second after the one before. The fake clock only steps every 20 ms of real time (shouldAdvanceTime), so a
+ *  publish and a quick take-back could get the same time — and the history, read in time order, couldn't tell which came last. */
+const aSecondLater = () => { vi.setSystemTime(Date.now() + 1000); };
 /** Publish as the panel does: the suggestion it showed as `seen`, and what was chosen (the suggestion unless changed). */
 const publish = async (who: Caller, year: number, month: number, choice: Partial<Figures> & { reason?: string | null; seen?: Figures } = {}) => {
   const seen = choice.seen ?? await suggestionFor(year, month);
   const { seen: _seen, ...rest } = choice;
+  aSecondLater();
   return who.call('POST', `/api/profit-sharing/publications/${year}/${month}/publish`, { ...seen, ...rest, seen });
 };
 const monthRows = (month: number) => db.select().from(profitSharePublications)
   .where(and(eq(profitSharePublications.year, PAST_YEAR), eq(profitSharePublications.month, month)));
-const unpublish = (who: Caller, year: number, month: number, reason: string) => who.call('POST', `/api/profit-sharing/publications/${year}/${month}/unpublish`, { reason });
+const unpublish = (who: Caller, year: number, month: number, reason: string) => {
+  aSecondLater();
+  return who.call('POST', `/api/profit-sharing/publications/${year}/${month}/unpublish`, { reason });
+};
 const tinasPools = async () => (await tina.call('GET', `/api/teachers/${TINA_TEACHER}/pay-pools?year=${PAST_YEAR}&quarter=0`)).body;
 const tinasQuarter = async () => (await tinasPools()).teamPool;
 const publishedFlags = (months: { published: boolean }[]) => months.map(m => m.published);

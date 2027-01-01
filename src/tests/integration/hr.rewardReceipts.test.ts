@@ -310,7 +310,8 @@ describe('Receipt rewards — sending a receipt to use it (AC-PTS-340 to 342)', 
     expect((await saved('rd-treat')).status).toBe('delivered');
     expect(await receiptsOf('rd-treat')).toEqual([]);
     expect(await db.select().from(rewardReceiptFiles)).toEqual([]);
-    expect(filesOnDisk()).toEqual([]);
+    // A refused upload's file is thrown away just after the answer goes out, so wait for it to go.
+    await vi.waitFor(() => expect(filesOnDisk()).toEqual([]));
     expect(await told('u-hope')).toEqual([]);
   });
 
@@ -319,7 +320,8 @@ describe('Receipt rewards — sending a receipt to use it (AC-PTS-340 to 342)', 
     const r = await sendReceipt(by.mia, 'rd-old', { spent: '12.50', receiptDate: day(-20) });
     expect([r.status, r.body.message]).toEqual([409, `This reward expired on ${DAY_TEXT(day(-10))}.`]);
     expect(await receiptsOf('rd-old')).toEqual([]);
-    expect(filesOnDisk()).toEqual([]);
+    // A refused upload's file is thrown away just after the answer goes out, so wait for it to go.
+    await vi.waitFor(() => expect(filesOnDisk()).toEqual([]));
   });
 
   it('refuses a file on a reward that takes no receipt — “This reward doesn’t take a receipt.” — and throws the file away', async () => {
@@ -327,7 +329,8 @@ describe('Receipt rewards — sending a receipt to use it (AC-PTS-340 to 342)', 
     const r = await sendReceipt(by.mia, 'rd-leave', { useOn: day(1) });
     expect([r.status, r.body.message]).toEqual([400, 'This reward doesn’t take a receipt.']);
     expect((await saved('rd-leave')).status).toBe('delivered');
-    expect(filesOnDisk()).toEqual([]);
+    // A refused upload's file is thrown away just after the answer goes out, so wait for it to go.
+    await vi.waitFor(() => expect(filesOnDisk()).toEqual([]));
   });
 
   it('deletes a receipt and its files at once when she takes the ask back; a declined one is kept but opens for nobody, and she may send a new one (AC-PTS-352, 353)', async () => {

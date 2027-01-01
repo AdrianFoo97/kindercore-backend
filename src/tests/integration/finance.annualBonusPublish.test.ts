@@ -18,7 +18,7 @@ import { PASSWORD, activeUser } from '../fixtures/users.js';
 
 const NOW = new Date('2026-01-01T00:00:00Z');
 const PAST_YEAR = 2025; // every month finished
-// The clock runs from mid-December 2025 (shouldAdvanceTime): a publish and its take-back get different times.
+// The clock runs from mid-December 2025 (shouldAdvanceTime), and each publish or take-back moves it a second on (aSecondLater).
 const TODAY = new Date('2025-12-15T02:00:00Z');
 const FUTURE_YEAR = 2099; // no month finished
 const TINA_TEACHER = 't-tina';
@@ -78,6 +78,9 @@ afterAll(async () => {
 });
 
 type Figures = { hit: boolean; amount: number };
+/** Each write a second after the one before. The fake clock only steps every 20 ms of real time (shouldAdvanceTime), so a
+ *  publish and a quick take-back could get the same time — and the history, read in time order, couldn't tell which came last. */
+const aSecondLater = () => { vi.setSystemTime(Date.now() + 1000); };
 const overview = async (year: number, who: Caller = fiona) => (await who.call('GET', `/api/annual-bonus/publications?year=${year}`)).body;
 /** The month's suggestion as the Annual Bonus panel shows it. */
 const suggestionFor = async (year: number, month: number): Promise<Figures> => {
@@ -88,14 +91,23 @@ const suggestionFor = async (year: number, month: number): Promise<Figures> => {
 const publish = async (who: Caller, year: number, month: number, choice: Partial<Figures> & { reason?: string | null; seen?: Figures } = {}) => {
   const seen = choice.seen ?? (year === PAST_YEAR && month < 12 ? await suggestionFor(year, month) : { hit: false, amount: 0 });
   const { seen: _seen, ...rest } = choice;
+  aSecondLater();
   return who.call('POST', `/api/annual-bonus/publications/${year}/${month}/publish`, { ...seen, ...rest, seen });
 };
-const unpublish = (who: Caller, year: number, month: number, reason: string) => who.call('POST', `/api/annual-bonus/publications/${year}/${month}/unpublish`, { reason });
+const unpublish = (who: Caller, year: number, month: number, reason: string) => {
+  aSecondLater();
+  return who.call('POST', `/api/annual-bonus/publications/${year}/${month}/unpublish`, { reason });
+};
 /** The team pool's publish, as its panel sends it after the split: no bonus in it. */
 const publishPool = async (who: Caller, month: number) => {
   const m = (await who.call('GET', `/api/profit-sharing/publications?year=${PAST_YEAR}`)).body.months[month];
   const seen = { hit: m.liveHit, pool: m.livePool };
+  aSecondLater();
   return who.call('POST', `/api/profit-sharing/publications/${PAST_YEAR}/${month}/publish`, { ...seen, seen });
+};
+const unpublishPool = (who: Caller, month: number, reason: string) => {
+  aSecondLater();
+  return who.call('POST', `/api/profit-sharing/publications/${PAST_YEAR}/${month}/unpublish`, { reason });
 };
 // With no money recorded for 2025, every month's suggestion is a miss at RM 0.
 const MISSED = { hit: false, amount: 0 };
@@ -213,7 +225,7 @@ describe('Annual bonus and team pool — two publishes, one for each (BR-POOL-42
     expect((await fiona.call('GET', `/api/profit-sharing/publications?year=${PAST_YEAR}`)).body.months[8].published).not.toBeNull();
 
     expect((await publish(fiona, PAST_YEAR, 8)).status).toBe(200);
-    expect((await fiona.call('POST', `/api/profit-sharing/publications/${PAST_YEAR}/8/unpublish`, { reason: 'Pool figure to check' })).status).toBe(200);
+    expect((await unpublishPool(fiona, 8, 'Pool figure to check')).status).toBe(200);
     expect((await overview(PAST_YEAR)).months[8].published).not.toBeNull();
     // Each history holds only its own kind's rows.
     expect((await overview(PAST_YEAR)).history.map((h: { action: string }) => h.action)).toEqual(['PUBLISHED', 'UNPUBLISHED', 'PUBLISHED']);
@@ -316,7 +328,7 @@ describe('Annual bonus — the bell (BR-POOL-48; AC-POOL-38, 39)', () => {
       ['PROFIT_SHARE_PUBLISHED', `Profit sharing for May ${PAST_YEAR} is published`, 'See the team pool on Pay.'],
     ]);
     expect((await unpublish(fiona, PAST_YEAR, 4, 'Bonus figure to check')).status).toBe(200);
-    expect((await fiona.call('POST', `/api/profit-sharing/publications/${PAST_YEAR}/4/unpublish`, { reason: 'Pool figure to check' })).status).toBe(200);
+    expect((await unpublishPool(fiona, 4, 'Pool figure to check')).status).toBe(200);
     expect(await tinasBells()).toHaveLength(2);
   });
 
