@@ -2,13 +2,20 @@ import { randomUUID } from 'crypto';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { lockedTransaction } from '../db/lockedTransaction.js';
-import { allowanceTypes, systemSettings, teacherAllowances, teacherQualificationTiers, teachers, trainingCompletions, users } from '../db/schema.js';
+import {
+  allowanceTypes, systemSettings, teacherAllowances, teacherQualificationTiers, teachers, trainingCompletions, trainingHistory, trainingProofs, users,
+} from '../db/schema.js';
+import {
+  historyLine, markDecided, proofRecord, proofsWithFilesOf, tellDecided, trainingActorOf, type ProofFileView, type TrainingProof,
+} from './trainingProofDecisions.service.js';
+import { firstName } from './points.logic.js';
 import {
   QUALIFICATION_TIERS_SETTING, REQUIRED_TRAINING_SETTING, recentSemesters, recordSemesterProblem, requiredTrainingOf,
   semesterOn, tiersOf, type Course, type RequiredTraining, type Semester, type Tier,
 } from './payIncentives.logic.js';
 import {
-  appliesTo, checkedList, doneCourseIdsFor, doneFor, latestRecord, listToSave, minOptionalFor, recordableCoursesFor, recordsDoneFor, sameIds, trainingChangeRefusal,
+  appliesTo, checkedList, doneCourseIdsFor, doneFor, latestRecord, listToSave, minOptionalFor, proofsCountingFor, recordableCoursesFor, recordsDoneFor, sameIds,
+  trainingChangeRefusal,
   type SentList, type TrainingListAccess,
 } from './externalTraining.logic.js';
 
@@ -243,7 +250,7 @@ export async function personIncentives(teacherId: string, semester: Semester | n
   };
 }
 
-const LIST_CHANGED: WriteRefusal = { status: 409, message: 'The course list has changed. Reload the page and try again.' };
+export const LIST_CHANGED: WriteRefusal = { status: 409, message: 'The course list has changed. Reload the page and try again.' };
 /** A save from a page that showed a different Done set than the one stored now — someone else changed it meanwhile. */
 const RECORD_CHANGED: WriteRefusal = { status: 409, message: 'This record was changed since you opened it. Reload it and try again.', code: 'RECORD_CHANGED' };
 
@@ -253,18 +260,29 @@ export interface RecordDone {
   /** The semester the record is in (a yearly or once-only course's may be an earlier one). */
   semester: Semester;
   recordedAt: Date;
-  /** Empty when the recorder's account is gone. */
-  recordedByName: string;
+  /** Empty when the recorder's account is gone. Never sent to the person themselves (BR-TRN-18). */
+  recordedByName?: string;
   /** A proof's date attended. */
   attendedOn: string | null;
   /** In a semester older than the ones that can be recorded: it can't be unticked here. */
   tooOld: boolean;
 }
 
-export type RecordCourseView = Pick<Course, 'id' | 'name' | 'mandatory' | 'frequency' | 'removed'> & { countsToAllowance?: boolean; done: RecordDone | null };
+/**
+ * A course's latest proof that counts for the semester on screen (its period: the year, or any earlier semester for a
+ * once-only course). Who decided it and when are never sent to the person themselves (BR-TRN-18).
+ */
+export type RecordProof = Pick<TrainingProof, 'id' | 'status' | 'sentAt' | 'attendedOn' | 'reason'> & Partial<Pick<TrainingProof, 'decidedByName' | 'decidedAt'>> & { files: ProofFileView[] };
+
+/** A proof waiting for a decision, whatever its semester. */
+export type WaitingProof = Pick<TrainingProof, 'id' | 'courseId' | 'semester' | 'attendedOn' | 'sentAt' | 'note'> & Pick<Course, 'frequency'> & { courseName: string; files: ProofFileView[] };
+
+export type RecordCourseView = Pick<Course, 'id' | 'name' | 'mandatory' | 'frequency' | 'removed'> & { countsToAllowance?: boolean; done: RecordDone | null; proof: RecordProof | null };
 
 /** One person's training as the staff record's Training section reads it, for a semester. */
 export interface TrainingRecord {
+  /** The person's first name as colleagues see it, for the screen's words. */
+  firstName: string;
   semester: Semester;
   /** The semesters that can be recorded: this one first, then the ones before it. */
   semesters: Semester[];
@@ -274,6 +292,8 @@ export interface TrainingRecord {
    */
   courses: RecordCourseView[];
   doneCourseIds: string[];
+  /** Every proof waiting for a decision, oldest first, whatever the semester (BR-TRN-16). */
+  waiting: WaitingProof[];
   /** With pay only: the allowance a semester, and how many optional counted courses this person needs (minOptionalFor). */
   allowanceSen?: number;
   minOptional?: number;
@@ -282,21 +302,27 @@ export interface TrainingRecord {
 /** A record whose recorder's account is gone names no one (the screen then says “Ticked 3 Aug”). */
 const GONE_RECORDER = '';
 
+/** Who reads a record: with pay or not, and whether it is the person themselves (who is never told who recorded or decided). */
+export interface RecordReader { withPay: boolean; isPerson: boolean }
+
 /**
  * A person's training record for a semester (this one by default) — null when there's no such staff member. The allowance,
- * the minimum and each course's tick go only to a reader with pay (`withPay`); a recorder needs none.
+ * the minimum and each course's tick go only to a reader with pay; a recorder needs none. The person reading their own
+ * gets no names and no decided dates (BR-TRN-18).
  */
-export async function trainingRecordOf(teacherId: string, semester: Semester | null, withPay: boolean, now = new Date()): Promise<TrainingRecord | null> {
-  const [person] = await db.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId));
+export async function trainingRecordOf(teacherId: string, semester: Semester | null, { withPay, isPerson }: RecordReader, now = new Date()): Promise<TrainingRecord | null> {
+  const [person] = await db.select({ positionId: teachers.positionId, name: teachers.name, displayName: users.displayName })
+    .from(teachers).leftJoin(users, eq(users.teacherId, teachers.id)).where(eq(teachers.id, teacherId));
   if (!person) return null;
   const current = semesterOn(now);
   const chosen = semester ?? current;
-  const [training, records] = await Promise.all([
+  const [training, records, proofs] = await Promise.all([
     readRequiredTraining(),
     db.select({
       courseId: trainingCompletions.courseId, semester: trainingCompletions.semester, source: trainingCompletions.source,
       recordedAt: trainingCompletions.recordedAt, attendedOn: trainingCompletions.attendedOn, byName: users.name,
     }).from(trainingCompletions).leftJoin(users, eq(users.id, trainingCompletions.recordedBy)).where(eq(trainingCompletions.teacherId, teacherId)),
+    proofsWithFilesOf(teacherId),
   ]);
   const live = new Set(recordableCoursesFor(training, person.positionId).map(c => c.id));
   const shown = training.courses.flatMap(c => {
@@ -304,22 +330,36 @@ export async function trainingRecordOf(teacherId: string, semester: Semester | n
     const r = latestRecord(making);
     // Unticking removes every record making it Done, so one too old to change makes the course too old to change.
     const done: RecordDone | null = r && {
-      source: r.source, semester: r.semester, recordedAt: r.recordedAt, recordedByName: r.byName ?? GONE_RECORDER,
+      source: r.source, semester: r.semester, recordedAt: r.recordedAt, ...(isPerson ? {} : { recordedByName: r.byName ?? GONE_RECORDER }),
       attendedOn: r.attendedOn, tooOld: making.some(m => recordSemesterProblem(m.semester, current) !== null),
     };
     if (!live.has(c.id) && !done) return [];
+    const [latest] = proofsCountingFor(chosen, c.frequency, proofs.filter(p => p.courseId === c.id));
+    const proof: RecordProof | null = latest ? {
+      id: latest.id, status: latest.status, sentAt: latest.sentAt, attendedOn: latest.attendedOn, reason: latest.reason,
+      ...(isPerson ? {} : { decidedByName: latest.decidedByName, decidedAt: latest.decidedAt }), files: latest.files,
+    } : null;
     return [{
       id: c.id, name: c.name, mandatory: c.mandatory, frequency: c.frequency, removed: !live.has(c.id),
-      ...(withPay ? { countsToAllowance: c.countsToAllowance } : {}), done,
+      ...(withPay ? { countsToAllowance: c.countsToAllowance } : {}), done, proof,
     }];
   });
   // Listed courses first, then the history, each in the list's order.
   const courses = [...shown.filter(c => !c.removed), ...shown.filter(c => c.removed)];
+  const waiting = proofs.filter(p => p.status === 'WAITING').flatMap((p): WaitingProof[] => {
+    const course = training.courses.find(c => c.id === p.courseId);
+    return course ? [{
+      id: p.id, courseId: p.courseId, courseName: course.name, frequency: course.frequency, semester: p.semester,
+      attendedOn: p.attendedOn, sentAt: p.sentAt, note: p.note, files: p.files,
+    }] : [];
+  });
   const record: TrainingRecord = {
+    firstName: firstName(person.displayName || person.name),
     semester: chosen,
     semesters: recentSemesters(current),
     courses,
     doneCourseIds: courses.filter(c => c.done).map(c => c.id),
+    waiting,
   };
   return withPay ? { ...record, allowanceSen: training.allowanceSen, minOptional: minOptionalFor(training, person.positionId) } : record;
 }
@@ -335,7 +375,7 @@ export async function trainingRecordOf(teacherId: string, semester: Semester | n
 export async function saveTrainingRecords(
   teacherId: string, semester: Semester, courseIds: string[], baseCourseIds: string[], byUserId: string, now = new Date(),
 ): Promise<WriteRefusal | null> {
-  return lockedTransaction(async tx => {
+  const result = await lockedTransaction(async (tx): Promise<WriteRefusal | { approved: { proof: TrainingProof; courseName: string }[] }> => {
     const training = requiredTrainingOf(await lockSetting(tx, REQUIRED_TRAINING_SETTING, now));
     const [person] = await tx.select({ positionId: teachers.positionId }).from(teachers).where(eq(teachers.id, teacherId)).for('update');
     if (!person) return { status: 404, message: 'This staff member no longer exists.' };
@@ -361,11 +401,33 @@ export async function saveTrainingRecords(
         eq(trainingCompletions.teacherId, teacherId), eq(trainingCompletions.courseId, r.courseId), eq(trainingCompletions.semester, r.semester),
       ));
     }
-    if (added.length > 0) {
-      await tx.insert(trainingCompletions).values(added.map(courseId => ({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now, source: 'TICK' as const })));
+    const actor = await trainingActorOf(tx, byUserId);
+    // A tick on a course whose waiting proof would make it Done for this semester approves that proof (BR-TRN-17): the
+    // record is the proof's — its semester and date attended.
+    const waiting = added.length === 0 ? [] : await tx.select().from(trainingProofs)
+      .where(and(eq(trainingProofs.teacherId, teacherId), eq(trainingProofs.status, 'WAITING'))).for('update');
+    const approved: { proof: TrainingProof; courseName: string }[] = [];
+    const history: (typeof trainingHistory.$inferInsert)[] = removed.map(r => historyLine({ teacherId, ...r, action: 'UNTICKED' }, actor, now));
+    for (const courseId of added) {
+      const course = theirs.find(c => c.id === courseId)!;
+      const proof = waiting.find(p => p.courseId === courseId && recordsDoneFor(semester, course.frequency, [p]).length > 0);
+      if (proof) {
+        await markDecided(tx, proof.id, { approve: true, byTick: true }, actor, now);
+        await tx.insert(trainingCompletions).values(proofRecord(proof, actor, now));
+        history.push(historyLine({ teacherId, courseId, semester: proof.semester, action: 'PROOF_APPROVED', proofId: proof.id }, actor, now));
+        approved.push({ proof, courseName: course.name });
+        continue;
+      }
+      await tx.insert(trainingCompletions).values({ teacherId, courseId, semester, recordedBy: byUserId, recordedAt: now, source: 'TICK' });
+      history.push(historyLine({ teacherId, courseId, semester, action: 'TICKED' }, actor, now));
     }
-    return null;
+    if (history.length > 0) await tx.insert(trainingHistory).values(history);
+    return { approved };
   });
+  if ('status' in result) return result;
+  // Bells after the commit: each person whose proof a tick approved is told.
+  for (const { proof, courseName } of result.approved) await tellDecided(proof, courseName, { approve: true }, byUserId);
+  return null;
 }
 
 /**

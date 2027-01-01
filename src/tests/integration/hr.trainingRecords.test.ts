@@ -243,14 +243,17 @@ describe('External training — what a person’s training record shows (ADR 009
     expect(statusBody(res)).toEqual({
       status: 200,
       body: {
+        firstName: 'Tina',
         semester: now,
         semesters: recentSemesters(now),
         courses: [
-          { id: 'c-first-aid', name: 'First aid & CPR', mandatory: true, frequency: 'SEMESTER', removed: false, done: shown('TICK', now, 'Lee Lim') },
-          { id: 'c-phonics', name: 'Phonics', mandatory: false, frequency: 'YEAR', removed: false, done: shown('PROOF', now, 'Ada Admin', { attendedOn: '2026-02-12' }) },
-          { id: 'c-safeguard', name: 'Child protection', mandatory: false, frequency: 'ONCE', removed: false, done: shown('TICK', tooOld, 'Ada Admin', { tooOld: true }) },
+          { id: 'c-first-aid', name: 'First aid & CPR', mandatory: true, frequency: 'SEMESTER', removed: false, done: shown('TICK', now, 'Lee Lim'), proof: null },
+          { id: 'c-phonics', name: 'Phonics', mandatory: false, frequency: 'YEAR', removed: false, done: shown('PROOF', now, 'Ada Admin', { attendedOn: '2026-02-12' }), proof: null },
+          { id: 'c-safeguard', name: 'Child protection', mandatory: false, frequency: 'ONCE', removed: false, done: shown('TICK', tooOld, 'Ada Admin', { tooOld: true }), proof: null },
         ],
         doneCourseIds: ['c-first-aid', 'c-phonics', 'c-safeguard'],
+        // Proofs waiting for a decision (slice 3): none here.
+        waiting: [],
       },
     });
   });
@@ -286,7 +289,7 @@ describe('External training — what a person’s training record shows (ADR 009
     expect({ allowanceSen: admin.allowanceSen, minOptional: admin.minOptional }).toEqual({ allowanceSen: 10000, minOptional: 0 });
     expect(admin.courses.map((c: { id: string; countsToAllowance: boolean }) => [c.id, c.countsToAllowance])).toEqual([['c-first-aid', true], ['c-phonics', false], ['c-safeguard', false]]);
     const lead = (await lee.call('GET', path)).body;
-    expect(Object.keys(lead).sort()).toEqual(['courses', 'doneCourseIds', 'semester', 'semesters']);
+    expect(Object.keys(lead).sort()).toEqual(['courses', 'doneCourseIds', 'firstName', 'semester', 'semesters', 'waiting']);
     expect(lead.courses.every((c: object) => !('countsToAllowance' in c))).toBe(true);
   });
 

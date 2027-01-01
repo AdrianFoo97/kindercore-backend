@@ -5,7 +5,7 @@
   - **Slice 1, committed (backend `70329aa`):** the course list's fields, its own read and save, the allowance's per-part
     checks (§1, §5), `doneFor` and the per-person minimum (§2, §6), the three new `TrainingCompletion` columns and the two
     functions' release-day grant (§5, §7).
-  - **Slice 2, built on `dev` (not committed, checked 2027-01-01):** the diff tick and the recorder gates (§2, §5), and the
+  - **Slice 2, committed (backend `e36d3ed`):** the diff tick and the recorder gates (§2, §5), and the
     staff record's Training section. As built:
     - `GET` / `PUT /api/teachers/:teacherId/training/records` (`trainingRecords.controller.ts`), after
       `storedTeacherParam()`: the read behind `selfOrTrainingRecorder()` (optional `?semester=`), the write behind
@@ -39,7 +39,10 @@
       `useKeptDraft` in the shared in-memory store `utils/formDrafts.ts` (the `'training-record'` form, ADR 0091), with
       base `{ semester, doneCourseIds }`. Changing the semester with unsaved ticks asks Save, Discard or Cancel
       (`ConfirmDialog`'s new optional third button).
-  - **Not yet (slices 3 and 4):** proofs and their tables (§3, §4), including `TrainingHistory`: ticks write no history line yet.
+  - **Slices 3 and 4 built on `dev`, not committed or released** (checked 2027-01-01):
+    - slice 3, the proofs (§3, §4): send, approve, reject, withdraw, the file route, and `TrainingHistory` lines for ticks
+      and proofs;
+    - slice 4, the staff's own pages, on the reads in §8.
   - **Amended 2027-01-01** (the main session, from code review): §1 names the list's own endpoints and what
     `GET /api/pay-incentives/settings` still sends; §5 refuses a keeper without pay who sends any allowance field at all;
     §2 refuses a tick save from a page whose Done set is out of date (`baseCourseIds`).
@@ -133,8 +136,17 @@ changes how its existing Done records count from then on (each record keeps its 
 
 - **Withdraw** (owner only, while `WAITING`) deletes the proof's rows by `… WHERE id = ? AND status = 'WAITING'`, writes its
   history line, and removes the files from disk after the commit (BR-TRN-19).
-- **Approve and reject** are one conditional `UPDATE … WHERE id = ? AND status = 'WAITING'` (§4's status-change rule). No row
-  changed means 409 with who decided it and when (BR-TRN-16, "first wins").
+- **Approve and reject: the first decision wins** (BR-TRN-16). Amended 2027-01-01 to match the code.
+  - Each caller (`decideProof`, and the tick in `saveTrainingRecords`) holds the proof's row `FOR UPDATE`, under the
+    person's `Teacher` row lock, and has read it as `WAITING`. That makes the decision the first.
+  - The `UPDATE` (`markDecided`, `trainingProofDecisions.service.ts`) still says `WHERE id = ? AND status = 'WAITING'`, as a
+    backstop. Its row count is ignored.
+  - A proof that no longer waits answers 409. A recorder is told who decided and when: "Priya already approved this on
+    5 Mar." / "Priya already rejected this on 5 Mar.". The name is the decider's first name.
+  - A proof the person withdrew answers the recorder 409 "Aisyah withdrew this proof." (from its `PROOF_WITHDRAWN` history
+    line). A proof with no trace is 404.
+  - **The person withdrawing a proof already decided** is told only what happened, never who: 409 "This proof was already
+    approved." / "This proof was already not approved."
   - Approve inserts the `TrainingCompletion` row (`source 'PROOF'`, the proof's `semester` and `attendedOn`) in the same
     transaction.
   - A tick on a course whose waiting proof falls in the ticked period approves that proof, with `decidedByTick = 1`
@@ -145,6 +157,17 @@ changes how its existing Done records count from then on (each record keeps its 
   3. the proof.
 
   Each runs in `lockedTransaction` with `retryOnDeadlock`. Bells go after the commit.
+- **The bells' links** (`notifications.logic.ts`):
+  - A sent proof (`TRAINING_PROOF_SENT`) opens the staff record at `?tab=training&proof=<id>`. The queue there ignores the
+    semester.
+  - The person's bell (`MY_TRAINING_PROOF`) opens the course page at `?semester=<the proof's semester>`. So a late proof,
+    sent in July for June, opens in the period it counts for.
+- **Who is told of a sent proof** (`trainingRecordersOf`, `trainingRecorders.service.ts`): every account that passes
+  `trainingRecordRefusal`. Only likely candidates are checked in full:
+  - the candidates are admins, plus activated accounts holding a role that grants "Record staff training" (with
+    `withIncluded`), whether their own role, an extra role or their position's;
+  - accounts of people who have left (`hasLeft`) are skipped;
+  - the rest are checked 3 at a time, below the pool's 5 connections.
 - **Decided proofs' files are kept** with the staff record (§8 of the requirement). No timed job is added.
 
 ### 4. Proof files: private, by id, the medical limits
@@ -267,6 +290,188 @@ INSERT INTO `AuthRoleView` (`id`, `authRoleId`, `view`, `createdAt`)
 - `SELECT COUNT(*) FROM TrainingCompletion WHERE source <> 'TICK'` is 0 before any proof is approved.
 - One staff member's Grow my pay card reads as it did before the release.
 
+### 8. Slice 4 reads: the staff's own pages (planned and built 2027-01-01, not released)
+The My training card, the External training page, the course page and Send proof read two **own-only** endpoints, not the
+recorder's `GET …/training/records`. As built:
+- the service is `staffTraining.service.ts` (`staffTrainingOf`, `staffCoursePageOf`);
+- the controller is `staffTraining.controller.ts`;
+- the pure rules are in `externalTraining.logic.ts`.
+
+**The endpoints:**
+- `GET /api/teachers/:teacherId/training/external` (optional `?semester=`): the card and the list page.
+- `GET /api/teachers/:teacherId/training/external/:courseId` (optional `?semester=`): the course page and Send proof.
+- Both: `authMiddleware` → `storedTeacherParam()` → `ownTeacher('teacherId', OWN_TRAINING_ONLY)` → `asyncHandler(…)`, in
+  `externalTraining.routes.ts`. `OWN_TRAINING_ONLY` = "You can only open your own training here." (`externalTraining.logic.ts`).
+  - The person only, as the Medical benefit card (`ownTeacher()`, ADR 0065). Recorders and admins read
+    `…/training/records`.
+  - View Staff App passes, because `req.user` is the person, and is logged as `VIEW_AS` by `authMiddleware` (ADR 0067).
+  - No `logSensitiveAccess`: it is the person's own record. The certificates themselves stay behind the logged file route
+    (§4); these reads send only the files' ids, kinds and names.
+- `?semester=`: `semesterProblem` (400), as the records read. Missing means this semester.
+- 404 "This staff member no longer exists." when the person is gone, as the records read.
+- The course read also answers 404 "This course isn’t on your list." when the id isn't on the setting, or names a course
+  that isn't theirs (removed, or for another position) and has no record and no proof of theirs.
+
+**Why not the recorder's read:**
+- For a recorder it names people (`recordedByName`, `decidedByName`). Staff screens never say who (BR-TRN-18).
+- It carries the recorder's parts: `tooOld`, the waiting queue across semesters, and the allowance parts for a pay reader.
+- Its statuses are the recorder's pills. Staff need To do / Not approved / Not done and the card's counts.
+- Its gate lets recorders in, and the staff pages need only the person.
+
+The cost is one more read in a service. It shares every rule below with the other reads.
+
+**The recorder's read as built** (`trainingRecordOf`, `GET …/training/records`):
+- It adds `firstName`, a per-course `proof` and `waiting[]`:
+  - the per-course `proof` is the latest by `sentAt` of `proofsCountingFor(S, …)`, the same pick as the staff status;
+  - `waiting[]` holds every waiting proof, oldest first, whatever the semester. Each item carries `semester`, `courseId`,
+    `courseName`, `frequency`, `attendedOn`, `sentAt`, `note` and `files`.
+- **When the person reads their own record** (`isPerson`, the staff record's own band), it leaves out `recordedByName`
+  and the proof's `decidedByName` and `decidedAt`. The pay parts still go only to a pay reader.
+- **The files' fields:**
+  - A file is `{ id, kind, name, size }` in this read (`waiting[]` and each course's `proof`) and in the proof replies:
+    send, approve and reject (`ProofView`).
+  - The staff pages' two reads leave out `size`.
+  - The stored name and the type are never sent (`PROOF_FILE_FIELDS`).
+
+**Pay is never sent here, whatever the reader holds:** no `countsToAllowance`, `allowanceSen` or `minOptional`.
+- No staff training screen shows them. The allowance stays on Grow my pay's own read (§6).
+- This is stricter than slice 2's records read, which sends them to a pay reader. A staff member who also has pay access
+  gets the same reply as anyone else.
+
+**Which courses** (BR-TRN-3, 8, 27; AC-TRN-3, 14):
+- **Live** (`removed: false`): `recordableCoursesFor(training, positionId)`, every listed course for their position now,
+  counted toward the allowance or not, in the list's order.
+- **History** (`removed: true`): any other course on the setting (removed from the list, or not for their position now)
+  that is Done for the semester shown or has a waiting proof that counts for it. These come after the live ones, in the
+  list's order.
+- Nothing else. A course for another position is never sent.
+
+**The status for semester S** is one pure rule, `staffCourseStatus`, in `externalTraining.logic.ts`. A proof **counts for
+S** when `recordsDoneFor(S, frequency, [proof])` is non-empty. That is the same test a tick uses to approve a waiting
+proof (§3). The first match wins:
+1. `DONE`: `doneFor(S, frequency, records)`.
+2. `WAITING`: a waiting proof counts for S.
+3. `NOT_DONE`: the course is history, or S's period is over. The period is over when:
+   - `SEMESTER`: S isn't this semester;
+   - `YEAR`: S's year isn't this year;
+   - `ONCE`: S isn't this semester.
+4. `NOT_APPROVED`: the latest proof that counts for S (by `sentAt`) was rejected. `reason` is its reason.
+5. `TO_DO`.
+
+Two more fields come with the status:
+- `waitingFor` is the semester of a waiting proof of this course that does **not** count for S (the newest), else null.
+  It drives the spec's "sent in July for June" line.
+- `done` is `{ source, on }`, from `latestRecord` of the records that make the course Done. `on` is the proof's
+  `attendedOn`, else the Malaysian date of `recordedAt`. It never says who.
+
+The recorder's pill (slice 3, the records read's per-course `proof`) uses the same "counts for S" test and the same
+"latest by `sentAt`" pick: one copy.
+
+**The card's counts** come from a pure `trainingSummary(courses)` over the reply's **live** courses. History never counts.
+- It returns `mandatory` and `optional`, each `{ total, done, waiting, toDo }`:
+  - `done` counts `DONE`;
+  - `waiting` counts `WAITING`;
+  - `toDo` counts the rest (`TO_DO`, `NOT_APPROVED`, `NOT_DONE`);
+  - `total = done + waiting + toDo`.
+- The card reads the default (this semester) reply:
+  - no card when both totals are 0 (BR-TRN-25);
+  - "k of n done" is `mandatory.done` of `mandatory.total`, and the line is `mandatory.toDo` to do, `mandatory.waiting`
+    waiting;
+  - with no mandatory course, the line is `optional.total` optional courses, plus `optional.waiting`.
+- AC-TRN-4 reads `mandatory: { total: 3, done: 1, waiting: 1, toDo: 1 }`.
+
+**The send window** is one pure `sendWindow(frequency, today)`, the one copy of BR-TRN-15's dates. The send's
+`proofDateProblem` is built on it, so the screen's check and the server's refusal can't drift. The course read returns
+it as `sendFor`:
+- `SEMESTER`: the semester before, and this one.
+- `YEAR`: this year's semesters up to this one, plus last year's two during January–June.
+- `ONCE`: `null`, meaning any day up to today.
+
+Each entry, oldest first, gives:
+- `from` and `to` (the semester's last day, or today);
+- `state`: `OPEN`, `DONE` (by `doneFor`) or `WAITING` (by `samePeriod`), the send's own checks;
+- `countsForShown`: whether that semester's period is the one on screen, for the "Counts for Jul – Dec 2026." line.
+
+The screen compares plain `YYYY-MM-DD` strings. It has no semester maths of its own.
+
+**The replies** (dates `YYYY-MM-DD` on the Malaysian calendar, instants ISO):
+
+```ts
+type Semester = string;                                   // '2027-S1'
+type StaffStatus = 'TO_DO' | 'WAITING' | 'NOT_APPROVED' | 'DONE' | 'NOT_DONE';
+
+interface StaffCourse {
+  id: string; name: string; mandatory: boolean; frequency: 'SEMESTER' | 'YEAR' | 'ONCE';
+  removed: boolean;                                       // history: no longer on their list
+  status: StaffStatus;
+  done: { source: 'TICK' | 'PROOF'; on: string } | null;  // only when DONE
+  reason: string | null;                                  // only when NOT_APPROVED
+  waitingFor: Semester | null;                            // a waiting proof that counts for another period
+}
+
+interface Counts { total: number; done: number; waiting: number; toDo: number }
+
+// GET /api/teachers/:teacherId/training/external[?semester=]
+interface StaffTraining {
+  firstName: string;                                      // the View Staff App band
+  semester: Semester;                                     // shown
+  semesters: Semester[];                                  // the picker: this semester first, then the 5 before
+  courses: StaffCourse[];                                 // live, then history
+  summary: { mandatory: Counts; optional: Counts };       // live courses only, for the semester shown
+}
+
+interface StaffProof {
+  id: string; semester: Semester; attendedOn: string; sentAt: string;
+  status: 'WAITING' | 'APPROVED' | 'REJECTED';
+  note: string | null;
+  reason: string | null;                                  // only when REJECTED
+  countsForShown: boolean;                                // false → "Counts for …"
+  files: { id: string; kind: 'image' | 'pdf'; name: string }[];
+}
+
+// GET /api/teachers/:teacherId/training/external/:courseId[?semester=]
+interface StaffCoursePage {
+  firstName: string;
+  semester: Semester; semesters: Semester[];
+  today: string;                                          // Send proof's max date
+  canSend: boolean;                                       // isCurrentStaff: false after the last working day
+  course: StaffCourse;
+  periodEnd: string | null;                               // "By 31 Dec 2027": the semester's or year's last day; ONCE null
+  proofs: StaffProof[];                                   // newest sent first: those counting for S, then any waiting one that doesn't
+  sendFor: { semester: Semester; from: string; to: string; state: 'OPEN' | 'DONE' | 'WAITING'; countsForShown: boolean }[] | null;
+}
+```
+
+- **Never sent on either read:**
+  - the recorder's or decider's name or account (`recordedBy`, `decidedByUserId`, `decidedByName`), `decidedAt` and
+    `decidedByTick`;
+  - `tooOld`;
+  - any pay field;
+  - files' `fileName`, `mime` and `size`;
+  - `teacherId`.
+- **For a history course,** `sendFor` is `[]`: a send would be refused (`LIST_CHANGED`).
+- **The screen decides only what to draw:**
+  - Send proof is offered for `TO_DO` / `NOT_APPROVED` on a live course, and is on when `canSend`;
+  - Withdraw is offered on a `WAITING` proof, and is on when `canSend`.
+
+**The send's "already Done" check** (built with slice 4): the send refuses a date whose period already has a record,
+by `samePeriod`. So a once-only course Done in any semester, before or after the date, takes no proof.
+
+**Refreshes in the browser** (`api/externalTraining.ts`, `api/refresh.ts`):
+- **Send and withdraw:** `invalidateOwnProofs` refreshes `['external-training', teacherId]` and
+  `['training-records', teacherId]`.
+- **A tick, approve or reject:** `invalidateTrainingRecord` refreshes `['training-records', teacherId]`,
+  `['external-training', teacherId]` and `['pay-incentives']`.
+- **A list save:** `invalidateTrainingCourses` also refreshes `['external-training']`.
+- **Bells:** `MY_TRAINING_PROOF` refreshes `['external-training']` and `['pay-incentives']`. `TRAINING_PROOF_SENT`
+  refreshes `['training-records']`.
+
+**Deliberately left out:**
+- A "before you joined" date refusal. It is in the screen spec but in neither BR-TRN-15 nor the server. It needs the BA
+  first, then a server check, before the read sends a join date.
+- A staff view for recorders.
+- The decided date on a proof.
+
 ## Consequences
 - **AC-TRN-1 holds by construction.**
   - No stored row or setting changes.
@@ -286,6 +491,9 @@ INSERT INTO `AuthRoleView` (`id`, `authRoleId`, `view`, `createdAt`)
   After a rollback, nobody saves the list or ticks until the release is back.
 - **Two more one-copy rules for §4:** `doneFor` / the period of a semester, and `trainingRecordRefusal`. One new access-log
   area. No new job and no new external service.
+- **Slice 4 adds pure rules to that row** (§8): `staffCourseStatus`, `proofsCountingFor` (shared with the recorder's
+  per-course `proof`), `trainingSummary`, `sendWindow` (with `proofDateProblem` rebuilt on it) and `periodEndOf`. The staff
+  pages get two more reads. No table, setting or access-log area is added.
 
 ## Alternatives rejected
 - **A stored period key per record (`YYYY-Sn` / `YYYY` / `ONCE`).** It freezes the frequency a record was made under, so

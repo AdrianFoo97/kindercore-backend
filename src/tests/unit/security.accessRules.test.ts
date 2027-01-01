@@ -164,6 +164,37 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(gateOf('GET', '/api/teachers/:teacherId/training/records')).toEqual(['selfOrTrainingRecorder()']);
   });
 
+  it('a person’s training proofs are decided only behind trainingRecorder(), and their files opened only behind selfOrTrainingRecorder() and written to the access log as Training proofs (ADR 0095 §3 to §5)', () => {
+    const proofs = endpoints.filter(e => e.path.startsWith('/api/teachers/:teacherId/training/proofs'));
+    expect(proofs.map(key).sort()).toEqual([
+      'DELETE /api/teachers/:teacherId/training/proofs/:proofId',
+      'GET /api/teachers/:teacherId/training/proofs/:proofId/files/:fileId',
+      'POST /api/teachers/:teacherId/training/proofs',
+      'POST /api/teachers/:teacherId/training/proofs/:proofId/approve',
+      'POST /api/teachers/:teacherId/training/proofs/:proofId/reject',
+    ]);
+    for (const decide of ['approve', 'reject']) {
+      expect(gateOf('POST', `/api/teachers/:teacherId/training/proofs/:proofId/${decide}`), decide).toEqual(['trainingRecorder()']);
+    }
+    const file = '/api/teachers/:teacherId/training/proofs/:proofId/files/:fileId';
+    expect(gateOf('GET', file)).toEqual(['selfOrTrainingRecorder()']);
+    expect(endpoints.find(e => e.method === 'GET' && e.path === file)?.middleware).toContain("logSensitiveAccess('TRAINING_PROOFS')");
+    // Sending and withdrawing are the person's own: each has a gate of its own (the first test refuses one without).
+    // (The staff's own reads are pinned in the next test.)
+    // The owner gate runs before the upload, so nobody else's files reach the disk.
+    expect(gateOf('POST', '/api/teachers/:teacherId/training/proofs')).toEqual(["ownTeacher('teacherId', OWN_PROOFS_ONLY)", 'trainingProofFilesUpload']);
+    expect(gateOf('DELETE', '/api/teachers/:teacherId/training/proofs/:proofId')).toEqual(["ownTeacher('teacherId', OWN_WITHDRAW_ONLY)"]);
+  });
+
+  it('a person’s own training pages are read only behind ownTeacher() with “You can only open your own training here.” — never recorders or admins, and not in the access log (ADR 0095 §8)', () => {
+    const own = endpoints.filter(e => e.path.startsWith('/api/teachers/:teacherId/training/external'));
+    expect(own.map(key).sort()).toEqual(['GET /api/teachers/:teacherId/training/external', 'GET /api/teachers/:teacherId/training/external/:courseId']);
+    for (const e of own) {
+      expect(gateOf(e.method, e.path), key(e)).toEqual(["ownTeacher('teacherId', OWN_TRAINING_ONLY)"]);
+      expect(e.middleware.some(m => m.startsWith('logSensitiveAccess(')), key(e)).toBe(false);
+    }
+  });
+
   it('the school\'s finance figures are Finance / Analysis only; a teacher gets just their own pool figures', () => {
     expect(gateOf('GET', '/api/finance/summary')).toEqual(['requireAnyModule(MODULES.FINANCE, MODULES.ANALYSIS)']);
     expect(gateOf('GET', '/api/salary/teacher-weights-by-month')).toEqual(['payrollAccess()']);
@@ -244,7 +275,7 @@ describe('Security — every sensitive area is limited to the right role', () =>
     expect(endpoints.filter(e => e.path === '/api/points/rewards/:id/freed-by-use-approval-off').map(e => e.method)).toEqual(['GET']);
   });
 
-  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points, reading one’s own medical benefit, using a received reward and asking for points for a colleague share the owner-only rule (ADR 0037, 0045, 0065)', () => {
+  it('personal tasks are written only by the person themselves, and read only by them and the people above them in the reporting line — never the timetable’s wider rule (ADR 0033); only spending points, reading one’s own medical benefit, using a received reward, asking for points for a colleague, and sending, withdrawing and reading one’s own external training share the owner-only rule (ADR 0037, 0045, 0065, 0095)', () => {
     expect(gateOf('GET', '/api/teachers/:teacherId/personal-tasks')).toEqual(['selfOrLineAbove()']);
     for (const [m, p] of [
       ['POST', '/api/teachers/:teacherId/personal-tasks'], ['PATCH', '/api/teachers/:teacherId/personal-tasks/:taskId'],
@@ -267,13 +298,18 @@ describe('Security — every sensitive area is limited to the right role', () =>
     const users = endpoints.filter(e => e.middleware.some(m => /^(ownTeacher|selfOrLineAbove)\(/.test(m))).map(key).sort();
     expect(users).toEqual([
       'DELETE /api/teachers/:teacherId/personal-tasks/:taskId',
+      // One’s own external training (ADR 0095 §4, §8): sending and withdrawing a proof, and the staff pages.
+      'DELETE /api/teachers/:teacherId/training/proofs/:proofId',
       'GET /api/teachers/:teacherId/medical-benefit', 'GET /api/teachers/:teacherId/personal-tasks', 'GET /api/teachers/:teacherId/points/requests',
-      'GET /api/teachers/:teacherId/points/requests/options', 'GET /api/teachers/:teacherId/timetable/shadowing', 'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
+      'GET /api/teachers/:teacherId/points/requests/options', 'GET /api/teachers/:teacherId/timetable/shadowing',
+      'GET /api/teachers/:teacherId/training/external', 'GET /api/teachers/:teacherId/training/external/:courseId',
+      'PATCH /api/teachers/:teacherId/personal-tasks/:taskId',
       'POST /api/teachers/:teacherId/personal-tasks', 'POST /api/teachers/:teacherId/points/requests',
       'POST /api/teachers/:teacherId/points/requests/:id/withdraw', 'POST /api/teachers/:teacherId/points/seen',
       // Using a received reward (1.268.0): the owner only, no HR or admin shortcut.
       'POST /api/teachers/:teacherId/rewards/:id/use', 'POST /api/teachers/:teacherId/rewards/:id/withdraw-use',
       'POST /api/teachers/:teacherId/rewards/redeem',
+      'POST /api/teachers/:teacherId/training/proofs',
     ]);
   });
 

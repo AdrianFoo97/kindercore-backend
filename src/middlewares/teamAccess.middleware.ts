@@ -1,9 +1,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import { asyncMiddleware } from '../utils/asyncHandler.js';
 import { MODULES } from '../constants/authModules.js';
-import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW, TRAINING_LIST_FUNCTION, TRAINING_RECORD_FUNCTION } from '../constants/accessRoles.js';
+import { PLAN_TIMETABLE_VIEW, POINTS_GRANT_VIEW, TRAINING_LIST_FUNCTION } from '../constants/accessRoles.js';
 import {
-  NO_RECORD_REFUSAL, trainingRecordRefusal, type TrainingListAccess, type TrainingRecordRefusal, type TrainingRecorderActor,
+  NO_RECORD_REFUSAL, OWN_PROOFS_ONLY, trainingRecordRefusal, type TrainingListAccess, type TrainingRecordRefusal, type TrainingRecorderActor,
 } from '../services/externalTraining.logic.js';
 import { OWN_INCENTIVE_REFUSAL } from '../services/payIncentives.logic.js';
 import { isAdminRole, isOwnTeacher, resolveGrants } from './auth.middleware.js';
@@ -11,6 +11,7 @@ import { OUTSIDE_TEAM, SEE_ALL_STAFF_VIEW, SEE_PAY_VIEW, inStaffScope, lineBelow
 import { holdsGrantPoints, pointsActorOf, pointsTargetOf } from '../services/pointsAccess.service.js';
 import { pointsChangeRefusal } from '../services/points.logic.js';
 import { boardPhotoLinkIsValid } from '../services/boardPhotoLink.logic.js';
+import { recorderActorFor } from '../services/trainingRecorders.service.js';
 
 // HRMS access to one staff member's record (/teachers/:teacherId/…), by
 // reporting line and by pay:
@@ -164,20 +165,13 @@ export function trainingListAccess() {
 }
 
 /** The recorder as trainingRecordRefusal needs them; the staff scope is read only when the rule gets that far. */
-async function trainingRecorderOf(req: Request): Promise<TrainingRecorderActor> {
-  const teacherId = req.user?.teacherId ?? null;
-  if (isAdminRole(req.user?.role)) return { isAdmin: true, teacherId, holdsRecordFunction: true, inScope: () => true };
-  const { modules, views } = await resolveGrants(req.user!.id);
-  const holdsRecordFunction = modules.has(MODULES.HR) && views.has(TRAINING_RECORD_FUNCTION);
-  const scope = holdsRecordFunction ? await staffScopeFor({ id: req.user!.id, role: req.user!.role, teacherId }) : null;
-  return { isAdmin: false, teacherId, holdsRecordFunction, inScope: id => !!scope && inStaffScope(scope, id) };
-}
+const trainingRecorderOf = (req: Request): Promise<TrainingRecorderActor> => recorderActorFor(req.user!);
 
 const RECORD_REFUSAL_WORDS: Record<TrainingRecordRefusal, string> = {
   own: OWN_INCENTIVE_REFUSAL, noFunction: NO_RECORD_REFUSAL, outsideTeam: OUTSIDE_TEAM,
 };
 
-/** Recording someone's training (tick; later approve and reject): trainingRecordRefusal, with its reason as a 403. */
+/** Recording someone's training (tick, approve or reject a proof): trainingRecordRefusal, with its reason as a 403. */
 export function trainingRecorder(param = 'teacherId') {
   return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const refusal = trainingRecordRefusal(await trainingRecorderOf(req), req.params[param]);
@@ -186,7 +180,7 @@ export function trainingRecorder(param = 'teacherId') {
   });
 }
 
-/** Reading someone's training record: the person themselves, or whoever may record it (trainingRecordRefusal). */
+/** Reading someone's training record or a proof's file: the person themselves, or whoever may record it (trainingRecordRefusal). */
 export function selfOrTrainingRecorder(param = 'teacherId') {
   return asyncMiddleware(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if (isOwnTeacher(req, param)) { next(); return; }
@@ -280,12 +274,13 @@ export function pointsCorrector() {
 
 /**
  * Something only the person themselves may change (their personal tasks, ADR 0033; spending their points — redeem,
- * seen — ADR 0037). Nobody else — not their manager, HR, the Tools module or an admin.
+ * seen — ADR 0037; sending or withdrawing a proof of training, BR-TRN-13, 19 — before any upload is read, so a refused send
+ * stores nothing). Nobody else — not their manager, HR, the Tools module or an admin. `message` says what was refused.
  */
-export function ownTeacher(param = 'teacherId') {
+export function ownTeacher(param = 'teacherId', message = 'Only the person themselves can change this.') {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (isOwnTeacher(req, param)) { next(); return; }
-    res.status(403).json({ message: 'Only the person themselves can change this.' });
+    res.status(403).json({ message });
   };
 }
 

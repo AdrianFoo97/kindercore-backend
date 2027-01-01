@@ -1624,6 +1624,28 @@ async function runMigrations() {
       \`updatedAt\` DATETIME(3) NOT NULL,
       PRIMARY KEY (\`teacherId\`)
     ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    // External training (ADR 0095 §3): a person's proofs that they attended a course, their files, and every step's history.
+    `CREATE TABLE IF NOT EXISTS \`TrainingProof\` (
+      \`id\` VARCHAR(36) NOT NULL, \`teacherId\` VARCHAR(36) NOT NULL, \`courseId\` VARCHAR(36) NOT NULL,
+      \`semester\` VARCHAR(7) NOT NULL, \`attendedOn\` DATE NOT NULL, \`note\` VARCHAR(500) NULL,
+      \`status\` ENUM('WAITING','APPROVED','REJECTED') NOT NULL DEFAULT 'WAITING', \`reason\` VARCHAR(500) NULL,
+      \`sentAt\` DATETIME(3) NOT NULL, \`decidedByUserId\` VARCHAR(36) NULL, \`decidedByName\` VARCHAR(191) NULL,
+      \`decidedAt\` DATETIME(3) NULL, \`decidedByTick\` TINYINT(1) NOT NULL DEFAULT 0,
+      PRIMARY KEY (\`id\`), INDEX \`TrainingProof_teacher_course_idx\` (\`teacherId\`, \`courseId\`), INDEX \`TrainingProof_status_idx\` (\`status\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`TrainingProofFile\` (
+      \`id\` VARCHAR(36) NOT NULL, \`fileName\` VARCHAR(64) NOT NULL, \`proofId\` VARCHAR(36) NOT NULL, \`teacherId\` VARCHAR(36) NOT NULL,
+      \`kind\` ENUM('image','pdf') NOT NULL, \`mime\` VARCHAR(100) NOT NULL, \`size\` INT NOT NULL, \`name\` VARCHAR(120) NOT NULL,
+      \`position\` INT NOT NULL, \`createdAt\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`), INDEX \`TrainingProofFile_proof_idx\` (\`proofId\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+    `CREATE TABLE IF NOT EXISTS \`TrainingHistory\` (
+      \`id\` VARCHAR(36) NOT NULL, \`teacherId\` VARCHAR(36) NOT NULL, \`courseId\` VARCHAR(36) NOT NULL, \`semester\` VARCHAR(7) NOT NULL,
+      \`action\` ENUM('TICKED','UNTICKED','PROOF_SENT','PROOF_WITHDRAWN','PROOF_APPROVED','PROOF_REJECTED') NOT NULL,
+      \`proofId\` VARCHAR(36) NULL, \`reason\` VARCHAR(500) NULL, \`byUserId\` VARCHAR(36) NOT NULL, \`byName\` VARCHAR(191) NOT NULL,
+      \`at\` DATETIME(3) NOT NULL,
+      PRIMARY KEY (\`id\`), INDEX \`TrainingHistory_teacher_at_idx\` (\`teacherId\`, \`at\`)
+    ) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ];
 
   const addColumns = [

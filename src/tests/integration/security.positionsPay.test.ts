@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { db, pool } from '../../db/client.js';
-import { authRoleModules, authRoleViews, authRoles, careerRecords, departments, levelIncentives, positions, teachers, users } from '../../db/schema.js';
+import { authRoleModules, authRoleViews, authRoles, careerRecords, departments, levelIncentives, positions, teachers, userAuthRoles, users } from '../../db/schema.js';
 import { resetTables } from './testDb.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
@@ -34,7 +34,8 @@ let server: LiveServer;
 let tina: Caller, lee: Caller, nora: Caller, hana: Caller, fiona: Caller, ada: Caller;
 
 beforeAll(async () => {
-  await resetTables(users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
+  // Extra roles too: another file's leftover (e.g. u-pat as Principal in the finance publish tests) would give pay here.
+  await resetTables(userAuthRoles, users, teachers, positions, departments, authRoleViews, authRoleModules, authRoles);
   await db.insert(authRoles).values(['team-lead', 'hr-nopay', 'hr-pay', 'finance'].map(id => ({ id: `role-${id}`, name: id, createdAt: NOW, updatedAt: NOW })) as never);
   await db.insert(authRoleModules).values([
     { id: 'arm-1', authRoleId: 'role-hr-nopay', module: 'HR', createdAt: NOW },

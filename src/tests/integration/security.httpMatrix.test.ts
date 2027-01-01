@@ -6,8 +6,10 @@ import { eq, inArray } from 'drizzle-orm';
 import { db, pool } from '../../db/client.js';
 import {
   authRoleModules, authRoles, authRoleViews, pointsRequestFiles, pointsTransactions, staffShadows, rewardPayments, rewardReceiptFiles, rewardReceipts, rewardRedemptions, sopFavorites, pointsRequests, positions, userAuthRoles, schoolEventHistory, schoolEvents, sensitiveAccessLogs, speechClips, staffNoticeCategories, staffNoticeSeen,
-  staffNotices, storedImages, systemSettings, teachers, users,
+  staffNotices, storedImages, systemSettings, teachers, trainingProofFiles, trainingProofs, users,
 } from '../../db/schema.js';
+import { REQUIRED_TRAINING_SETTING } from '../../services/payIncentives.logic.js';
+import { TRAINING_PROOF_FILES_DIR } from '../../services/trainingProofs.service.js';
 import { HR_ONLY_TEACHER_FIELDS } from '../../controllers/planner.controller.js';
 import { resetAccessDedupe } from '../../services/accessLog.service.js';
 import { boardPhotoUrl } from '../../services/boardPhotoLink.logic.js';
@@ -49,6 +51,8 @@ const TRACK_ROLE = 'role-events-track';
 const TEAM_HR = { id: 'p-hr-team', email: 'lena.lead@kindertech.test' };
 const TEAM_HR_ROLE = 'role-hr-team';
 
+/** Olive's external training (ADR 0095): a course for every position, and her waiting proof of it with one file. */
+const TRAINING = { course: 'matrix-course', proof: 'matrix-proof', file: 'matrix-proof-file', fileName: 'matrix-proof-file.pdf' };
 /** Olive's RM 15 treat, sent to use with a receipt photo (ADR 0073): the redemption, the receipt, its file. */
 const RECEIPT = { redemption: 'matrix-receipt-rd', receipt: 'matrix-receipt', file: 'matrix-receipt-file', fileName: 'matrix-receipt-file.jpg' };
 
@@ -72,6 +76,11 @@ const MATRIX: { what: string; path: string; allowed: Who[] }[] = [
   // One person's external training record (ADR 0095 §5): the person, whoever holds "Record staff training" for them (no persona
   // here does — the HR persona has pay but not that function) and admins.
   { what: 'One person’s external training record — what they’ve done, by whom and how', path: `/api/teachers/${OWNER}/training/records`, allowed: ['owner', 'admin'] },
+  // A proof's file (ADR 0095 §4): the person, their recorders (no persona here) and admins — certificates carry IC numbers.
+  { what: 'A file of one person’s training proof (a certificate)', path: `/api/teachers/${OWNER}/training/proofs/${TRAINING.proof}/files/${TRAINING.file}`, allowed: ['owner', 'admin'] },
+  // The staff's own training pages (ADR 0095 §8): the person only — recorders and admins read the record instead.
+  { what: 'One person’s own external training list and card counts — themselves only', path: `/api/teachers/${OWNER}/training/external`, allowed: ['owner'] },
+  { what: 'One person’s own external training course page, with their proofs — themselves only', path: `/api/teachers/${OWNER}/training/external/${TRAINING.course}`, allowed: ['owner'] },
   { what: 'One person’s own medical limit, used and left — themselves only (ADR 0065)', path: `/api/teachers/${OWNER}/medical-benefit`, allowed: ['owner'] },
   { what: 'One person\'s own pay record', path: `/api/salary/teachers/${OWNER}`, allowed: ['owner', 'hr', 'admin'] },
   { what: 'One person’s pay increments and when the next is due (not their own: BR-STAFF-37)', path: `/api/salary/teachers/${OWNER}/seniority`, allowed: ['hr', 'admin'] },
@@ -201,6 +210,18 @@ beforeAll(async () => {
   await db.insert(rewardReceipts).values({ id: RECEIPT.receipt, redemptionId: RECEIPT.redemption, teacherId: OWNER, status: 'SUBMITTED', spentSen: 1250, receiptDate: '2026-12-02', submittedAt: sent });
   await db.insert(rewardReceiptFiles).values({ id: RECEIPT.file, fileName: RECEIPT.fileName, receiptId: RECEIPT.receipt, kind: 'image', mime: 'image/jpeg', size: 4, name: 'receipt.jpg', position: 0, createdAt: sent });
   fs.writeFileSync(path.join(REWARD_RECEIPTS_DIR, RECEIPT.fileName), 'jpeg');
+  await db.delete(systemSettings).where(eq(systemSettings.key, REQUIRED_TRAINING_SETTING));
+  await db.insert(systemSettings).values({ id: 'set-matrix-training', key: REQUIRED_TRAINING_SETTING, updatedAt: new Date(), value: {
+    allowanceSen: 10000, minOptional: 0,
+    courses: [{ id: TRAINING.course, name: 'First aid', mandatory: true, removed: false, frequency: 'SEMESTER', positionIds: 'ALL', countsToAllowance: true }],
+  } });
+  await resetTables(trainingProofFiles, trainingProofs);
+  await db.insert(trainingProofs).values({
+    id: TRAINING.proof, teacherId: OWNER, courseId: TRAINING.course, semester: '2026-S2', attendedOn: '2026-12-01', note: null, status: 'WAITING',
+    reason: null, sentAt: sent, decidedByUserId: null, decidedByName: null, decidedAt: null, decidedByTick: false,
+  } as never);
+  await db.insert(trainingProofFiles).values({ id: TRAINING.file, fileName: TRAINING.fileName, proofId: TRAINING.proof, teacherId: OWNER, kind: 'pdf', mime: 'application/pdf', size: 8, name: 'cert.pdf', position: 0, createdAt: sent } as never);
+  fs.writeFileSync(path.join(TRAINING_PROOF_FILES_DIR, TRAINING.fileName), '%PDF-1.4');
   // Someone who only tracks school events (ADR 0026): a school-made role with “Track upcoming school events” alone.
   await resetTables(userAuthRoles);
   await db.insert(authRoles).values({ id: TRACK_ROLE, name: 'Events tracking only', createdAt: new Date(), updatedAt: new Date() });
@@ -217,6 +238,9 @@ afterAll(async () => {
   fs.rmSync(path.join(NOTICE_ATTACHMENTS_DIR, `${NOTICE_FILE}.pdf`), { force: true });
   fs.rmSync(path.join(SPEECH_DIR, CLIP_FILE), { force: true });
   fs.rmSync(path.join(REWARD_RECEIPTS_DIR, RECEIPT.fileName), { force: true });
+  fs.rmSync(path.join(TRAINING_PROOF_FILES_DIR, TRAINING.fileName), { force: true });
+  await resetTables(trainingProofFiles, trainingProofs);
+  await db.delete(systemSettings).where(eq(systemSettings.key, REQUIRED_TRAINING_SETTING));
   await server?.close();
   await pool.end();
 });
@@ -234,6 +258,14 @@ describe('Security — who may open each kind of sensitive record (live HTTP)', 
     }
     expect(wrong).toEqual([]);
   }, 120_000);
+
+  it('sends a person’s own training pages nothing of pay, of who recorded or decided, or of how the files are stored (ADR 0095 §8)', async () => {
+    for (const at of [`/api/teachers/${OWNER}/training/external`, `/api/teachers/${OWNER}/training/external/${TRAINING.course}`]) {
+      const res = await callers.owner.call('GET', at);
+      expect(res.status, at).toBe(200);
+      expect(JSON.stringify(res.body), at).not.toMatch(/countsToAllowance|allowanceSen|minOptional|recordedBy|decidedBy|tooOld|fileName|"mime"|"size"|teacherId/);
+    }
+  });
 
   it('lets only whole-school HR and admins set rewards’ RM values — signed out is 401, everyone else 403', async () => {
     // A reward that isn't there: those let in are told so, and nothing is changed.

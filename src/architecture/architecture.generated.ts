@@ -1513,6 +1513,85 @@ export const ARCHITECTURE: Architecture = {
           ],
           "handler": "putTrainingRecords",
           "controller": "trainingRecords.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/training/proofs",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "ownTeacher('teacherId', OWN_PROOFS_ONLY)",
+            "trainingProofFilesUpload"
+          ],
+          "handler": "postProof",
+          "controller": "trainingProofs.controller"
+        },
+        {
+          "method": "DELETE",
+          "path": "/api/teachers/:teacherId/training/proofs/:proofId",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "ownTeacher('teacherId', OWN_WITHDRAW_ONLY)"
+          ],
+          "handler": "deleteProof",
+          "controller": "trainingProofs.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/training/proofs/:proofId/approve",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "trainingRecorder()"
+          ],
+          "handler": "postApprove",
+          "controller": "trainingProofs.controller"
+        },
+        {
+          "method": "POST",
+          "path": "/api/teachers/:teacherId/training/proofs/:proofId/reject",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "trainingRecorder()"
+          ],
+          "handler": "postReject",
+          "controller": "trainingProofs.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/training/proofs/:proofId/files/:fileId",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "selfOrTrainingRecorder()",
+            "logSensitiveAccess('TRAINING_PROOFS')"
+          ],
+          "handler": "getProofFile",
+          "controller": "trainingProofs.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/training/external",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "ownTeacher('teacherId', OWN_TRAINING_ONLY)"
+          ],
+          "handler": "getStaffTraining",
+          "controller": "staffTraining.controller"
+        },
+        {
+          "method": "GET",
+          "path": "/api/teachers/:teacherId/training/external/:courseId",
+          "middleware": [
+            "authMiddleware",
+            "storedTeacherParam()",
+            "ownTeacher('teacherId', OWN_TRAINING_ONLY)"
+          ],
+          "handler": "getStaffCourse",
+          "controller": "staffTraining.controller"
         }
       ]
     },
@@ -6857,6 +6936,16 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staffTraining.controller",
+      "services": [
+        "externalTraining.logic",
+        "payIncentives.logic",
+        "staffTraining.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
       "id": "strengths.controller",
       "services": [
         "pointsRequestFiles.service",
@@ -6913,6 +7002,17 @@ export const ARCHITECTURE: Architecture = {
       "id": "test-runner.controller",
       "services": [
         "testRunner.service"
+      ],
+      "controllers": [],
+      "tables": []
+    },
+    {
+      "id": "trainingProofs.controller",
+      "services": [
+        "externalTraining.logic",
+        "payIncentives.service",
+        "privateUploads.service",
+        "trainingProofs.service"
       ],
       "controllers": [],
       "tables": []
@@ -7380,6 +7480,8 @@ export const ARCHITECTURE: Architecture = {
         "TeacherAllowance",
         "TeacherQualificationTier",
         "TrainingCompletion",
+        "TrainingHistory",
+        "TrainingProof",
         "User"
       ]
     },
@@ -8057,6 +8159,16 @@ export const ARCHITECTURE: Architecture = {
       ]
     },
     {
+      "id": "staffTraining.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Teacher",
+        "TrainingCompletion",
+        "User"
+      ]
+    },
+    {
       "id": "storedImage.service",
       "services": [],
       "controllers": [],
@@ -8115,6 +8227,41 @@ export const ARCHITECTURE: Architecture = {
       "services": [],
       "controllers": [],
       "tables": []
+    },
+    {
+      "id": "trainingProofDecisions.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "TrainingHistory",
+        "TrainingProof",
+        "TrainingProofFile",
+        "User"
+      ]
+    },
+    {
+      "id": "trainingProofs.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "Teacher",
+        "TrainingCompletion",
+        "TrainingHistory",
+        "TrainingProof",
+        "TrainingProofFile"
+      ]
+    },
+    {
+      "id": "trainingRecorders.service",
+      "services": [],
+      "controllers": [],
+      "tables": [
+        "AuthRoleView",
+        "Position",
+        "Teacher",
+        "User",
+        "UserAuthRole"
+      ]
     },
     {
       "id": "userNames.service",
@@ -8248,6 +8395,9 @@ export const ARCHITECTURE: Architecture = {
     "TeacherMissionProgress",
     "TeacherQualificationTier",
     "TrainingCompletion",
+    "TrainingHistory",
+    "TrainingProof",
+    "TrainingProofFile",
     "User",
     "UserAuthRole"
   ]

@@ -9,7 +9,8 @@ export type NotificationKind =
   | 'NEW_LEAD' | 'NEW_STUDENT' | 'STUDENT_WITHDRAWN' | 'NEW_APPLICATION' | 'NEW_STAFF_JOIN' | 'INCIDENT_REPORTED'
   | 'APPRAISAL_SIGN_OFF' | 'ONBOARDING_SELF_DONE' | 'FACILITY_REPORTED' | 'ITEM_REQUESTED' | 'GUIDE_SUGGESTED'
   | 'ITEM_BOUGHT' | 'COSTS_RECORDED' | 'BUG_REPORTED' | 'FEATURE_REQUESTED'
-  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'ANNUAL_BONUS_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'SHADOW_ADDED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT';
+  | 'REWARD_REDEEMED' | 'MY_REQUEST_UPDATE' | 'MY_REPORT_UPDATE' | 'MY_APPRAISAL_READY' | 'MY_POINTS' | 'MY_REWARD_DELIVERED' | 'POINTS_REQUESTED' | 'MY_POINTS_REQUEST' | 'PROFIT_SHARE_PUBLISHED' | 'ANNUAL_BONUS_PUBLISHED' | 'SCHOOL_NEWS' | 'TIMETABLE_PUBLISHED' | 'SHADOW_ADDED' | 'STAFF_NOTICE' | 'SCHOOL_EVENT'
+  | 'TRAINING_PROOF_SENT' | 'MY_TRAINING_PROOF';
 
 /**
  * Kinds no longer sent. Medical claims are for HR only, so nothing about them reaches the staff app: rows already
@@ -74,6 +75,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'ONBOARDING_SELF_DONE', category: 'Recruitment & HR', label: 'New staff finished their checklist', description: 'A new joiner ticks off their own onboarding checklist — ready for HR to complete.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'REWARD_REDEEMED', category: 'Recruitment & HR', label: 'Reward redeemed', description: 'A staff member redeems a reward for you to deliver.', audience: only(MODULES.HR, 'HR_SEE_ALL_STAFF') },
   { kind: 'POINTS_REQUESTED', category: 'Recruitment & HR', label: 'Happiness points suggested for a colleague', description: 'A staff member suggests happiness points for someone you can grant them to.', audience: { anyOf: [{ module: MODULES.HR, fn: 'HR_POINTS_GRANT' }], targeted: true } },
+  { kind: 'TRAINING_PROOF_SENT', category: 'Recruitment & HR', label: 'Training proof sent', description: 'A staff member whose training you record sends proof that they attended a course.', audience: { anyOf: [{ module: MODULES.HR, fn: 'HR_TRAINING_RECORD' }], targeted: true } },
   { kind: 'APPRAISAL_SIGN_OFF', category: 'Recruitment & HR', label: 'Appraisal ready for sign-off', description: 'An appraisal you sign off has been scored and is waiting for you.', audience: SIGN_OFF_AUDIENCE },
   { kind: 'INCIDENT_REPORTED', category: 'Operation', label: 'Incident reported', description: 'A staff member reports an incident involving a child.', audience: only(MODULES.OPERATION, 'OPERATION_INCIDENT_MANAGE') },
   { kind: 'FACILITY_REPORTED', category: 'Operation', label: 'Facility issue reported', description: 'Something broken or unsafe is reported (door, furniture, plumbing…).', audience: only(MODULES.OPERATION, 'OPERATION_FACILITY_MANAGE') },
@@ -96,6 +98,7 @@ export const NOTIFICATION_EVENTS: NotificationEvent[] = [
   { kind: 'PROFIT_SHARE_PUBLISHED', category: 'About you', label: 'Profit sharing published', description: 'A month’s team pool is published — see it on Pay.', audience: PERSONAL },
   // Its own switch since the annual bonus is published on its own (ADR 0090; BR-POOL-48).
   { kind: 'ANNUAL_BONUS_PUBLISHED', category: 'About you', label: 'Annual bonus published', description: 'A month’s annual bonus is published — see the annual bonus pool on Pay.', audience: PERSONAL },
+  { kind: 'MY_TRAINING_PROOF', category: 'About you', label: 'Your training proofs', description: 'A proof you sent that you attended a course is approved or not approved.', audience: PERSONAL },
   { kind: 'MY_REWARD_DELIVERED', category: 'About you', label: 'Your rewards', description: 'A reward you redeemed is delivered, approved, paid or cancelled.', audience: PERSONAL },
 ];
 export const NOTIFICATION_KINDS = NOTIFICATION_EVENTS.map(e => e.kind);
@@ -342,7 +345,7 @@ export function myRewardCancelledMessage(r: { teacherId: string; redemptionId: s
 export const HR_REWARDS_PAGE = '/hr/rewards';
 
 /** '2026-12-31' → '31 Dec'. */
-const dayMonth = (iso: string): string =>
+export const dayMonth = (iso: string): string =>
   new Date(`${iso}T00:00:00Z`).toLocaleString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
@@ -579,5 +582,36 @@ export function bugReportedMessage(b: { title: string; reportedByName: string })
     title: clip(`Bug reported: ${b.title}`, 191),
     body: clip(`Reported by ${b.reportedByName}`, 300),
     link: '/tools/bug-reports',
+  };
+}
+
+/**
+ * A proof of training sent, to whoever may decide it (BR-TRN-14; ADR 0095 §5): who, which course and the date attended —
+ * never the note or the files. Opens their staff record's Training section on the proof.
+ */
+export function trainingProofSentMessage(p: { proofId: string; teacherId: string; personName: string; courseName: string; attendedOn: string }): NotificationMessage {
+  return {
+    kind: 'TRAINING_PROOF_SENT',
+    // "Subject: name", so grouped bells can list the names (subjectOf).
+    title: clip(`Training proof: ${p.personName}`, 191),
+    body: clip(`${p.courseName} · attended ${dayMonth(p.attendedOn)}`, 300),
+    link: `/teachers/${encodeURIComponent(p.teacherId)}?tab=training&proof=${encodeURIComponent(p.proofId)}`,
+  };
+}
+
+/**
+ * What became of the person's proof (BR-TRN-16, 17): approved, with the date attended, or not approved with the reason.
+ * Never who decided. Opens the course's page in their External training.
+ */
+export function myTrainingProofMessage(p: {
+  teacherId: string; courseId: string; courseName: string; attendedOn: string; approved: boolean; reason?: string | null;
+  /** The semester the proof counts for: the course page opens on it. */
+  semester: string;
+}): NotificationMessage {
+  return {
+    kind: 'MY_TRAINING_PROOF',
+    title: clip(`Proof ${p.approved ? 'approved' : 'not approved'}: ${p.courseName}`, 191),
+    body: clip(p.approved ? `Attended ${dayMonth(p.attendedOn)}` : `Why: ${p.reason ?? ''}`, 300),
+    link: teacherPage(p.teacherId, `my-training/external/${encodeURIComponent(p.courseId)}?semester=${encodeURIComponent(p.semester)}`),
   };
 }

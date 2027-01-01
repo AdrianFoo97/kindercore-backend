@@ -243,6 +243,43 @@ request (`notify` catches everything). **Fix direction:** work out who may recei
 role ids (`UserAuthRole` + position roles) and one read of those roles' modules and functions, then `mayReceive` in memory,
 keeping `withIncluded`. Or, cheaper first step, send the bell after the reply.
 
+### Finding who is told of a training proof still costs a few queries per candidate
+`trainingRecordersOf` (`services/trainingRecorders.service.ts`; ADR 0095 §3) first narrows the field to likely candidates:
+admins, and accounts holding a role that grants "Record staff training" (leavers skipped). It then checks them 3 at a time.
+Each candidate still costs a few queries:
+- `recorderActorFor` resolves their grants (`resolveGrants`);
+- then `staffScopeFor` resolves them a second time;
+- then, without Whole-school HR, `lineBelow` reads the whole `Teacher` table once per candidate.
+
+It runs after the send's commit, and a failure only logs (`proofSent`), so it slows the 201 but never loses the proof. At
+a few hundred staff with a handful of recorders this is fine. **Fix direction:**
+- pass the grants `recorderActorFor` already has into the scope check;
+- read the Reports-to map once for the whole batch, then use `teamOf` in memory.
+
+The same bulk approach would serve `notify` (the entry above).
+
+### A training proof's send can answer 500 though the proof is saved
+`postProof` (`controllers/trainingProofs.controller.ts`) commits the proof and keeps its files, then calls `proofSent`. That
+tells the deciders (inside a `try`) and reads the reply back with `proofView`, outside the `try`. If that read throws, for
+example on a lost connection, the sender gets a 500 although the proof, its files and its history line are saved. A retry
+is then refused with "A proof of this course is already waiting for approval." It is rare, and no data is lost. **Fix
+direction:** build the 201 from the saved row and files already in hand, or catch the read and answer 201 with what was
+saved.
+
+### The staff record can say a bell's proof is gone while the read that lists it is still coming
+*Code review nit, 2027-01-01, left for later.* On the staff record's Training section, opened from a `TRAINING_PROOF_SENT`
+bell (`?tab=training&proof=<id>`), the `linkCheck` effect (frontend `pages/externalTraining/StaffTrainingSection.tsx`)
+decides whether to show "That proof is no longer waiting." It decides once per link, on whatever record is cached when
+the link changes.
+- If that cached record is from before the proof was sent, and the bell's own refetch of `['training-records']` is still
+  in flight, the check finds no such proof in `waiting[]` and shows the line.
+- The next read then lists the proof and tints it, but the line stays, because the check doesn't run again for the same
+  link.
+- Only the words are wrong: Approve and Reject still work on the listed proof.
+
+**Fix direction:** decide "gone" only on a read that finished after the link changed. Note `dataUpdatedAt` when `linked`
+changes, and skip the check until the query's `dataUpdatedAt` is later than that.
+
 ### Sign-in still decides "left" by the Last Working Day alone
 *Checked 2026-12-18.* The one rule for current staff is now `isCurrentStaff` (`services/staffAccess.service.ts`: an active
 record whose Last Working Day hasn't passed). Sign-in (`auth.controller.ts` login) and the session check (`authMiddleware`,

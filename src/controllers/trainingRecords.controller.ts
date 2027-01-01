@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { trainingListAccessOf } from '../middlewares/teamAccess.middleware.js';
+import { isOwnTeacher } from '../middlewares/auth.middleware.js';
 import { MAX_COURSES, recordSemesterProblem, semesterOn, semesterProblem } from '../services/payIncentives.logic.js';
 import { saveTrainingRecords, trainingRecordOf } from '../services/payIncentives.service.js';
 
@@ -19,6 +20,9 @@ const recordsSchema = z.object({
 /** Admins, and the HR module with "See pay & salaries" — the same pay the list's allowance needs (trainingListAccessOf). */
 const readsPay = async (req: Request): Promise<boolean> => (await trainingListAccessOf(req)).seePay;
 
+/** Who reads it: the person themselves is never told who recorded or decided (BR-TRN-18). */
+const readerOf = async (req: Request) => ({ withPay: await readsPay(req), isPerson: isOwnTeacher(req) });
+
 /** `?semester=2026-S1` picks a past semester; anything else is refused, not guessed at. */
 export async function getTrainingRecords(req: Request, res: Response): Promise<void> {
   const asked = typeof req.query.semester === 'string' ? req.query.semester : null;
@@ -26,7 +30,7 @@ export async function getTrainingRecords(req: Request, res: Response): Promise<v
     const problem = semesterProblem(asked, semesterOn());
     if (problem) { res.status(400).json({ message: problem }); return; }
   }
-  const record = await trainingRecordOf(req.params.teacherId, asked, await readsPay(req));
+  const record = await trainingRecordOf(req.params.teacherId, asked, await readerOf(req));
   if (!record) { res.status(404).json({ message: 'This staff member no longer exists.' }); return; }
   res.json(record);
 }
@@ -41,5 +45,5 @@ export async function putTrainingRecords(req: Request, res: Response): Promise<v
   if (problem) { res.status(400).json({ message: problem }); return; }
   const refusal = await saveTrainingRecords(req.params.teacherId, semester, courseIds, baseCourseIds, req.user!.id);
   if (refusal) { res.status(refusal.status).json({ message: refusal.message, ...(refusal.code ? { code: refusal.code } : {}) }); return; }
-  res.json(await trainingRecordOf(req.params.teacherId, semester, await readsPay(req)));
+  res.json(await trainingRecordOf(req.params.teacherId, semester, await readerOf(req)));
 }

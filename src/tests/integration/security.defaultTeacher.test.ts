@@ -253,6 +253,9 @@ describe('Security — a default teacher cannot approve, decide or manage', () =
     // External training (ADR 0095 §5): a colleague's training record is ticked and read only by whoever records for them.
     ['PUT', `/api/teachers/${COLLEAGUE}/training/records`, { semester: '2026-S2', courseIds: [], baseCourseIds: [] }],
     ['GET', `/api/teachers/${COLLEAGUE}/training/records`],
+    // …and a colleague's training proof is approved or rejected only by whoever records for them (ADR 0095 §4).
+    ['POST', `/api/teachers/${COLLEAGUE}/training/proofs/any/approve`],
+    ['POST', `/api/teachers/${COLLEAGUE}/training/proofs/any/reject`, { reason: 'no' }],
     ['PUT', `/api/teachers/${COLLEAGUE}/pay-incentives/tier`, { tierId: null }],
     ['PATCH', '/api/settings/required_training', { value: [] }],
     ['PATCH', '/api/settings/qualification_tiers', { value: [] }],

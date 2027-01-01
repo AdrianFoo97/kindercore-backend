@@ -8,7 +8,7 @@
 - Every endpoint has `authMiddleware` + a "who" rule — or is listed with a reason in `src/tests/securityPolicy.ts`.
 - Access by access roles, functions and the reporting line — **never by job title**.
 - **Only an Admin grants access** (I6): roles, who holds them, a position's role, and one's own position.
-- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims, reward receipts) call `logSensitiveAccess`.
+- Send only what the screen shows; sensitive reads (pay, finance, appraisals, applicants, medical claims, reward receipts, training proof files) call `logSensitiveAccess`.
 - The session is the httpOnly cookie — never localStorage; `secret.*` settings never leave the server.
 - **Never** build fixtures, demo data or examples from the root `test data/` folder (real personal data).
 - `TEST_RUNNER_ENABLED=true` only on test / dev — **never production**.
@@ -49,7 +49,9 @@
     whose line check is in `changeAdjustment` (the one rule: `pointsChangeRefusal`);
     recording someone's training (ADR 0095 §5): `trainingRecorder()` (writes) and `selfOrTrainingRecorder()` (reads, also
     the person), both on the one rule `trainingRecordRefusal` — "Record staff training" and their staff scope, or an
-    admin; never one's own; no pay needed, and the allowance parts go only to a reader with pay;
+    admin; never one's own; no pay needed, and the allowance parts go only to a reader with pay. Sending or withdrawing a
+    proof, and the staff's own training pages (`GET …/training/external…`), are `ownTeacher()`: the person only. An admin
+    can see the pages only through View Staff App, which can't write (ADR 0067);
     `boardPhotoLink()` (a colleague's photo on the Leaderboard, ADR 0038): only by the signed link the board gave this same
     account;
     **being built (ADR 0073):** `selfOrWholeSchoolHr()` (a reward receipt's file: the owner, or whole-school HR and admins —
@@ -181,8 +183,19 @@ HR still places **other people** on positions, and so gives them that position's
   it (`settingKeyAccess`). The joiner's own list (`staff_self_onboarding_tasks`) still goes to everyone.
 - **A new joiner is never sent HR's onboarding tasks about them** (ADR 0043). No staff row carries either onboarding list: a
   reply that sends a whole Teacher row goes through `withoutOnboardingLists` (`staffRecordAccess.ts`; `normalizeTeacher` uses it).
-- **Access log:** every read of pay, finance, appraisal, applicant or medical claim records ends with `logSensitiveAccess('AREA')` after
-  its gate (Settings → Team & access → Access log; `security.accessRules.test.ts` lists them).
+- **Access log:** every read of pay, finance, appraisal, applicant or medical claim records, and every training proof file,
+  ends with `logSensitiveAccess('AREA')` after its gate (Settings → Team & access → Access log; `security.accessRules.test.ts`
+  lists them).
+- **Training proofs** (ADR 0095 §4, §8; built on `dev`, not released) are certificates that often carry an IC number.
+  - **Where they are stored:** only in `privateFolder('training-proofs')` under `PRIVATE_UPLOAD_ROOT`, through
+    `privateUploads.service.ts`. Never `/uploads`, and never inside the build folder.
+  - **How a file is served:** only by `GET /api/teachers/:teacherId/training/proofs/:proofId/files/:fileId`, behind
+    `selfOrTrainingRecorder()` and then `logSensitiveAccess('TRAINING_PROOFS')`.
+    - The file is found by its id under that person and proof, never by a path.
+    - There is no extension in the address.
+    - No reply ever carries the stored name or the type.
+  - **Never sent to the person** on their own pages and their own record: who ticked or decided, and when it was decided.
+    Their own pages also never get a pay field.
 - **Reward receipts** (ADR 0073, being built) are personal money records. Their amounts and files go only to the owner and to
   whole-school HR and admins; HR's reads are logged as `REWARD_RECEIPTS`. A line manager or anyone else reading the person's
   Rewards sees the status only. The payment reference, who decided or paid and the payment record never reach a staff

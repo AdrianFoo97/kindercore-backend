@@ -1972,6 +1972,61 @@ CREATE TABLE `TrainingCompletion` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `TrainingHistory` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `courseId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `semester` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `action` enum('TICKED','UNTICKED','PROOF_SENT','PROOF_WITHDRAWN','PROOF_APPROVED','PROOF_REJECTED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `proofId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `byUserId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `byName` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `at` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `TrainingHistory_teacher_at_idx` (`teacherId`,`at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `TrainingProof` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `courseId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `semester` varchar(7) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attendedOn` date NOT NULL,
+  `note` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `status` enum('WAITING','APPROVED','REJECTED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'WAITING',
+  `reason` varchar(500) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `sentAt` datetime(3) NOT NULL,
+  `decidedByUserId` varchar(36) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `decidedByName` varchar(191) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `decidedAt` datetime(3) DEFAULT NULL,
+  `decidedByTick` tinyint(1) NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `TrainingProof_teacher_course_idx` (`teacherId`,`courseId`),
+  KEY `TrainingProof_status_idx` (`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `TrainingProofFile` (
+  `id` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `fileName` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `proofId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `teacherId` varchar(36) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('image','pdf') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `mime` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `size` int NOT NULL,
+  `name` varchar(120) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `position` int NOT NULL,
+  `createdAt` datetime(3) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `TrainingProofFile_proof_idx` (`proofId`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `User` (
   `id` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `email` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,

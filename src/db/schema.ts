@@ -1312,6 +1312,64 @@ export const trainingCompletions = mysqlTable('TrainingCompletion', {
   bySemester: index('TrainingCompletion_teacher_semester_idx').on(t.teacherId, t.semester),
 }));
 
+/**
+ * A staff member's proof that they attended a course (external-training.md BR-TRN-13 to 19; ADR 0095 §3): the date
+ * attended decides its semester. It waits until whoever may record their training approves it (the course is then Done
+ * from it — TrainingCompletion source PROOF) or rejects it with a reason; ticking the course approves it too
+ * (decidedByTick). Withdrawn proofs are deleted. Decided proofs stay with the staff record.
+ */
+export const trainingProofs = mysqlTable('TrainingProof', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  /** The course's id in the `required_training` setting. */
+  courseId: varchar('courseId', { length: 36 }).notNull(),
+  /** The semester of `attendedOn`. */
+  semester: varchar('semester', { length: 7 }).notNull(),
+  attendedOn: date('attendedOn', { mode: 'string' }).notNull(),
+  note: varchar('note', { length: 500 }),
+  status: mysqlEnum('status', ['WAITING', 'APPROVED', 'REJECTED']).notNull().default('WAITING'),
+  /** Why it was rejected. */
+  reason: varchar('reason', { length: 500 }),
+  sentAt: datetime('sentAt', { mode: 'date', fsp: 3 }).notNull(),
+  decidedByUserId: varchar('decidedByUserId', { length: 36 }),
+  decidedByName: varchar('decidedByName', { length: 191 }),
+  decidedAt: datetime('decidedAt', { mode: 'date', fsp: 3 }),
+  /** Approved by ticking the course Done on the staff record (BR-TRN-17). */
+  decidedByTick: boolean('decidedByTick').notNull().default(false),
+}, t => ({
+  byCourse: index('TrainingProof_teacher_course_idx').on(t.teacherId, t.courseId),
+  byStatus: index('TrainingProof_status_idx').on(t.status),
+}));
+
+/** A photo or PDF on a training proof — up to 3, private (certificates carry IC numbers; ADR 0095 §4). */
+export const trainingProofFiles = mysqlTable('TrainingProofFile', {
+  /** The stored file name's stem — the id in the download address. */
+  id: varchar('id', { length: 36 }).primaryKey(),
+  fileName: varchar('fileName', { length: 64 }).notNull(),
+  proofId: varchar('proofId', { length: 36 }).notNull(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  kind: mysqlEnum('kind', ['image', 'pdf']).notNull(),
+  mime: varchar('mime', { length: 100 }).notNull(),
+  size: int('size').notNull(),
+  name: varchar('name', { length: 120 }).notNull(),
+  position: int('position').notNull(),
+  createdAt: datetime('createdAt', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byProof: index('TrainingProofFile_proof_idx').on(t.proofId) }));
+
+/** Every step of a person's external training — ticked, unticked, a proof sent, withdrawn, approved or rejected. Never changed. */
+export const trainingHistory = mysqlTable('TrainingHistory', {
+  id: varchar('id', { length: 36 }).primaryKey(),
+  teacherId: varchar('teacherId', { length: 36 }).notNull(),
+  courseId: varchar('courseId', { length: 36 }).notNull(),
+  semester: varchar('semester', { length: 7 }).notNull(),
+  action: mysqlEnum('action', ['TICKED', 'UNTICKED', 'PROOF_SENT', 'PROOF_WITHDRAWN', 'PROOF_APPROVED', 'PROOF_REJECTED']).notNull(),
+  proofId: varchar('proofId', { length: 36 }),
+  reason: varchar('reason', { length: 500 }),
+  byUserId: varchar('byUserId', { length: 36 }).notNull(),
+  byName: varchar('byName', { length: 191 }).notNull(),
+  at: datetime('at', { mode: 'date', fsp: 3 }).notNull(),
+}, t => ({ byTeacher: index('TrainingHistory_teacher_at_idx').on(t.teacherId, t.at) }));
+
 /** The qualification incentive tier HR picked for a staff member (an id in the `qualification_tiers` setting). No row = none. */
 export const teacherQualificationTiers = mysqlTable('TeacherQualificationTier', {
   teacherId: varchar('teacherId', { length: 36 }).primaryKey(),
