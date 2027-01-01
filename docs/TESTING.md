@@ -221,6 +221,16 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **Pin the clock when a date's look depends on today** (`vi.useFakeTimers({ toFake: ['Date'] })` + `vi.setSystemTime(…)`, put
   back with `vi.useRealTimers()`): a date shown without its year only in the current year reads differently the day the year turns
   (a New Year run failed on the year suffix). Build such a fixture's dates from the pinned `now`, never from the real clock.
+- **Frontend tests run on a UTC device clock** (`src/tests/setup.ts` sets `process.env.TZ = 'UTC'`, as GitHub's runners are):
+  the app shows Malaysian days whatever the device's zone, so a date formatted without `timeZone: 'Asia/Kuala_Lumpur'` fails
+  on every machine — not only on GitHub, as the Planner's "Publishes on" pill did on 2027-01-01 while passing on laptops in Malaysia.
+- **GitHub runs Node 20 (the Dockerfile's); laptops may run newer.** `Intl` differs between them: `hour12: true` with `en-GB`
+  is "0:30 am" on Node 20 (and browsers on the older rule) and "12:30 am" on Node 24 — times use `hourCycle: 'h12'`. To see a
+  GitHub-only failure here: `npx -y node@20 node_modules/vitest/vitest.mjs run <file>` (from `kindercore-frontend`).
+- **Wait for the outcome itself, not for something that happens near it.** A state an effect sets after a render (unsaved
+  ticks re-based after a fresh read) lands a moment after that render's other changes (the queue card going): put both in
+  one `waitFor`, so the screen in between doesn't count. Asserted straight after the card went, it failed one run in three
+  on Node 20.
 - CI: GitHub Actions on every push to `test`, and by hand (`workflow_dispatch`): `.github/workflows/tests.yml` in each app repo
   (the old `test.yml` is gone). Jobs: type-check; the tests in shards — backend 4, each with its own `mysql:8.0` service and `npm ci`
   in a checked-out frontend for the parity tests; frontend 3, plus a catalog job; a `pair` job that picks the other repo's `test`
