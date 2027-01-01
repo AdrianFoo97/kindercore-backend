@@ -8,6 +8,7 @@ import {
 import { BOARD_SWITCH_KEYS } from '../../services/noticeKinds.logic.js';
 import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
 import { resetTables } from './testDb.js';
+import { jsonWithoutMoments } from './jsonWithoutMoments.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { NB, NB_PASSWORD, nbRows } from '../fixtures/staffNotices.js';
 
@@ -109,7 +110,7 @@ describe('The Annual bonus row — what it says, and to whom (BR-NB-152 to 154; 
         type: 'ANNUAL_BONUS', id, year: 2026, month: 6, title: 'July’s annual bonus is published', body: 'See My Pay.',
         category: { id: 'ANNUAL_BONUS' }, pinned: false, waiting: false, seen: true,
       });
-      expect(JSON.stringify({ ...rows[0], category: undefined }), who).not.toMatch(/450|secret-reason|Fiona|hit/i);
+      expect(jsonWithoutMoments({ ...rows[0], category: undefined }), who).not.toMatch(/450|secret-reason|Fiona|hit/i);
     }
   });
 

@@ -10,6 +10,7 @@ import { NEWS_SHOW_DAYS_SETTING } from '../../services/schoolNews.logic.js';
 import { SHOW_DAYS_SETTING } from '../../services/staffNotices.logic.js';
 import { malaysiaDate } from '../../services/staffAccess.service.js';
 import { resetTables } from './testDb.js';
+import { jsonWithoutMoments } from './jsonWithoutMoments.js';
 import { anonymous, signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { NB, NB_PASSWORD, nbRows, type NbWho } from '../fixtures/staffNotices.js';
 
@@ -190,7 +191,7 @@ describe('Notice kinds — the Team pool row (BR-NB-118 to 123)', () => {
         category: { id: 'TEAM_POOL', name: 'Team pool' }, pinned: false, waiting: false, seen: true,
       });
       expect(rows[0].title).toMatch(/^[A-Z][a-z]+( \d{4})?’s team pool is published$/);
-      expect(JSON.stringify(rows[0])).not.toMatch(/900|450|secret-reason|Fiona|hit/i);
+      expect(jsonWithoutMoments(rows[0])).not.toMatch(/900|450|secret-reason|Fiona|hit/i);
     }
   });
 
@@ -233,7 +234,7 @@ describe('Notice kinds — the Team pool row (BR-NB-118 to 123)', () => {
     expect(ofType(await boardOf('anna'), 'TEAM_POOL')).toEqual([]);
     const past = ofType(await pastOf('anna'), 'TEAM_POOL');
     expect(past.map(i => [i.id, i.endedOn])).toEqual([[id, malaysiaDate(new Date(nowMs - 8 * DAY + 7 * DAY))]]);
-    expect(JSON.stringify(past)).not.toMatch(/900|450|secret-reason|Fiona/);
+    expect(jsonWithoutMoments(past)).not.toMatch(/900|450|secret-reason|Fiona/);
   });
 
   it('keeps one row per month still published in Past notices — the board has the latest while it’s in Latest; an earlier one ended the day the next came out; a month taken back shows nowhere (BR-NB-136; AC-NB-132)', async () => {

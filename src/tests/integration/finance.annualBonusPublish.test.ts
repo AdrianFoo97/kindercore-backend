@@ -302,7 +302,9 @@ describe('Annual bonus — the bell (BR-POOL-48; AC-POOL-38, 39)', () => {
       'u-tina', 'ANNUAL_BONUS_PUBLISHED', `Annual bonus for April ${PAST_YEAR} is published`, 'See the annual bonus pool on Pay.',
       `/teachers/${TINA_TEACHER}/my-compensation/annual-bonus?year=${PAST_YEAR}`, // on April’s year (BR-POOL-53)
     ]]);
-    expect(JSON.stringify(told)).not.toMatch(/300|Agreed/);
+    // What the bell says — its title, words and link — never the amount or the reason. (Not the whole row: its id and
+    // time are random, and a time like 02:00:01.300 holds "300".)
+    expect(told.map(n => [n.title, n.body, n.link]).join(' ')).not.toMatch(/300|Agreed/);
   });
 
   it('sends one bell for each publish — the team pool its own, the bonus its own — and none when either is taken back', async () => {

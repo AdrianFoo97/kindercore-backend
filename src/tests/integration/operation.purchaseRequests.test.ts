@@ -11,6 +11,7 @@ import {
 import { PURCHASE_RECEIPTS_DIR } from '../../services/purchaseReceipts.service.js';
 import { weekStartOf } from '../../services/purchaseWeek.service.js';
 import { resetTables } from './testDb.js';
+import { jsonWithoutMoments } from './jsonWithoutMoments.js';
 import { reqWith, res } from './http.js';
 import { activeUser } from '../fixtures/users.js';
 
@@ -186,7 +187,7 @@ describe('Operation — purchase requests and the shopping list', () => {
     const mine = res();
     await listMyPurchaseRequests(reqWith({ user: TEACHER }), mine);
     expect(mine.body[0].history.map((h: { kind: string }) => h.kind)).toEqual(['REQUESTED', 'APPROVED', 'BOUGHT']);
-    expect(JSON.stringify(mine.body)).not.toContain('9.90');
+    expect(jsonWithoutMoments(mine.body)).not.toContain('9.90');
   });
 
   it('keeps a past week\'s record of what was on its list but not bought', async () => {

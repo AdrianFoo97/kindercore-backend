@@ -13,6 +13,7 @@ import { addDays } from '../../services/schoolEvents.logic.js';
 import { REWARD_RECEIPTS_DIR } from '../../services/rewardReceipts.service.js';
 import { APP_REQUEST_HEADER, APP_REQUEST_VALUE } from '../../services/session.service.js';
 import { resetTables } from './testDb.js';
+import { jsonWithoutMoments } from './jsonWithoutMoments.js';
 import { signIn, startLiveServer, type Caller, type LiveServer } from './liveServer.js';
 import { PASSWORD, activeUser } from '../fixtures/users.js';
 
@@ -283,7 +284,7 @@ describe('Receipt rewards — sending a receipt to use it (AC-PTS-340 to 342)', 
     expect(files.map(f => [f.kind, f.mime, f.name])).toEqual([['image', 'image/png', 'kopitiam-receipt.png']]);
     expect(filesOnDisk()).toEqual([files[0].fileName]);
     expect(await told('u-hope')).toEqual(['Mia Member sent a receipt to use RM 15 treat']);
-    expect(JSON.stringify(await db.select().from(notifications))).not.toContain('12.50');
+    expect(jsonWithoutMoments(await db.select().from(notifications))).not.toContain('12.50');
     // She opens her own receipt.
     expect((await openFile(by.mia, fileAt('t-member', 'rd-treat', sent.id, files[0].id))).status).toBe(200);
   });
