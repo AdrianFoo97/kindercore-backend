@@ -16,10 +16,18 @@
 - Tests that touch data use the real test database — never a mocked `db`; never fixtures from the root `test data/` folder.
 - Related tests after a change; the related checks over all uncommitted changes before every commit; the security check
   before every push; the full run **once**, on the committed code, only before a push to **production** (user, 2026-12-22:
-  "before pushing to production, only do full test; when push to test environment, only do important test") — never get
-  around the guard.
+  "before pushing to production, only do full test; when push to test environment, only do important test") — normally on
+  GitHub after the push to test, locally as the backup — never get around the guard.
 - There are no "flaky" tests: a test that fails in the full run is a real bug, even if it passes alone (CI runs everything
   together and stays red). Find the cause and fix it — usually a test depending on data another file left behind.
+- **The local full run is resumable, and a pass is kept only while nothing reaching the test changed.** A file's pass on earlier
+  code still holds when only `src/` or `docs/` files changed and none of them is the test, something it imports (transitively)
+  or a setup file. Tests that read files or glob modules (themselves, or through source they import) always run again; any other
+  change (`package.json`, configs, `schema.sql`, `public/`, non-TS files) runs the whole repo again. A file that failed stays
+  failed until a change since that failure reaches it: it still runs, but a pass alone doesn't count ("… failed in the full run
+  and nothing reaching it changed since — fix it (a pass alone doesn't count), or run with --fresh"); a passing `--fresh` run
+  clears it. Code changing while the run is going discards that run's passes. It won't start while an earlier run's vitest is
+  still alive (it names the pid).
 
 ## When to run what
 
@@ -29,12 +37,26 @@
 | After the slices are green and reviewed | `node .claude/scripts/run-related-tests.cjs --only <its source + test files>` (only the function just built; `--since <ref>` for committed code) | Type-check + changed tests + every existing test that imports a changed file + catalog check |
 | Before committing (mandatory) | `node .claude/scripts/commit-small-change.cjs "<what changed>"` | The related checks (`run-related-tests.cjs`) over ALL current uncommitted changes in both repos — nothing already committed; if green, records a fingerprint of the code that passed (`.claude/.last-green-run.json`, tracked files + new files under `src/`, `docs/`, `public/`) |
 | Before every push, to test or production (mandatory) | `node .claude/scripts/security-check.cjs` | Secrets in unpushed commits, vulnerable packages (new high / critical vs the baseline), the security test suites; records the commits it checked. A push to test needs only this — never a full run |
-| Before a push to **production** only (mandatory, once) | `node .claude/scripts/run-all-tests.cjs` | On the committed code, nothing uncommitted in either repo: type-check both, catalog check, ALL backend + frontend tests; records the commits that passed (`.claude/.last-full-run.json`). Then the security check, and `check-migrations.cjs` when migrations changed |
+| Before a push to **production** only (mandatory, once) — the normal route: **on GitHub** | related checks + commit → security check → `git push origin dev:test` in both repos → wait for `full-suite` green in both (`node .claude/scripts/github-tests-status.cjs`) → the security-auditor's diff review → `git push origin dev:production` in each repo, **each push a command on its own** | GitHub Actions runs the full suite on each push to `test` (below); the guard lets the production push through when both repos' `dev` equal their `origin/test`, both `full-suite` jobs are green in the newest `tests.yml` run on that commit, and each was tested beside the other repo's exact `dev`. Then `check-migrations.cjs` when migrations changed |
+| Before a push to **production** — the backup route: **here** | `node .claude/scripts/run-all-tests.cjs` (`--fresh` to forget earlier passes) | On committed code: type-check both, catalog check, then every test file with no pass still valid on this code. Each file's result is saved as it finishes (`.claude/.full-run-progress.jsonl`), so after a stop, or after committing a fix, the same command runs only what's needed. Writes `.claude/.last-full-run.json` once every file in both repos has a valid pass and nothing is uncommitted. Then the security check, and `check-migrations.cjs` when migrations changed |
+| Any time | `node .claude/scripts/github-tests-status.cjs` | Each repo's GitHub run for its `dev`: passed / FAILED (naming the jobs) / running / not on GitHub yet |
 | Any time | `node .claude/scripts/check-test-catalog.cjs` | Every test in both projects listed in the catalog, nothing stale |
+| After changing the guard's scripts | `node --test .claude/scripts/guard-git.test.cjs .claude/scripts/lib/github-checks.test.cjs .claude/scripts/rerun-failed-for-production.test.cjs` | The guard's own tests (local and GitHub routes, the production rerun) |
+
+**The local full run, step by step** (the backup route):
+1. Run `node .claude/scripts/run-all-tests.cjs` with both repos committed.
+2. If it stopped (killed, machine asleep), run the same command — it carries on from the saved results.
+3. A file fails → fix the cause, commit, run the same command again.
+4. A pass alone, with no change reaching the failed file, is a bug being hidden, not a pass. Use `--fresh` only to prove the whole
+   suite together from scratch.
+5. Green on uncommitted code writes only `.claude/.last-green-run.json`: commit, then run again to write `.last-full-run.json`.
 
 A hook (`.claude/settings.json` → `.claude/scripts/guard-git.cjs`) **blocks a commit** unless the code on disk is exactly
 what passed the related checks, **blocks a push** unless the commits being pushed passed the security check, and **blocks
-`git push origin dev:production`** unless those commits are exactly what passed the full run.
+`git push origin dev:production`** unless those commits are exactly what passed the full run — either locally
+(`.claude/.last-full-run.json`, or the one-time `rerun-failed-for-production.cjs` pass when the user says the full run isn't
+needed) or on GitHub (both repos' `dev` equal their `origin/test`, both `full-suite` green in the newest `tests.yml` run on that
+commit, each tested with the other's exact `dev`). A production push must be a git command on its own, one repo at a time.
 Never get around it. Known package issues accepted as debt live in `.claude/security-baseline.json` (only the user decides
 to add to it) and are listed in `KNOWN-DEBT.md`.
 
@@ -56,7 +78,7 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
   2026-12-31 at 4 workers, the 5 s / 10 s defaults timed out 58 tests on a busy machine. Timing so far (whole backend):
   105.7 min one at a time, 59.5 min at 4 workers — to be measured again on a quiet machine before it becomes the default.
 - **After a DB migration, re-dump `schema.sql`** (command in `globalSetup.ts`) or integration tests run on a stale schema.
-- **Local and CI test URLs carry `?allowPublicKeyRetrieval=true`** (`vitest.config.ts`, `testDb.ts`, `test.yml`, `check-migrations.cjs`;
+- **Local and CI test URLs carry `?allowPublicKeyRetrieval=true`** (`vitest.config.ts`, `testDb.ts`, `tests.yml`, `check-migrations.cjs`;
   the local `.env` too). From mysql2 3.26, MySQL 8's `caching_sha2_password` over plain TCP is refused
   (`PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`) whenever the server's login cache is cold — after MySQL restarts — and passes once
   anything has logged in. So a check of this needs a cold start: restart the DB container and don't log in to MySQL
@@ -192,7 +214,22 @@ Single projects: backend `npm test` / `npx vitest run <file>` (needs the docker 
 - **A component given a state as a prop proves only the component.** `noticeBoardLook` hands the state card `busy` directly,
   so it can't see a page that never passes it ("Trying again…" never shown on the board). The page's own Retry is tested
   through the page, with the retry answered by a promise the test holds.
-- CI: GitHub Actions on every push to `test` (`.github/workflows/test.yml`: type-check + tests).
+- **Role-dependent files clear `UserAuthRole` in `beforeAll`.** A user's extra roles are rows in `UserAuthRole` (`userAuthRoles`
+  in the schema), keyed by user id, and fixed user ids are shared between files: a role another file left behind changes what the
+  signed-in person may do (the finance files left a Principal role behind for a later file). Any file whose results depend on who
+  holds which role puts `userAuthRoles` in its `beforeAll`'s `resetTables(…)` with the users it loads.
+- **Pin the clock when a date's look depends on today** (`vi.useFakeTimers({ toFake: ['Date'] })` + `vi.setSystemTime(…)`, put
+  back with `vi.useRealTimers()`): a date shown without its year only in the current year reads differently the day the year turns
+  (a New Year run failed on the year suffix). Build such a fixture's dates from the pinned `now`, never from the real clock.
+- CI: GitHub Actions on every push to `test`, and by hand (`workflow_dispatch`): `.github/workflows/tests.yml` in each app repo
+  (the old `test.yml` is gone). Jobs: type-check; the tests in shards — backend 4, each with its own `mysql:8.0` service and `npm ci`
+  in a checked-out frontend for the parity tests; frontend 3, plus a catalog job; a `pair` job that picks the other repo's `test`
+  head (waiting 60 s on a push, so both pushes land) so every shard runs beside that exact commit; and a final `full-suite` job that
+  passes only if every job succeeded and leaves a `tested-with` notice naming the other repo's commit. The production guard reads
+  `full-suite` (see "When to run what"). **A red shard on GitHub:** "Re-run failed jobs" re-runs just the failed shards; if the
+  pairing is stale (the two repos were pushed more than 60 s apart, so `pair` picked the other repo's older head), use
+  "Re-run all jobs" so `pair` picks again. The no-flaky rule holds there too: a shard that fails is a real failure to fix, not to
+  re-run until green.
 
 ## The Test Catalog (`kindercore-frontend/src/pages/testCatalog.ts` → Admin → Test Catalog)
 Every test added, renamed or removed — in either project — updates the catalog in the same change:

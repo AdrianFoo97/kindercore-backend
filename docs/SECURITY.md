@@ -292,8 +292,14 @@ HR still places **other people** on positions, and so gives them that position's
 - **Tests never touch the site's uploads.** `vitest.config.ts` points `UPLOAD_ROOT` and `PRIVATE_UPLOAD_ROOT` at a temp
   folder, and the in-app runner starts Vitest without either (`withoutUploadRoots`, `testRunner.service.ts`). Anything that
   deletes files takes its folder as an argument (e.g. `endRequestFiles(now, dir)`, ADR 0054), so a test can't empty a real one.
+- **Both app repos are public on GitHub** (checked 2027-01-01; CI's cross-repo pairing relies on it, ADR 0097). Anyone can
+  read every committed file and the Actions logs. So never commit or log a secret or real personal data. `tests.yml` keeps
+  `permissions: contents: read`, and its only values are those of its throwaway MySQL. A workflow that needs a real secret
+  is a new decision.
 
 ## Proof (tests that must keep passing)
+They run in every full suite. A push to production needs that suite green on the exact commits: on GitHub's `full-suite`,
+or in the local backup run. The git guard enforces this (ADR 0097).
 - `security.httpSweep.test.ts` calls EVERY route on the real app as nobody (must 401) and as a no-module teacher aimed at a
   colleague's record (must 403).
 - `security.httpMatrix.test.ts` signs in as teacher / owner / HR / Finance / Analysis / Admin and checks who gets each

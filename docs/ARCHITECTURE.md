@@ -67,9 +67,13 @@ Today it is one school per deployment. Selling it later is ADR 0035 (Proposed, p
                                                      email
 ```
 
-Two git repos (`kindercore-frontend`, `kindercore-backend`), each with a GitHub Actions workflow
-(`.github/workflows/test.yml`: type-check + tests on push to `test`). Branch `dev` is the working
-branch; `test` and `production` are deployment branches. Production sits behind a CDN.
+Two git repos (`kindercore-frontend`, `kindercore-backend`). Branch `dev` is the working branch; `test` and `production`
+are deployment branches. Production sits behind a CDN. On every push to `test`, each repo's GitHub Actions workflow
+(`.github/workflows/tests.yml`) runs its full suite. It runs a type-check and sharded tests: 4 backend shards, each with its
+own MySQL 8, and 3 frontend shards plus the Test Catalog check. A `pair` job pins the other repo's `test` head, and a
+`full-suite` job passes only if every other job did. A push to production gets through the workspace repo's
+guard (`.claude/scripts/guard-git.cjs`) only on a green `full-suite` for both repos' exact `dev`, each tested beside the
+other, or on the local full run as the backup (ADR 0097; steps in `TESTING.md`).
 
 ## 2. Backend layers
 
@@ -196,9 +200,12 @@ Business rules that more than one screen uses live in **exactly one place**. Reu
 
 - **Backend**: Vitest. `src/tests/unit/` for pure logic; `src/tests/integration/` against a real MySQL test
   database (`kindercore_test`, rebuilt from `schema.sql` each run), including live-HTTP tests that sign in
-  as real personas (ADR 0005). One run at a time.
+  as real personas (ADR 0005). One run at a time per database (each GitHub shard has its own).
 - **Frontend**: Vitest unit tests for pure modules (`npm run test:unit`).
 - **Test Catalog** (Admin → Test Catalog, `src/pages/testCatalog.ts`) explains every test in plain English.
+- **Gates** (enforced by `.claude/scripts/guard-git.cjs`, a hook on every Bash / PowerShell call): related checks before a
+  commit, the security check before every push, and the full suite before production. The full suite runs on GitHub
+  (§1), with the resumable local run as the backup (ADR 0097).
 - Details, commands and the commit / push guard: [`TESTING.md`](TESTING.md). Security rules: [`SECURITY.md`](SECURITY.md).
   Known debt and gaps: [`KNOWN-DEBT.md`](KNOWN-DEBT.md).
 
