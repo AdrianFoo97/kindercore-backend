@@ -29,7 +29,7 @@ const nextYear = new Date().getFullYear() + 1;
 const lead = (n: number) => ({ childName: `Bot Child ${n}`, parentPhone: `01200${String(n).padStart(5, '0')}`, childDob: '2022-01-01', enrolmentYear: nextYear });
 const application = (extra: object = {}) => ({
   fullName: 'Bot Applicant', phone: '0120000000', dob: '1999-01-01', addressLocation: 'Puchong', commuteTime: 'UNDER_15',
-  availableFrom: '2027-01-01', preferredStartDate: '2027-01-01', desiredPosition: 'Teacher', experienceRange: '1-2 years',
+  availableFrom: `${nextYear}-01-01`, preferredStartDate: `${nextYear}-01-01`, desiredPosition: 'Teacher', experienceRange: '1-2 years',
   qualification: 'Diploma', expectedSalary: 2500, salaryJustification: 'x', careerGoals: 'x', whyKindergartenTeacher: 'x', howDidYouKnow: 'Facebook',
   ...extra,
 });
